@@ -19,6 +19,7 @@
 #include <cm/link/Testing.h>
 #include <cm/link/msg/StoreEconomy.h>
 #include <cm/link/msg/StoreMap.h>
+#include <cm/paths/Paths.h>
 #include <cm/store/Counter.h>
 #include <cm/store/PendingCommands.h>
 #include <cm/store/Tables.h>
@@ -687,7 +688,7 @@ struct Receiver
 Receiver start_receiver(const std::filesystem::path& db, const std::filesystem::path& pem,
                         const Fingerprint& client, std::uint16_t port)
 {
-    auto const exe = std::filesystem::read_symlink("/proc/self/exe").string();
+    auto const exe = cm::paths::executable().string();
     std::vector<std::string> args{exe, "--receiver", db.string(), pem.string(), client.to_string(),
                                   std::to_string(port)};
     std::vector<char*> argv;

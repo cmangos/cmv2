@@ -823,16 +823,29 @@ BOOST_FIXTURE_TEST_CASE(a_stopped_listener_accepts_nothing, Link)
 }
 
 // On Windows, the usual option of a server lets another program take its port without any error.
-BOOST_FIXTURE_TEST_CASE(a_port_in_use_is_refused, Link)
+BOOST_FIXTURE_TEST_CASE(a_port_in_use_is_not_taken, Link)
 {
+    authority->pin(client_key.fingerprint(), PeerRole::node, "pc2");
     listen();
-    for (auto const* address : {"127.0.0.1", "0.0.0.0"})
-    {
-        auto const second = Listener::listen(io.get_executor(), server_tls,
-                                             {asio::ip::make_address(address), listener->local_endpoint().port()}, authority,
-                                             server_options, [](std::shared_ptr<Connection>) {});
-        BOOST_TEST(!second.has_value(), address);
-    }
+    auto const options = client_options();
+    int strangers = 0;
+    auto const second_at = [&](char const* address) {
+        return Listener::listen(io.get_executor(), server_tls, {asio::ip::make_address(address), options.port}, authority,
+                                server_options, [&](std::shared_ptr<Connection>) { ++strangers; });
+    };
+    BOOST_TEST(!second_at("127.0.0.1").has_value());
+    auto const everywhere = second_at("0.0.0.0");
+#ifdef __APPLE__
+    // The system lets a program take all the addresses beside one that is taken. The clients of that one stay its own.
+    BOOST_TEST(everywhere.has_value());
+#else
+    BOOST_TEST(!everywhere.has_value());
+#endif
+    BOOST_TEST(connect(options, client_tls).has_value());
+    BOOST_REQUIRE(run_until([&] { return accepted.size() + static_cast<std::size_t>(strangers) == 1; }));
+    BOOST_TEST(strangers == 0);
+    if (everywhere)
+        (*everywhere)->stop();
 }
 
 BOOST_FIXTURE_TEST_CASE(bad_arguments, Link)

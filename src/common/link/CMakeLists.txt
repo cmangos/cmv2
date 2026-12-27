@@ -57,7 +57,7 @@ cm_add_test(cm_link_fault_tests DOMAINS link
 # writes through cm::store (the link itself does not depend on it), in a process of its own that is killed (POSIX).
 if(UNIX)
     cm_add_test(cm_link_reliability_tests DOMAINS link SOURCES tests/ReliabilityTests.cpp
-        LIBS cm::link cm::link_testing cm::store)
+        LIBS cm::link cm::link_testing cm::paths cm::store)
 endif()
 
 # A character's rows (msg/gen/, generated): the generator's vectors, the
