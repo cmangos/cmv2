@@ -252,6 +252,12 @@ public:
 
     // Starts a write transaction (BEGIN IMMEDIATE: takes the write lock now, so it cannot fail later for a lock).
     [[nodiscard]] cm::expected<Transaction, Error> begin();
+    // Starts a transaction that only reads: all it reads is as at one moment.
+    [[nodiscard]] cm::expected<Transaction, Error> begin_read();
+    // A point inside a transaction to come back to, without giving up the rest. One at a time.
+    cm::expected<void, Error> savepoint();
+    cm::expected<void, Error> release_savepoint();
+    cm::expected<void, Error> rollback_to_savepoint(); // the point stays: release it too
     // Runs `body` (returning a cm::expected<T, Error>) in a transaction: committed when it succeeds, rolled back
     // when it fails.
     template <class F>

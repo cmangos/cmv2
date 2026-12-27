@@ -136,6 +136,12 @@ public:
     cm::expected<std::unique_ptr<RemoteStatement>, Error> prepare(std::string_view sql) override;
     cm::expected<void, Error> execute(std::string_view sql) override;
     cm::expected<void, Error> begin() override;
+    cm::expected<void, Error> begin_read() override;
+    cm::expected<void, Error> savepoint() override;
+    cm::expected<void, Error> release_savepoint() override;
+    cm::expected<void, Error> rollback_to_savepoint() override;
+    // `before`: on the same connection, just before.
+    cm::expected<void, Error> begin_with(std::string_view sql, std::string_view before = {});
     cm::expected<void, Error> commit() override;
     void rollback() noexcept override;
     [[nodiscard]] bool in_transaction() const noexcept override { return m_in_transaction; }
@@ -534,11 +540,39 @@ cm::expected<void, Error> Connection::execute(std::string_view sql)
 
 cm::expected<void, Error> Connection::begin()
 {
+    return begin_with("START TRANSACTION");
+}
+
+cm::expected<void, Error> Connection::begin_read()
+{
+    // For the next transaction only: without it, "consistent snapshot" is ignored.
+    return begin_with("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY", "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+}
+
+cm::expected<void, Error> Connection::savepoint()
+{
+    return execute("SAVEPOINT cm_job");
+}
+
+cm::expected<void, Error> Connection::release_savepoint()
+{
+    return execute("RELEASE SAVEPOINT cm_job");
+}
+
+cm::expected<void, Error> Connection::rollback_to_savepoint()
+{
+    return execute("ROLLBACK TO SAVEPOINT cm_job");
+}
+
+cm::expected<void, Error> Connection::begin_with(std::string_view sql, std::string_view before)
+{
     for (int attempt = 0;; ++attempt)
     {
         if (auto const ready = ensure(); !ready)
             return ready;
-        auto const begun = execute("START TRANSACTION");
+        auto begun = before.empty() ? cm::expected<void, Error>{} : execute(before);
+        if (begun)
+            begun = m_link ? execute(sql) : cm::unexpected(Error{ErrorKind::io, 0, "MySQL: the connection was lost"});
         if (begun)
         {
             m_in_transaction = true;

@@ -45,6 +45,10 @@ public:
     // One statement without parameters nor rows.
     [[nodiscard]] virtual cm::expected<void, Error> execute(std::string_view sql) = 0;
     [[nodiscard]] virtual cm::expected<void, Error> begin() = 0;
+    [[nodiscard]] virtual cm::expected<void, Error> begin_read() = 0;
+    [[nodiscard]] virtual cm::expected<void, Error> savepoint() = 0;
+    [[nodiscard]] virtual cm::expected<void, Error> release_savepoint() = 0;
+    [[nodiscard]] virtual cm::expected<void, Error> rollback_to_savepoint() = 0;
     [[nodiscard]] virtual cm::expected<void, Error> commit() = 0;
     virtual void rollback() noexcept = 0;
     [[nodiscard]] virtual bool in_transaction() const noexcept = 0;

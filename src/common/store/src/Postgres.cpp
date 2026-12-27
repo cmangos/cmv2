@@ -180,6 +180,11 @@ public:
     cm::expected<std::unique_ptr<RemoteStatement>, Error> prepare(std::string_view sql) override;
     cm::expected<void, Error> execute(std::string_view sql) override;
     cm::expected<void, Error> begin() override;
+    cm::expected<void, Error> begin_read() override;
+    cm::expected<void, Error> savepoint() override;
+    cm::expected<void, Error> release_savepoint() override;
+    cm::expected<void, Error> rollback_to_savepoint() override;
+    cm::expected<void, Error> begin_with(std::string_view sql);
     cm::expected<void, Error> commit() override;
     void rollback() noexcept override;
     [[nodiscard]] bool in_transaction() const noexcept override { return m_in_transaction; }
@@ -540,7 +545,7 @@ cm::expected<void, Error> Connection::open(std::string const& database, bool our
     PQsetNoticeReceiver(m_link.get(), [](void*, PGresult const*) {}, nullptr); // not on stderr
     PQsetnonblocking(m_link.get(), 1);
     auto const setup = "SET standard_conforming_strings = on; SET bytea_output = 'hex'; SET TimeZone = 'UTC'; "
-                       "SET default_transaction_isolation = 'read committed'; SET idle_in_transaction_session_timeout = 0; " +
+                       "SET default_transaction_isolation = 'read committed'; SET idle_in_transaction_session_timeout = 0; SET synchronous_commit = on; " +
                        timeout_sql();
     if (auto const done = exchange(setup, m_options.timeout + answer_margin); !done)
         return failed("session setup: " + done.error().message);
@@ -641,9 +646,38 @@ cm::expected<void, Error> Connection::execute(std::string_view sql)
 
 cm::expected<void, Error> Connection::begin()
 {
+    return begin_with("BEGIN");
+}
+
+cm::expected<void, Error> Connection::begin_read()
+{
+    return begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+}
+
+// These three end our own savepoint around a statement (run()), or hide it: the next statement makes a new one.
+cm::expected<void, Error> Connection::savepoint()
+{
+    m_savepoint = false;
+    return execute("SAVEPOINT cm_job");
+}
+
+cm::expected<void, Error> Connection::release_savepoint()
+{
+    m_savepoint = false;
+    return execute("RELEASE SAVEPOINT cm_job");
+}
+
+cm::expected<void, Error> Connection::rollback_to_savepoint()
+{
+    m_savepoint = false;
+    return execute("ROLLBACK TO SAVEPOINT cm_job");
+}
+
+cm::expected<void, Error> Connection::begin_with(std::string_view sql)
+{
     for (int attempt = 0;; ++attempt)
     {
-        auto const begun = execute("BEGIN");
+        auto const begun = execute(sql);
         if (begun)
         {
             m_in_transaction = true;

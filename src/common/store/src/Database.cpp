@@ -789,6 +789,30 @@ cm::expected<Transaction, Error> Database::begin()
     return Transaction{*this};
 }
 
+cm::expected<Transaction, Error> Database::begin_read()
+{
+    if (in_transaction())
+        return cm::unexpected(Error{ErrorKind::sql, 0, "a transaction is already open"});
+    if (auto const begun = m_remote ? m_remote->begin_read() : execute_script("BEGIN"); !begun)
+        return cm::unexpected(begun.error());
+    return Transaction{*this};
+}
+
+cm::expected<void, Error> Database::savepoint()
+{
+    return m_remote ? m_remote->savepoint() : execute_script("SAVEPOINT cm_job");
+}
+
+cm::expected<void, Error> Database::release_savepoint()
+{
+    return m_remote ? m_remote->release_savepoint() : execute_script("RELEASE SAVEPOINT cm_job");
+}
+
+cm::expected<void, Error> Database::rollback_to_savepoint()
+{
+    return m_remote ? m_remote->rollback_to_savepoint() : execute_script("ROLLBACK TO SAVEPOINT cm_job");
+}
+
 std::string Database::upsert_sql(Engine engine, std::string_view table, std::string_view keys, std::string_view values)
 {
     std::string marks;
