@@ -19,6 +19,7 @@
 #ifdef __APPLE__
 #include <libproc.h>
 #include <mach/mach.h>
+#include <sys/proc.h>
 #include <sys/sysctl.h>
 #endif
 

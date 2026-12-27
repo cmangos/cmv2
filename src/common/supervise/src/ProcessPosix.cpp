@@ -85,7 +85,7 @@ void close_all_but(int kept, int most) noexcept
 {
     // Signals as in a new program: what ours ignores or blocks is ours.
     sigset_t none;
-    ::sigemptyset(&none);
+    (void)sigemptyset(&none); // a macro on macOS: no "::"
     ::pthread_sigmask(SIG_SETMASK, &none, nullptr);
     for (int const signal : {SIGPIPE, SIGINT, SIGTERM, SIGHUP, SIGCHLD})
         (void)::signal(signal, SIG_DFL);
