@@ -29,7 +29,9 @@ struct FaultState
     std::atomic<bool> armed{false}; // the fast path: false, nothing else is read
     std::mutex mutex;
     Faults faults;
+    // The same directory by its two names: a link (macOS), a short name (Windows) may be in the one SQLite gives.
     std::string scope;
+    std::string scope_as_given;
 };
 
 FaultState& fault_state()
@@ -45,7 +47,7 @@ bool faults_for(std::string const& path, Faults& out)
     if (!state.armed.load(std::memory_order_acquire))
         return false;
     std::lock_guard const lock{state.mutex};
-    if (!state.scope.empty() && !path.starts_with(state.scope))
+    if (!state.scope.empty() && !path.starts_with(state.scope) && !path.starts_with(state.scope_as_given))
         return false;
     out = state.faults;
     return true;
@@ -444,15 +446,18 @@ void set_faults(Faults const& faults, std::filesystem::path const& scope)
 {
     auto& state = fault_state();
     std::string prefix;
+    std::string as_given;
     if (!scope.empty())
     {
         std::error_code ec;
-        auto const absolute = std::filesystem::weakly_canonical(scope, ec);
-        prefix = (ec ? std::filesystem::absolute(scope, ec) : absolute).string();
+        as_given = std::filesystem::absolute(scope, ec).make_preferred().string();
+        auto const canonical = std::filesystem::weakly_canonical(scope, ec);
+        prefix = ec ? as_given : canonical.string();
     }
     std::lock_guard const lock{state.mutex};
     state.faults = faults;
     state.scope = std::move(prefix);
+    state.scope_as_given = std::move(as_given);
     state.armed.store(true, std::memory_order_release);
 }
 
@@ -463,6 +468,7 @@ void clear_faults()
     state.armed.store(false, std::memory_order_release);
     state.faults = {};
     state.scope.clear();
+    state.scope_as_given.clear();
 }
 
 } // namespace cm::store::vfs

@@ -563,10 +563,9 @@ BOOST_AUTO_TEST_CASE(checkpoints_keep_the_wal_small)
         job.done = results.collector();
         job.urgent = true;
         writer->post(std::move(job));
-        if (i % 10 == 0)
-            std::this_thread::sleep_for(2ms);
+        if (i % 10 == 0) // batches of ten jobs at most, however slow the machine: the WAL grows by one between two checkpoints
+            BOOST_REQUIRE(results.wait_for(static_cast<std::size_t>(i)));
     }
-    BOOST_REQUIRE(results.wait_for(400));
     auto const stats = writer->stats();
     BOOST_TEST(stats.passive_checkpoints > 0U);
     BOOST_TEST(stats.wal_frames_max < 200);
