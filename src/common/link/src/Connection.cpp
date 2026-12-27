@@ -507,6 +507,7 @@ void Connection::on_read(const boost::system::error_code& error, std::size_t siz
         return finish(Error{Errc::closed, describe(error)});
     }
     m_last_received = Clock::now();
+    m_stuck = {};
     if (m_state == State::closing) // waiting for the peer to close: whatever it still sends is dropped
         return start_reading();
 
@@ -703,6 +704,7 @@ void Connection::open()
     m_deadline.cancel();
     m_decoder.set_max_payload(max_chunk_payload);
     m_last_received = Clock::now();
+    m_stuck = {};
     m_last_heartbeat = Clock::now();
     m_peer_heartbeat_at = Clock::now();
     queue_heartbeat(); // at once: the first round trip is known after one exchange
@@ -712,7 +714,8 @@ void Connection::open()
 void Connection::tick()
 {
     auto const period = std::clamp(m_timing.heartbeat_interval / 4, milliseconds{5}, milliseconds{250});
-    m_ticker.expires_after(period);
+    m_next_tick = Clock::now() + period;
+    m_ticker.expires_at(m_next_tick);
     m_ticker.async_wait([self = shared_from_this()](const boost::system::error_code& error) {
         if (error || self->m_state != State::open)
             return;
@@ -725,7 +728,13 @@ void Connection::tick()
 void Connection::on_tick()
 {
     auto const now = Clock::now();
-    if (now - m_last_received.load() > m_timing.heartbeat_interval * m_timing.missed_heartbeats)
+    // We were stuck (a machine that slept, a thread too busy): nothing was read meanwhile. That time is not a silence of the
+    // peer, nor its delay to reply.
+    auto const stuck = now - m_next_tick;
+    m_stuck += stuck;
+    for (auto& [id, pending] : m_pending)
+        pending.deadline += stuck;
+    if (now - m_last_received.load() - m_stuck > m_timing.heartbeat_interval * m_timing.missed_heartbeats)
         return finish(Error{Errc::timeout, "the peer went silent"});
     if (now - m_last_heartbeat >= m_timing.heartbeat_interval)
     {

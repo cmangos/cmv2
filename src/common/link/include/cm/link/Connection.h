@@ -499,6 +499,8 @@ private:
     WritableHandler m_on_writable;
     DrainHandler m_on_drain;
     Error m_close_reason;
+    Clock::time_point m_next_tick; // when the ticker is due
+    Clock::duration m_stuck{};     // since m_last_received, the time we were stuck: not a silence of the peer
     std::atomic<Clock::time_point> m_last_received{}; // written on the strand, read from anywhere
     Clock::time_point m_last_heartbeat;
 

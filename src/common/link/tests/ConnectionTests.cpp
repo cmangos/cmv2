@@ -168,7 +168,7 @@ BOOST_AUTO_TEST_CASE(fifo_within_a_priority_and_chunked_messages_arrive_whole)
     pair.client->request(probe::Echo{pattern(2'000'000, 9)},
                          [&](cm::expected<probe::Echoed, Error> r) { reply = std::move(r); });
     BOOST_REQUIRE(run_until(pair.io, [&] { return reply.has_value(); }));
-    BOOST_REQUIRE(reply->has_value());
+    BOOST_REQUIRE_MESSAGE(reply->has_value(), (*reply ? std::string{} : reply->error().message));
     BOOST_TEST(((*reply)->data == pattern(2'000'000, 9)));
 
     auto const stats = pair.client->stats();
@@ -300,6 +300,29 @@ BOOST_AUTO_TEST_CASE(a_flush_longer_than_the_linger_delivers_everything)
     BOOST_TEST(pair.loads.size() == count);
     BOOST_TEST(pair.load_ok);
     BOOST_TEST((pair.server_closed->code == Errc::goodbye));
+}
+
+// The program itself was stuck (a machine put to sleep, a virtual one paused): what its peer sent meanwhile waits to be read,
+// the peer is not silent.
+BOOST_AUTO_TEST_CASE(who_was_stuck_does_not_accuse_its_peer)
+{
+    Pair pair;
+    pair.start();
+    for (int i = 0; i < 5; ++i)
+    {
+        std::this_thread::sleep_for(300ms); // three times the silence that ends a link in fast_timing()
+        run_for(pair.io, 60ms);
+        BOOST_REQUIRE_MESSAGE(!pair.server_closed.has_value(),
+                              (pair.server_closed ? pair.server_closed->message : std::string{}));
+        BOOST_REQUIRE(pair.client->is_open());
+    }
+    // Nor late: its reply is there.
+    std::optional<cm::expected<probe::Echoed, Error>> reply;
+    pair.client->request(probe::Echo{pattern(100, 1)},
+                         [&](cm::expected<probe::Echoed, Error> r) { reply = std::move(r); }, 100ms);
+    std::this_thread::sleep_for(300ms);
+    BOOST_REQUIRE(run_until(pair.io, [&] { return reply.has_value(); }));
+    BOOST_REQUIRE_MESSAGE(reply->has_value(), (*reply ? std::string{} : reply->error().message));
 }
 
 // A peer that takes nothing more: the closing side gives up heartbeat_interval × missed_heartbeats after the last
