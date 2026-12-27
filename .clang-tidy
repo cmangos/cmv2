@@ -1,0 +1,19 @@
+# Static analysis: reads the code without running it, and looks for bugs (not for style).
+Checks: >
+  -*,
+  bugprone-*,
+  cert-*,
+  clang-analyzer-*,
+  concurrency-*,
+  misc-*,
+  performance-*,
+  portability-*,
+  -bugprone-easily-swappable-parameters,
+  -cert-err58-cpp,
+  -misc-const-correctness,
+  -performance-enum-size,
+  -misc-include-cleaner,
+  -misc-non-private-member-variables-in-classes,
+  -misc-no-recursion
+WarningsAsErrors: '*'
+HeaderFilterRegex: 'src/.*'

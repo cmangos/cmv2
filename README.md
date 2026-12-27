@@ -8,6 +8,18 @@ The plan:
 - WotLK (3.3.5a) first, then TBC (2.4.3) and Vanilla (1.12.1).
 - Mods are written in Lua and turned on with a setting: nothing to compile.
 
+## Building
+
+CMake 3.25, a C++23 compiler (GCC 14, Clang 19, Visual Studio 2022) and OpenSSL 3. The rest is downloaded if it is missing.
+
+```
+cmake --preset release
+cmake --build --preset release
+ctest --preset release
+```
+
+On Windows: `cmake -B build -G "Visual Studio 17 2022" -A x64`, then `cmake --build build --config Release`.
+
 ## License
 
 MIT, see [LICENSE](LICENSE). No game data is included: you need your own game client.

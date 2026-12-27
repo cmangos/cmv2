@@ -1,0 +1,68 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Linux, GCC 14",             os: ubuntu-24.04, preset: release,    cxx: g++-14 }
+          - { name: "Linux, Clang 19",           os: ubuntu-24.04, preset: release,    cxx: clang++-19 }
+          - { name: "Linux, address sanitizer",  os: ubuntu-24.04, preset: debug-asan, cxx: g++-14 }
+          - { name: "Linux, thread sanitizer",   os: ubuntu-24.04, preset: tsan,       cxx: g++-14 }
+          - { name: "macOS",                     os: macos-15,     preset: release,    cxx: clang++ }
+          - { name: "Windows",                   os: windows-2022, preset: release }
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Libraries (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14 clang-19 libboost1.83-dev libssl-dev
+      - name: Libraries (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja boost openssl@3
+      - name: Configure
+        if: runner.os != 'Windows'
+        run: cmake --preset ${{ matrix.preset }}
+        env:
+          CXX: ${{ matrix.cxx }}
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -B build/${{ matrix.preset }} -G "Visual Studio 17 2022" -A x64 -DCM_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build build/${{ matrix.preset }} --config Release --parallel 4
+      - name: Test
+        run: ctest --test-dir build/${{ matrix.preset }} -C Release --output-on-failure
+        env:
+          BOOST_TEST_LOG_LEVEL: message
+
+  static-analysis:
+    name: Static analysis
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Libraries
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang-19 clang-tidy-19 clang-tools-19 g++-14 libssl-dev
+      - name: Configure
+        run: cmake --preset release -DCM_TESTS=OFF
+        env:
+          CXX: clang++-19
+      # Without the tests: some of them do on purpose what it forbids.
+      - name: clang-tidy
+        run: run-clang-tidy-19 -clang-tidy-binary clang-tidy-19 -p build/release -quiet "$PWD/src/.*"
