@@ -10,7 +10,8 @@ The plan:
 
 ## Building
 
-CMake 3.25, a C++23 compiler (GCC 14, Clang 19, Visual Studio 2022) and OpenSSL 3. The rest is downloaded if it is missing.
+CMake 3.25, a C++23 compiler (GCC 14, Clang 19, Visual Studio 2022) and OpenSSL 3. The rest is downloaded if it is missing,
+but for libpq (PostgreSQL): without it, `cm` is built for SQLite and MySQL / MariaDB only.
 
 ```
 cmake --preset release
