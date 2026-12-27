@@ -35,8 +35,9 @@ constexpr std::size_t max_cached_statements = 256;
 // values silently cut.
 constexpr std::string_view session_setup =
     "SET SESSION sql_mode = 'STRICT_ALL_TABLES,ANSI_QUOTES,PIPES_AS_CONCAT,NO_BACKSLASH_ESCAPES,NO_ZERO_DATE,"
-    "NO_ZERO_IN_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_VALUE_ON_ZERO,NO_ENGINE_SUBSTITUTION', time_zone = '+00:00', "
-    "transaction_isolation = 'READ-COMMITTED'";
+    "NO_ZERO_IN_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_VALUE_ON_ZERO,NO_ENGINE_SUBSTITUTION', time_zone = '+00:00'";
+// The variable of the same meaning does not have the same name everywhere (MariaDB before 11.1).
+constexpr std::string_view session_isolation = "SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED";
 
 ErrorKind kind_of(mysql::error_code const& code)
 {
@@ -383,8 +384,10 @@ cm::expected<void, Error> Connection::open(std::string const& database)
         return cm::unexpected(std::move(failure));
     }
     mysql::results results;
-    (void)wait([&](auto done) { m_link->async_execute(session_setup, results, m_diagnostics, done); }, error,
-        m_options.timeout);
+    for (auto const setting : {session_setup, session_isolation})
+        if (!error)
+            (void)wait([&](auto done) { m_link->async_execute(setting, results, m_diagnostics, done); }, error,
+                m_options.timeout);
     if (error)
     {
         auto failure = error_of(error, "session setup");
