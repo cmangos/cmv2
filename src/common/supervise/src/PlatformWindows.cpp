@@ -152,4 +152,11 @@ void kill_process(Pid pid) noexcept
         ::TerminateProcess(process.get(), static_cast<UINT>(-9));
 }
 
+bool is_program(std::filesystem::path const& path)
+{
+    // The system has no right to run a file, but knows a program by what is inside.
+    DWORD kind = 0;
+    return ::GetBinaryTypeW(path.c_str(), &kind) != 0;
+}
+
 } // namespace cm::supervise::platform

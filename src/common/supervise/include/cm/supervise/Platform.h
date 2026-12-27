@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 
@@ -64,5 +65,8 @@ struct ProcessCheck
 
 // Ends it at once, without asking.
 void kill_process(Pid pid) noexcept;
+
+// A file that may be run, as far as one can say without running it.
+[[nodiscard]] bool is_program(std::filesystem::path const& path);
 
 } // namespace cm::supervise::platform

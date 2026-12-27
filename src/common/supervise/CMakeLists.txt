@@ -7,17 +7,20 @@ else()
 endif()
 find_package(Threads REQUIRED)
 
-add_library(cm_supervise STATIC ${system})
+add_library(cm_supervise STATIC ${system} src/ChildAuthority.cpp src/LaunchInfo.cpp src/PortFile.cpp src/Profiles.cpp
+    src/Records.cpp src/Settings.cpp src/Watchdog.cpp)
 add_library(cm::supervise ALIAS cm_supervise)
 target_include_directories(cm_supervise PUBLIC include)
 target_compile_features(cm_supervise PUBLIC cxx_std_23)
-target_link_libraries(cm_supervise PUBLIC cm::bytes Threads::Threads PRIVATE cm_warnings)
+target_link_libraries(cm_supervise PUBLIC cm::bytes cm::link cm::log cm::store Threads::Threads PRIVATE cm_warnings)
 
 if(CM_TESTS)
     add_executable(cm_supervise_child tests/Child.cpp)
     target_link_libraries(cm_supervise_child PRIVATE cm_warnings)
 endif()
-cm_add_test(cm_supervise_tests DOMAINS supervise SOURCES tests/ProcessTests.cpp LIBS cm::supervise cm::paths)
+cm_add_test(cm_supervise_tests DOMAINS supervise SOURCES tests/LaunchInfoTests.cpp tests/ProcessTests.cpp tests/UnitTests.cpp LIBS cm::supervise cm::paths)
 if(TARGET cm_supervise_tests)
     add_dependencies(cm_supervise_tests cm_supervise_child)
 endif()
+
+cm_add_fuzzer(cm_supervise_fuzz_launch_info SOURCES fuzz/FuzzLaunchInfo.cpp LIBS cm::supervise)

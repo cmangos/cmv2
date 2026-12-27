@@ -220,4 +220,10 @@ void kill_process(Pid pid) noexcept
     (void)::kill(native(pid), SIGKILL);
 }
 
+bool is_program(std::filesystem::path const& path)
+{
+    std::error_code error;
+    return std::filesystem::is_regular_file(path, error) && ::access(path.c_str(), X_OK) == 0;
+}
+
 } // namespace cm::supervise::platform
