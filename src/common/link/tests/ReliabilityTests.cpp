@@ -62,6 +62,12 @@ bool test_opcode(std::uint16_t opcode)
     return opcode >= 0xF000;
 }
 
+// What the receiver of the writes sends back: its acks and refusals.
+bool answer_to_a_write(std::uint16_t opcode)
+{
+    return opcode == raw(Opcode::durable_ack) || opcode == raw(Opcode::write_refused);
+}
+
 // The sending side of the tests: a map with its outbox, kept connected by a Reconnector, and its model of each
 // character's value (what the receiver must end with).
 struct TestMap
@@ -296,7 +302,7 @@ BOOST_AUTO_TEST_CASE(repeated_cuts_with_every_frame_sent_twice_end_in_the_same_s
     TestServer server{io};
     server.on_accept = [&](std::shared_ptr<Connection> connection) {
         vault.serve(connection);
-        testing::set_duplicate_filter(connection, test_opcode); // DurableAck and WriteRefused twice
+        testing::set_duplicate_filter(connection, answer_to_a_write);
     };
     server.listen();
     FaultProxy proxy{io, local(server.port())};
@@ -331,7 +337,8 @@ BOOST_AUTO_TEST_CASE(repeated_cuts_with_every_frame_sent_twice_end_in_the_same_s
     BOOST_TEST(stats.resent > 0u);
     BOOST_TEST(stats.folded > 0u);
     BOOST_TEST(vault.duplicates > 0u);
-    BOOST_TEST(stats.stale_acks > 0u);
+    // Every ack came twice, but those a cut stopped: the second one finds nothing left to do.
+    BOOST_TEST(stats.stale_acks > stats.acked / 4);
     BOOST_TEST(vault.gaps == 0u);
     BOOST_TEST(map.full_states == 0u);
     BOOST_TEST(map.dropped.empty());

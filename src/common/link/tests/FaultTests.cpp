@@ -147,7 +147,7 @@ BOOST_AUTO_TEST_CASE(a_crowd_is_admitted_by_slots)
 {
     boost::asio::io_context io;
     TestServer server{io};
-    server.options.admission = Admission{10, 100, 5s};
+    server.options.admission = Admission{10, 20, 5s};
     server.options.timing = crowd_timing();
     std::size_t accepted = 0;
     server.on_accept = [&](std::shared_ptr<Connection>) { ++accepted; };
@@ -167,8 +167,13 @@ BOOST_AUTO_TEST_CASE(a_crowd_is_admitted_by_slots)
     accepted = 0;
     told_to_wait = 0;
     proxy.cut_all();
+    auto const start = std::chrono::steady_clock::now();
     BOOST_REQUIRE(run_until(io, [&] { return accepted == 50; }, 10s));
-    BOOST_TEST(told_to_wait > 0u);
+    std::chrono::duration<double> const took = std::chrono::steady_clock::now() - start;
+    BOOST_TEST_MESSAGE("50 came back in " << took.count() << " s, told to wait: " << told_to_wait);
+    // Ten at once, then twenty a second: never faster. A machine that is slower by itself has nobody to hold back.
+    BOOST_TEST(took.count() >= 40 / 20.0 * 0.9);
+    BOOST_TEST((told_to_wait > 0u || took.count() > 40 / 20.0));
     BOOST_TEST(server.authority->refusals().empty()); // never counted towards a ban
     stop_all(io, clients);
 }

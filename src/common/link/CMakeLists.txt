@@ -56,7 +56,7 @@ cm_add_test(cm_link_fault_tests DOMAINS link
 # Reliability on top of the link: durable writes, keyed requests, commands, the drain. Its test receiver
 # writes through cm::store (the link itself does not depend on it), in a process of its own that is killed (POSIX).
 if(UNIX)
-    cm_add_test(cm_link_reliability_tests DOMAINS link store SOURCES tests/ReliabilityTests.cpp
+    cm_add_test(cm_link_reliability_tests DOMAINS link SOURCES tests/ReliabilityTests.cpp
         LIBS cm::link cm::link_testing cm::store)
 endif()
 

@@ -75,7 +75,7 @@ public:
         else if constexpr (is_optional<T>) // a nullable column of the rows (msg/gen/)
             fill(value.emplace());
         else
-            boost::pfr::for_each_field(value, [this](auto& field) { fill(field); });
+            boost::pfr::for_each_field(value, [this](auto& field) { this->fill(field); });
     }
 
 private:

@@ -798,10 +798,14 @@ BOOST_FIXTURE_TEST_CASE(a_stopped_listener_accepts_nothing, Link)
     {
         listen();
         auto options = client_options();
+        options.timing.handshake_timeout = 4s; // Windows asks a closed port again for 2 s before it says so
         listener->stop();
         run_for(20ms);
+        auto const start = std::chrono::steady_clock::now();
         auto const client = connect(options, client_tls);
         BOOST_REQUIRE(!client.has_value());
+        BOOST_TEST_MESSAGE("a closed port was refused, or not, after " << std::chrono::duration_cast<std::chrono::milliseconds>(
+                               std::chrono::steady_clock::now() - start) << ": " << client.error().message);
         BOOST_TEST(accepted.empty()); // ours let nobody in, whatever the client met
         if (client.error().code == Errc::connect_failed)
             return;
@@ -816,6 +820,19 @@ BOOST_FIXTURE_TEST_CASE(a_stopped_listener_accepts_nothing, Link)
         BOOST_TEST_MESSAGE("port " << options.port << " taken by another process meanwhile: again");
     }
     BOOST_FAIL("the port was taken by another process five times in a row");
+}
+
+// On Windows, the usual option of a server lets another program take its port without any error.
+BOOST_FIXTURE_TEST_CASE(a_port_in_use_is_refused, Link)
+{
+    listen();
+    for (auto const* address : {"127.0.0.1", "0.0.0.0"})
+    {
+        auto const second = Listener::listen(io.get_executor(), server_tls,
+                                             {asio::ip::make_address(address), listener->local_endpoint().port()}, authority,
+                                             server_options, [](std::shared_ptr<Connection>) {});
+        BOOST_TEST(!second.has_value(), address);
+    }
 }
 
 BOOST_FIXTURE_TEST_CASE(bad_arguments, Link)
