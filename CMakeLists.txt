@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT
+cmake_minimum_required(VERSION 3.25)
+
+project(cmv2
+    VERSION 0.0.1
+    DESCRIPTION "A World of Warcraft server"
+    LANGUAGES CXX)
+
+option(CM_TESTS "Build the tests" ON)
+option(CM_FUZZ "Build the fuzz targets (clang + libFuzzer)" OFF)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
+include(cmake/CmHelpers.cmake)
+
+if(CM_TESTS)
+    enable_testing()
+endif()
+
+# In the order of their dependencies.
+add_subdirectory(src/app)

@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# The one program of the server, cm: what is asked on its command line, and what it starts.
+add_library(cm_app STATIC CommandLine.cpp)
+target_include_directories(cm_app PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_definitions(cm_app PRIVATE CM_VERSION="${PROJECT_VERSION}")
+target_link_libraries(cm_app PRIVATE cm_warnings)
+
+add_executable(cm Main.cpp)
+target_link_libraries(cm PRIVATE cm_app cm_warnings)
+
+cm_add_test(cm_app_tests DOMAINS app SOURCES tests/CommandLineTests.cpp LIBS cm_app)
+if(CM_TESTS)
+    add_test(NAME cm_prints_its_version COMMAND cm --version)
+    set_tests_properties(cm_prints_its_version PROPERTIES LABELS app TIMEOUT 10
+        PASS_REGULAR_EXPRESSION "^cm ${PROJECT_VERSION}[\r\n]+$")
+endif()
