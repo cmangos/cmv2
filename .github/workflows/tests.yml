@@ -32,10 +32,10 @@ jobs:
 
       - name: Libraries (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14 clang-19 libboost1.83-dev libssl-dev
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14 clang-19 libboost1.83-dev libssl-dev libsqlite3-dev libpq-dev
       - name: Libraries (macOS)
         if: runner.os == 'macOS'
-        run: brew install ninja boost openssl@3
+        run: brew install ninja boost openssl@3 sqlite libpq
       - name: Configure
         if: runner.os != 'Windows'
         run: cmake --preset ${{ matrix.preset }}
@@ -51,6 +51,48 @@ jobs:
         env:
           BOOST_TEST_LOG_LEVEL: message
 
+  # The same tests of the storage on the servers.
+  databases:
+    name: ${{ matrix.mysql }}, PostgreSQL ${{ matrix.postgresql }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mysql: "mysql:8.0",      postgresql: 15 }
+          - { mysql: "mysql:8.4",      postgresql: 17, locale: "--locale=C --encoding=SQL_ASCII" } # as made on a bare system
+          - { mysql: "mariadb:10.11",  postgresql: 16 }
+          - { mysql: "mariadb:11.8",   postgresql: 17 }
+    services:
+      mysql:
+        image: ${{ matrix.mysql }}
+        env: { MYSQL_ROOT_PASSWORD: test, MARIADB_ROOT_PASSWORD: test }
+        ports: ["3306:3306"]
+      postgresql:
+        image: postgres:${{ matrix.postgresql }}
+        env: { POSTGRES_PASSWORD: test, POSTGRES_INITDB_ARGS: "${{ matrix.locale }}" }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Libraries
+        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14 libboost1.83-dev libssl-dev libsqlite3-dev libpq-dev mysql-client
+      - name: Configure
+        run: cmake --preset release -DCM_STORE_POSTGRESQL=ON
+        env:
+          CXX: g++-14
+      - name: Build
+        run: cmake --build build/release --parallel 4 --target cm_store_tests
+      - name: Wait for the server
+        run: timeout 120 bash -c 'until mysqladmin ping -h 127.0.0.1 -uroot -ptest --silent; do sleep 2; done'
+      - name: Test
+        run: ctest --test-dir build/release -L store --output-on-failure --no-tests=error
+        env:
+          CM_TEST_MYSQL: mysql://root:test@127.0.0.1:3306/
+          CM_TEST_POSTGRESQL: postgresql://postgres:test@127.0.0.1:5432/
+          BOOST_TEST_LOG_LEVEL: message
+
   static-analysis:
     name: Static analysis
     runs-on: ubuntu-24.04
@@ -58,7 +100,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Libraries
-        run: sudo apt-get update && sudo apt-get install -y ninja-build clang-19 clang-tidy-19 clang-tools-19 g++-14 libssl-dev
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang-19 clang-tidy-19 clang-tools-19 g++-14 libboost1.83-dev libssl-dev libsqlite3-dev libpq-dev
       - name: Configure
         run: cmake --preset release -DCM_TESTS=OFF
         env:
