@@ -81,6 +81,41 @@ std::size_t count_lines(std::string const& text)
 
 } // namespace
 
+namespace
+{
+// Counts how often it is written as text.
+struct Counted
+{
+    int* times = nullptr;
+};
+} // namespace
+template <>
+struct std::formatter<Counted> : std::formatter<int>
+{
+    auto format(Counted const& value, std::format_context& context) const { return std::formatter<int>::format(++*value.times, context); }
+};
+
+BOOST_AUTO_TEST_CASE(lines_with_values_are_formatted_only_when_shown)
+{
+    std::mutex mutex;
+    std::string seen;
+    int times = 0;
+    {
+        cm::log::Log log;
+        log.add_function({.level = cm::log::Level::info, .pattern = "%l %v", .channels = {}, .call = [&](cm::log::Level, std::string_view line) {
+                              std::lock_guard const lock{mutex};
+                              seen += line;
+                          }});
+        log.info("port {} of {}", 3724, "login");
+        log.warning("nothing to fill in");
+        log.error("{}", Counted{&times});
+        log.debug("{}", Counted{&times});
+        BOOST_TEST(log.flush());
+    }
+    BOOST_TEST(times == 1);
+    BOOST_TEST(seen == "info port 3724 of login\nwarning nothing to fill in\nerror 1\n", seen);
+}
+
 BOOST_AUTO_TEST_CASE(levels_and_patterns)
 {
     TempDir dir;

@@ -20,12 +20,15 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -226,6 +229,41 @@ public:
     [[nodiscard]] bool enabled(Channel channel, Level level) const noexcept;
     void write(Level level, std::string_view text) noexcept { write(Channel{}, level, text); }
     void write(Channel channel, Level level, std::string_view text) noexcept;
+    // With values: log.warning("port {} is taken", port). Nothing is formatted for a line that nobody would show.
+    template <class... Args>
+    void print(Level level, std::format_string<Args...> format, Args&&... args) noexcept
+    {
+        if (!enabled(level))
+            return;
+        try
+        {
+            write(level, std::format(format, std::forward<Args>(args)...));
+        }
+        catch (std::exception const&) // no memory: the line is lost
+        {
+            return;
+        }
+    }
+    template <class... Args>
+    void error(std::format_string<Args...> format, Args&&... args) noexcept
+    {
+        print(Level::error, format, std::forward<Args>(args)...);
+    }
+    template <class... Args>
+    void warning(std::format_string<Args...> format, Args&&... args) noexcept
+    {
+        print(Level::warning, format, std::forward<Args>(args)...);
+    }
+    template <class... Args>
+    void info(std::format_string<Args...> format, Args&&... args) noexcept
+    {
+        print(Level::info, format, std::forward<Args>(args)...);
+    }
+    template <class... Args>
+    void debug(std::format_string<Args...> format, Args&&... args) noexcept
+    {
+        print(Level::debug, format, std::forward<Args>(args)...);
+    }
 
     // Waits until what was written before is out. False: it took longer.
     bool flush(std::chrono::milliseconds limit = std::chrono::seconds{10}) noexcept;
