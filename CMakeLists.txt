@@ -24,4 +24,5 @@ endif()
 # In the order of their dependencies.
 add_subdirectory(src/common/bytes)
 add_subdirectory(src/common/paths)
+add_subdirectory(src/common/crypto)
 add_subdirectory(src/app)
