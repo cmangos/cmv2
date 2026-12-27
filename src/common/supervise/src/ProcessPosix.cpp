@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: MIT
+#include <cm/supervise/Process.h>
+
+#include <array>
+#include <cerrno>
+#include <climits>
+#include <csignal>
+#include <system_error>
+
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#ifdef __linux__
+#include <sys/syscall.h>
+#endif
+
+namespace cm::supervise
+{
+
+namespace
+{
+
+class Descriptor
+{
+public:
+    explicit Descriptor(int fd = -1) noexcept : m_fd(fd) {}
+    Descriptor(Descriptor const&) = delete;
+    Descriptor& operator=(Descriptor const&) = delete;
+    ~Descriptor() { reset(); }
+    [[nodiscard]] int get() const noexcept { return m_fd; }
+    void reset(int fd = -1) noexcept
+    {
+        if (m_fd >= 0)
+            ::close(m_fd);
+        m_fd = fd;
+    }
+
+private:
+    int m_fd;
+};
+
+std::string reason(int error)
+{
+    return std::system_category().message(error);
+}
+
+// Above the standard ones, whatever ours have become: dup2 must not write over one that is still to be copied.
+bool make_pipe(Descriptor& read, Descriptor& write)
+{
+    std::array<int, 2> ends{};
+    if (::pipe(ends.data()) != 0)
+        return false;
+    Descriptor const low_read{ends[0]};
+    Descriptor const low_write{ends[1]};
+    read.reset(::fcntl(ends[0], F_DUPFD_CLOEXEC, 3));
+    write.reset(::fcntl(ends[1], F_DUPFD_CLOEXEC, 3));
+    return read.get() >= 0 && write.get() >= 0;
+}
+
+// --- In the child, between fork and exec: nothing that allocates or locks. ---
+
+void close_all_but(int kept, int most) noexcept
+{
+#if defined(__linux__) && defined(SYS_close_range)
+    if ((kept == 3 || ::syscall(SYS_close_range, 3U, static_cast<unsigned>(kept - 1), 0U) == 0) &&
+        ::syscall(SYS_close_range, static_cast<unsigned>(kept + 1), UINT_MAX, 0U) == 0)
+        return;
+#endif
+    for (int fd = 3; fd < most; ++fd)
+        if (fd != kept)
+            ::close(fd);
+}
+
+// Its end: the parent reads why.
+[[noreturn]] void give_up(int report) noexcept
+{
+    int const error = errno;
+    (void)!::write(report, &error, sizeof error);
+    ::_exit(127);
+}
+
+[[noreturn]] void become(char const* program, char* const* arguments, char const* directory, int input, int output, int report,
+    int most) noexcept
+{
+    // Signals as in a new program: what ours ignores or blocks is ours.
+    sigset_t none;
+    ::sigemptyset(&none);
+    ::pthread_sigmask(SIG_SETMASK, &none, nullptr);
+    for (int const signal : {SIGPIPE, SIGINT, SIGTERM, SIGHUP, SIGCHLD})
+        (void)::signal(signal, SIG_DFL);
+    if (::setsid() < 0 || ::dup2(input, STDIN_FILENO) < 0)
+        give_up(report);
+    if (output >= 0 && (::dup2(output, STDOUT_FILENO) < 0 || ::dup2(output, STDERR_FILENO) < 0))
+        give_up(report);
+    if (::chdir(directory) != 0)
+        give_up(report);
+    close_all_but(report, most); // `report` closes by itself with exec: the end of the file is the success
+    ::execv(program, arguments);
+    give_up(report);
+}
+
+} // namespace
+
+cm::expected<Launched, std::string> launch(LaunchSpec const& spec)
+{
+    auto const failed = [&](std::string const& why) { return cm::unexpected("cannot start " + spec.program.string() + ": " + why); };
+    if (spec.input.size() > max_launch_input)
+        return failed("too much to write on its standard input");
+
+    Descriptor input;
+    Descriptor report;
+    Descriptor report_end;
+    {
+        // Written before the child exists: a pipe holds it.
+        Descriptor write;
+        if (!make_pipe(input, write) || !make_pipe(report, report_end))
+            return failed(reason(errno));
+        if (::write(write.get(), spec.input.data(), spec.input.size()) != static_cast<ssize_t>(spec.input.size()))
+            return failed(reason(errno));
+    }
+    Descriptor output;
+    if (!spec.output.empty())
+    {
+        Descriptor const file{::open(spec.output.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600)};
+        if (file.get() >= 0)
+            output.reset(::fcntl(file.get(), F_DUPFD_CLOEXEC, 3));
+        if (output.get() < 0)
+            return cm::unexpected("cannot open " + spec.output.string() + ": " + reason(errno));
+    }
+
+    auto const program = spec.program.string();
+    auto const directory = spec.working_dir.empty() ? std::string{"."} : spec.working_dir.string();
+    std::vector<std::string> words{program};
+    words.insert(words.end(), spec.arguments.begin(), spec.arguments.end());
+    std::vector<char*> arguments;
+    arguments.reserve(words.size() + 1);
+    for (auto& word : words)
+        arguments.push_back(word.data());
+    arguments.push_back(nullptr);
+    auto const open_max = ::sysconf(_SC_OPEN_MAX);
+    int const most = open_max > 0 && open_max < 65536 ? static_cast<int>(open_max) : 65536;
+
+    pid_t const child = ::fork();
+    if (child < 0)
+        return failed(reason(errno));
+    if (child == 0)
+        become(program.c_str(), arguments.data(), directory.c_str(), input.get(), output.get(), report_end.get(), most);
+
+    report_end.reset();
+    int error = 0;
+    ssize_t got = 0;
+    while ((got = ::read(report.get(), &error, sizeof error)) < 0 && errno == EINTR)
+    {
+    }
+    if (got == static_cast<ssize_t>(sizeof error))
+    {
+        while (::waitpid(child, nullptr, 0) < 0 && errno == EINTR)
+        {
+        }
+        return failed(reason(error));
+    }
+    auto const pid = static_cast<platform::Pid>(child);
+    return Launched{pid, platform::process_tag(pid).value_or(0)};
+}
+
+} // namespace cm::supervise

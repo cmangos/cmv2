@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: MIT
+#define BOOST_TEST_MODULE cm_supervise
+#include <boost/test/included/unit_test.hpp>
+
+#include <cm/paths/Paths.h>
+#include <cm/supervise/Platform.h>
+#include <cm/supervise/Process.h>
+#include <cm/test/TempDir.h>
+
+#include <chrono>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <thread>
+
+using namespace cm::supervise;
+using namespace std::chrono_literals;
+using cm::test::TempDir;
+using platform::Liveness;
+
+namespace
+{
+
+std::filesystem::path child_program()
+{
+    auto path = cm::paths::executable_dir() / "cm_supervise_child";
+    path += cm::paths::executable().extension();
+    return path;
+}
+
+LaunchSpec child(std::vector<std::string> arguments, std::filesystem::path output = {})
+{
+    return {.program = child_program(), .arguments = std::move(arguments), .working_dir = {}, .input = {}, .output = std::move(output)};
+}
+
+Launched started(LaunchSpec const& spec)
+{
+    auto const launched = launch(spec);
+    BOOST_REQUIRE_MESSAGE(launched.has_value(), (launched ? std::string{} : launched.error()));
+    BOOST_TEST(launched->pid != 0U);
+    return *launched;
+}
+
+// How it ended.
+platform::ProcessCheck wait_for(Launched const& process)
+{
+    platform::ProcessCheck check;
+    auto const end = std::chrono::steady_clock::now() + 20s;
+    while ((check = platform::check_process(process.pid, process.tag)).liveness == Liveness::running)
+    {
+        BOOST_REQUIRE(std::chrono::steady_clock::now() < end);
+        std::this_thread::sleep_for(5ms);
+    }
+    return check;
+}
+
+std::string text_of(std::filesystem::path const& path)
+{
+    std::ifstream in{path}; // as text: the ends of lines are the same everywhere
+    return {std::istreambuf_iterator<char>{in}, {}};
+}
+
+} // namespace
+
+BOOST_AUTO_TEST_CASE(the_machine)
+{
+    BOOST_TEST(platform::cpu_threads() >= 1U);
+    BOOST_TEST(!platform::host_name().empty());
+    auto const system = platform::os_description();
+    BOOST_TEST((system.starts_with("Linux ") || system.starts_with("Darwin ") || system.starts_with("Windows ")), system);
+    auto const memory = platform::machine_memory();
+    BOOST_TEST(memory.total_mb > 100U);
+    BOOST_TEST(memory.available_mb > 0U);
+    BOOST_TEST(memory.available_mb <= memory.total_mb);
+    auto const ports = platform::ephemeral_ports();
+    BOOST_TEST(ports.first > 1024);
+    BOOST_TEST(ports.contains(ports.first));
+    BOOST_TEST(ports.contains(ports.last));
+    BOOST_TEST(!ports.contains(8085));
+}
+
+BOOST_AUTO_TEST_CASE(our_own_process)
+{
+    auto const self = platform::own_pid();
+    BOOST_TEST(platform::resident_memory(self).value_or(0) > 100'000U);
+    auto const tag = platform::process_tag(self);
+    BOOST_REQUIRE(tag.has_value());
+    BOOST_TEST((platform::process_tag(self) == tag)); // always the same
+    BOOST_TEST((platform::check_process(self, *tag).liveness == Liveness::running));
+    BOOST_TEST((platform::check_process(self, *tag + 1).liveness == Liveness::gone)); // another one had this pid
+    BOOST_TEST((platform::check_process(0, 0).liveness == Liveness::gone));
+    BOOST_TEST(!platform::resident_memory(0).has_value());
+}
+
+BOOST_AUTO_TEST_CASE(it_gets_its_input_its_words_and_its_folder)
+{
+    TempDir const dir;
+    auto const output = dir / "out.log";
+    std::ofstream{output} << "before\n";
+    std::filesystem::create_directory(dir / "work");
+    // What a command line may spoil.
+    auto spec = child({"tell", "plain", "", "two words", R"(a "quoted" one)", R"(C:\folder\)", R"(back\\"slashes\)", "$HOME %PATH% *"}, output);
+    spec.input = "secret line";
+    spec.working_dir = dir / "work";
+    auto const process = started(spec);
+    auto const end = wait_for(process);
+    BOOST_TEST((end.liveness == Liveness::exited));
+    BOOST_TEST(end.exit_code.value_or(-1) == 0);
+    auto const text = text_of(output);
+    BOOST_TEST(text.starts_with("before\ninput=secret line\ndir=work\n"), text);
+    for (auto i = spec.arguments.begin() + 1; i != spec.arguments.end(); ++i)
+        BOOST_TEST(text.find("arg=[" + *i + "]\n") != std::string::npos, *i << " in " << text);
+    BOOST_TEST(text.find("to the errors") != std::string::npos);
+}
+
+BOOST_AUTO_TEST_CASE(a_big_input_arrives_whole)
+{
+    TempDir const dir;
+    auto spec = child({"tell"}, dir / "out.log");
+    spec.input = std::string(max_launch_input, 'x');
+    BOOST_TEST(wait_for(started(spec)).exit_code.value_or(-1) == 0);
+    BOOST_TEST(text_of(dir / "out.log").find("input=" + spec.input + "\n") == 0U);
+    spec.input += 'x';
+    BOOST_TEST(!launch(spec).has_value());
+}
+
+BOOST_AUTO_TEST_CASE(its_end_is_told_once)
+{
+    auto const process = started(child({"exit", "42"}));
+    auto const end = wait_for(process);
+    BOOST_TEST((end.liveness == Liveness::exited));
+    BOOST_TEST(end.exit_code.value_or(-1) == 42);
+    BOOST_TEST((platform::check_process(process.pid, process.tag).liveness == Liveness::gone));
+}
+
+BOOST_AUTO_TEST_CASE(a_crash_is_not_a_good_end)
+{
+    TempDir const dir;
+    auto const end = wait_for(started(child({"crash"}, dir / "out.log")));
+    BOOST_TEST((end.liveness == Liveness::exited));
+    BOOST_REQUIRE(end.exit_code.has_value());
+    BOOST_TEST(*end.exit_code != 0);
+}
+
+BOOST_AUTO_TEST_CASE(one_that_runs_is_seen_then_killed)
+{
+    auto const process = started(child({"wait"}));
+    BOOST_TEST(process.tag != 0U);
+    BOOST_TEST((platform::process_tag(process.pid) == process.tag));
+    std::this_thread::sleep_for(50ms);
+    BOOST_TEST((platform::check_process(process.pid, process.tag).liveness == Liveness::running));
+    BOOST_TEST(platform::resident_memory(process.pid).value_or(0) > 0U);
+    platform::kill_process(process.pid);
+    auto const end = wait_for(process);
+    BOOST_TEST((end.liveness == Liveness::exited));
+    BOOST_TEST(end.exit_code.value_or(0) == -9);
+    BOOST_TEST(!platform::process_tag(process.pid).has_value());
+}
+
+BOOST_AUTO_TEST_CASE(what_cannot_start_says_so)
+{
+    TempDir const dir;
+    auto spec = child({});
+    spec.program = dir / "missing";
+    auto const missing = launch(spec);
+    BOOST_REQUIRE(!missing.has_value());
+    BOOST_TEST(missing.error().starts_with("cannot start "), missing.error());
+    std::ofstream{dir / "text"} << "not a program";
+    spec.program = dir / "text";
+    BOOST_TEST(!launch(spec).has_value());
+    BOOST_TEST(!launch(child({"exit", "0"}, dir / "no folder" / "out.log")).has_value());
+    auto nowhere = child({"exit", "0"});
+    nowhere.working_dir = dir / "no folder";
+    BOOST_TEST(!launch(nowhere).has_value());
+}

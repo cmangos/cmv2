@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: MIT
+#include <cm/supervise/Platform.h>
+
+#include "WindowsHandles.h"
+
+#include <algorithm>
+#include <array>
+#include <format>
+#include <map>
+#include <mutex>
+#include <thread>
+
+#include <psapi.h>
+
+namespace cm::supervise
+{
+
+namespace
+{
+
+// The processes we launched. Holding one keeps its exit code, and its pid from being given to another.
+struct Children
+{
+    std::mutex mutex;
+    std::map<platform::Pid, Handle> handles;
+};
+
+Children& children()
+{
+    static Children all;
+    return all;
+}
+
+std::uint64_t tag_of(HANDLE process) noexcept
+{
+    FILETIME created{};
+    FILETIME ignored{};
+    if (!::GetProcessTimes(process, &created, &ignored, &ignored, &ignored))
+        return 0;
+    return (std::uint64_t{created.dwHighDateTime} << 32U) | created.dwLowDateTime;
+}
+
+bool ended(HANDLE process) noexcept
+{
+    return ::WaitForSingleObject(process, 0) == WAIT_OBJECT_0;
+}
+
+} // namespace
+
+void keep_child(platform::Pid pid, Handle process)
+{
+    auto& all = children();
+    std::lock_guard const lock{all.mutex};
+    all.handles.insert_or_assign(pid, std::move(process));
+}
+
+} // namespace cm::supervise
+
+namespace cm::supervise::platform
+{
+
+std::string host_name()
+{
+    std::array<char, 256> name{};
+    auto size = static_cast<DWORD>(name.size());
+    if (!::GetComputerNameExA(ComputerNameDnsHostname, name.data(), &size) || size == 0)
+        return "localhost";
+    return std::string{name.data(), size};
+}
+
+std::string os_description()
+{
+    // GetVersionEx answers what the manifest of the program says; this one, what the system is.
+    using Function = LONG(WINAPI*)(OSVERSIONINFOW*);
+    OSVERSIONINFOW info{};
+    info.dwOSVersionInfoSize = sizeof info;
+    auto const library = ::GetModuleHandleW(L"ntdll.dll");
+    auto const address = library != nullptr ? ::GetProcAddress(library, "RtlGetVersion") : nullptr;
+    if (address == nullptr || reinterpret_cast<Function>(reinterpret_cast<void*>(address))(&info) != 0)
+        return "Windows";
+    return std::format("Windows {}.{}.{}", info.dwMajorVersion, info.dwMinorVersion, info.dwBuildNumber);
+}
+
+std::uint32_t cpu_threads() noexcept
+{
+    return std::max(1U, std::thread::hardware_concurrency());
+}
+
+Memory machine_memory()
+{
+    MEMORYSTATUSEX status{};
+    status.dwLength = sizeof status;
+    if (!::GlobalMemoryStatusEx(&status))
+        return {};
+    return {status.ullTotalPhys >> 20U, status.ullAvailPhys >> 20U};
+}
+
+PortRange ephemeral_ports()
+{
+    return {49152, 65535}; // that of every Windows since Vista; netsh may change it, and no function says it
+}
+
+Pid own_pid() noexcept
+{
+    return ::GetCurrentProcessId();
+}
+
+std::optional<std::uint64_t> resident_memory(Pid pid)
+{
+    Handle const process{::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid)};
+    PROCESS_MEMORY_COUNTERS counters{};
+    if (!process || ended(process.get()) || !::K32GetProcessMemoryInfo(process.get(), &counters, sizeof counters))
+        return std::nullopt;
+    return counters.WorkingSetSize;
+}
+
+std::optional<std::uint64_t> process_tag(Pid pid)
+{
+    Handle const process{::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid)};
+    if (!process || ended(process.get()))
+        return std::nullopt;
+    auto const tag = tag_of(process.get());
+    return tag != 0 ? std::optional{tag} : std::nullopt;
+}
+
+ProcessCheck check_process(Pid pid, std::uint64_t tag)
+{
+    {
+        auto& all = children();
+        std::lock_guard const lock{all.mutex};
+        if (auto const child = all.handles.find(pid); child != all.handles.end())
+        {
+            if (!ended(child->second.get()))
+                return {Liveness::running, std::nullopt};
+            DWORD code = 0;
+            ::GetExitCodeProcess(child->second.get(), &code);
+            all.handles.erase(child);
+            return {Liveness::exited, static_cast<int>(code)};
+        }
+    }
+    auto const now = process_tag(pid);
+    if (!now || (tag != 0 && *now != tag))
+        return {};
+    return {Liveness::running, std::nullopt};
+}
+
+void kill_process(Pid pid) noexcept
+{
+    // The code of a crash: a process that is killed did not end well.
+    Handle const process{::OpenProcess(PROCESS_TERMINATE, FALSE, pid)};
+    if (process)
+        ::TerminateProcess(process.get(), static_cast<UINT>(-9));
+}
+
+} // namespace cm::supervise::platform
