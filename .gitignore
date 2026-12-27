@@ -1,0 +1,9 @@
+# Build trees
+/build/
+/build-*/
+
+# Python caches (the schema generator)
+__pycache__/
+
+# Local CMake presets (ccache and build folders of this machine)
+CMakeUserPresets.json
