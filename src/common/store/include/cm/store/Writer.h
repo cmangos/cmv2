@@ -49,6 +49,7 @@
 #pragma once
 
 #include <cm/bytes/Expected.h>
+#include <cm/bytes/Function.h>
 #include <cm/store/Connection.h>
 #include <cm/store/Database.h>
 #include <cm/store/Error.h>
@@ -70,7 +71,7 @@ namespace cm::store
 using Ticket = std::uint64_t;
 
 // Runs a function somewhere else (an asio strand, an event loop). It must not block, nor run the function inline.
-using Executor = std::function<void(std::move_only_function<void()>)>;
+using Executor = std::function<void(cm::move_only_function<void()>)>;
 
 struct JobResult
 {
@@ -82,9 +83,9 @@ struct JobResult
 struct Job
 {
     // Runs on the writer thread, inside a SAVEPOINT of the batch transaction. May run again (see the top).
-    std::move_only_function<cm::expected<void, Error>(Database&)> body;
+    cm::move_only_function<cm::expected<void, Error>(Database&)> body;
     // Runs once, after the commit (or when the writer gives up on the job at stop). May be empty.
-    std::move_only_function<void(JobResult)> done;
+    cm::move_only_function<void(JobResult)> done;
     Executor executor;     // where `done` runs; empty: the writer's completion thread
     std::size_t bytes = 0; // its rough size: counts towards batch_bytes and the queue's bound
     bool urgent = false;   // commit as soon as the jobs queued with it are in

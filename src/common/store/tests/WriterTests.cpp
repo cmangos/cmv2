@@ -204,8 +204,8 @@ BOOST_AUTO_TEST_CASE(callbacks_run_on_the_given_executor)
     auto const path = make_table_db(dir);
     auto writer = open_writer(path);
     std::mutex mutex;
-    std::vector<std::move_only_function<void()>> posted;
-    Executor executor = [&](std::move_only_function<void()> call) {
+    std::vector<cm::move_only_function<void()>> posted;
+    Executor executor = [&](cm::move_only_function<void()> call) {
         std::lock_guard const lock{mutex};
         posted.push_back(std::move(call));
     };
@@ -300,14 +300,14 @@ BOOST_AUTO_TEST_CASE(the_state_is_healthy_before_the_results_of_the_recovering_b
     auto const path = make_table_db(dir);
     std::mutex mutex;
     std::vector<std::string> events; // on_state and the results, in the order the writer thread made them
-    std::vector<std::move_only_function<void()>> calls;
+    std::vector<cm::move_only_function<void()>> calls;
     std::unique_ptr<Writer> writer;
     writer = open_writer(path, {.retry_interval = 50ms, .on_state = [&](WriterState const& state) {
                                     std::lock_guard const lock{mutex};
                                     events.push_back("state " + std::string{to_string(state.health)});
                                 }});
     // Where the results go: the state is read on the writer thread, as each result is handed out.
-    auto executor = [&](std::move_only_function<void()> call) {
+    auto executor = [&](cm::move_only_function<void()> call) {
         auto const health = writer->state().health;
         std::lock_guard const lock{mutex};
         events.push_back("result while " + std::string{to_string(health)});

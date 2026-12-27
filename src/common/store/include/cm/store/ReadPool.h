@@ -15,6 +15,7 @@
 #pragma once
 
 #include <cm/bytes/Expected.h>
+#include <cm/bytes/Function.h>
 #include <cm/store/Connection.h>
 #include <cm/store/Database.h>
 #include <cm/store/Error.h>
@@ -41,7 +42,7 @@ struct ReadPoolOptions
 
 struct ReadJob
 {
-    std::move_only_function<void(Database&)> body; // inside a read transaction, on a reader thread
+    cm::move_only_function<void(Database&)> body; // inside a read transaction, on a reader thread
     Ticket after = 0;                               // run once the writer has committed this ticket
 };
 

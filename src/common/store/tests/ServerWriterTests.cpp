@@ -198,7 +198,7 @@ struct Fixture
     Database db;
 };
 
-Job one_gold(std::move_only_function<void(JobResult)> done, std::function<void()> after = {}, bool fails = false)
+Job one_gold(cm::move_only_function<void(JobResult)> done, std::function<void()> after = {}, bool fails = false)
 {
     Job job;
     job.body = [after = std::move(after), fails](Database& db) -> cm::expected<void, Error> {

@@ -175,7 +175,7 @@ struct Writer::Impl // NOLINT(clang-analyzer-optin.performance.Padding): one per
     // Completion thread.
     std::mutex done_mutex;
     std::condition_variable done_cv;
-    std::deque<std::move_only_function<void()>> done_queue;
+    std::deque<cm::move_only_function<void()>> done_queue;
     bool done_stop = false;
 
     std::thread thread;
@@ -261,7 +261,7 @@ struct Writer::Impl // NOLINT(clang-analyzer-optin.performance.Padding): one per
     {
         if (!job.done)
             return;
-        std::move_only_function<void()> call = [done = std::move(job.done), result = std::move(result)]() mutable {
+        cm::move_only_function<void()> call = [done = std::move(job.done), result = std::move(result)]() mutable {
             done(std::move(result));
         };
         if (job.executor)
@@ -280,7 +280,7 @@ struct Writer::Impl // NOLINT(clang-analyzer-optin.performance.Padding): one per
     {
         while (true)
         {
-            std::move_only_function<void()> call;
+            cm::move_only_function<void()> call;
             {
                 std::unique_lock lock{done_mutex};
                 done_cv.wait(lock, [this] { return done_stop || !done_queue.empty(); });

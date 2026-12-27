@@ -4,6 +4,7 @@
 
 #include "TempDir.h"
 
+#include <cm/bytes/Function.h>
 #include <cm/store/Database.h>
 #include <cm/store/Writer.h>
 
@@ -34,7 +35,7 @@ inline std::filesystem::path make_table_db(TempDir const& dir, std::string const
 }
 
 // A job inserting row `id` with value `v`.
-inline Job insert_job(std::int64_t id, std::int64_t v, std::move_only_function<void(JobResult)> done = {})
+inline Job insert_job(std::int64_t id, std::int64_t v, cm::move_only_function<void(JobResult)> done = {})
 {
     Job job;
     job.body = [id, v](Database& db) -> cm::expected<void, Error> {
@@ -75,7 +76,7 @@ inline bool eventually(std::function<bool()> const& condition,
 class Results
 {
 public:
-    std::move_only_function<void(JobResult)> collector()
+    cm::move_only_function<void(JobResult)> collector()
     {
         return [this](JobResult result) {
             std::lock_guard const lock{m_mutex};
