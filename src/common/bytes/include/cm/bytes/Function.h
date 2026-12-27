@@ -33,7 +33,7 @@ public:
         if constexpr (requires { function == nullptr; })
             if (function == nullptr)
                 return;
-        m_held = std::make_unique<Held<std::decay_t<F>>>(std::forward<F>(function));
+        m_held = std::make_unique<Held<std::decay_t<F>>>(std::in_place, std::forward<F>(function));
     }
 
     R operator()(Args... args) { return m_held->call(std::forward<Args>(args)...); }
@@ -53,7 +53,7 @@ private:
     struct Held final : Base
     {
         template <class G>
-        explicit Held(G&& from) : function(std::forward<G>(from))
+        Held(std::in_place_t /*make*/, G&& from) : function(std::forward<G>(from))
         {
         }
         R call(Args... args) override { return std::invoke_r<R>(function, std::forward<Args>(args)...); }

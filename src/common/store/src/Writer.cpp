@@ -131,7 +131,7 @@ std::string_view to_string(DegradedReason reason) noexcept
     return "unknown";
 }
 
-struct Writer::Impl // NOLINT(clang-analyzer-optin.performance.Padding): one per database, in the order it reads best
+struct Writer::Impl
 {
     struct Entry
     {
