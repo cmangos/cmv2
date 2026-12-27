@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include <cm/supervise/Records.h>
+#include <cm/paths/Paths.h>
 #include <cm/supervise/DatabaseRecords.h>
 
 #include <chrono>
@@ -80,18 +81,6 @@ StoreResult<void> MemoryChildStore::set_listen_port(std::uint16_t port)
 namespace
 {
 
-// Paths are stored as UTF-8, whatever the system calls text.
-std::string to_text(std::filesystem::path const& path)
-{
-    auto const text = path.u8string();
-    return {text.begin(), text.end()};
-}
-
-std::filesystem::path to_path(std::string const& text)
-{
-    return std::u8string{text.begin(), text.end()};
-}
-
 constexpr std::size_t key_entry = 1 + link::Fingerprint::size;
 
 std::int64_t now() noexcept
@@ -147,8 +136,8 @@ Profile read_profile(const store::Statement& row)
     Profile profile;
     profile.name = row.text(0);
     profile.kind = static_cast<link::ProcessKind>(row.int64(1));
-    profile.binary = to_path(row.text(2));
-    profile.data_dir = to_path(row.text(3));
+    profile.binary = cm::paths::from_utf8(row.text(2));
+    profile.data_dir = cm::paths::from_utf8(row.text(3));
     if (auto const expansion = row.optional_int64(4))
         profile.expansion = static_cast<link::Expansion>(*expansion);
     profile.game_port = static_cast<std::uint16_t>(row.int64(5));
@@ -243,7 +232,7 @@ StoreResult<std::optional<Profile>> DatabaseChildStore::profile(std::string_view
 StoreResult<void> DatabaseChildStore::put_profile(const Profile& profile)
 {
     return done(m_db.upsert("supervise_profile", "name", "kind, program, data_dir, expansion, game_port, allowed_at", profile.name,
-        profile.kind, to_text(profile.binary), to_text(profile.data_dir), profile.expansion, profile.game_port, now()));
+        profile.kind, cm::paths::to_utf8(profile.binary), cm::paths::to_utf8(profile.data_dir), profile.expansion, profile.game_port, now()));
 }
 
 StoreResult<bool> DatabaseChildStore::remove_profile(std::string_view name)

@@ -5,8 +5,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <format>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
 
@@ -97,7 +101,23 @@ Memory machine_memory()
 
 PortRange ephemeral_ports()
 {
-    return {49152, 65535}; // that of every Windows since Vista; netsh may change it, and no function says it
+    // An administrator, or another program, may have changed it, and no function of the system says it: its command does. Two
+    // numbers after a colon, whatever its language: the first port, and how many.
+    PortRange range{49152, 65535}; // as installed
+    std::unique_ptr<FILE, int (*)(FILE*)> const answer{::_popen("netsh int ipv4 show dynamicport tcp 2>nul", "r"), &::_pclose};
+    if (!answer)
+        return range;
+    std::array<unsigned long, 2> numbers{};
+    std::size_t found = 0;
+    std::array<char, 256> line{};
+    while (found < numbers.size() && std::fgets(line.data(), static_cast<int>(line.size()), answer.get()) != nullptr)
+        if (char const* const colon = std::strrchr(line.data(), ':'); colon != nullptr)
+            if (auto const number = std::strtoul(colon + 1, nullptr, 10); number != 0)
+                numbers[found++] = number;
+    auto const [first, count] = numbers;
+    if (found == numbers.size() && first <= 65535 && count <= 65536 && first + count - 1 <= 65535)
+        range = {static_cast<std::uint16_t>(first), static_cast<std::uint16_t>(first + count - 1)};
+    return range;
 }
 
 Pid own_pid() noexcept

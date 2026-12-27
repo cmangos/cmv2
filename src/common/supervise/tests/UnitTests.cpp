@@ -364,3 +364,43 @@ BOOST_AUTO_TEST_CASE(server_stores)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(watchdog)
+
+BOOST_AUTO_TEST_CASE(a_silent_watch_is_stuck)
+{
+    Watchdog watchdog;
+    auto const start = Watchdog::Clock::now();
+    auto fast = watchdog.watch("fast", 100ms);
+    auto slow = watchdog.watch("slow", 10s);
+    BOOST_TEST(watchdog.size() == 2u);
+    BOOST_TEST(!watchdog.check(start).has_value());
+    auto const stuck = watchdog.check(start + 1s);
+    BOOST_REQUIRE(stuck.has_value());
+    BOOST_TEST(stuck->name == "fast");
+    BOOST_TEST(stuck->limit.count() == 100);
+    BOOST_TEST(stuck->silent.count() >= 900);
+    fast.pet();
+    BOOST_TEST(!watchdog.check().has_value());
+}
+
+BOOST_AUTO_TEST_CASE(a_watch_that_ends_is_forgotten)
+{
+    Watchdog watchdog;
+    {
+        auto gone = watchdog.watch("gone", 1ms);
+        std::this_thread::sleep_for(5ms);
+        BOOST_TEST(watchdog.check().has_value());
+    }
+    BOOST_TEST(!watchdog.check().has_value());
+    BOOST_TEST(watchdog.size() == 0u);
+    auto moved = watchdog.watch("moved", 1ms);
+    Watchdog::Watch target;
+    target = std::move(moved);
+    std::this_thread::sleep_for(5ms);
+    BOOST_TEST(watchdog.check()->name == "moved");
+    target = Watchdog::Watch{};
+    BOOST_TEST(!watchdog.check().has_value());
+}
+
+BOOST_AUTO_TEST_SUITE_END()

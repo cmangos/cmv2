@@ -73,3 +73,11 @@ BOOST_AUTO_TEST_CASE(the_first_that_exists)
     fs::create_directories(conf / "modules");
     BOOST_TEST(cm::paths::find("modules", conf) == conf / "modules"); // a folder too
 }
+
+BOOST_AUTO_TEST_CASE(paths_travel_as_utf8)
+{
+    std::filesystem::path const path{u8"/srv/Sébastien/данные/été.db"};
+    BOOST_TEST(cm::paths::to_utf8(path) == "/srv/S\xc3\xa9" "bastien/\xd0\xb4\xd0\xb0\xd0\xbd\xd0\xbd\xd1\x8b\xd0\xb5/\xc3\xa9t\xc3\xa9.db");
+    BOOST_TEST((cm::paths::from_utf8(cm::paths::to_utf8(path)) == path));
+    BOOST_TEST(cm::paths::from_utf8("").empty());
+}

@@ -2,6 +2,9 @@
 #define BOOST_TEST_MODULE cm_supervise
 #include <boost/test/included/unit_test.hpp>
 
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/tcp.hpp>
+
 #include <cm/paths/Paths.h>
 #include <cm/supervise/Platform.h>
 #include <cm/supervise/Process.h>
@@ -73,10 +76,15 @@ BOOST_AUTO_TEST_CASE(the_machine)
     BOOST_TEST(memory.available_mb > 0U);
     BOOST_TEST(memory.available_mb <= memory.total_mb);
     auto const ports = platform::ephemeral_ports();
-    BOOST_TEST(ports.first > 1024);
-    BOOST_TEST(ports.contains(ports.first));
-    BOOST_TEST(ports.contains(ports.last));
-    BOOST_TEST(!ports.contains(8085));
+    BOOST_TEST(ports.first >= 1024);
+    BOOST_TEST(ports.last > ports.first);
+    // What the system gives is in what we say.
+    boost::asio::io_context io;
+    for (int i = 0; i < 50; ++i)
+    {
+        boost::asio::ip::tcp::acceptor const given{io, {boost::asio::ip::address_v4::loopback(), 0}};
+        BOOST_TEST(ports.contains(given.local_endpoint().port()), given.local_endpoint().port() << " is not in " << ports.first << "-" << ports.last);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(our_own_process)

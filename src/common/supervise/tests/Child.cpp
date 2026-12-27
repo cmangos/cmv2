@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 // What the tests launch. Its first argument says what it does.
+#include <cm/test/Process.h>
+
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <iterator>
 #include <string>
@@ -13,6 +16,12 @@ int main(int argc, char** argv)
 {
     std::string_view const what = argc > 1 ? argv[1] : "";
     std::string const input{std::istreambuf_iterator<char>{std::cin}, {}}; // to the end of the file
+    if (what == "--data") // launched by a supervisor: never says a word
+    {
+        std::ofstream{std::filesystem::path{argv[2]} / "pids", std::ios::app} << cm::test::process_id() << '\n';
+        std::this_thread::sleep_for(std::chrono::seconds{30});
+        return 0;
+    }
     if (what == "tell")
     {
         std::cout << "input=" << input << "\ndir=" << std::filesystem::current_path().filename().string() << '\n';

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <cm/paths/Paths.h>
 
+#include <string>
 #include <system_error>
 
 #if defined(_WIN32)
@@ -72,6 +73,17 @@ fs::path find(fs::path const& name, fs::path const& beside)
         if (auto const file = (dir / name).lexically_normal(); fs::exists(file, error))
             return file;
     return name;
+}
+
+std::string to_utf8(fs::path const& path)
+{
+    auto const text = path.u8string();
+    return {text.begin(), text.end()};
+}
+
+fs::path from_utf8(std::string_view text)
+{
+    return std::u8string{text.begin(), text.end()};
 }
 
 } // namespace cm::paths

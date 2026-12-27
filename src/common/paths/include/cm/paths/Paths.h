@@ -3,6 +3,8 @@
 #pragma once
 
 #include <filesystem>
+#include <string>
+#include <string_view>
 
 namespace cm::paths
 {
@@ -18,5 +20,10 @@ namespace cm::paths
 //   `name` from the folder of the program.
 // `name` as it is given when there is none, and always when it is absolute.
 [[nodiscard]] std::filesystem::path find(std::filesystem::path const& name, std::filesystem::path const& beside = {});
+
+// A path as UTF-8 text, and back: what the programs say to each other, keep in a database, write in a log. (The text of
+// std::filesystem depends on the language of Windows.)
+[[nodiscard]] std::string to_utf8(std::filesystem::path const& path);
+[[nodiscard]] std::filesystem::path from_utf8(std::string_view text);
 
 } // namespace cm::paths
