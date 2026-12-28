@@ -11,11 +11,15 @@ add_library(cm_game_client STATIC
     crypt/HeaderCrypt.cpp
     packets/AccountData.cpp
     packets/Addons.cpp
+    packets/Auras.cpp
     packets/Auth.cpp
     packets/CharCreate.cpp
     packets/CharEnum.cpp
     packets/Compress.cpp
     packets/Frame.cpp
+    packets/Gossip.cpp
+    packets/Inventory.cpp
+    packets/Items.cpp
     packets/MoveOrders.cpp
     packets/Movement.cpp
     packets/Objects.cpp
@@ -24,6 +28,7 @@ add_library(cm_game_client STATIC
     packets/Texts.cpp
     packets/Units.cpp
     packets/Update.cpp
+    packets/Vendor.cpp
     packets/World.cpp
     packets/WorldInfo.cpp)
 add_library(cm::game_client ALIAS cm_game_client)
@@ -35,13 +40,18 @@ target_link_libraries(cm_game_client PUBLIC cm::bytes cm::crypto cm::link PRIVAT
 cm_add_test(cm_game_client_tests DOMAINS game
     SOURCES
         tests/Main.cpp
+        tests/AurasTests.cpp
         tests/CreaturesTests.cpp
         tests/EnterTests.cpp
         tests/FrameTests.cpp
+        tests/InventoryTests.cpp
+        tests/ItemsTests.cpp
         tests/MovementTests.cpp
         tests/ObjectsTests.cpp
         tests/TablesTests.cpp
+        tests/TextsTests.cpp
         tests/UpdateTests.cpp
+        tests/VendorTests.cpp
         tests/VersionTests.cpp
     LIBS cm::game_client)
 
