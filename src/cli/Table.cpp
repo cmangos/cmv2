@@ -338,14 +338,15 @@ cm::expected<Invocation, std::string> parse_invocation(
                 return cm::unexpected(std::format("{}: unknown option --{}", command_words(command), option_name(name)));
             if (spec->type == ArgType::password)
             {
-                // Alone, it asks for one that may be left out.
-                bool const alone = !value && (i + 1 == words.size() || words[i + 1].starts_with("--"));
-                if (spec->required || !alone)
-                    return cm::unexpected(std::string{"passwords are never given as arguments (other programs would see them): "
-                                                      "type it when asked, or give it as one line on stdin"});
-                if (std::ranges::find(out.passwords, spec) == out.passwords.end())
-                    out.passwords.push_back(spec);
-                continue;
+                // Alone, it asks for it; one that begins with "--" is written --password=--x.
+                if (!value && (i + 1 == words.size() || words[i + 1].starts_with("--")))
+                {
+                    if (std::ranges::find(out.passwords, spec) == out.passwords.end())
+                        out.passwords.push_back(spec);
+                    continue;
+                }
+                if (!value)
+                    value = words[++i];
             }
             if (!value)
             {
@@ -379,12 +380,18 @@ cm::expected<Invocation, std::string> parse_invocation(
     {
         if (!spec.required)
             continue;
+        if (given(spec))
+            continue;
         if (spec.type == ArgType::password)
-            out.passwords.push_back(&spec);
-        else if (!given(spec))
+        {
+            if (std::ranges::find(out.passwords, &spec) == out.passwords.end())
+                out.passwords.push_back(&spec);
+        }
+        else
             return cm::unexpected(std::format("{}: {} is missing", command_words(command),
                 spec.positional ? std::format("<{}>", spec.name) : std::format("--{}", option_name(spec.name))));
     }
+    std::erase_if(out.passwords, [&](ArgSpec const* spec) { return given(*spec); });
     return out;
 }
 

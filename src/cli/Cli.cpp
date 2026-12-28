@@ -80,10 +80,8 @@ std::string command_help(CommandSpec const& command)
     for (auto const& arg : command.args)
     {
         bool const password = arg.type == ArgType::password;
-        auto const name = password && arg.required ? std::string{arg.name}
-                          : arg.positional         ? std::format("<{}>", arg.name)
-                                                   : std::format("--{}", option_name(arg.name));
-        std::string_view const note = password ? (arg.required ? " (asked, or read from stdin)" : " (optional: asked, or read from stdin)") : arg.required ? "" : " (optional)";
+        auto const name = arg.positional ? std::format("<{}>", arg.name) : std::format("--{}", option_name(arg.name));
+        std::string_view const note = password ? (arg.required ? " (asked when it is not given)" : " (optional; alone: asked)") : arg.required ? "" : " (optional)";
         out += std::format("  {:<20} {}{}\n", name, arg.help, note);
     }
     return out;
@@ -102,7 +100,7 @@ std::string domain_commands(std::span<const CommandSpec> table, std::string_view
         bool const password =
             std::ranges::any_of(command.args, [](auto const& arg) { return arg.type == ArgType::password && arg.required; });
         out += std::format("  {}\n      {}{}\n", usage_line(command), command.summary,
-            password ? " (the password is asked, or read from stdin)" : "");
+            password ? " (the password is asked when it is not given)" : "");
     }
     return out;
 }
@@ -175,7 +173,8 @@ Options:
 )";
 
 constexpr std::string_view general_footer = R"(
-Passwords are asked on the terminal, or read as one line from stdin when it is not a terminal; never given as arguments.
+A password is asked on the terminal, or read as one line from stdin when it is not a terminal. --password <it> gives it at once,
+but the history of the terminal keeps it.
 Details: cm <domain> help, cm <domain> <verb> --help.
 Exit codes: 0 done; 1 refused (the reason is printed); 2 bad usage; 3 the service does not answer.
 )";
@@ -431,9 +430,9 @@ std::string usage_line(CommandSpec const& command)
     }
     for (auto const& arg : command.args)
     {
-        if (arg.type == ArgType::password && !arg.required)
-            out += std::format(" [--{}]", option_name(arg.name));
-        else if (arg.type != ArgType::password && !arg.positional)
+        if (arg.type == ArgType::password)
+            out += std::format(" [--{} [{}]]", option_name(arg.name), arg.name);
+        else if (!arg.positional)
             out += std::format(" [--{} <{}>]", option_name(arg.name), placeholder(arg));
     }
     if (auto const* domain = admin::domain_of_command(command.name); domain != nullptr && domain->reach == Reach::named)

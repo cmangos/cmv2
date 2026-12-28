@@ -67,7 +67,7 @@ struct Invocation
 {
     admin::CommandSpec const* command = nullptr;
     boost::json::object args;
-    std::vector<admin::ArgSpec const*> passwords; // to ask for: the required ones, the others when --<name> asks for them
+    std::vector<admin::ArgSpec const*> passwords; // to ask for: the required ones not given, the others when --<name> stands alone
 };
 
 // The words of a command (its name included) → its arguments as the API takes them.

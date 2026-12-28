@@ -168,11 +168,7 @@ BOOST_AUTO_TEST_CASE(mistakes_are_refused_before_anything_is_sent)
     BOOST_TEST(refusal({"account", "set", "bob", "--gm=--5"}).contains("an integer"));
     BOOST_TEST(refusal({"account", "set", "bob", "--gm", "1", "--gm", "2"}).find("twice") != std::string::npos);
     BOOST_TEST(refusal({"account", "totp", "bob", "maybe"}).find("on or off") != std::string::npos);
-    // Never a password among the arguments: it would show in ps.
-    BOOST_TEST(refusal({"account", "create", "bob", "--password", "x"}).find("never given as arguments") !=
-               std::string::npos);
-    BOOST_TEST(refusal({"account", "create", "bob", "--password=x"}).find("never given as arguments") !=
-               std::string::npos);
+    BOOST_TEST(refusal({"account", "create", "bob", "--password", "x", "--password", "y"}).contains("twice"));
 }
 
 BOOST_AUTO_TEST_CASE(a_password_that_may_be_left_out_is_asked_only_when_wanted)
@@ -186,12 +182,24 @@ BOOST_AUTO_TEST_CASE(a_password_that_may_be_left_out_is_asked_only_when_wanted)
     BOOST_TEST(asked({"service", "database", "store", "a.db"}) == 0U);
     BOOST_TEST(asked({"service", "database", "store", "mysql://u@h/d", "--secret"}) == 1U);
     BOOST_TEST(asked({"service", "database", "--secret", "--secret", "--name", "store"}) == 1U);
-    // Its value is refused, not taken for the place, nor shown again.
-    for (auto const& why : {refusal({"service", "database", "store", "--secret", "hush"}), refusal({"service", "database", "store", "--secret=hush"})})
-    {
-        BOOST_TEST(why.contains("never given as arguments"), why);
-        BOOST_TEST(!why.contains("hush"), why);
-    }
+    BOOST_TEST(asked({"account", "create", "bob"}) == 1U); // this one is needed
+    BOOST_TEST(asked({"account", "create", "bob", "--password"}) == 1U);
+    BOOST_TEST(asked({"account", "create", "--password", "--gm", "1", "bob"}) == 1U);
+}
+
+BOOST_AUTO_TEST_CASE(a_password_given_is_not_asked)
+{
+    auto const given = [](std::initializer_list<char const*> list, char const* argument) {
+        auto const all = words(list);
+        auto const parsed = cli::parse_invocation(read_back().commands(), all);
+        BOOST_REQUIRE_MESSAGE(parsed, (parsed ? std::string{} : parsed.error()));
+        BOOST_TEST(parsed->passwords.empty());
+        return std::string{parsed->args.at(argument).as_string()};
+    };
+    BOOST_TEST(given({"account", "create", "bob", "--password", "hush"}, "password") == "hush");
+    BOOST_TEST(given({"account", "create", "--password=--hush", "bob"}, "password") == "--hush");
+    BOOST_TEST(given({"service", "database", "store", "mysql://u@h/d", "--secret", "hush"}, "secret") == "hush");
+    BOOST_TEST(given({"service", "database", "store", "mysql://u@h/d", "--secret", "hush"}, "location") == "mysql://u@h/d");
 }
 
 BOOST_AUTO_TEST_SUITE_END()

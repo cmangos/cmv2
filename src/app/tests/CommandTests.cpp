@@ -333,10 +333,10 @@ BOOST_AUTO_TEST_CASE(each_command_goes_to_its_service)
     server.refused(2, {"char"}, "cm char show <name>");
     server.refused(1, {"char", "show", "Nobody"}, "no such character (not_found)");
 
-    // A password goes from stdin to the service, never in the arguments.
+    // A password goes from stdin to the service, or is given.
     BOOST_TEST(server.run({"store", "seal", "--json"}, "s3cret\r\n").data().at("length").as_int64() == 6);
     server.refused(2, {"store", "seal"}, "no password on stdin");
-    server.refused(2, {"store", "seal", "--password", "x"}, "never given as arguments");
+    BOOST_TEST(server.run({"store", "seal", "--password", "hush", "--json"}).data().at("length").as_int64() == 4);
 
     // One that does not run is named; the others answer.
     server.refused(3, {"account", "list"}, "login is not running");
