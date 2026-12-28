@@ -408,6 +408,10 @@ PartResult make_database(PartContext const& context)
     }
     if (auto const committed = transaction->commit(); !committed)
         return fail(store::describe(committed.error()));
+    // One plain file, which can be read where nothing may be written (a folder mounted read only). Refused while a server reads
+    // it: it stays as it is then, whole all the same.
+    if (auto plain = database->query("PRAGMA journal_mode = DELETE"))
+        static_cast<void>(plain->next());
     if (*renewed)
         context.note(std::string{database_file} + " was of another format, and is made anew: extract again the versions and "
                                                   "the languages it had that are not since");

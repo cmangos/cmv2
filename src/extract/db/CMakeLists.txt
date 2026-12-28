@@ -10,4 +10,4 @@ target_compile_features(cm_extract_db PUBLIC cxx_std_23)
 
 cm_add_test(cm_extract_db_tests DOMAINS extract
     SOURCES tests/Main.cpp tests/DatabaseTests.cpp tests/TablesTests.cpp tests/TextsTests.cpp
-    LIBS cm::extract_db cm::extract_manifest cm::link cm::bzip2 cm::zlib)
+    LIBS cm::extract_db cm::paths cm::extract_manifest cm::link cm::bzip2 cm::zlib)

@@ -4,13 +4,17 @@
 #include "extract/db/Database.h"
 #include "extract/manifest/Manifest.h"
 
+#include <cm/paths/Paths.h>
 #include <cm/store/Database.h>
 #include <cm/test/TempDir.h>
 
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <array>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <optional>
 
 using namespace cm;
@@ -162,6 +166,19 @@ BOOST_AUTO_TEST_CASE(the_same_client_again_takes_its_place)
     holds(db, wotlk, std::nullopt, "c");
     holds(db, wotlk, "enUS", "c");
     BOOST_TEST(one(db, "SELECT row_count FROM meta_table_info WHERE table_name = 'dbc_map' AND expansion_mask = 2").value() == "2");
+}
+
+// SQLite writes beside a database in WAL mode, even to read it: impossible in a folder mounted read only.
+BOOST_AUTO_TEST_CASE(one_plain_file_is_left)
+{
+    Shared const shared;
+    shared.made(made_client(classic, "enUS", 0, "a"));
+    shared.made(made_client(tbc, "enUS", 0, "b"));
+    std::array<char, 20> head{};
+    std::ifstream{shared.file, std::ios::binary}.read(head.data(), head.size());
+    BOOST_TEST((head[18] == 1 && head[19] == 1)); // 2: WAL
+    for (auto const* const end : {"-wal", "-shm"})
+        BOOST_TEST(!std::filesystem::exists(cm::paths::from_utf8(cm::paths::to_utf8(shared.file) + end)));
 }
 
 // Whatever fails, and wherever it stops, the database is as before.
