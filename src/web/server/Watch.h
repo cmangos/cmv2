@@ -63,6 +63,8 @@ public:
 
     // Asks while somebody looks; starting again begins a round at once.
     void look(bool wanted);
+    // Something has just changed: the next round now, not in its time.
+    void hurry();
     void stop();
 
 private:

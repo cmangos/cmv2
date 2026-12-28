@@ -4,6 +4,7 @@
 #include <boost/test/included/unit_test.hpp>
 
 #include "web/db/Database.h"
+#include "web/server/Orders.h"
 #include "web/server/WebService.h"
 #include "web/server/testing/PageClient.h"
 
@@ -211,6 +212,16 @@ public:
                     reply(client, id);
         });
     }
+    void refuse() { m_refuses = true; } // whatever is not `status`
+    // What it was asked, but for `status`: "name {args}".
+    std::vector<std::string> orders()
+    {
+        std::vector<std::string> out;
+        for (auto const& line : asked())
+            if (auto const request = json::parse(line); request.at("name").as_string() != "status")
+                out.push_back(std::string{request.at("name").as_string()} + ' ' + json::serialize(request.at("args")));
+        return out;
+    }
     std::vector<std::string> asked()
     {
         std::lock_guard const lock{m_mutex};
@@ -246,8 +257,14 @@ private:
                 std::lock_guard const lock{m_mutex};
                 m_asked.push_back(line);
             }
-            auto const id = json::parse(line).at("id").as_int64();
-            if (m_answers)
+            auto const request = json::parse(line);
+            auto const id = request.at("id").as_int64();
+            if (request.at("name").as_string() != "status" && m_refuses)
+            {
+                boost::system::error_code ignored;
+                (void)asio::write(client->socket, asio::buffer(admin::encode_reply(id, cm::unexpected(admin::make_error(admin::code::conflict, "not now")))), ignored);
+            }
+            else if (m_answers)
                 reply(client, id);
             else
                 m_owed.emplace_back(client, id);
@@ -266,6 +283,7 @@ private:
     bool m_answers = true;
     std::vector<std::pair<std::shared_ptr<Client>, std::int64_t>> m_owed;
     std::atomic<int> m_connections{0};
+    std::atomic<bool> m_refuses{false};
     std::mutex m_mutex;
     std::vector<std::string> m_asked;
     std::thread m_thread;
@@ -546,9 +564,47 @@ BOOST_AUTO_TEST_CASE(a_session_ends_with_its_time_even_if_nobody_asks)
     BOOST_TEST(browser.get("/api/session").json().at("name").is_null());
 }
 
-// --- It shows, and changes nothing ------------------------------------------------------------------------------------------------
+// --- What it may ask for -----------------------------------------------------------------------------------------------------------
 
-BOOST_AUTO_TEST_CASE(nothing_sent_by_the_page_reaches_a_service)
+namespace
+{
+
+Reply ask_for(Browser& browser, std::string const& name, json::value const& args = json::object{})
+{
+    return browser.send("POST", "/api/order", json::serialize(json::object{{"name", name}, {"args", args}}));
+}
+
+} // namespace
+
+BOOST_AUTO_TEST_CASE(an_order_reaches_its_service_and_its_answer_comes_back)
+{
+    Server server;
+    Played supervisor{admin::Service::supervisor, server.dir, R"({"service":"login","state":"stopping"})"};
+    Played login{admin::Service::login, server.dir, R"({"id":4,"name":"Azeroth"})"};
+    server.start();
+    auto browser = server.logged_in();
+    auto const restarted = ask_for(browser, "service.restart", {{"service", "login"}});
+    BOOST_TEST_REQUIRE(restarted.status == 200, restarted.body);
+    BOOST_TEST(restarted.json().at("data").at("state").as_string() == "stopping");
+    auto const made = ask_for(browser, "realm.create", {{"name", "Azeroth"}, {"max_players", 500}, {"online", true}});
+    BOOST_TEST_REQUIRE(made.status == 200, made.body);
+    BOOST_TEST(made.json().at("data").at("id").as_int64() == 4);
+    BOOST_TEST(supervisor.orders() == std::vector<std::string>{R"(service.restart {"service":"login"})"}, boost::test_tools::per_element());
+    BOOST_TEST(login.orders() == std::vector<std::string>{R"(realm.create {"name":"Azeroth","max_players":500,"online":true})"}, boost::test_tools::per_element());
+    // Who asked for it is written.
+    BOOST_TEST(server.said("admin from 127.0.0.1 asks service.restart service=\"login\""), server.all_said());
+
+    login.refuse();
+    auto const refused = ask_for(browser, "realm.set", {{"realm", "4"}, {"state", "locked"}});
+    BOOST_TEST(refused.status == 409);
+    BOOST_TEST(refused.error() == "conflict");
+    BOOST_TEST(refused.json().at("message").as_string() == "not now");
+    BOOST_TEST(server.said("not now (conflict)"));
+    // The rest of the page goes on.
+    BOOST_TEST(browser.get("/api/session").json().at("name").as_string() == "admin");
+}
+
+BOOST_AUTO_TEST_CASE(nothing_else_sent_by_the_page_reaches_a_service)
 {
     Server server;
     std::vector<std::unique_ptr<Played>> played;
@@ -557,14 +613,15 @@ BOOST_AUTO_TEST_CASE(nothing_sent_by_the_page_reaches_a_service)
     server.start();
     auto browser = server.logged_in();
     // Whatever way one may think of, for each command there is.
-    std::vector<std::string> commands{"service.shutdown", "service.restart", "service.stop", "service.database", "account.create", "account.delete", "realm.delete",
-        "char.delete", "log.level"};
+    std::vector<std::string> commands{"service.database", "service.storage", "account.create", "account.delete", "account.password", "realm.delete", "realm.setting.set",
+        "char.delete", "log.level", "setting.set", "status", "service", "", "service.restart ", "SERVICE.RESTART"};
     for (auto const& command : web_commands())
-        if (command.name != "status")
-            commands.emplace_back(command.name);
+        commands.emplace_back(command.name);
     for (auto const& name : commands)
     {
+        BOOST_TEST(ask_for(browser, name, {{"service", "login"}}).error() == "unknown_command", name);
         auto const body = json::serialize(json::object{{"op", "cmd"}, {"id", 1}, {"name", name}, {"args", json::object{}}, {"service", "supervisor"}});
+        BOOST_TEST(browser.send("POST", "/api/order", body).status == 400);
         for (auto const* path : {"/api/cmd", "/api/command", "/api/service", "/ws", "/", "/api/session"})
             for (auto const* method : {"POST", "PUT", "DELETE"})
             {
@@ -576,6 +633,20 @@ BOOST_AUTO_TEST_CASE(nothing_sent_by_the_page_reaches_a_service)
         page.send_text(body.substr(0, 120));
         BOOST_TEST(page.wait_for_the_end() == 1008); // it is sent to, it says nothing
     }
+    // An order there is, with more than it may have.
+    BOOST_TEST(ask_for(browser, "realm.create", {{"name", "a"}, {"database", "/etc/passwd"}}).error() == "invalid_argument");
+    BOOST_TEST(ask_for(browser, "realm.create", {{"name", "a"}, {"password", "x"}}).error() == "invalid_argument");
+    BOOST_TEST(ask_for(browser, "service.restart", {{"service", json::array{"login"}}}).error() == "invalid_argument");
+    BOOST_TEST(ask_for(browser, "service.shutdown", {{"service", "login"}}).error() == "invalid_argument");
+    BOOST_TEST(ask_for(browser, "service.stop", {{"service", "web"}}).error() == "invalid_argument"); // nobody could start it again from there
+    BOOST_TEST(ask_for(browser, "service.stop", json::array{"login"}).error() == "bad_request");
+    // From who is not logged in, or from another site.
+    auto stranger = server.browser();
+    BOOST_TEST(ask_for(stranger, "service.shutdown").error() == "not_logged_in");
+    auto const shutdown = json::serialize(json::object{{"name", "service.shutdown"}, {"args", json::object{}}});
+    BOOST_TEST(browser.send("POST", "/api/order", shutdown, {{"Origin", "http://elsewhere.example"}}).status == 403);
+    BOOST_TEST(browser.send("POST", "/api/order", shutdown, {{"X-CM-Request", ""}}).status == 403);
+    BOOST_TEST(browser.send("GET", "/api/order", shutdown).status == 404);
     {
         LivePage page{browser};
         BOOST_TEST_REQUIRE(page.text().has_value());
@@ -592,6 +663,54 @@ BOOST_AUTO_TEST_CASE(nothing_sent_by_the_page_reaches_a_service)
     BOOST_TEST(asked == std::set<std::string>{R"(status{"brief":true})"}, boost::test_tools::per_element());
     BOOST_TEST(!admin::find_command(admin::generic::commands, "status")->writes);
     BOOST_TEST(browser.get("/api/session").json().at("name").as_string() == "admin");
+}
+
+BOOST_AUTO_TEST_CASE(an_order_to_a_service_that_is_away_or_stuck_is_answered)
+{
+    Server server{[](WebServiceOptions& options) { options.order_patience = 300ms; }};
+    Played login{admin::Service::login, server.dir};
+    server.start();
+    auto browser = server.logged_in();
+    BOOST_TEST(ask_for(browser, "service.restart", {{"service", "login"}}).error() == "unavailable"); // no supervisor
+    login.answer(false);
+    auto const stuck = ask_for(browser, "realm.set", {{"realm", "1"}, {"online", false}});
+    BOOST_TEST(stuck.status == 503);
+    BOOST_TEST(stuck.error() == "no_answer");
+    BOOST_TEST(browser.get("/api/session").status == 200);
+}
+
+BOOST_AUTO_TEST_CASE(a_few_orders_at_once_only)
+{
+    Server server;
+    Played login{admin::Service::login, server.dir};
+    server.start();
+    auto browser = server.logged_in();
+    login.answer(false);
+    std::vector<std::future<int>> waiting;
+    for (std::size_t i = 0; i < Orders::max_at_once; ++i)
+        waiting.push_back(std::async(std::launch::async, [own = browser]() mutable { return ask_for(own, "realm.set", {{"realm", "1"}, {"online", false}}).status; }));
+    BOOST_TEST_REQUIRE(eventually([&] { return login.orders().size() == Orders::max_at_once; }));
+    BOOST_TEST(ask_for(browser, "realm.set", {{"realm", "1"}, {"online", false}}).error() == "unavailable");
+    login.answer(true);
+    for (auto& one : waiting)
+        BOOST_TEST(one.get() == 200);
+    BOOST_TEST(ask_for(browser, "realm.set", {{"realm", "1"}, {"online", false}}).status == 200); // room again
+}
+
+// It does not wait for the answer of an order to stop.
+BOOST_AUTO_TEST_CASE(it_stops_with_an_order_under_way)
+{
+    Server server;
+    Played login{admin::Service::login, server.dir};
+    server.start();
+    auto browser = server.logged_in();
+    login.answer(false);
+    auto waiting = std::async(std::launch::async, [&browser] { return ask_for(browser, "realm.set", {{"realm", "1"}, {"online", false}}).status; });
+    BOOST_TEST_REQUIRE(eventually([&] { return !login.orders().empty(); }));
+    auto const from = std::chrono::steady_clock::now();
+    server.stop();
+    BOOST_TEST((std::chrono::steady_clock::now() - from < 10s));
+    BOOST_TEST(waiting.get() == 503); // told, not cut
 }
 
 // --- What the services say ---------------------------------------------------------------------------------------------------------

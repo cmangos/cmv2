@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// `cm web`: the administration page of the server. It shows, and changes nothing: no command that the page could send reaches a
-// service (the only one ever sent is `status`, by Watch), and the only thing a user of the page changes is their own password.
+// `cm web`: the administration page of the server. It shows the server as it lives (Watch only ever sends `status`), and gives the
+// few orders of Orders.h, for who is logged in: every account of the page may give them all.
 //
 //   browser --HTTP, WebSocket--> network thread --local sockets--> supervisor, login, store, social, web
 //                                 |          |
@@ -11,8 +11,8 @@
 //   - under one of our names (Access.h, is_our_host), and for a request that does something, or a WebSocket, from our own page;
 //   - with an account of the page (its own, nothing to do with those of the players), a password, then a session (Sessions.h).
 //
-// HTTP: GET / and the files of the page; GET /api/session; POST /api/login, /api/logout, /api/password; GET /ws, the WebSocket that
-// is sent the map of the server (ServerMap.h) every two seconds. Nothing else is there.
+// HTTP: GET / and the files of the page; GET /api/session; POST /api/login, /api/logout, /api/password, /api/order; GET /ws, the
+// WebSocket that is sent the map of the server (ServerMap.h) every two seconds. Nothing else is there.
 #pragma once
 
 #include "centre/Service.h"
@@ -60,6 +60,7 @@ struct WebServiceOptions
     std::chrono::milliseconds pages_check{5000};
     std::chrono::milliseconds watch_period{2000};
     std::chrono::milliseconds watch_patience{1000};
+    std::chrono::milliseconds order_patience{30000}; // as the command line
     // Whether both ends of a connection are on this machine; empty: is_this_machine. The tests have one machine only.
     std::function<bool(boost::asio::ip::address const& peer, boost::asio::ip::address const& own)> is_here;
     std::function<std::int64_t()> clock; // of the sessions, Unix seconds; empty: that of the system

@@ -5,6 +5,7 @@
 #include "web/db/Database.h"
 #include "web/db/Passwords.h"
 #include "web/server/Access.h"
+#include "web/server/Orders.h"
 #include "web/server/Pages.h"
 #include "web/server/ServerMap.h"
 #include "web/server/Sessions.h"
@@ -182,6 +183,7 @@ struct WebService::Impl
     std::unique_ptr<admin::ApiServer> api_server;
     std::unique_ptr<HttpServer> http;
     std::unique_ptr<Watch> watch;
+    std::unique_ptr<Orders> orders;
     ServerMap map{std::chrono::milliseconds{0}};
 
     // The accounts, as the database has them: changed once a change is durable.
@@ -264,6 +266,7 @@ struct WebService::Impl
     [[nodiscard]] HttpReply logout(HttpRequest const& request);
     asio::awaitable<HttpReply> login(HttpRequest request);
     asio::awaitable<HttpReply> own_password(HttpRequest request);
+    asio::awaitable<HttpReply> order(HttpRequest request);
     asio::awaitable<std::optional<bool>> is_password(Password kept, std::string password);
 };
 
@@ -312,6 +315,7 @@ cm::expected<void, std::string> WebService::Impl::open()
         WatchOptions{.data_dir = options.data_dir, .period = options.watch_period, .patience = options.watch_patience}, [this](AllSeen const& seen) {
             http->send(json::serialize(json::object{{"default_password", has_default_password()}, {"map", map.draw(seen)}}));
         });
+    orders = std::make_unique<Orders>(io, options.data_dir, options.order_patience);
     http = std::make_unique<HttpServer>(io, log,
         HttpServer::Handlers{.answer = [this](HttpRequest request) { return answer(std::move(request)); },
             .admit = [this](HttpRequest const& request) { return admit(request); },
@@ -459,6 +463,7 @@ void WebService::Impl::do_stop()
         return;
     api_server->stop();
     watch->stop();
+    orders->stop();
     http->stop();
     port_timer.cancel();
     beat_timer.cancel();
@@ -783,6 +788,8 @@ asio::awaitable<HttpReply> WebService::Impl::answer(HttpRequest request)
         co_return logout(request);
     if (request.path == "/api/password")
         co_return co_await own_password(std::move(request));
+    if (request.path == "/api/order")
+        co_return co_await order(std::move(request));
     co_return error_reply(404, "not_found");
 }
 
@@ -929,6 +936,43 @@ asio::awaitable<HttpReply> WebService::Impl::own_password(HttpRequest request)
         co_return error_reply(401, "not_logged_in");
     log.info("the page: {} changed their password from {}", account->second.name, request.peer.to_string());
     co_return open_session(account->second, request); // the others are over
+}
+
+// What changes the server: who asked it is in the log before it is done, and what came of it after.
+asio::awaitable<HttpReply> WebService::Impl::order(HttpRequest request)
+{
+    auto const found = sessions.find(token_in(request), options.clock());
+    auto const account = found ? accounts.find(found->account) : accounts.end();
+    if (account == accounts.end())
+        co_return error_reply(401, "not_logged_in");
+    auto const who = std::format("{} from {}", account->second.name, request.peer.to_string());
+    auto const answer = [](unsigned status, admin::ApiError const& error) {
+        HttpReply out;
+        out.status = status;
+        out.body = json::serialize(json::object{{"error", error.code}, {"message", error.message}});
+        return out;
+    };
+    auto wanted = read_order(request.body);
+    if (!wanted)
+    {
+        log.warning("the page: an order of {} was not taken: {}", who, wanted.error().message);
+        co_return answer(400, wanted.error());
+    }
+    std::string what = wanted->name;
+    for (auto const& one : wanted->args)
+        what += std::format(" {}={}", std::string_view{one.key()}, shown(json::serialize(one.value())));
+    log.info("the page: {} asks {}", who, what);
+    auto const result = co_await orders->give(std::move(*wanted));
+    watch->hurry();
+    if (!result)
+    {
+        auto const& error = result.error();
+        log.warning("the page: {} asked {}: {} ({})", who, what, link::printable_text(error.message), error.code);
+        co_return answer(error.code == admin::code::unavailable || error.code == "no_answer" ? 503 : 409, error);
+    }
+    HttpReply out;
+    out.body = json::serialize(json::object{{"data", *result}});
+    co_return out;
 }
 
 // ----------------------------------------------------------------------------------------------------------------------------------

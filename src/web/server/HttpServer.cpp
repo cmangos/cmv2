@@ -221,8 +221,12 @@ private:
             }
             bool const is_head = request.method == "HEAD";
             m_stream.expires_never(); // the answer takes its own time
+            m_answers = true;
             auto const reply = co_await m_server->m_handlers.answer(std::move(request));
-            if (!co_await write(reply, version, keep, is_head) || !keep)
+            bool const is_last = !keep || m_server == nullptr || m_server->m_stopped;
+            bool const written = co_await write(reply, version, !is_last, is_head);
+            m_answers = false;
+            if (!written || is_last || m_server == nullptr || m_server->m_stopped)
                 co_return;
         }
     }
@@ -283,6 +287,7 @@ private:
 
 public:
     [[nodiscard]] bool is_open_page() const noexcept { return m_is_open; }
+    [[nodiscard]] bool is_answering() const noexcept { return m_answers; }
 
 private:
     HttpServer* m_server; // null once it is gone
@@ -291,6 +296,7 @@ private:
     asio::ip::address m_peer;
     asio::ip::address m_own;
     bool m_is_open = false;
+    bool m_answers = false; // a request was read, its reply is not written yet
 };
 
 HttpServer::HttpServer(asio::io_context& io, cm::log::Log& log, Handlers handlers, HttpLimits limits)
@@ -417,6 +423,8 @@ void HttpServer::stop()
             any = true;
             connection->page()->close(connection, {websocket::close_code::going_away, "the server stops"});
         }
+        else if (connection->is_answering())
+            any = true; // the one who asked for the stop is told that it is under way: it ends by itself after its reply
         else
             connection->drop();
     if (!any)

@@ -122,6 +122,30 @@ std::string_view name_of_realm(Seen const& login, std::optional<std::int64_t> re
     return {};
 }
 
+// The realms, as login has them (the last it said), and whether the store has their characters at hand.
+json::array draw_realms(Seen const& login, Seen const& store)
+{
+    json::array out;
+    auto const* known = array_in(login.data, "realms");
+    if (known == nullptr)
+        return out;
+    auto const* kept = is_fresh(store) ? array_in(store.data, "realms") : nullptr;
+    for (auto const& one : *known)
+    {
+        auto const* entry = one.if_object();
+        if (entry == nullptr)
+            continue;
+        json::object row;
+        copy(row, *entry, {"realm", "name", "expansion", "type", "address", "open", "online", "state", "players", "max_players", "allowed_security"});
+        if (kept != nullptr)
+            for (auto const& other : *kept)
+                if (auto const* of_store = other.if_object(); of_store != nullptr && number_in(*of_store, "realm") == number_in(*entry, "realm"))
+                    copy(row, *of_store, {"ready", "why_not"});
+        out.push_back(std::move(row));
+    }
+    return out;
+}
+
 json::object draw_supervisor(Seen const& seen)
 {
     json::object out{{"name", "supervisor"}, {"answer", to_string(seen.answer)}};
@@ -235,6 +259,8 @@ json::object ServerMap::draw(AllSeen const& seen)
 
     auto const& login = of(seen, Service::login);
     auto const& store = of(seen, Service::store);
+    if (login.data.contains("realms"))
+        out["realms"] = draw_realms(login, store);
     if (auto const* clients = object_in(login.data, "clients"); clients != nullptr && is_fresh(login))
     {
         json::object shown;

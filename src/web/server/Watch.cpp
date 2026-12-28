@@ -150,6 +150,12 @@ void Watch::look(bool wanted)
         begin_round();
 }
 
+void Watch::hurry()
+{
+    if (m_wanted && !m_in_round && !m_stopped)
+        begin_round(); // its timer takes the place of the one that waited
+}
+
 void Watch::stop()
 {
     if (m_stopped)
@@ -200,7 +206,7 @@ void Watch::end_round()
         return;
     m_timer.expires_at(std::max(m_round_began + m_options.period, std::chrono::steady_clock::now()));
     m_timer.async_wait([this](error_code const& error) {
-        if (!error && m_wanted && !m_stopped)
+        if (!error && m_wanted && !m_stopped && !m_in_round)
             begin_round();
     });
 }

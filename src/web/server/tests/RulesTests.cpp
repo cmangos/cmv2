@@ -217,7 +217,7 @@ struct Round
         says(admin::Service::login, std::format(R"({{"pid":{},"uptime":61,"memory_kb":7000,"store":"{}","password":"never shown",
             "database":{{"engine":"SQLite","path":"/srv/login.db"}},"writer":{{"health":"healthy","waiting":3,"committed":{},"commit_us_p50":900,"commit_us_p99":1500}},
             "clients":{{"address":"0.0.0.0","port":3724,"open_connections":4,"counters":{{"connections":{},"logins":2}},"admission":{{"pending":1,"waiting":0}}}},
-            "realms":[{{"realm":1,"name":"Northrend"}},{{"realm":3,"name":"Azeroth"}}]}})",
+            "realms":[{{"realm":1,"name":"Northrend","expansion":2,"address":"127.0.0.1:8085","open":true,"online":true,"state":"locked","max_players":500,"note":"never shown"}},{{"realm":3,"name":"Azeroth"}}]}})",
             pid, store, committed, connections));
     }
     void store(int committed)
@@ -263,6 +263,11 @@ BOOST_FIXTURE_TEST_CASE(each_box_has_what_is_known, Round)
     BOOST_TEST(!two.contains("commit_us_p50")); // nothing was written: no time was measured
     BOOST_TEST(drawn.at("clients").at("open").as_int64() == 4);
     BOOST_TEST(drawn.at("login_store").as_string() == "up");
+    auto const& realms = drawn.at("realms").as_array();
+    BOOST_TEST_REQUIRE(realms.size() == 2U); // those of login
+    BOOST_TEST(realms.at(0).at("state").as_string() == "locked");
+    BOOST_TEST(realms.at(0).at("ready").as_bool());
+    BOOST_TEST(!realms.at(1).as_object().contains("ready")); // the store does not know it
     // Only what is named goes out.
     auto const text = json::serialize(drawn);
     BOOST_TEST(!text.contains("never shown"));

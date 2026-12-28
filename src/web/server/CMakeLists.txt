@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
-# The web service: who may come in (Access), the sessions, the built page (Pages), what the services say of themselves (Watch) and
-# what the page is told of it (ServerMap), HTTP and WebSocket (HttpServer), and all of it together (WebService).
-add_library(cm_web_server STATIC Access.cpp HttpServer.cpp Pages.cpp ServerMap.cpp Sessions.cpp Watch.cpp WebService.cpp)
+# The web service: who may come in (Access), the sessions, the built page (Pages), what the page may ask for (Orders), what
+# the services say of themselves (Watch) and what the page is told of it (ServerMap), HTTP and WebSocket (HttpServer), and all of it together (WebService).
+add_library(cm_web_server STATIC Access.cpp HttpServer.cpp Orders.cpp Pages.cpp ServerMap.cpp Sessions.cpp Watch.cpp WebService.cpp)
 add_library(cm::web_server ALIAS cm_web_server)
 # Boost.Beast, only there, still has a part of the standard library that C++23 advises against.
 if(MSVC)
