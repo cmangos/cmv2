@@ -3,6 +3,8 @@
 
 #include <cm/link/ServerPort.h>
 
+#include "LocalSocket.h"
+
 #include <boost/asio/connect.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/ssl/error.hpp>
@@ -14,8 +16,11 @@
 #include <openssl/x509.h>
 
 #include <algorithm>
+#include <cstring>
 #include <exception>
 #include <limits>
+#include <system_error>
+#include <utility>
 
 namespace cm::link
 {
@@ -91,6 +96,18 @@ std::string describe(const boost::system::error_code& error)
     return error.message();
 }
 
+// The other end of a socket of the network.
+tcp::endpoint network_end(const asio::generic::stream_protocol::socket& socket, boost::system::error_code& error)
+{
+    auto const end = socket.remote_endpoint(error);
+    tcp::endpoint out;
+    if (error || end.size() > out.capacity())
+        return out;
+    std::memcpy(out.data(), end.data(), end.size());
+    out.resize(end.size());
+    return out;
+}
+
 std::string name_of(std::uint16_t opcode)
 {
     auto const known = to_string(static_cast<Opcode>(opcode));
@@ -141,10 +158,10 @@ std::optional<milliseconds> AdmissionGate::admit()
 
 // ---- Construction ----
 
-Connection::Connection(Side side, tcp::socket socket, TlsContext tls, std::string software, Timing timing,
+Connection::Connection(Side side, bool local, Socket socket, TlsContext tls, std::string software, Timing timing,
                        Limits limits)
-    : m_side(side), m_tls(std::move(tls)), m_stream(std::move(socket), *m_tls), m_resolver(m_stream.get_executor()),
-      m_deadline(m_stream.get_executor()), m_ticker(m_stream.get_executor()), m_abort_at(m_stream.get_executor()),
+    : m_side(side), m_executor(socket.get_executor()), m_tls(std::move(tls)), m_stream(std::make_unique<Stream>(std::move(socket), *m_tls)),
+      m_local(local), m_resolver(m_executor), m_deadline(m_executor), m_ticker(m_executor), m_abort_at(m_executor),
       m_software(std::move(software)),
       m_timing(sane(timing)), m_limits(limits), m_assembler(limits.max_message)
 {
@@ -169,7 +186,7 @@ void Connection::connect(const asio::any_io_executor& executor, const TlsContext
     {
         auto const timing = options.timing;
         Limits const limits{options.send, options.max_backlog, options.max_message};
-        connection.reset(new Connection(Side::client, tcp::socket{asio::make_strand(executor)}, tls, options.software,
+        connection.reset(new Connection(Side::client, false, Socket{asio::make_strand(executor)}, tls, options.software,
                                         timing, limits));
     }
     catch (const std::exception& e)
@@ -199,27 +216,60 @@ void Connection::on_resolved(const boost::system::error_code& error, const tcp::
         return;
     if (error)
         return finish(Error{Errc::connect_failed, "resolving " + m_client.host + ": " + error.message()});
-    asio::async_connect(m_stream.lowest_layer(), results,
-                        [self = shared_from_this()](const boost::system::error_code& e, const tcp::endpoint& endpoint) {
-                            self->on_connected(e, endpoint);
+    for (auto const& place : results)
+        m_places.push_back(place.endpoint());
+    if (m_client.transport == Transport::automatic &&
+        std::ranges::any_of(m_places, [](const tcp::endpoint& place) { return detail::is_this_machine(place.address()); }))
+        if (auto const local = detail::find_local(m_client.port))
+            return connect_local(*local);
+    connect_network();
+}
+
+void Connection::connect_local(const asio::local::stream_protocol::endpoint& endpoint)
+{
+    m_local = true;
+    m_stream->next_layer().async_connect(endpoint, [self = shared_from_this()](const boost::system::error_code& error) {
+        self->on_connected(error);
+    });
+}
+
+void Connection::connect_network()
+{
+    if (m_local.exchange(false))
+    {
+        // The local socket led nowhere: again from the start. No operation of the stream is left.
+        m_stream = std::make_unique<Stream>(Socket{m_executor}, *m_tls);
+        m_key_mismatch = false;
+    }
+    std::vector<Socket::endpoint_type> const places(m_places.begin(), m_places.end());
+    asio::async_connect(m_stream->next_layer(), places,
+                        [self = shared_from_this()](const boost::system::error_code& error, const Socket::endpoint_type&) {
+                            self->on_connected(error);
                         });
 }
 
-void Connection::on_connected(const boost::system::error_code& error, const tcp::endpoint& endpoint)
+void Connection::on_connected(const boost::system::error_code& error)
 {
     if (m_state != State::starting)
         return;
+    if (error && m_local)
+        return connect_network();
     if (error)
         return finish(Error{Errc::connect_failed,
                             "connecting to " + m_client.host + ":" + std::to_string(m_client.port) + ": " +
                                 error.message()});
-    m_remote = endpoint;
     boost::system::error_code ignored;
-    (void)m_stream.lowest_layer().set_option(tcp::no_delay{true}, ignored);
+    if (m_local)
+        m_remote = {asio::ip::address_v4::loopback(), m_client.port};
+    else
+    {
+        m_remote = network_end(m_stream->next_layer(), ignored);
+        (void)m_stream->next_layer().set_option(tcp::no_delay{true}, ignored);
+    }
 
     // The pin: at depth 0 (the key that signs the TLS handshake), only the expected fingerprint passes.
     boost::system::error_code error_code;
-    (void)m_stream.set_verify_callback(
+    (void)m_stream->set_verify_callback(
         [this](bool, asio::ssl::verify_context& context) {
             X509_STORE_CTX* store = context.native_handle();
             if (X509_STORE_CTX_get_error_depth(store) != 0)
@@ -233,7 +283,7 @@ void Connection::on_connected(const boost::system::error_code& error, const tcp:
         error_code);
     if (error_code)
         return finish(Error{Errc::tls_failed, error_code.message()});
-    m_stream.async_handshake(asio::ssl::stream_base::client,
+    m_stream->async_handshake(asio::ssl::stream_base::client,
                              [self = shared_from_this()](const boost::system::error_code& e) { self->on_client_tls(e); });
 }
 
@@ -241,17 +291,36 @@ void Connection::on_client_tls(const boost::system::error_code& error)
 {
     if (m_state != State::starting)
         return;
+    if (error && m_local) // not our server: another one of this machine has the same port, on another address
+        return connect_network();
     if (error && m_key_mismatch)
         return finish(Error{Errc::key_mismatch, "the server's key is not " + m_client.server_key.to_string()});
     if (error)
         return finish(Error{Errc::tls_failed, error.message()});
-    auto const key = peer_fingerprint(m_stream.native_handle());
+    auto const key = peer_fingerprint(m_stream->native_handle());
     if (!key || *key != m_client.server_key)
         return finish(Error{Errc::key_mismatch, "the server's key is not " + m_client.server_key.to_string()});
     m_peer.key = *key;
+    if (!m_local)
+        return begin();
+    // Both keys are proven. The server says, still encrypted, that it reads the rest plain: nothing of ours is sent before, so
+    // that its TLS never swallows any of it.
+    m_stream->async_read_some(asio::buffer(m_leave_tls), [self = shared_from_this()](const boost::system::error_code& e, std::size_t) {
+        if (self->m_state != State::starting)
+            return;
+        if (e)
+            return self->finish(Error{Errc::tls_failed, e.message()});
+        self->m_plain = true;
+        self->begin();
+    });
+}
+
+void Connection::begin()
+{
     m_state = State::handshake;
     start_reading();
-    send_hello();
+    if (m_side == Side::client)
+        send_hello();
 }
 
 void Connection::send_hello()
@@ -348,12 +417,17 @@ void Connection::start_server(std::shared_ptr<Authority> authority, std::shared_
         self->m_accept_handler = std::move(handler);
         self->m_decoder.set_max_payload(self->m_server.max_unauthenticated_payload);
         boost::system::error_code error;
-        self->m_remote = self->m_stream.lowest_layer().remote_endpoint(error);
-        if (error)
-            return self->finish(Error{Errc::closed, error.message()});
-        (void)self->m_stream.lowest_layer().set_option(tcp::no_delay{true}, error);
+        if (self->m_local)
+            self->m_remote = {asio::ip::address_v4::loopback(), 0};
+        else
+        {
+            self->m_remote = network_end(self->m_stream->next_layer(), error);
+            if (error)
+                return self->finish(Error{Errc::closed, error.message()});
+            (void)self->m_stream->next_layer().set_option(tcp::no_delay{true}, error);
+        }
         self->arm_handshake_deadline();
-        self->m_stream.async_handshake(asio::ssl::stream_base::server,
+        self->m_stream->async_handshake(asio::ssl::stream_base::server,
                                        [self](const boost::system::error_code& e) { self->on_server_tls(e); });
     });
 }
@@ -367,7 +441,7 @@ void Connection::on_server_tls(const boost::system::error_code& error)
         report(Refusal::tls_failed);
         return finish(Error{Errc::tls_failed, error.message()});
     }
-    auto const key = peer_fingerprint(m_stream.native_handle());
+    auto const key = peer_fingerprint(m_stream->native_handle());
     if (!key)
     {
         report(Refusal::tls_failed);
@@ -379,8 +453,17 @@ void Connection::on_server_tls(const boost::system::error_code& error)
         m_authenticated = true;
     }
     m_peer.key = *key;
-    m_state = State::handshake;
-    start_reading();
+    if (!m_local)
+        return begin();
+    m_leave_tls = {1};
+    asio::async_write(*m_stream, asio::buffer(m_leave_tls), [self = shared_from_this()](const boost::system::error_code& e, std::size_t) {
+        if (self->m_state != State::starting)
+            return;
+        if (e)
+            return self->finish(Error{Errc::tls_failed, e.message()});
+        self->m_plain = true;
+        self->begin();
+    });
 }
 
 void Connection::server_handshake(Frame& frame)
@@ -488,10 +571,11 @@ void Connection::arm_handshake_deadline()
 
 void Connection::start_reading()
 {
-    m_stream.async_read_some(asio::buffer(m_read_buffer),
-                             [self = shared_from_this()](const boost::system::error_code& error, std::size_t size) {
-                                 self->on_read(error, size);
-                             });
+    auto done = [self = shared_from_this()](const boost::system::error_code& error, std::size_t size) { self->on_read(error, size); };
+    if (m_plain)
+        m_stream->next_layer().async_read_some(asio::buffer(m_read_buffer), std::move(done));
+    else
+        m_stream->async_read_some(asio::buffer(m_read_buffer), std::move(done));
 }
 
 void Connection::on_read(const boost::system::error_code& error, std::size_t size)
@@ -760,7 +844,7 @@ void Connection::on_tick()
 
 void Connection::post(std::function<void()> work)
 {
-    asio::post(m_stream.get_executor(), std::move(work));
+    asio::post(m_executor, std::move(work));
 }
 
 // ---- Both sides: sending ----
@@ -1033,10 +1117,11 @@ void Connection::pump()
         m_final.reset();
     }
     m_writing = true;
-    asio::async_write(m_stream, asio::buffer(m_batch),
-                      [self = shared_from_this()](const boost::system::error_code& error, std::size_t) {
-                          self->on_written(error);
-                      });
+    auto done = [self = shared_from_this()](const boost::system::error_code& error, std::size_t) { self->on_written(error); };
+    if (m_plain)
+        asio::async_write(m_stream->next_layer(), asio::buffer(m_batch), std::move(done));
+    else
+        asio::async_write(*m_stream, asio::buffer(m_batch), std::move(done));
 
     check_writable();
 }
@@ -1158,7 +1243,7 @@ void Connection::half_close()
         return;
     m_half_closed = true;
     boost::system::error_code ignored;
-    (void)m_stream.lowest_layer().shutdown(tcp::socket::shutdown_send, ignored);
+    (void)m_stream->next_layer().shutdown(tcp::socket::shutdown_send, ignored);
     arm_closing_deadline(m_timing.linger); // everything is out: the peer has this long to close
 }
 
@@ -1174,8 +1259,8 @@ void Connection::finish(Error reason)
     m_abort_at.cancel();
     m_resolver.cancel();
     boost::system::error_code ignored;
-    (void)m_stream.lowest_layer().shutdown(tcp::socket::shutdown_both, ignored);
-    (void)m_stream.lowest_layer().close(ignored);
+    (void)m_stream->next_layer().shutdown(tcp::socket::shutdown_both, ignored);
+    (void)m_stream->next_layer().close(ignored);
     for (std::size_t i = 0; i < priority_count; ++i)
     {
         for (auto& message : m_queues[i])
@@ -1211,6 +1296,7 @@ void Connection::finish(Error reason)
 LinkStats Connection::stats() const
 {
     LinkStats stats;
+    stats.local = m_local.load();
     for (std::size_t i = 0; i < priority_count; ++i)
     {
         auto const& lane = m_lanes[i];
@@ -1239,8 +1325,7 @@ LinkStats Connection::stats() const
 
 Listener::Listener(const asio::any_io_executor& executor, TlsContext tls, std::shared_ptr<Authority> authority,
                    ServerOptions options, AcceptHandler handler)
-    : m_executor(executor), m_acceptor(asio::make_strand(executor)), m_retry(m_acceptor.get_executor()),
-      m_tls(std::move(tls)), m_authority(std::move(authority)),
+    : m_executor(executor), m_acceptor(asio::make_strand(executor)), m_tls(std::move(tls)), m_authority(std::move(authority)),
       m_admission(std::make_shared<AdmissionGate>(options.admission)), m_options(std::move(options)),
       m_handler(std::move(handler))
 {
@@ -1277,7 +1362,16 @@ cm::expected<std::shared_ptr<Listener>, Error> Listener::listen(const asio::any_
         return cm::unexpected(Error{Errc::connect_failed, "listening on " + endpoint.address().to_string() + ":" +
                                                               std::to_string(endpoint.port()) + ": " +
                                                               error.message()});
-    asio::post(acceptor.get_executor(), [listener] { listener->accept_next(); });
+    if (listener->m_options.transport == Transport::automatic)
+    {
+        auto door = detail::open_local(acceptor.get_executor(), listener->m_endpoint.port());
+        listener->m_local = std::move(door.acceptor);
+        listener->m_local_path = std::move(door.path);
+    }
+    asio::post(acceptor.get_executor(), [listener] {
+        listener->accept_next();
+        listener->accept_next_local();
+    });
     return listener;
 }
 
@@ -1286,7 +1380,13 @@ void Listener::stop()
     asio::post(m_acceptor.get_executor(), [self = shared_from_this()] {
         boost::system::error_code ignored;
         (void)self->m_acceptor.close(ignored);
-        self->m_retry.cancel();
+        if (self->m_local)
+            (void)self->m_local->close(ignored);
+        if (auto const path = std::exchange(self->m_local_path, {}); !path.empty())
+        {
+            std::error_code gone;
+            std::filesystem::remove(path, gone);
+        }
     });
 }
 
@@ -1299,27 +1399,44 @@ void Listener::accept_next()
                             [self = shared_from_this()](const boost::system::error_code& error, tcp::socket socket) {
                                 if (!self->m_acceptor.is_open())
                                     return;
-                                if (!error)
-                                {
-                                    self->on_accepted(std::move(socket));
-                                    return self->accept_next();
-                                }
-                                // Out of descriptors and the like: wait a little instead of spinning.
-                                self->m_retry.expires_after(milliseconds{100});
-                                self->m_retry.async_wait([self](const boost::system::error_code& e) {
-                                    if (!e)
-                                        self->accept_next();
-                                });
+                                if (error)
+                                    return self->wait_then(&Listener::accept_next);
+                                boost::system::error_code gone;
+                                if (auto const remote = socket.remote_endpoint(gone); !gone)
+                                    self->on_accepted(false, std::move(socket), remote.address());
+                                self->accept_next();
                             });
 }
 
-void Listener::on_accepted(tcp::socket socket)
+void Listener::accept_next_local()
+{
+    if (!m_local || !m_local->is_open())
+        return;
+    m_local->async_accept(asio::any_io_executor{asio::make_strand(m_executor)},
+                          [self = shared_from_this()](const boost::system::error_code& error, detail::Local::socket socket) {
+                              if (!self->m_local->is_open())
+                                  return;
+                              if (error)
+                                  return self->wait_then(&Listener::accept_next_local);
+                              self->on_accepted(true, std::move(socket), asio::ip::address_v4::loopback());
+                              self->accept_next_local();
+                          });
+}
+
+void Listener::wait_then(void (Listener::*accept)())
+{
+    // Instead of spinning. Nothing holds the timer: a listener that stops finds its door closed.
+    auto const timer = std::make_shared<asio::steady_timer>(m_acceptor.get_executor(), milliseconds{100});
+    timer->async_wait([weak = weak_from_this(), timer, accept](const boost::system::error_code& error) {
+        if (auto const self = weak.lock(); self && !error)
+            (*self.*accept)();
+    });
+}
+
+void Listener::on_accepted(bool local, Connection::Socket socket, const asio::ip::address& remote)
 {
     boost::system::error_code error;
-    auto const remote = socket.remote_endpoint(error);
-    if (error)
-        return;
-    if (!m_authority->admit(remote.address()))
+    if (!m_authority->admit(remote))
     {
         (void)socket.close(error);
         return;
@@ -1328,7 +1445,7 @@ void Listener::on_accepted(tcp::socket socket)
     try
     {
         Connection::Limits const limits{m_options.send, m_options.max_backlog, m_options.max_message};
-        connection.reset(new Connection(Connection::Side::server, std::move(socket), m_tls, m_options.software,
+        connection.reset(new Connection(Connection::Side::server, local, std::move(socket), m_tls, m_options.software,
                                         m_options.timing, limits));
     }
     catch (const std::exception&)

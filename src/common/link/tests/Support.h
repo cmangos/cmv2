@@ -13,6 +13,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -133,6 +134,13 @@ inline std::vector<std::uint8_t> pattern(std::size_t size, std::uint32_t seed = 
     return out;
 }
 
+// The way of these tests: the one taken by itself, a local socket here; or the network, when CM_TEST_TRANSPORT says so.
+inline Transport transport()
+{
+    auto const* const asked = std::getenv("CM_TEST_TRANSPORT");
+    return asked != nullptr ? parse_transport(asked).value() : Transport::automatic;
+}
+
 inline Timing fast_timing()
 {
     Timing timing;
@@ -196,6 +204,7 @@ struct TestServer
         options.role = PeerRole::login;
         options.software = "link test server";
         options.timing = fast_timing();
+        options.transport = transport();
     }
 
     ~TestServer() { stop(); }

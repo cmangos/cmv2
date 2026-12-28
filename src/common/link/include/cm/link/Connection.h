@@ -12,6 +12,8 @@
 //              anything else → refused → handler(connection)
 //   both:    Reconnector (Reconnector.h) keeps a client connected for ever, with jitter.
 //
+//   the way: Transport below. Between two programs of one user on one machine, a local socket is taken by itself.
+//
 // Both handlers run on the connection's strand, before any other frame is delivered: register the message handlers
 // there (on<T>, on_close, on_writable, on_drain). After that, notify / request / goodbye / close / stats may be
 // called from any thread; they never run inline. Every user callback runs on the connection's strand.
@@ -67,7 +69,9 @@
 #include <cm/link/Version.h>
 
 #include <boost/asio/any_io_executor.hpp>
+#include <boost/asio/generic/stream_protocol.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/local/stream_protocol.hpp>
 #include <boost/asio/ssl/stream.hpp>
 #include <boost/asio/steady_timer.hpp>
 
@@ -77,6 +81,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -121,6 +126,27 @@ struct Admission
     std::chrono::milliseconds max_delay{10'000};
 };
 
+// How two programs reach each other.
+enum class Transport : std::uint8_t
+{
+    // Programs of one user on one machine: a local socket, not encrypted (nothing leaves the machine, and nobody else can open
+    // it), four times cheaper. Otherwise, or when that fails: the network. Nothing to set: the client looks whether the address
+    // is one of its machine, then for the socket the server opened beside its port. Each side proves its key in both cases.
+    automatic,
+    network, // TLS over TCP, always
+};
+[[nodiscard]] constexpr std::string_view to_string(Transport transport) noexcept
+{
+    return transport == Transport::network ? "network" : "automatic";
+}
+[[nodiscard]] constexpr std::optional<Transport> parse_transport(std::string_view text) noexcept
+{
+    for (auto const transport : {Transport::automatic, Transport::network})
+        if (text == to_string(transport))
+            return transport;
+    return std::nullopt;
+}
+
 struct ClientOptions
 {
     std::string host;
@@ -137,6 +163,7 @@ struct ClientOptions
     SendLimits send;
     std::size_t max_backlog = 128u << 20;          // everything waiting to be sent, before the link is dropped
     std::size_t max_message = max_message_size;    // the largest message accepted from the peer, reassembled
+    Transport transport = Transport::automatic;
 };
 
 struct ServerOptions
@@ -152,6 +179,7 @@ struct ServerOptions
     Admission admission;
     // An unknown key without a token gets `unavailable` with this delay (it may come before the peer registry).
     std::chrono::milliseconds unknown_key_retry{1'000};
+    Transport transport = Transport::automatic; // network: no local socket
 };
 
 // The counters of one priority of a link.
@@ -173,6 +201,7 @@ struct PriorityStats
 struct LinkStats
 {
     std::array<PriorityStats, priority_count> priorities{};
+    bool local = false;              // a local socket, not the network
     std::uint64_t reconnections = 0; // successful connections after the first (Reconnector only)
     // From the heartbeats' echoes: nothing before the first echo.
     std::optional<std::chrono::microseconds> rtt;          // the last round trip
@@ -299,7 +328,7 @@ public:
     [[nodiscard]] std::uint64_t own_id() const noexcept { return m_own_id; }
     [[nodiscard]] PeerRole own_role() const noexcept { return m_own_role; }
     [[nodiscard]] const boost::asio::ip::tcp::endpoint& remote_endpoint() const noexcept { return m_remote; }
-    [[nodiscard]] boost::asio::any_io_executor get_executor() noexcept { return m_stream.get_executor(); }
+    [[nodiscard]] boost::asio::any_io_executor get_executor() noexcept { return m_executor; }
     // Why the peer left, when it said Goodbye (read it in on_close: `revoked` means do not reconnect).
     [[nodiscard]] std::optional<GoodbyeReason> peer_goodbye() const noexcept { return m_goodbye; }
 
@@ -315,6 +344,8 @@ public:
     [[nodiscard]] bool peer_draining() const noexcept { return m_peer_draining.load(); }
     // True once we announced a drain (goodbye(GoodbyeReason::drain)): handlers may refuse new work with `unavailable`.
     [[nodiscard]] bool draining() const noexcept { return m_draining.load(); }
+    // On a local socket, not on the network.
+    [[nodiscard]] bool local() const noexcept { return m_local.load(); }
     [[nodiscard]] bool is_open() const noexcept { return m_open.load(); }
     [[nodiscard]] LinkStats stats() const;
 
@@ -339,7 +370,8 @@ private:
         closed,
     };
 
-    using Stream = boost::asio::ssl::stream<boost::asio::ip::tcp::socket>;
+    using Socket = boost::asio::generic::stream_protocol::socket; // of the network, or local
+    using Stream = boost::asio::ssl::stream<Socket>;
     using Clock = std::chrono::steady_clock;
     using PendingHandler = std::function<void(cm::expected<Frame, Error>)>;
     using FrameHandler = std::function<Errc(Frame&)>;
@@ -402,14 +434,17 @@ private:
         std::size_t max_message = max_message_size;
     };
 
-    Connection(Side side, boost::asio::ip::tcp::socket socket, TlsContext tls, std::string software, Timing timing,
+    Connection(Side side, bool local, Socket socket, TlsContext tls, std::string software, Timing timing,
                Limits limits);
 
     // Client.
     void start_client(ClientOptions options, ConnectHandler handler);
     void on_resolved(const boost::system::error_code& error, const boost::asio::ip::tcp::resolver::results_type& results);
-    void on_connected(const boost::system::error_code& error, const boost::asio::ip::tcp::endpoint& endpoint);
+    void connect_local(const boost::asio::local::stream_protocol::endpoint& endpoint);
+    void connect_network();
+    void on_connected(const boost::system::error_code& error);
     void on_client_tls(const boost::system::error_code& error);
+    void begin(); // both keys are proven: Hello, Welcome
     void send_hello();
     void on_welcome(cm::expected<Frame, Error> result);
 
@@ -467,8 +502,13 @@ private:
     void finish(Error reason);
 
     Side m_side;
+    boost::asio::any_io_executor m_executor; // a strand
     TlsContext m_tls;
-    Stream m_stream;
+    std::unique_ptr<Stream> m_stream; // always there; another one when the local socket failed
+    std::atomic<bool> m_local{false}; // a local socket
+    bool m_plain = false;             // the keys are proven, and what follows is not encrypted
+    std::array<std::uint8_t, 1> m_leave_tls{};
+    std::vector<boost::asio::ip::tcp::endpoint> m_places; // the server's, in the order to try
     boost::asio::ip::tcp::resolver m_resolver;
     boost::asio::steady_timer m_deadline; // handshake; while closing, the flush's progress, then linger
     boost::asio::steady_timer m_ticker;   // heartbeats and request timeouts
@@ -566,11 +606,15 @@ private:
              ServerOptions options, AcceptHandler handler);
 
     void accept_next();
-    void on_accepted(boost::asio::ip::tcp::socket socket);
+    void accept_next_local();
+    void wait_then(void (Listener::*accept)()); // after an error: out of descriptors and the like
+    // `remote`: where it comes from; the machine itself for a local socket.
+    void on_accepted(bool local, Connection::Socket socket, const boost::asio::ip::address& remote);
 
     boost::asio::any_io_executor m_executor;
     boost::asio::ip::tcp::acceptor m_acceptor;
-    boost::asio::steady_timer m_retry; // after an accept error (e.g. out of file descriptors)
+    std::optional<boost::asio::local::stream_protocol::acceptor> m_local; // beside the port, for the programs of this machine
+    std::filesystem::path m_local_path;
     boost::asio::ip::tcp::endpoint m_endpoint;
     TlsContext m_tls;
     std::shared_ptr<Authority> m_authority;

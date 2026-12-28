@@ -171,6 +171,7 @@ struct Link
         server_options.role = PeerRole::login;
         server_options.software = "cm_auth test";
         server_options.timing = fast_timing();
+        server_options.transport = Transport::network; // these tests speak TLS over TCP by hand; LocalTests.cpp: the other way
     }
 
     ~Link()
