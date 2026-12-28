@@ -60,11 +60,14 @@ function connect() {
   socket = mine;
   let watch = 0;
   // Nothing for a while: the machine went away without a word.
-  const alive = () => {
+  const alive = (patience = 15_000) => {
     clearTimeout(watch);
-    watch = window.setTimeout(() => mine.close(), 15_000);
+    watch = window.setTimeout(() => mine.close(), patience);
   };
-  alive();
+  // Not open yet: after a few failures, Firefox waits before it tries, up to a minute and longer each time. To give up meanwhile
+  // counts as one more failure: it would never come back.
+  alive(75_000);
+  mine.onopen = () => alive();
   mine.onmessage = (event) => {
     if (socket !== mine) return;
     alive();
@@ -86,10 +89,26 @@ function connect() {
   };
 }
 
+// The server may have come back with another version of this page: a tab left open would go on with the old one. Reloaded once
+// only for each version, whatever a cache in between answers.
+async function isReplaced(): Promise<boolean> {
+  const mine = document.querySelector<HTMLScriptElement>('script[type=module]')?.getAttribute('src');
+  try {
+    const now = /<script type="module"[^>]* src="([^"]+)"/.exec(await (await fetch('/', { cache: 'no-store' })).text())?.[1];
+    if (!mine || !now || now === mine || sessionStorage.getItem('reloaded') === now) return false;
+    sessionStorage.setItem('reloaded', now);
+    return true;
+  } catch {
+    return false; // it matters less than the rest
+  }
+}
+
 // Is the server there, and are we still in? A WebSocket that fails does not say why.
 async function ask() {
   try {
-    enter(await api.session());
+    const session = await api.session();
+    if (await isReplaced()) return location.reload();
+    enter(session);
   } catch {
     timer = window.setTimeout(ask, Math.min(1000 * 2 ** failures++, 5000));
     if (server.user === 'in') server.live = 'off';
