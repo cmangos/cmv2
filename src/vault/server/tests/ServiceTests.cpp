@@ -1,0 +1,372 @@
+// SPDX-License-Identifier: MIT
+// The store service as it runs, in this process: an administrator on its socket, its databases on real files.
+#define BOOST_TEST_MODULE cm_vault_service
+#include <boost/test/included/unit_test.hpp>
+
+#include "vault/db/Database.h"
+#include "vault/server/VaultService.h"
+
+#include <cm/admin/Client.h>
+#include <cm/log/Log.h>
+#include <cm/store/Vfs.h>
+#include <cm/test/Lazy.h>
+#include <cm/test/TempDir.h>
+
+#include <boost/json/serialize.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <format>
+#include <fstream>
+#include <future>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace cm;
+using namespace cm::vault;
+using namespace std::chrono_literals;
+using link::Expansion;
+namespace fs = std::filesystem;
+namespace json = boost::json;
+
+namespace
+{
+
+bool eventually(std::function<bool()> const& condition, std::chrono::milliseconds timeout = 20s)
+{
+    auto const until = std::chrono::steady_clock::now() + timeout;
+    while (!condition())
+    {
+        if (std::chrono::steady_clock::now() >= until)
+            return false;
+        std::this_thread::sleep_for(10ms);
+    }
+    return true;
+}
+
+struct Server
+{
+    explicit Server(std::function<void(VaultServiceOptions&)> given = {}) : change(std::move(given))
+    {
+        log.add_function({.level = log::Level::debug, .call = [this](log::Level, std::string_view line) {
+                              std::lock_guard const lock{mutex};
+                              lines += line;
+                          }});
+    }
+    ~Server() { stop(); }
+    Server(Server const&) = delete;
+    Server& operator=(Server const&) = delete;
+
+    std::string open()
+    {
+        VaultServiceOptions options;
+        options.data_dir = dir.path();
+        options.database = dir / "store.db";
+        options.log = &log;
+        options.base_retry = 100ms;
+        if (change)
+            change(options);
+        auto opened = VaultService::open(std::move(options));
+        if (!opened)
+            return opened.error();
+        service = std::move(*opened);
+        thread = std::thread{[this] { service->run(); }};
+        return {};
+    }
+    Server& start()
+    {
+        auto const why = open();
+        BOOST_REQUIRE_MESSAGE(why.empty(), why);
+        return *this;
+    }
+    void stop()
+    {
+        if (!service)
+            return;
+        service->stop();
+        thread.join();
+        service.reset();
+    }
+    std::string place(std::int64_t realm, std::string where, Expansion expansion = Expansion::wotlk) const
+    {
+        auto const promise = std::make_shared<std::promise<std::string>>();
+        auto future = promise->get_future();
+        service->place_realm(realm, expansion, std::move(where),
+            [promise](cm::expected<void, std::string> const& done) { promise->set_value(done ? std::string{} : done.error()); });
+        BOOST_REQUIRE((future.wait_for(20s) == std::future_status::ready));
+        return future.get();
+    }
+    // Before the start: the game itself will make them.
+    void make(std::int64_t realm, std::int64_t account, std::vector<std::string> const& names, std::string const& file = "store.db") const
+    {
+        auto opened = open_database(dir / file, "test", 1);
+        BOOST_REQUIRE(opened.has_value());
+        BOOST_REQUIRE(put_realm(opened->db, {realm, Expansion::wotlk, {}}).value());
+        for (auto const& name : names)
+        {
+            Character wanted;
+            wanted.realm = realm;
+            wanted.account = account;
+            wanted.name = name;
+            BOOST_REQUIRE(create_character(opened->db, wanted, {}, 1'800'000'000).has_value());
+        }
+    }
+
+    admin::Result command(std::string const& name, json::object args = {}, std::chrono::milliseconds timeout = 30s) const
+    {
+        auto const answer = admin::ask(dir, admin::Service::store, {1, name, std::move(args)}, timeout);
+        if (!answer)
+            return cm::unexpected(admin::ApiError{"no_answer", answer.error()});
+        return answer->reply.result;
+    }
+    json::value ok(std::string const& name, json::object args = {}) const
+    {
+        auto result = command(name, std::move(args));
+        BOOST_REQUIRE_MESSAGE(result, name << ": " << (result ? std::string{} : result.error().message));
+        return std::move(*result);
+    }
+    std::string refused(std::string const& name, json::object args = {}) const
+    {
+        auto const result = command(name, std::move(args));
+        BOOST_REQUIRE_MESSAGE(!result, name << " should have been refused");
+        return result.error().code + ": " + result.error().message;
+    }
+    std::string names(json::object args = {}) const
+    {
+        std::string out;
+        auto const listed = ok("char.list", std::move(args));
+        for (auto const& one : listed.at("characters").as_array())
+            out += std::string{one.at("name").as_string()} + " ";
+        return out;
+    }
+    bool said(std::string_view words)
+    {
+        std::lock_guard const lock{mutex};
+        return lines.contains(words);
+    }
+
+    cm::test::TempDir dir{"cm_vault_service"};
+    std::mutex mutex;
+    std::string lines;
+    log::Log log;
+    std::function<void(VaultServiceOptions&)> change;
+    std::unique_ptr<VaultService> service;
+    std::thread thread;
+};
+
+struct Faults // gone with the test, whatever happens
+{
+    Faults(store::vfs::Faults const& faults, fs::path const& where) { store::vfs::set_faults(faults, where); }
+    ~Faults() { store::vfs::clear_faults(); }
+    Faults(Faults const&) = delete;
+    Faults& operator=(Faults const&) = delete;
+};
+
+} // namespace
+
+BOOST_AUTO_TEST_CASE(a_new_one_is_empty_and_says_so)
+{
+    Server server;
+    server.start();
+    BOOST_TEST(fs::exists(server.dir / "store.db"));
+    BOOST_TEST(server.refused("char.list").contains("no realm yet"));
+    auto const status = server.ok("status");
+    BOOST_TEST(status.at("realms").as_array().empty());
+    BOOST_TEST(status.at("databases").as_array().size() == 1U);
+    BOOST_TEST(status.at("database").at("schema").as_int64() == 1);
+    BOOST_TEST(status.at("service").as_string() == "store");
+}
+
+BOOST_AUTO_TEST_CASE(the_characters_by_their_commands)
+{
+    Server server;
+    server.make(3, 7, {"Maria", "Marc", "Zed"});
+    server.make(3, 8, {"Bea"});
+    server.start();
+    BOOST_TEST(server.names() == "Bea Marc Maria Zed "); // one realm: no need to name it
+    BOOST_TEST(server.names({{"begins", "mar"}}) == "Marc Maria ");
+    BOOST_TEST(server.names({{"account", 8}}) == "Bea ");
+    auto const two = server.ok("char.list", {{"limit", 2}});
+    BOOST_TEST(two.at("characters").as_array().size() == 2U);
+    BOOST_TEST(two.at("more").as_bool());
+    BOOST_TEST(!server.ok("char.list", {{"limit", 4}}).at("more").as_bool());
+
+    // Reads leave the writer alone: it is the one that everybody shares.
+    BOOST_TEST(server.ok("status").at("databases").at(0).at("committed").as_int64() == 0);
+
+    auto const maria = server.ok("char.show", {{"character", "MARIA"}});
+    auto const id = maria.at("id").as_int64();
+    BOOST_TEST(maria.at("account").as_int64() == 7);
+    BOOST_TEST(server.ok("char.show", {{"character", std::to_string(id)}}).at("name").as_string() == "Maria");
+    BOOST_TEST(server.refused("char.show", {{"character", "Nobody"}}).starts_with("not_found"));
+
+    BOOST_TEST(server.refused("char.rename", {{"character", "Maria"}, {"name", "bea"}}).starts_with("conflict"));
+    BOOST_TEST(server.refused("char.rename", {{"character", "Maria"}, {"name", "B2"}}).starts_with("invalid_argument"));
+    BOOST_TEST(server.ok("char.rename", {{"character", "Maria"}, {"name", "marie"}}).at("name").as_string() == "Marie");
+    BOOST_TEST(server.names({{"begins", "mari"}}) == "Marie ");
+
+    BOOST_TEST(json::serialize(server.ok("char.delete", {{"character", "Marie"}})).contains(std::format("restore {} ", id)));
+    BOOST_TEST(server.names({{"begins", "mari"}}) == "");
+    BOOST_TEST(server.names({{"deleted", true}}) == "Marie ");
+    server.ok("char.reserve", {{"name", "Marie"}});
+    BOOST_TEST(server.ok("char.reserved").at("names").as_array().size() == 1U);
+    BOOST_TEST(server.refused("char.restore", {{"number", id}}).contains("reserved"));
+    server.ok("char.release", {{"name", "Marie"}});
+    BOOST_TEST(server.refused("char.release", {{"name", "Marie"}}).starts_with("not_found"));
+    BOOST_TEST(server.ok("char.restore", {{"number", id}}).at("name").as_string() == "Marie");
+
+    // Fewer allowed than it has: applied at once.
+    server.ok("setting.set", {{"key", "characters.per_realm"}, {"value", "2"}});
+    server.ok("char.delete", {{"character", "Zed"}});
+    server.ok("setting.set", {{"key", "characters.per_realm"}, {"value", "1"}});
+    auto const zed = server.ok("char.list", {{"deleted", true}}).at("characters").at(0).at("id").as_int64();
+    BOOST_TEST(server.refused("char.restore", {{"number", zed}}).contains("all the characters"));
+    BOOST_TEST(server.said("command of"));
+
+    server.stop();
+    server.start();
+    BOOST_TEST(server.names() == "Bea Marc Marie ");
+    BOOST_TEST(server.ok("setting.get", {{"key", "characters.per_realm"}}).at("value").as_string() == "1");
+}
+
+BOOST_AUTO_TEST_CASE(several_realms_several_databases)
+{
+    Server server;
+    server.make(1, 7, {"Maria"});
+    server.start();
+    BOOST_TEST(server.place(2, "beside.db", Expansion::tbc) == "");
+    BOOST_TEST(server.refused("char.list").contains("which realm?"));
+    BOOST_TEST(server.names({{"realm", 1}}) == "Maria ");
+    BOOST_TEST(server.names({{"realm", 2}}) == "");
+    BOOST_TEST(server.refused("char.list", {{"realm", 5}}).starts_with("not_found"));
+    auto const status = server.ok("status");
+    BOOST_TEST(status.at("realms").as_array().size() == 2U);
+    BOOST_TEST(json::serialize(status.at("realms").at(1)).contains("beside.db"));
+    BOOST_TEST(status.at("databases").as_array().size() == 2U);
+
+    // One away: its realm says why, the other one goes on.
+    server.stop();
+    fs::remove(server.dir / "beside.db");
+    std::ofstream{server.dir / "beside.db"} << "this is no database, and it is long enough to be read as one by whoever tries";
+    server.start();
+    BOOST_TEST(server.names({{"realm", 1}}) == "Maria ");
+    BOOST_TEST(eventually([&] { return server.said("cannot be used, its realms wait"); }));
+    BOOST_TEST(server.refused("char.list", {{"realm", 2}}).starts_with("unavailable"));
+    BOOST_TEST(!server.ok("status").at("realms").at(1).at("ready").as_bool());
+}
+
+// Its thread never waits for a disk: the others are served, the status answers.
+BOOST_AUTO_TEST_CASE(a_slow_disk_holds_nobody_else)
+{
+    Server server;
+    server.make(1, 7, {"Maria"});
+    server.start();
+    fs::create_directories(server.dir / "slow");
+    BOOST_TEST(server.place(2, "slow/two.db") == "");
+    Faults const slow{{.sync_delay = 1500ms}, server.dir / "slow"};
+    std::thread waits{[&] { (void)server.command("char.reserve", {{"name", "Slow"}, {"realm", 2}}); }};
+    std::this_thread::sleep_for(50ms);
+    auto const begin = std::chrono::steady_clock::now();
+    BOOST_TEST(server.ok("char.reserve", {{"name", "Quick"}, {"realm", 1}}).at("reserved").as_bool());
+    BOOST_TEST(server.names({{"realm", 1}}) == "Maria ");
+    server.ok("setting.set", {{"key", "characters.per_realm"}, {"value", "5"}});
+    BOOST_TEST(server.ok("status").at("databases").as_array().size() == 2U);
+    BOOST_TEST((std::chrono::steady_clock::now() - begin < 1200ms));
+    waits.join();
+}
+
+BOOST_AUTO_TEST_CASE(a_stuck_common_disk_leaves_the_status_and_the_settings_answered)
+{
+    Server server;
+    server.make(1, 7, {"Maria"});
+    server.start();
+    Faults const slow{{.sync_delay = 2s}, server.dir.path()};
+    std::thread waits{[&] { (void)server.command("setting.set", {{"key", "characters.per_realm"}, {"value", "5"}}); }};
+    std::this_thread::sleep_for(50ms);
+    auto const begin = std::chrono::steady_clock::now();
+    BOOST_TEST(server.ok("status").as_object().contains("database"));
+    BOOST_TEST(server.ok("setting.get", {{"key", "characters.per_realm"}}).at("value").as_string() == "10"); // not yet durable
+    BOOST_TEST((std::chrono::steady_clock::now() - begin < 1500ms));
+    waits.join();
+    BOOST_TEST(server.ok("setting.get", {{"key", "characters.per_realm"}}).at("value").as_string() == "5");
+}
+
+// Many at once, over several connections: each gets its own answer, nothing is lost.
+BOOST_AUTO_TEST_CASE(many_at_once)
+{
+    Server server;
+    server.make(1, 7, {"Maria"});
+    server.start();
+    std::vector<std::thread> threads;
+    std::atomic<int> done{0};
+    for (int t = 0; t < 8; ++t)
+        threads.emplace_back([&, t] {
+            for (int i = 0; i < 25; ++i)
+            {
+                std::string const name{'N', static_cast<char>('a' + t), static_cast<char>('a' + i)};
+                auto const answer = server.command("char.reserve", {{"name", name}});
+                done += answer && answer->at("name").as_string() == name && !answer->at("already").as_bool() ? 1 : 0;
+            }
+        });
+    for (auto& thread : threads)
+        thread.join();
+    BOOST_TEST(done == 200);
+    BOOST_TEST(server.ok("char.reserved").at("names").as_array().size() == 200U);
+    server.stop();
+    server.start();
+    BOOST_TEST(server.ok("char.reserved").at("names").as_array().size() == 200U);
+}
+
+BOOST_AUTO_TEST_CASE(what_prevents_a_start_is_named)
+{
+    Server server;
+    std::ofstream{server.dir / "store.db"} << "this is no database, and it is long enough to be read as one by whoever tries";
+    BOOST_TEST(server.open().contains("the database"));
+
+    Server wrong;
+    wrong.make(1, 7, {});
+    {
+        auto db = store::Database::open(wrong.dir / "store.db");
+        BOOST_REQUIRE(db->exec("INSERT INTO setting (setting_key, value, updated_at) VALUES ('database.readers', 'many', 0)").has_value());
+    }
+    BOOST_TEST(wrong.open().contains("database.readers"));
+}
+
+// The threads are watched, and a base stuck elsewhere is no reason to end them all.
+BOOST_AUTO_TEST_CASE(the_watchdog_looks_at_the_common_base_only)
+{
+    supervise::Watchdog watchdog;
+    Server server{[&](VaultServiceOptions& options) {
+        options.watchdog = &watchdog;
+        options.limits = {.control = 5s, .writer = 400ms};
+    }};
+    server.start();
+    BOOST_TEST(watchdog.size() == 2U);
+    fs::create_directories(server.dir / "slow");
+    BOOST_TEST(server.place(2, "slow/two.db") == "");
+    BOOST_TEST(server.place(1, "") == "");
+    {
+        Faults const slow{{.sync_delay = 1500ms}, server.dir / "slow"};
+        std::thread waits{[&] { (void)server.command("char.reserve", {{"name", "Slow"}, {"realm", 2}}); }};
+        for (int i = 0; i < 10; ++i)
+        {
+            std::this_thread::sleep_for(100ms);
+            BOOST_TEST(!watchdog.check().has_value());
+        }
+        waits.join();
+    }
+    std::optional<supervise::Watchdog::Stuck> stuck;
+    {
+        Faults const slow{{.sync_delay = 1500ms}, server.dir.path()};
+        std::thread waits{[&] { (void)server.command("char.reserve", {{"name", "Slow"}, {"realm", 1}}); }};
+        BOOST_TEST(eventually([&] { return (stuck = watchdog.check()).has_value(); }, 5s));
+        waits.join();
+    }
+    BOOST_REQUIRE(stuck.has_value());
+    BOOST_TEST(stuck->name == "database");
+    server.stop();
+    BOOST_TEST(watchdog.size() == 0U);
+}

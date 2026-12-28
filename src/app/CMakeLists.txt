@@ -7,7 +7,7 @@ target_link_libraries(cm_app PUBLIC cm::admin cm::link PRIVATE cm::cli cm::paths
 
 add_executable(cm Main.cpp)
 cm_program(cm)
-target_link_libraries(cm PRIVATE cm_app cm::centre cm::cli cm::login_server cm_warnings)
+target_link_libraries(cm PRIVATE cm_app cm::centre cm::cli cm::login_server cm::vault_server cm_warnings)
 
 cm_add_test(cm_app_tests DOMAINS app SOURCES tests/CommandLineTests.cpp LIBS cm_app)
 cm_add_test(cm_command_tests DOMAINS app cli SOURCES tests/CommandTests.cpp TIMEOUT 300

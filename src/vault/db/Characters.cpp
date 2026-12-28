@@ -94,7 +94,7 @@ cm::expected<NameCheck, Refusal> free_name(
         db.scalar_int64("SELECT character_id FROM character_name WHERE realm_id = ? AND name_key = ?", realm, checked.key);
     if (!owner)
         return refuse(owner.error());
-    if (owner->has_value() && **owner != for_whom)
+    if (auto const whose = owner->value_or(for_whom); whose != for_whom)
         return refuse(Why::name_taken);
     auto const reserved = db.scalar_int64("SELECT 1 FROM reserved_name WHERE realm_id = ? AND name_key = ?", realm, checked.key);
     if (!reserved)

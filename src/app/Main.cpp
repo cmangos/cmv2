@@ -6,6 +6,7 @@
 #include "cli/Cli.h"
 #include "cli/Terminal.h"
 #include "login/server/LoginService.h"
+#include "vault/server/VaultService.h"
 
 #include <cm/paths/Paths.h>
 
@@ -41,7 +42,12 @@ int run(std::vector<std::string> const& arguments)
     if (auto const* service = std::get_if<cm::app::RunService>(&asked))
     {
         cm::centre::ServiceOptions const options{service->kind, data_dir(service->data_dir), service->supervised};
-        return service->kind == cm::link::ProcessKind::login ? cm::login::run_login(options) : cm::centre::run_service(options);
+        switch (service->kind)
+        {
+        case cm::link::ProcessKind::login: return cm::login::run_login(options);
+        case cm::link::ProcessKind::store: return cm::vault::run_store(options);
+        default: return cm::centre::run_service(options);
+        }
     }
     if (auto const* command = std::get_if<cm::app::RunCommand>(&asked))
         return cm::cli::run(command->words, {data_dir(command->data_dir), command->service, command->json});

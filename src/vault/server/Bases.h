@@ -53,6 +53,15 @@ struct RealmState
     std::optional<std::string> why_not; // nothing: its data can be used
 };
 
+struct BaseState
+{
+    std::string place; // for people, without its password
+    bool common = false;
+    std::vector<std::int64_t> realms;
+    std::optional<std::string> why_not;
+    store::WriterStats writer; // zeros while it is not open
+};
+
 class Bases
 {
 public:
@@ -73,14 +82,19 @@ public:
     void look(std::int64_t realm, Body body, Done done);
     // The same on the common base, for what is of no realm.
     void change_common(Body body, Done done);
+    // What is durable there now, waiting for no write: a status, even when its disk is stuck.
+    void glance_common(Body body, Done done);
 
     [[nodiscard]] std::vector<RealmState> realms() const;
+    [[nodiscard]] std::vector<BaseState> bases() const; // the common one first
+    [[nodiscard]] store::WriterStats common_stats() const;
     [[nodiscard]] bool knows(std::int64_t realm) const noexcept;
 
     // Gives a new realm its place: `place` as an administrator writes it ("test.db", "mysql://user:password@host/game"), empty for
     // the common one. Its base is opened and made ready before anything is written: `done` says why not, for people.
     // The same realm again, at the same place: done already.
-    void place_realm(std::int64_t realm, link::Expansion expansion, std::string place, std::function<void(cm::expected<void, std::string>)> done);
+    void place_realm(std::int64_t realm, link::Expansion expansion, std::string place,
+        std::function<void(cm::expected<void, std::string>)> const& done);
 
     // Commits what is queued in every base. Nothing is called afterwards.
     void stop();

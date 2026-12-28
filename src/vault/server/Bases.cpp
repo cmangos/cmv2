@@ -53,7 +53,7 @@ struct Base
     std::string key; // its whole address
     store::Place place;
     std::string shown;
-    std::optional<Open> open;
+    std::unique_ptr<Open> open;
     std::string why_not = "it is being opened";
     bool opening = false;
 };
@@ -170,7 +170,7 @@ struct Bases::Impl
                     base->why_not = result->error();
                     return done(cm::unexpected(result->error()));
                 }
-                base->open.emplace(std::move(**result));
+                base->open = std::make_unique<Open>(std::move(**result));
                 done({});
             });
         });
@@ -246,7 +246,7 @@ struct Bases::Impl
 
 Bases::Bases(std::unique_ptr<Impl> impl) : m_impl(std::move(impl)) {}
 
-Bases::~Bases()
+Bases::~Bases() // NOLINT(bugprone-exception-escape): a thread that cannot be joined is the end
 {
     stop();
 }
@@ -269,7 +269,7 @@ cm::expected<std::unique_ptr<Bases>, store::Error> Bases::open(
     impl->common->key = supervise::to_text(common);
     impl->common->place = common;
     impl->common->shown = for_people(common);
-    impl->common->open.emplace(std::move(*started));
+    impl->common->open = std::make_unique<Open>(std::move(*started));
     impl->bases.emplace(impl->common->key, impl->common);
     for (auto const& row : *rows)
     {
@@ -300,6 +300,12 @@ void Bases::change_common(Body body, Done done)
     m_impl->write(m_impl->common, std::move(body), std::move(done));
 }
 
+void Bases::glance_common(Body body, Done done)
+{
+    m_impl->common->open->readers->read([body = std::move(body)](store::Database& db) { return body(db); },
+        [done = std::move(done)](Status status) { done(std::move(status)); }, m_impl->here());
+}
+
 void Bases::look(std::int64_t realm, Body body, Done done)
 {
     auto const base = m_impl->usable(realm, done);
@@ -317,12 +323,39 @@ std::vector<RealmState> Bases::realms() const
     return out;
 }
 
+std::vector<BaseState> Bases::bases() const
+{
+    std::vector<BaseState> out;
+    auto const add = [&](std::shared_ptr<Base> const& base) {
+        BaseState one;
+        one.place = base->shown;
+        one.common = base == m_impl->common;
+        for (auto const& [id, realm] : m_impl->realms)
+            if (realm.base == base)
+                one.realms.push_back(id);
+        one.why_not = Impl::why_not(base);
+        if (base->open)
+            one.writer = base->open->writer->stats();
+        out.push_back(std::move(one));
+    };
+    add(m_impl->common);
+    for (auto const& [key, base] : m_impl->bases)
+        if (base != m_impl->common)
+            add(base);
+    return out;
+}
+
+store::WriterStats Bases::common_stats() const
+{
+    return m_impl->common->open->writer->stats();
+}
+
 bool Bases::knows(std::int64_t realm) const noexcept
 {
     return m_impl->realms.contains(realm);
 }
 
-void Bases::place_realm(std::int64_t realm, link::Expansion expansion, std::string place, std::function<void(Result)> done)
+void Bases::place_realm(std::int64_t realm, link::Expansion expansion, std::string place, std::function<void(Result)> const& done)
 {
     auto& impl = *m_impl;
     auto const say = [&impl, done](Result result) {
@@ -331,7 +364,7 @@ void Bases::place_realm(std::int64_t realm, link::Expansion expansion, std::stri
     auto const found = impl.base_at(place);
     if (!found)
         return say(cm::unexpected(found.error()));
-    auto const base = *found;
+    auto const& base = *found;
     if (base == impl.common)
         place.clear(); // its own address, written in full
     if (auto const known = impl.realms.find(realm); known != impl.realms.end() && known->second.base != base)

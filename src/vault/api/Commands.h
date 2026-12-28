@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: MIT
+// The commands of the store service about the characters, and what each does in the database of a realm.
+#pragma once
+
+#include "vault/db/Characters.h"
+
+#include <cm/admin/Commands.h>
+#include <cm/admin/Dispatcher.h>
+#include <cm/admin/Envelope.h>
+#include <cm/store/Database.h>
+
+#include <cstdint>
+#include <functional>
+#include <span>
+#include <string_view>
+
+namespace cm::vault::api
+{
+
+// The whole table, the generic commands last.
+[[nodiscard]] std::span<const admin::CommandSpec> store_commands() noexcept;
+
+// A command ready to run where the realm's data are. It holds all it needs, and may run more than once.
+using Work = std::function<admin::Result(store::Database&)>;
+
+// What `command` (one of char.*) does on `realm`; an error when its arguments make no sense.
+[[nodiscard]] cm::expected<Work, admin::ApiError> prepare(
+    admin::CommandSpec const& command, admin::Args const& args, std::int64_t realm, CreationRules const& rules, std::int64_t now);
+
+} // namespace cm::vault::api

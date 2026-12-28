@@ -515,6 +515,9 @@ BOOST_AUTO_TEST_CASE(players_log_in_on_a_new_server)
     BOOST_TEST_REQUIRE(eventually([&] { return server.run({"account", "list"}).code == 0; }), screen);
 
     (void)server.ok({"account", "create", "Player"}, "s3cret\n");
+    BOOST_TEST(fs::exists(server.data / "store.db")); // made by itself
+    server.refused(2, {"char", "show"}, "<character> is missing");
+    server.refused(1, {"char", "list"}, "no realm yet");
     server.refused(2, {"account", "create", "Other"}, "no password on stdin");
     struct Game
     {
