@@ -5,6 +5,7 @@
 #include <boost/test/included/unit_test.hpp>
 
 #include <cm/admin/ApiServer.h>
+#include <cm/admin/Client.h>
 #include <cm/admin/Commands.h>
 #include <cm/admin/Dispatcher.h>
 #include <cm/admin/Envelope.h>
@@ -972,3 +973,48 @@ BOOST_AUTO_TEST_CASE(a_long_path_is_reached_from_its_directory)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+// A reply that comes just when nobody waits for it any more: Windows still writes it where the read was asked to.
+BOOST_AUTO_TEST_CASE(a_reply_at_the_very_end_of_the_wait_touches_nothing)
+{
+    cm::test::TempDir const dir{"cm_admin_late"};
+    auto const path = cm::admin::socket_path(dir, cm::admin::Service::store);
+    boost::asio::io_context io;
+    using local = boost::asio::local::stream_protocol;
+    local::acceptor acceptor{io};
+    {
+        cm::admin::SocketName const name{path};
+        BOOST_REQUIRE(name.ok());
+        acceptor.open(local{});
+        acceptor.bind(local::endpoint{name.name()});
+        acceptor.listen();
+    }
+    constexpr int rounds = 150;
+    std::thread server{[&] {
+        std::string const reply = R"({"op":"reply","id":1,"ok":true,"data":")" + std::string(3000, 'x') + "\"}\n";
+        for (int i = 0; i < rounds; ++i)
+        {
+            boost::system::error_code error;
+            auto client = acceptor.accept(error);
+            // In pieces, around the end of the wait.
+            auto const until = std::chrono::steady_clock::now() + std::chrono::milliseconds{40};
+            std::this_thread::sleep_for(std::chrono::milliseconds{5});
+            for (std::size_t at = 0; !error && std::chrono::steady_clock::now() < until; at = (at + 1) % (reply.size() - 1))
+                boost::asio::write(client, boost::asio::buffer(&reply[at], 1), error);
+        }
+    }};
+    int late = 0;
+    for (int i = 0; i < rounds; ++i)
+    {
+        auto const answer = cm::admin::ask(dir, cm::admin::Service::store, {1, "status", {}}, std::chrono::milliseconds{15});
+        late += answer ? 0 : 1;
+        // What was just freed is used again: a write there is seen.
+        std::vector<std::string> used;
+        for (std::size_t size = 64; size < 8192; size *= 2)
+            used.emplace_back(size, 'u');
+        for (auto const& text : used)
+            BOOST_REQUIRE(text.find_first_not_of('u') == std::string::npos);
+    }
+    server.join();
+    BOOST_TEST(late == rounds);
+}

@@ -21,11 +21,11 @@ using boost::system::error_code;
 
 void exchange_all(std::span<Exchange> exchanges, std::chrono::milliseconds timeout)
 {
-    asio::io_context io;
-    // Declared after the io_context: closed before it goes.
-    std::deque<local::socket> sockets;
+    // What the reads write in goes last: Windows writes there until the socket is closed, even once nobody waits any more.
     std::deque<std::string> buffers;
     std::deque<bool> done;
+    asio::io_context io;
+    std::deque<local::socket> sockets; // closed before the io_context goes
     for (auto& exchange : exchanges)
     {
         auto& socket = sockets.emplace_back(io);
