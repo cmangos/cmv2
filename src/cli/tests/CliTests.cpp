@@ -98,7 +98,7 @@ BOOST_AUTO_TEST_CASE(usage_lines)
     BOOST_TEST(cli::usage_line(command("account.create")).find("[--expansion <classic|vanilla|tbc|wotlk>]") !=
                std::string::npos);
     BOOST_TEST(cli::usage_line(command("setting.get")) == "cm setting get <key> --service <name>");
-    BOOST_TEST(cli::usage_line(command("status")) == "cm status");
+    BOOST_TEST(cli::usage_line(command("status")) == "cm status [--brief <on|off>]");
 }
 
 BOOST_AUTO_TEST_SUITE(output)

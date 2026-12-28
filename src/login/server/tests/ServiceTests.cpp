@@ -489,6 +489,10 @@ BOOST_AUTO_TEST_CASE(the_status_and_the_log_say_what_happens_never_a_secret)
     BOOST_TEST(status.at("memory").at("accounts").as_int64() == 1);
     BOOST_TEST(status.at("writer").at("health").as_string() == "healthy");
     BOOST_TEST(status.at("service").as_string() == "login");
+    auto const brief = server.ok("status", {{"brief", true}});
+    BOOST_TEST(brief.at("clients").at("counters").at("logins").as_int64() == 1);
+    BOOST_TEST(brief.at("database").at("engine").as_string() == "SQLite");
+    BOOST_TEST(!brief.at("database").as_object().contains("schema")); // not read
     auto const all = json::serialize(status) + json::serialize(server.ok("account.show", {{"name", "eve"}}));
     BOOST_TEST(!all.contains("verifier"), all);
 }

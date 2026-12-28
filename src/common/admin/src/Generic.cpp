@@ -15,6 +15,7 @@
 #include <optional>
 #include <system_error>
 #include <utility>
+#include <variant>
 
 namespace cm::admin
 {
@@ -339,7 +340,7 @@ SettingWriter through_writer(store::Writer& writer, std::chrono::milliseconds wa
 void add_status_command(Dispatcher& dispatcher, StatusContext context)
 {
     dispatcher.add("status", [context = std::move(context), service = std::string{dispatcher.service()}](
-                                 Args const&, Caller const&) -> Result {
+                                 Args const& args, Caller const&) -> Result {
         json::object out;
         if (context.service_part)
         {
@@ -350,7 +351,9 @@ void add_status_command(Dispatcher& dispatcher, StatusContext context)
         }
         out["service"] = service;
         out["api_version"] = version;
-        if (context.db != nullptr)
+        if (context.db != nullptr && args.boolean("brief").value_or(false))
+            out["database"] = database_place(context.db->path()); // the services with a server's do not come here
+        else if (context.db != nullptr)
         {
             auto database = database_status(*context.db, context.schema);
             if (!database)
@@ -359,6 +362,13 @@ void add_status_command(Dispatcher& dispatcher, StatusContext context)
         }
         return out;
     });
+}
+
+json::object database_place(store::Place const& place)
+{
+    if (auto const* server = std::get_if<store::ServerOptions>(&place))
+        return {{"engine", store::to_string(server->engine)}, {"path", store::describe(*server)}};
+    return {{"engine", store::to_string(store::Engine::sqlite)}, {"path", cm::paths::to_utf8(std::get<std::filesystem::path>(place))}};
 }
 
 cm::expected<json::object, ApiError> database_status(store::Database& db, store::Schema const& schema)

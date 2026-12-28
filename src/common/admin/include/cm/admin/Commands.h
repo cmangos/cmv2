@@ -92,12 +92,16 @@ inline constexpr std::array setting_set_args{setting_key,
         .rest = true,
         .max_length = 1024}};
 
+inline constexpr std::array status_args{ArgSpec{.name = "brief",
+    .type = ArgType::boolean,
+    .help = "what it has in memory only, its database not read: for who asks often"}};
+
 inline constexpr std::array<CommandSpec, 7> commands{{
     {"setting.get", "show a setting of the service", setting_key_args, false},
     {"setting.set", "change a setting of the service", setting_set_args, true},
     {"setting.reset", "put a setting of the service back to its default", setting_key_args, true},
     {"setting.list", "list the settings of the service", {}, false},
-    {"status", "the service's state: version, uptime, connections, counters, database", {}, false},
+    {"status", "the service's state: version, uptime, connections, counters, database", status_args, false},
     {"api.commands", "the commands of this API and their arguments", {}, false},
     {"api.ping", "check that the service answers", {}, false},
 }};

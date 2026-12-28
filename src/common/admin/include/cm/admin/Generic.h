@@ -16,6 +16,7 @@
 #include <cm/admin/Dispatcher.h>
 
 #include <cm/bytes/Expected.h>
+#include <cm/store/Connection.h>
 #include <cm/store/Database.h>
 #include <cm/store/Error.h>
 #include <cm/store/Migrations.h>
@@ -93,8 +94,12 @@ struct StatusContext
     std::function<cm::expected<boost::json::object, ApiError>()> service_part;
 };
 
-// Registers status: the service's part, then "service", "api_version" (Envelope.h `version`) and "database".
+// Registers status: the service's part, then "service", "api_version" (Envelope.h `version`) and "database" (brief: its place only,
+// nothing is read).
 void add_status_command(Dispatcher& dispatcher, StatusContext context);
+
+// The same part in a brief status: engine and path (a server: its address, never the password).
+[[nodiscard]] boost::json::object database_place(store::Place const& place);
 
 // The part of status about a database.
 [[nodiscard]] cm::expected<boost::json::object, ApiError> database_status(

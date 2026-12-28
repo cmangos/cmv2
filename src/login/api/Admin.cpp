@@ -572,8 +572,9 @@ public:
         add("realm.setting.get", &Admin::realm_setting_get);
         add("realm.setting.list", &Admin::realm_setting_list);
         add("realm.setting.reset", &Admin::realm_setting_reset);
-        dispatcher.add_async("status", [admin, service = std::string{dispatcher.service()}](Args const&, Caller const&,
-                                           admin::Dispatcher::Done done) { admin->status(service, std::move(done)); });
+        dispatcher.add_async("status", [admin, service = std::string{dispatcher.service()}](Args const& args, Caller const&, admin::Dispatcher::Done done) {
+            status(admin, service, args.boolean("brief").value_or(false), std::move(done));
+        });
     }
 
 private:
@@ -1296,12 +1297,24 @@ private:
     // --- status ---------------------------------------------------------------------------------------------
 
     // The running server's part (process, connections, counters), then the totals of the tables and the database. It answers
-    // even when the database cannot: "totals_error" says why.
-    void status(std::string const& service, admin::Dispatcher::Done done) const
+    // even when the database cannot: "totals_error" says why. Brief: the first part only.
+    static void status(std::shared_ptr<Admin> const& admin, std::string const& service, bool brief, admin::Dispatcher::Done done)
     {
-        json::object out = m_context.live_status ? m_context.live_status() : json::object{};
-        out["service"] = service;
-        out["api_version"] = admin::version;
+        auto with_live = [admin, service, brief, done = std::move(done)](json::object live) {
+            live["service"] = service;
+            live["api_version"] = admin::version;
+            if (brief)
+                return done(std::move(live));
+            admin->add_totals(std::move(live), done);
+        };
+        if (admin->m_context.live_status)
+            admin->m_context.live_status(std::move(with_live));
+        else
+            with_live({});
+    }
+
+    void add_totals(json::object out, admin::Dispatcher::Done done) const
+    {
         auto const* const spec = admin::find_command(login_commands(), "status");
         if (spec == nullptr)
             return done(fail(code::internal, "no status in the table"));

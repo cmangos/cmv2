@@ -26,7 +26,6 @@
 #include <algorithm>
 #include <atomic>
 #include <format>
-#include <future>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -92,6 +91,13 @@ struct LoginService::Impl
     asio::io_context io_control{1};
     std::unique_ptr<Disk> disk; // its last callbacks are posted to the two above
     std::unique_ptr<LoginServer> login;
+    struct NetworkState // what its thread alone knows
+    {
+        ServerCounters counters;
+        std::size_t open = 0;
+        AdmissionCounters admission;
+        AdmissionState now;
+    };
     std::unique_ptr<StoreLink> store_link;
     std::unique_ptr<api::AdminContext> admin_context;
     std::unique_ptr<admin::Dispatcher> dispatcher;
@@ -124,7 +130,8 @@ struct LoginService::Impl
     void run_command(admin::CommandSpec const& command, std::function<admin::Result(store::Database&)> handler,
         std::function<void(admin::Result)> done);
     [[nodiscard]] std::vector<std::string> apply_setting(std::string_view key);
-    [[nodiscard]] json::object status();
+    void status(std::function<void(json::object)> done);
+    [[nodiscard]] json::object status_with(std::optional<NetworkState> const& now) const;
     void on_login_event(LoginEvent const& event);
     void succeeded(LoginSucceeded const& login, std::int64_t now);
     void wrong_password(WrongPassword const& wrong, std::int64_t now);
@@ -332,7 +339,7 @@ void LoginService::Impl::add_commands()
         .random = random,
         .forget_session_key = [this](std::string_view account) { session_keys.erase(account); },
         .on_setting_changed = [this](std::string_view key) { return apply_setting(key); },
-        .live_status = [this] { return status(); },
+        .live_status = [this](std::function<void(json::object)> done) { status(std::move(done)); },
         .run = [this](admin::CommandSpec const& command, std::function<admin::Result(store::Database&)> handler,
                    std::function<void(admin::Result)> done) { run_command(command, std::move(handler), std::move(done)); },
         .write_setting = [this](admin::SettingWrite write, std::function<void(Disk::Status)> done) {
@@ -400,30 +407,44 @@ std::vector<std::string> LoginService::Impl::apply_setting(std::string_view key)
     return {};
 }
 
-json::object LoginService::Impl::status()
+// Control thread. It does not wait: the network thread gives its part, or has none to give within `longest_beat`.
+void LoginService::Impl::status(std::function<void(json::object)> done)
 {
-    struct Network
+    struct Asked
     {
-        ServerCounters counters;
-        std::size_t open = 0;
-        AdmissionCounters admission;
-        AdmissionState now;
+        explicit Asked(asio::io_context& io) : timer(io) {}
+        asio::steady_timer timer;
+        std::function<void(json::object)> done;
     };
-    auto const promise = std::make_shared<std::promise<Network>>();
-    auto future = promise->get_future();
-    asio::post(io_net, [this, promise] {
-        promise->set_value({login->counters(), login->open_connections(), login->admission_counters(), login->admission_state()});
+    auto const asked = std::make_shared<Asked>(io_control);
+    asked->done = std::move(done);
+    auto const answer = [this, asked](std::optional<NetworkState> const& net) {
+        if (auto const once = std::exchange(asked->done, nullptr))
+            once(status_with(net));
+        asked->timer.cancel();
+    };
+    asked->timer.expires_after(longest_beat);
+    asked->timer.async_wait([answer](error_code const& error) {
+        if (!error)
+            answer(std::nullopt);
     });
+    asio::post(io_net, [this, answer] {
+        asio::post(io_control, [answer, net = NetworkState{login->counters(), login->open_connections(), login->admission_counters(),
+                                            login->admission_state()}] { answer(net); });
+    });
+}
+
+json::object LoginService::Impl::status_with(std::optional<NetworkState> const& now) const
+{
     auto out = options.program_status ? options.program_status() : json::object{};
     json::object clients;
     if (why_not_listening && !why_not_listening->empty())
         clients["not_listening"] = *why_not_listening;
     else
         clients = {{"address", endpoint.address().to_string()}, {"port", number(endpoint.port())}};
-    // At once, unless that thread is stuck.
-    if (future.wait_for(std::chrono::seconds{1}) == std::future_status::ready)
+    if (now)
     {
-        auto const net = future.get();
+        auto const& net = *now;
         clients["open_connections"] = number(net.open);
         clients["counters"] = json::object{{"connections", number(net.counters.connections)}, {"logins", number(net.counters.logins)},
             {"reconnects", number(net.counters.reconnects)}, {"wrong_passwords", number(net.counters.wrong_passwords)},
@@ -438,6 +459,7 @@ json::object LoginService::Impl::status()
     else
         clients["error"] = "the network thread does not answer";
     out["clients"] = std::move(clients);
+    out["database"] = admin::database_place(options.database);
     out["memory"] = json::object{{"accounts", number(accounts.size())}, {"bytes", number(accounts.bytes())},
         {"banned_addresses", number(accounts.ip_bans())}, {"realms", number(realms.realms().size())},
         {"session_keys", number(session_keys.size())}};

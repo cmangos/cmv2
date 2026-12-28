@@ -79,7 +79,7 @@ struct Api
                 changed.emplace_back(key);
                 return std::vector<std::string>{};
             },
-        .live_status = [] { return json::object{{"pid", 42}}; },
+        .live_status = [](std::function<void(json::object)> const& done) { done({{"pid", 42}, {"database", json::object{{"path", "here"}}}}); },
         .events = &events,
         .run =
             [this](admin::CommandSpec const& command, std::function<api::Result(store::Database&)> const& handler,
@@ -843,6 +843,10 @@ BOOST_AUTO_TEST_CASE(get_set_reset_list)
 BOOST_AUTO_TEST_CASE(status_of_the_server)
 {
     Api api;
+    auto const brief = api.ok("status", {{"brief", true}});
+    BOOST_TEST(brief.at("pid").as_int64() == 42);
+    BOOST_TEST(brief.at("database").at("path").as_string() == "here");
+    BOOST_TEST(!brief.contains("totals")); // nothing is counted for who asks often
     auto const status = api.ok("status");
     BOOST_TEST(status.at("pid").as_int64() == 42); // the live part
     BOOST_TEST(status.at("service").as_string() == "login");

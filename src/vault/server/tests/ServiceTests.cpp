@@ -178,6 +178,10 @@ BOOST_AUTO_TEST_CASE(a_new_one_is_empty_and_says_so)
     BOOST_TEST(status.at("databases").as_array().size() == 1U);
     BOOST_TEST(status.at("database").at("schema").as_int64() == 1);
     BOOST_TEST(status.at("service").as_string() == "store");
+    auto const brief = server.ok("status", {{"brief", true}});
+    BOOST_TEST(brief.at("databases").as_array().size() == 1U);
+    BOOST_TEST(std::string{brief.at("database").at("path").as_string()}.ends_with("store.db"));
+    BOOST_TEST(!brief.at("database").as_object().contains("schema")); // not read
 }
 
 BOOST_AUTO_TEST_CASE(the_characters_by_their_commands)

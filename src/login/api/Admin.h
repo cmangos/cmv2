@@ -75,8 +75,8 @@ struct AdminContext
     std::function<void(std::string_view account)> forget_session_key{}; // NOLINT(readability-redundant-member-init): GCC wants it
     // Applies a changed setting to the running service; returns warnings for the reply.
     std::function<std::vector<std::string>(std::string_view key)> on_setting_changed{}; // NOLINT(readability-redundant-member-init)
-    // The running service's part of `status` (process, connections, counters).
-    std::function<boost::json::object()> live_status{}; // NOLINT(readability-redundant-member-init)
+    // The running service's part of `status` (process, connections, counters), given at once or later, on the service's thread.
+    std::function<void(std::function<void(boost::json::object)> done)> live_status{}; // NOLINT(readability-redundant-member-init)
     AdminEvents* events = nullptr;
     RealmPlacer place_realm{}; // NOLINT(readability-redundant-member-init): nothing: there is no store to ask
     CommandRunner run{};                  // NOLINT(readability-redundant-member-init)

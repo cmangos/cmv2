@@ -102,7 +102,7 @@ struct VaultService::Impl
     void add_commands();
     void run_command(admin::CommandSpec const& command, admin::Args const& args, admin::Dispatcher::Done done);
     [[nodiscard]] cm::expected<std::int64_t, admin::ApiError> realm_of(admin::Args const& args) const;
-    void status(admin::Dispatcher::Done done);
+    void status(bool brief, admin::Dispatcher::Done done);
     void apply_log_level() const;
     void place(link::msg::RealmPlace const& wanted, std::function<void(link::msg::RealmPlaced)> const& answer);
     void tell_login(bool everything);
@@ -178,7 +178,9 @@ void VaultService::Impl::add_commands()
             dispatcher->add_async(command.name, [this, &command](admin::Args const& args, admin::Caller const&, admin::Dispatcher::Done done) {
                 run_command(command, args, std::move(done));
             });
-    dispatcher->add_async("status", [this](admin::Args const&, admin::Caller const&, admin::Dispatcher::Done done) { status(std::move(done)); });
+    dispatcher->add_async("status", [this](admin::Args const& args, admin::Caller const&, admin::Dispatcher::Done done) {
+        status(args.boolean("brief").value_or(false), std::move(done));
+    });
     admin::add_setting_commands(*dispatcher,
         admin::SettingsContext{.db = *db,
             .settings = *settings,
@@ -336,8 +338,8 @@ void VaultService::Impl::tell_all_counts(std::uint8_t realm)
         });
 }
 
-// The program, the realms, the databases. It answers even when a disk does not.
-void VaultService::Impl::status(admin::Dispatcher::Done done)
+// The program, the realms, the databases. It answers even when a disk does not (brief: none is read).
+void VaultService::Impl::status(bool brief, admin::Dispatcher::Done done)
 {
     auto out = options.program_status ? options.program_status() : json::object{};
     out["service"] = admin::to_string(admin::Service::store);
@@ -366,6 +368,9 @@ void VaultService::Impl::status(admin::Dispatcher::Done done)
         databases.push_back(std::move(row));
     }
     out["databases"] = std::move(databases);
+    out["database"] = admin::database_place(options.database);
+    if (brief)
+        return done(std::move(out));
 
     auto const later = admin::Later::start(io, [out = std::move(out), done = std::move(done)](admin::Result part) mutable {
         if (part)

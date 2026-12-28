@@ -579,6 +579,9 @@ BOOST_AUTO_TEST_CASE(status_has_the_service_part_and_the_database)
     TestService service;
     auto const status = service.ok("status");
     BOOST_TEST(status.at("pid").as_int64() == 42);
+    auto const server = database_place(cm::store::ServerOptions{.user = "cm", .password = "s3cret", .database = "game"});
+    BOOST_TEST(server.at("engine").as_string() == "MySQL");
+    BOOST_TEST(!json::serialize(server).contains("s3cret"));
     BOOST_TEST(status.at("service").as_string() == "cm_thing");
     BOOST_TEST(status.at("api_version").as_int64() == 1);
     BOOST_TEST(!status.contains("database"));
