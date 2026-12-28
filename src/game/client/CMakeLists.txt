@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MIT
+# What the game's clients send and read, 1.12.1, 2.4.3 and 3.3.5a: bytes in, bytes out, without input, output or thread.
+#   Version.h, Features.h   the version of the process, set once at its start: since(x), before(x), has(novelty)
+#   tables/    the numbers of the three versions, by name: opcodes, fields of the objects, values; their C++ (tables/gen) is made
+#              from the texts by tablegen.py, and committed
+#   Handlers.h what handles each opcode
+#   crypt/     the encryption of the headers
+#   packets/   the packets, read bounded, and written
+add_library(cm_game_client STATIC
+    Version.cpp)
+add_library(cm::game_client ALIAS cm_game_client)
+include("${PROJECT_SOURCE_DIR}/cmake/CmArchives.cmake") # zlib: the AddOns, the account data, the updates of objects
+target_include_directories(cm_game_client PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_compile_features(cm_game_client PUBLIC cxx_std_23)
+target_link_libraries(cm_game_client PUBLIC cm::bytes cm::crypto cm::link PRIVATE cm::zlib cm_warnings)
+
+cm_add_test(cm_game_client_tests DOMAINS game
+    SOURCES
+        tests/Main.cpp
+        tests/TablesTests.cpp
+        tests/VersionTests.cpp
+    LIBS cm::game_client)
+
+# After a change of a table: cmake --build <build> --target cm_game_tablegen
+find_package(Python3 3.9 QUIET COMPONENTS Interpreter)
+if(Python3_FOUND)
+    add_custom_target(cm_game_tablegen COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tables/tablegen.py" VERBATIM)
+    if(CM_TESTS)
+        add_test(NAME cm_game_client_tables_current
+            COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tables/tablegen.py" --check)
+        set_tests_properties(cm_game_client_tables_current PROPERTIES LABELS game TIMEOUT 30)
+    endif()
+endif()
+
