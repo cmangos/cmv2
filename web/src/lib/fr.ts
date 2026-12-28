@@ -211,6 +211,7 @@ export const fr: Record<Key, string> = {
   'realm.address': 'Adresse',
   'realm.port': 'Port',
   'realm.address.help': 'Celle que les joueurs doivent atteindre. 127.0.0.1 : ce PC seulement.',
+  'realm.local': 'joueurs de ce PC seulement',
   'realm.state': 'Annoncé comme',
   'realm.max': 'Joueurs au plus (0 : sans limite)',
   'realm.who': 'Qui peut entrer',

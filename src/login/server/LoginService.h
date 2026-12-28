@@ -52,6 +52,7 @@ struct LoginServiceOptions
     std::function<void(std::string const& why_not)> on_listening;
     std::chrono::milliseconds port_retry{5'000};
     std::optional<StoreLinkOptions> store; // where the characters are; nothing: there is none to ask
+    bool first_realms = false; // a new server gets one realm for each version of the game, once the store is there
     DiskOptions disk{};
     WatchLimits limits{};
 };

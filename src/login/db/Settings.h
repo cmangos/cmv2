@@ -85,6 +85,12 @@ inline constexpr SettingDef strict_version_check{.key = "login.strict_version_ch
     .default_value = "false",
     .description = "Refuse clients whose files do not match the known fingerprint of their build"};
 
+inline constexpr SettingDef first_realms_made{.key = "login.first_realms_made",
+    .type = SettingType::boolean,
+    .default_value = "false",
+    .description = "Set by the server itself: it has made its first realms, one for each version of the game. Put back to "
+                   "false: a server without any realm makes them again at its next start"};
+
 // The admission of the login port: who is served, who waits, who is refused.
 inline constexpr SettingDef login_max_pending{.key = "login.max_pending",
     .type = SettingType::integer,
@@ -164,7 +170,7 @@ inline constexpr SettingDef log_level{.key = "log.level",
 inline constexpr std::array all{login_address, login_port, login_step_timeout, login_challenge_timeout,
     login_idle_timeout, login_refused_timeout, session_key_lifetime, totp_window, strict_version_check, login_max_pending,
     login_queue_wait, login_max_per_address, login_per_address_per_minute, login_exempt_loopback, hide_offline_realms,
-    wrong_pass_max_count, wrong_pass_ban_time, wrong_pass_ban_type, totp_issuer, log_level};
+    wrong_pass_max_count, wrong_pass_ban_time, wrong_pass_ban_type, totp_issuer, first_realms_made, log_level};
 
 // Whether a change applies to the running server at once (true) or at its next start (false: the listening
 // address and port).

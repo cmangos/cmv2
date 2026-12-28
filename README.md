@@ -48,7 +48,9 @@ cm log level store debug --for 5m   more details, for a while, without a restart
 cm service restart login            one service; the others are not touched
 cm account create <name>            an account; the password is asked
 cm account set <name> --clients tbc only this client may use it (any: every client, as at first)
-cm realm create <name>              a realm for 3.3.5a (--expansion tbc or classic: another one), on port 3724
+cm realm list                       a new server has three: CM Vanilla, CM TBC and CM WoTLK, for players on the same PC
+cm realm set "CM TBC" --address <ip>  as players reach it, from other PCs
+cm realm create <name>              one more, for 3.3.5a (--expansion tbc or classic: another version), on port 3724
                                     --database test.db, or mysql://user@host/name --password <it>: its characters there
 cm char list                        the characters of a realm; show, rename, delete, restore
 cm web account add <name>           who may open the administration page (not the accounts of the players)

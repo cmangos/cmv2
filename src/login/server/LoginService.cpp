@@ -24,6 +24,7 @@
 #include <boost/asio/steady_timer.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <format>
 #include <mutex>
@@ -99,6 +100,7 @@ struct LoginService::Impl
         AdmissionState now;
     };
     std::unique_ptr<StoreLink> store_link;
+    bool wants_first_realms = false; // until they are asked for
     std::unique_ptr<api::AdminContext> admin_context;
     std::unique_ptr<admin::Dispatcher> dispatcher;
     std::unique_ptr<admin::ApiServer> api_server;
@@ -125,6 +127,7 @@ struct LoginService::Impl
     void port_opened(Listening const& listening);
     [[nodiscard]] cm::expected<void, std::string> open_store();
     void tell_realms();
+    void make_first_realms();
     void place_realm(api::RealmPlacing const& wanted, std::function<void(cm::expected<void, std::string>)> done);
     void add_commands();
     void run_command(admin::CommandSpec const& command, std::function<admin::Result(store::Database&)> handler,
@@ -261,7 +264,8 @@ cm::expected<void, std::string> LoginService::Impl::read_memory()
     if (!stored)
         return failed("realms", stored.error());
     log.info("{} accounts, {} banned addresses, {} realms", images.size(), ip_bans->size(), stored->realms.size());
-    if (stored->realms.empty())
+    wants_first_realms = options.first_realms && options.store && !settings->boolean(setting::first_realms_made);
+    if (stored->realms.empty() && !wants_first_realms)
         log.info("no realm yet: cm realm create <name>");
     warn_of_realms(log, stored->realms);
     accounts.load(std::move(images), std::move(*ip_bans));
@@ -275,7 +279,12 @@ cm::expected<void, std::string> LoginService::Impl::open_store()
         return {};
     realms.set_ready({}); // offline until the store says otherwise
     auto linked = StoreLink::open(io_control, log, *options.store,
-        {.on_connected = [this] { tell_realms(); },
+        {.on_connected =
+                [this] {
+                    tell_realms();
+                    if (std::exchange(wants_first_realms, false))
+                        make_first_realms();
+                },
             .on_lost = [this] { realms.set_ready({}); },
             .on_ready =
                 [this](link::msg::RealmsReady const& ready) {
@@ -317,6 +326,33 @@ void LoginService::Impl::tell_realms()
                 });
         },
         [this](cm::move_only_function<void()> work) { asio::post(io_control, std::move(work)); });
+}
+
+// A new server can be used at once: whoever logs in sees a realm of their version. Made as by the command, which looks for the
+// characters an older server may have left in the store. Once only: those that are deleted do not come back.
+void LoginService::Impl::make_first_realms()
+{
+    auto const run = [this](std::string name, json::object args, std::function<void(admin::Result const&)> done) {
+        dispatcher->dispatch_async({.id = 0, .name = std::move(name), .args = std::move(args)}, admin::Caller{"the first start"}, std::move(done));
+    };
+    auto const noted = [run] { run("setting.set", {{"key", setting::first_realms_made.key}, {"value", "true"}}, [](admin::Result const&) {}); };
+    if (!realms.realms().empty())
+        return noted(); // a server that is older than this
+    struct First
+    {
+        std::int64_t id;
+        std::string_view name;
+        std::string_view expansion;
+    };
+    static constexpr std::array all{First{1, "CM Vanilla", "classic"}, First{2, "CM TBC", "tbc"}, First{3, "CM WoTLK", "wotlk"}};
+    auto const left = std::make_shared<std::size_t>(all.size());
+    auto const away = std::make_shared<bool>(false);
+    for (auto const& one : all)
+        run("realm.create", {{"name", one.name}, {"id", one.id}, {"expansion", one.expansion}}, [left, away, noted](admin::Result const& made) {
+            *away = *away || (!made && made.error().code == admin::code::unavailable); // the store or the disk: at the next start, then
+            if (--*left == 0 && !*away)
+                noted();
+        });
 }
 
 void LoginService::Impl::place_realm(api::RealmPlacing const& wanted, std::function<void(cm::expected<void, std::string>)> done)
@@ -691,6 +727,7 @@ int run_login(centre::ServiceOptions const& options)
             runtime.not_ready(link::NotReadyCause::failed, std::format("the port of the game clients: {}", why_not));
     };
     wanted.on_log_level = [&runtime](Level level) { runtime.set_log_level(level); };
+    wanted.first_realms = true;
     wanted.store = StoreLinkOptions{.host = runtime.directory().store.host,
         .port = runtime.directory().store.port,
         .key = runtime.keys().client,

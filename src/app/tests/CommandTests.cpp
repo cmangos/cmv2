@@ -516,7 +516,7 @@ BOOST_AUTO_TEST_CASE(a_whole_server_from_its_start_to_its_stop)
     server.refused(3, {"status"}, "the server is not running");
 }
 
-// A new server, an account and its realms made by commands: each client gets in and finds its realm.
+// A new server and an account, nothing else: each client gets in and finds a realm of its version, open. They are made once only.
 BOOST_AUTO_TEST_CASE(players_log_in_on_a_new_server)
 {
     namespace login = cm::login;
@@ -530,7 +530,7 @@ BOOST_AUTO_TEST_CASE(players_log_in_on_a_new_server)
     (void)server.ok({"account", "create", "Player"}, "s3cret\n");
     BOOST_TEST(fs::exists(server.data / "store.db")); // made by itself
     server.refused(2, {"char", "show"}, "<character> is missing");
-    server.refused(1, {"char", "list"}, "no realm yet");
+    BOOST_TEST_REQUIRE(eventually([&] { return server.ok({"realm", "list"}).contains("CM WoTLK"); }), screen);
     server.refused(2, {"account", "create", "Other"}, "no password on stdin");
     struct Game
     {
@@ -538,11 +538,11 @@ BOOST_AUTO_TEST_CASE(players_log_in_on_a_new_server)
         std::string expansion;
         std::string realm;
     };
-    std::array<Game, 3> const games{{{5875, "classic", "Ashwood"}, {8606, "tbc", "Orchard"}, {12340, "wotlk", "Northgate"}}};
-    for (auto const& game : games)
-        (void)server.ok({"realm", "create", game.realm, "--expansion", game.expansion});
-    auto const listed = server.ok({"realm", "list"});
-    BOOST_TEST(listed.contains("Northgate"), listed);
+    std::array<Game, 3> const games{{{5875, "classic", "CM Vanilla"}, {8606, "tbc", "CM TBC"}, {12340, "wotlk", "CM WoTLK"}}};
+    BOOST_TEST(eventually([&] {
+        auto const all = server.run({"status", "--service", "login", "--json"}).data().at("realms").as_array();
+        return all.size() == games.size() && std::ranges::all_of(all, [](json::value const& one) { return one.at("online").as_bool(); });
+    }), screen);
 
     for (auto const& game : games)
         BOOST_TEST_CONTEXT("build " << game.build)
@@ -568,6 +568,19 @@ BOOST_AUTO_TEST_CASE(players_log_in_on_a_new_server)
     login::test::TestClient client{12340, "player", "s3cret", 3};
     BOOST_TEST(!login::test::tcp_login(wire, client).in(client));
     BOOST_TEST(!centre.shown().contains("s3cret"));
+
+    // Deleted, they do not come back with the next start.
+    for (auto const& game : games)
+        (void)server.ok({"realm", "delete", game.realm});
+    auto const connected = [&] { return server.run({"status", "--service", "login", "--json"}); };
+    auto const before = connected().data().at("pid").as_int64();
+    (void)server.ok({"service", "restart", "login"});
+    BOOST_TEST_REQUIRE(eventually([&] {
+        auto const now = connected();
+        return now.code == 0 && now.data().at("pid").as_int64() != before && now.data().at("store").as_string() == "connected";
+    }), screen);
+    auto const left = server.ok({"realm", "list"});
+    BOOST_TEST(!left.contains("CM "), left);
     BOOST_TEST(server.ok({"stop"}).ends_with("stopped\n"));
 }
 

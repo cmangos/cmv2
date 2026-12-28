@@ -52,7 +52,7 @@
           <div class="load"><b>{t('realm.players', { count: count(realm.players) })}</b><span class="muted">{realm.max_players ? t('realm.at_most', { count: count(realm.max_players) }) : t('realm.no_limit')}</span></div>
           <div class="gauge"><i style:width="{realm.max_players ? Math.min(100, ((realm.players ?? 0) / realm.max_players) * 100) : 0}%"></i></div>
           <dl>
-            <dt>{t('realm.address')}</dt><dd class="mono">{realm.address}</dd>
+            <dt>{t('realm.address')}</dt><dd class="mono">{realm.address}{#if realm.address.startsWith('127.')}<small>{t('realm.local')}</small>{/if}</dd>
             <dt>{t('realm.database')}</dt><dd>{#if engine}<Engine of={engine} />{:else}{none}{/if}</dd>
             <dt>{t('realm.state')}</dt><dd>{t(`mark.${realm.state ?? 'normal'}`)}</dd>
             {#if realm.allowed_security}<dt>{t('realm.who')}</dt><dd>{t('who.level', { level: realm.allowed_security })}</dd>{/if}
@@ -114,6 +114,7 @@
   dt { color: var(--muted); }
   dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; }
   dd.mono { font-size: 14px; }
+  dd small { display: block; font: 500 13px var(--sans); color: var(--muted); }
   .why { margin: 0 0 14px; font-size: 13.5px; color: var(--text-2); overflow-wrap: anywhere; }
   .acts { margin-top: auto; }
   .acts button { padding: 8px 10px; gap: 7px; font-size: 15px; }

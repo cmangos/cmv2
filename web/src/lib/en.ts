@@ -210,6 +210,7 @@ export const en = {
   'realm.address': 'Address',
   'realm.port': 'Port',
   'realm.address.help': 'The one players must reach. 127.0.0.1: this PC only.',
+  'realm.local': 'players of this PC only',
   'realm.state': 'Shown as',
   'realm.max': 'Players at most (0: no limit)',
   'realm.who': 'Who may get in',
