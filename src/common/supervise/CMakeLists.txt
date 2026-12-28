@@ -7,8 +7,9 @@ else()
 endif()
 find_package(Threads REQUIRED)
 
-add_library(cm_supervise STATIC ${system} src/ChildAuthority.cpp src/LaunchInfo.cpp src/PortFile.cpp src/Profiles.cpp
-    src/Records.cpp src/Settings.cpp src/SupervisedLink.cpp src/Supervisor.cpp src/Watchdog.cpp)
+add_library(cm_supervise STATIC ${system} src/CentreKeys.cpp src/ChildAuthority.cpp src/LaunchInfo.cpp src/LogFollowers.cpp
+    src/LogOrders.cpp src/PortFile.cpp src/Profiles.cpp
+    src/Records.cpp src/ServiceRuntime.cpp src/Settings.cpp src/SupervisedLink.cpp src/Supervisor.cpp src/Watchdog.cpp)
 add_library(cm::supervise ALIAS cm_supervise)
 target_include_directories(cm_supervise PUBLIC include)
 target_compile_features(cm_supervise PUBLIC cxx_std_23)
@@ -25,7 +26,8 @@ if(CM_TESTS)
         target_link_libraries(cm_supervise_${name} PRIVATE cm::supervise cm_warnings)
     endforeach()
 endif()
-cm_add_test(cm_supervise_tests DOMAINS supervise SOURCES tests/LaunchInfoTests.cpp tests/ProcessTests.cpp tests/SupervisorTests.cpp tests/UnitTests.cpp LIBS cm::supervise cm::paths)
+cm_add_test(cm_supervise_tests DOMAINS supervise SOURCES tests/LaunchInfoTests.cpp tests/LogFollowTests.cpp tests/LogOrdersTests.cpp
+    tests/ProcessTests.cpp tests/RuntimeTests.cpp tests/SupervisorTests.cpp tests/UnitTests.cpp LIBS cm::supervise cm::json cm::paths)
 if(TARGET cm_supervise_tests)
     add_dependencies(cm_supervise_tests cm_supervise_child cm_supervise_fake_child cm_supervise_test_supervisor)
 endif()

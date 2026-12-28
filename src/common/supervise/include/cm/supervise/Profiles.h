@@ -5,7 +5,7 @@
 //
 // A profile starts one kind of process: at the centre, the supervisor starts login, store and social (the centre's
 // services, without expansion); on a game machine, a node starts map and relay processes (each for an expansion).
-// The program is started as `<binary> --data <data_dir> <flag>` in <data_dir> (Supervisor.h).
+// The program is started as `<binary> <kind> --data <data_dir> <flag>` in <data_dir> (Supervisor.h).
 #pragma once
 
 #include <cm/bytes/Expected.h>

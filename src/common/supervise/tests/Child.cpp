@@ -16,9 +16,9 @@ int main(int argc, char** argv)
 {
     std::string_view const what = argc > 1 ? argv[1] : "";
     std::string const input{std::istreambuf_iterator<char>{std::cin}, {}}; // to the end of the file
-    if (what == "--data") // launched by a supervisor: never says a word
+    if (argc > 3 && std::string_view{argv[2]} == "--data") // launched by a supervisor, its kind first: never says a word
     {
-        std::ofstream{std::filesystem::path{argv[2]} / "pids", std::ios::app} << cm::test::process_id() << '\n';
+        std::ofstream{std::filesystem::path{argv[3]} / "pids", std::ios::app} << cm::test::process_id() << '\n';
         std::this_thread::sleep_for(std::chrono::seconds{30});
         return 0;
     }

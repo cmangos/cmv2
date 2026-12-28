@@ -49,6 +49,8 @@
 namespace cm::supervise
 {
 
+class LogOrders; // LogOrders.h
+
 class SupervisedLink : public std::enable_shared_from_this<SupervisedLink>
 {
 public:
@@ -59,6 +61,7 @@ public:
         std::chrono::milliseconds first_delay{250};
         std::chrono::milliseconds max_delay{5'000};
         std::optional<std::uint64_t> seed; // a fixed seed for the reconnection jitter (tests)
+        std::shared_ptr<LogOrders> log_orders; // answers the orders of the supervisor to the log; none: not answered
     };
 
     using StopHandler = std::function<void(link::StopMode mode, std::chrono::milliseconds grace)>;
@@ -107,6 +110,7 @@ private:
     std::shared_ptr<link::Reconnector> m_reconnector;
     boost::asio::steady_timer m_watch_timer;
     std::shared_ptr<Watchdog> m_watchdog;
+    std::shared_ptr<LogOrders> m_log_orders;
     std::chrono::milliseconds m_watch_period{1'000};
     StopHandler m_on_stop;
     ConnectionHandler m_on_connection;

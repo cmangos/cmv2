@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include <cm/supervise/SupervisedLink.h>
 
+#include <cm/supervise/LogOrders.h>
+
 #include <cm/link/Text.h>
 #include <cm/paths/Paths.h>
 #include <cm/supervise/PortFile.h>
@@ -43,6 +45,7 @@ cm::expected<std::shared_ptr<SupervisedLink>, std::string> SupervisedLink::creat
 
     std::shared_ptr<SupervisedLink> self{new SupervisedLink(executor, std::move(info))};
     self->m_reconnector = link::Reconnector::create(executor, std::move(tls), std::move(reconnect));
+    self->m_log_orders = std::move(options.log_orders);
     std::weak_ptr<SupervisedLink> weak = self;
     self->m_reconnector->on_connected([weak](const std::shared_ptr<link::Connection>& connection) {
         if (auto link = weak.lock())
@@ -99,6 +102,8 @@ void SupervisedLink::close()
     if (m_closing.exchange(true))
         return;
     asio::post(m_executor, [self = shared_from_this()] { self->m_watch_timer.cancel(); });
+    if (m_log_orders)
+        m_log_orders->stop(); // the timer of an order must not hold the executor that ends
     // A supervisor that stopped reading delays the end by 2 s at most (a link alone waits while a peer reads).
     m_reconnector->stop(link::GoodbyeReason::shutdown, "process stopping", std::chrono::seconds{2});
 }
@@ -136,6 +141,8 @@ void SupervisedLink::on_connected(const std::shared_ptr<link::Connection>& conne
             return;
         self->m_on_stop(order.mode, milliseconds{order.grace_ms});
     });
+    if (m_log_orders)
+        m_log_orders->serve(*connection);
     {
         std::lock_guard const lock{m_mutex};
         send_state();

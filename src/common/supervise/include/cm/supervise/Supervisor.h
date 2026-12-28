@@ -4,10 +4,10 @@
 // Two users, one library:
 //   - the supervisor, at the centre, supervises its services (the store, the login service, the social service): it restarts them itself
 //     (Restart::on_failure), with growing delays, and gives up after too many failures. Its role on the local link is
-//     `supervisor`; its children are started as `<binary> --data <dir> --supervised`.
+//     `supervisor`; its children are started as `<binary> store --data <dir> --supervised`.
 //   - a node, on a game machine, supervises relays and maps: it never restarts them on its own (Restart::never): it
 //     reports the end (ProcessStatus crashed or stopped: a confirmed death) and waits for the login service's order. Its role
-//     is `node`; its children are started as `<binary> --data <dir> --node`.
+//     is `node`; its children are started as `<binary> map --data <dir> --node`.
 //
 //     DatabaseChildStore records{db};                  // tables: supervise_tables() in the program's migrations
 //     SupervisorOptions options;

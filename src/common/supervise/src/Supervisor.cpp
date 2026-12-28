@@ -600,7 +600,7 @@ cm::expected<void, std::string> Supervisor::launch(Child& child)
 
     LaunchSpec spec;
     spec.program = allowed.binary;
-    spec.arguments = {"--data", cm::paths::to_utf8(allowed.data_dir), m_options.launch_flag};
+    spec.arguments = {std::string{link::to_string(child.record.kind)}, "--data", cm::paths::to_utf8(allowed.data_dir), m_options.launch_flag};
     spec.working_dir = allowed.data_dir;
     spec.input = std::move(*text);
     if (m_options.output_file)
