@@ -798,7 +798,13 @@ BOOST_AUTO_TEST_CASE(what_comes_is_bounded)
     for (auto const* body : {"", "[]", "{", R"({"name":"admin"})", R"({"name":1,"password":"x"})", R"({"name":"admin","password":"cmangos","more":"x"})"})
         BOOST_TEST(browser.send("POST", "/api/login", body).status == 400, body);
     for (auto const* path : {"/../web.db", "/%2e%2e/web.db", "/assets/../index.html", "/web.db", "//index.html", "/assets"})
-        BOOST_TEST(browser.get(path).status == 404, path);
+    {
+        auto const asked = std::chrono::steady_clock::now();
+        auto const reply = browser.get(path);
+        BOOST_TEST(reply.status == 404, path << ": " << reply.status << ' ' << reply.body << " after "
+                                             << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - asked).count()
+                                             << " ms; the log: " << server.all_said());
+    }
 
     // Those that say nothing, or a little at a time, are cut, and leave their place to the others.
     std::vector<std::unique_ptr<Wire>> silent;
