@@ -202,7 +202,9 @@ enum class LogLevel : std::uint8_t
     error = 1,
     warning = 2,
     info = 3,
-    debug = 4,
+    basic = 4,
+    detail = 5,
+    debug = 6,
 };
 
 // LogLevelSet::seconds: 1 to max_log_order_s (7 days), or one of these two.
@@ -221,15 +223,18 @@ inline constexpr std::uint32_t log_order_default_s = 600;
     case LogLevel::error: return "error";
     case LogLevel::warning: return "warning";
     case LogLevel::info: return "info";
+    case LogLevel::basic: return "basic";
+    case LogLevel::detail: return "detail";
     case LogLevel::debug: return "debug";
     }
     return "unknown";
 }
 
-// "configured", "error", "warning", "info", "debug".
+// "configured", "error", "warning", "info", "basic", "detail", "debug".
 [[nodiscard]] constexpr std::optional<LogLevel> parse_log_level(std::string_view text) noexcept
 {
-    for (auto const level : {LogLevel::configured, LogLevel::error, LogLevel::warning, LogLevel::info, LogLevel::debug})
+    for (auto const level : {LogLevel::configured, LogLevel::error, LogLevel::warning, LogLevel::info, LogLevel::basic, LogLevel::detail,
+             LogLevel::debug})
         if (text == to_string(level))
             return level;
     return std::nullopt;
@@ -518,7 +523,7 @@ struct LogLevelState
     {
         io.enumeration(self.configured, LogLevel::debug);
         io.enumeration(self.effective, LogLevel::debug);
-        io.require(self.configured != LogLevel::configured && self.effective != LogLevel::configured); // 1-4
+        io.require(self.configured != LogLevel::configured && self.effective != LogLevel::configured); // 1-6
         io.boolean(self.ordered);
         io.u32(self.remaining_s, 0, max_log_order_s);
     }
@@ -570,8 +575,8 @@ struct LogFollow
     static constexpr MessageClass message_class = MessageClass::command;
     using Reply = LogLevelState;
 
-    bool follow = false;              // false: stop following (level is then ignored, but still 1-4)
-    LogLevel level = LogLevel::info;  // the least important level sent: 1-4 (never `configured`)
+    bool follow = false;              // false: stop following (level is then ignored, but still 1-6)
+    LogLevel level = LogLevel::info;  // the least important level sent: 1-6 (never `configured`)
 
     static void fields(auto& self, auto& io)
     {
@@ -586,7 +591,7 @@ struct LogFollow
 struct LogLine
 {
     std::int64_t time_ms = 0;        // when it was logged: milliseconds since 1970-01-01 00:00 UTC
-    LogLevel level = LogLevel::info; // 1-4
+    LogLevel level = LogLevel::info; // 1-6
     std::string text;                // the message, without its time and level: at most limits::log_line bytes
 
     static void fields(auto& self, auto& io)

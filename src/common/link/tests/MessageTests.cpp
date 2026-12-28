@@ -423,7 +423,7 @@ BOOST_AUTO_TEST_CASE(integers_out_of_their_range)
     BOOST_TEST(!encode(three_keys).has_value());
 }
 
-// A log level order: a level of lib/log but `off` (0 names the configured level), at most 7 days, or
+// A log level order: a level of the log (0 names the configured one), at most 7 days, or
 // the reserved value that leaves the time to the process.
 BOOST_AUTO_TEST_CASE(a_log_level_order_is_bounded)
 {
@@ -438,10 +438,10 @@ BOOST_AUTO_TEST_CASE(a_log_level_order_is_bounded)
     // remaining seconds (u32).
     auto const set = encode(msg::LogLevelSet{LogLevel::debug, 600});
     BOOST_REQUIRE(set.has_value());
-    BOOST_TEST((*set == std::vector<std::uint8_t>{4, 0x58, 0x02, 0, 0}));
+    BOOST_TEST((*set == std::vector<std::uint8_t>{6, 0x58, 0x02, 0, 0}));
     auto const state = encode(msg::LogLevelState{LogLevel::info, LogLevel::debug, true, 599});
     BOOST_REQUIRE(state.has_value());
-    BOOST_TEST((*state == std::vector<std::uint8_t>{3, 4, 1, 0x57, 0x02, 0, 0}));
+    BOOST_TEST((*state == std::vector<std::uint8_t>{3, 6, 1, 0x57, 0x02, 0, 0}));
     auto const query = encode(msg::LogLevelQuery{});
     BOOST_REQUIRE(query.has_value());
     BOOST_TEST(query->empty());
@@ -454,7 +454,7 @@ BOOST_AUTO_TEST_CASE(a_log_level_order_is_bounded)
     BOOST_TEST(msg::LogLevelSet{}.seconds == log_order_default);
     auto const standard = encode(msg::LogLevelSet{LogLevel::debug, log_order_default});
     BOOST_REQUIRE(standard.has_value());
-    BOOST_TEST((*standard == std::vector<std::uint8_t>{4, 0xFF, 0xFF, 0xFF, 0xFF}));
+    BOOST_TEST((*standard == std::vector<std::uint8_t>{6, 0xFF, 0xFF, 0xFF, 0xFF}));
     for (std::uint32_t const bad : {max_log_order_s + 1, 0x7FFFFFFFu, 0xFFFFFFFEu})
     {
         cm::bytes::Writer w;
@@ -464,18 +464,18 @@ BOOST_AUTO_TEST_CASE(a_log_level_order_is_bounded)
         BOOST_REQUIRE(!decoded.has_value());
         BOOST_TEST((decoded.error() == CodecError::invalid_value));
     }
-    BOOST_TEST(!encode(msg::LogLevelSet{static_cast<LogLevel>(5), 0}).has_value());
-    for (std::uint8_t const level : {std::uint8_t{5}, std::uint8_t{255}})
+    BOOST_TEST(!encode(msg::LogLevelSet{static_cast<LogLevel>(7), 0}).has_value());
+    for (std::uint8_t const level : {std::uint8_t{7}, std::uint8_t{255}})
     {
         auto const decoded = decode<msg::LogLevelSet>(std::vector<std::uint8_t>{level, 0, 0, 0, 0});
         BOOST_REQUIRE(!decoded.has_value());
         BOOST_TEST((decoded.error() == CodecError::invalid_value));
     }
-    // A state names real levels: 1 to 4.
+    // A state names real levels: 1 to 6.
     BOOST_TEST(!encode(msg::LogLevelState{LogLevel::configured, LogLevel::info, false, 0}).has_value());
     BOOST_TEST(!decode<msg::LogLevelState>(std::vector<std::uint8_t>{3, 0, 0, 0, 0, 0, 0}).has_value());
-    BOOST_TEST((parse_log_level("debug") == LogLevel::debug));
-    BOOST_TEST((parse_log_level("configured") == LogLevel::configured));
+    for (auto const* const name : {"configured", "error", "warning", "info", "basic", "detail", "debug"})
+        BOOST_TEST(to_string(parse_log_level(name).value()) == name);
     BOOST_TEST(!parse_log_level("off").has_value());
 }
 
@@ -496,11 +496,11 @@ BOOST_AUTO_TEST_CASE(following_a_process_is_bounded)
     // Its bytes: follow (bool), level (u8); a line: time (i64 ms), level (u8), text (u16 length, bytes).
     auto const follow = encode(msg::LogFollow{true, LogLevel::debug});
     BOOST_REQUIRE(follow.has_value());
-    BOOST_TEST((*follow == std::vector<std::uint8_t>{1, 4}));
-    BOOST_TEST(!encode(msg::LogFollow{true, LogLevel::configured}).has_value()); // a real level: 1-4
-    BOOST_TEST(!encode(msg::LogFollow{true, static_cast<LogLevel>(5)}).has_value());
+    BOOST_TEST((*follow == std::vector<std::uint8_t>{1, 6}));
+    BOOST_TEST(!encode(msg::LogFollow{true, LogLevel::configured}).has_value()); // a real level: 1-6
+    BOOST_TEST(!encode(msg::LogFollow{true, static_cast<LogLevel>(7)}).has_value());
     BOOST_TEST(!decode<msg::LogFollow>(std::vector<std::uint8_t>{1, 0}).has_value());
-    BOOST_TEST(!decode<msg::LogFollow>(std::vector<std::uint8_t>{0, 5}).has_value());
+    BOOST_TEST(!decode<msg::LogFollow>(std::vector<std::uint8_t>{0, 7}).has_value());
     BOOST_TEST(decode<msg::LogFollow>(std::vector<std::uint8_t>{0, 3}).has_value()); // stop
 
     msg::LogLines batch;
@@ -914,7 +914,7 @@ BOOST_AUTO_TEST_CASE(the_game_data_of_the_channels_is_bounded)
 
 BOOST_AUTO_TEST_CASE(one_version)
 {
-    BOOST_TEST(protocol_version == 9);
+    BOOST_TEST(protocol_version == 10);
     BOOST_TEST(msg::Hello{}.version == protocol_version);
     BOOST_TEST(msg::Welcome{}.version == protocol_version);
 }
