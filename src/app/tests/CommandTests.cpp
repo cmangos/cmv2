@@ -5,6 +5,9 @@
 #include <boost/test/included/unit_test.hpp>
 
 #include "centre/Database.h"
+#include "login/db/Database.h"
+#include "login/db/Settings.h"
+#include "login/server/tests/Wire.h"
 
 #include <cm/admin/ApiServer.h>
 #include <cm/admin/Commands.h>
@@ -13,12 +16,14 @@
 #include <cm/link/test/Ports.h>
 #include <cm/log/Log.h>
 #include <cm/paths/Paths.h>
+#include <cm/store/Database.h>
 #include <cm/supervise/Platform.h>
 #include <cm/supervise/Process.h>
 #include <cm/test/Lazy.h>
 #include <cm/test/TempDir.h>
 
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/local/stream_protocol.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/json/parse.hpp>
@@ -275,6 +280,40 @@ struct Server
     }
 };
 
+// Its ports, free ones; the one of the game clients is returned.
+std::uint16_t choose_ports(Server const& server)
+{
+    auto db = cm::centre::CentreDb::open(server.data, "test");
+    BOOST_REQUIRE_MESSAGE(db, (db ? std::string{} : db.error()));
+    for (auto const* key : {"directory.login_port", "directory.store_port", "directory.social_port"})
+        BOOST_REQUIRE((*db)->settings().set((*db)->db(), key, std::to_string(cm::link::test::pick_port()), 0));
+    BOOST_REQUIRE((*db)->children().set_listen_port(cm::link::test::pick_port()).has_value());
+
+    auto const port = cm::link::test::pick_port();
+    auto login = cm::login::db::open_database(server.data / "login.db", "test", 0);
+    BOOST_REQUIRE(login.has_value());
+    auto settings = cm::login::db::load_settings(login->db);
+    BOOST_REQUIRE(settings.has_value());
+    BOOST_REQUIRE(settings->set(login->db, cm::login::setting::login_port.key, std::to_string(port), 0));
+    BOOST_REQUIRE(settings->set(login->db, cm::login::setting::login_address.key, "127.0.0.1", 0));
+    return port;
+}
+
+// Stops it with `cm stop`, whatever fails before: nothing is left behind.
+struct StopAtTheEnd
+{
+    Server const& server;
+
+    explicit StopAtTheEnd(Server const& started) : server(started) {}
+    StopAtTheEnd(StopAtTheEnd const&) = delete;
+    StopAtTheEnd& operator=(StopAtTheEnd const&) = delete;
+    ~StopAtTheEnd()
+    {
+        Running stop{server.with_data({"stop"}), server.dir};
+        (void)eventually([&] { return stop.ended(); });
+    }
+};
+
 } // namespace
 
 BOOST_AUTO_TEST_CASE(each_command_goes_to_its_service)
@@ -387,13 +426,7 @@ BOOST_AUTO_TEST_CASE(mistakes_about_the_logs_are_named)
 BOOST_AUTO_TEST_CASE(a_whole_server_from_its_start_to_its_stop)
 {
     Server const server;
-    {
-        auto db = cm::centre::CentreDb::open(server.data, "test");
-        BOOST_REQUIRE_MESSAGE(db, (db ? std::string{} : db.error()));
-        for (auto const* key : {"directory.login_port", "directory.store_port", "directory.social_port"})
-            BOOST_REQUIRE((*db)->settings().set((*db)->db(), key, std::to_string(cm::link::test::pick_port()), 0));
-        BOOST_REQUIRE((*db)->children().set_listen_port(cm::link::test::pick_port()).has_value());
-    }
+    (void)choose_ports(server);
     Running centre{server.with_data({}), server.dir};
     auto const screen = cm::test::lazy([&] { return centre.shown(); });
     auto const services = [&] {
@@ -412,16 +445,7 @@ BOOST_AUTO_TEST_CASE(a_whole_server_from_its_start_to_its_stop)
         return all.size() == 3 && std::ranges::all_of(all, [](auto const& one) { return one.second.at("state").as_string() == "ready"; });
     };
     BOOST_TEST_REQUIRE(eventually(ready), screen);
-    // Whatever fails below, nothing is left behind.
-    struct Stop
-    {
-        Server const& server;
-        ~Stop()
-        {
-            Running stop{server.with_data({"stop"}), server.dir};
-            (void)eventually([&] { return stop.ended(); });
-        }
-    } const at_the_end{server};
+    StopAtTheEnd const at_the_end{server};
 
     auto const status = server.ok({"status"});
     for (auto const* line : {"supervisor  running, cm ", "login       running, cm ", "store       running, cm ", "social      running, cm "})
@@ -477,4 +501,105 @@ BOOST_AUTO_TEST_CASE(a_whole_server_from_its_start_to_its_stop)
     BOOST_TEST(follow.code() == 1);
     BOOST_TEST(follow.shown().contains("cm: the supervisor "), followed);
     server.refused(3, {"status"}, "the server is not running");
+}
+
+// A new server, an account and its realms made by commands: each client gets in and finds its realm.
+BOOST_AUTO_TEST_CASE(players_log_in_on_a_new_server)
+{
+    namespace login = cm::login;
+    Server const server;
+    auto const port = choose_ports(server);
+    Running centre{server.with_data({}), server.dir};
+    auto const screen = cm::test::lazy([&] { return centre.shown(); });
+    StopAtTheEnd const at_the_end{server};
+    BOOST_TEST_REQUIRE(eventually([&] { return server.run({"account", "list"}).code == 0; }), screen);
+
+    (void)server.ok({"account", "create", "Player"}, "s3cret\n");
+    server.refused(2, {"account", "create", "Other"}, "no password on stdin");
+    struct Game
+    {
+        std::uint16_t build;
+        std::string expansion;
+        std::string realm;
+    };
+    std::array<Game, 3> const games{{{5875, "classic", "Azeroth"}, {8606, "tbc", "Outland"}, {12340, "wotlk", "Northrend"}}};
+    for (auto const& game : games)
+        (void)server.ok({"realm", "create", game.realm, "--expansion", game.expansion});
+    auto const listed = server.ok({"realm", "list"});
+    BOOST_TEST(listed.contains("Northrend"), listed);
+
+    for (auto const& game : games)
+        BOOST_TEST_CONTEXT("build " << game.build)
+        {
+            {
+                login::test::Wire wire{port};
+                login::test::TestClient client{game.build, "player", "wrong", 1};
+                BOOST_TEST((login::test::tcp_login(wire, client).answer() == login::AuthResult::unknown_account));
+            }
+            login::test::Wire wire{port};
+            login::test::TestClient client{game.build, "player", "s3cret", 2};
+            BOOST_TEST_REQUIRE(login::test::tcp_login(wire, client).in(client), screen);
+            auto const list = login::test::realm_list(wire, client);
+            BOOST_REQUIRE(list.has_value());
+            BOOST_TEST(list->realms.size() == games.size());
+            for (auto const& realm : list->realms)
+                BOOST_TEST(((realm.flags & login::realm_flag::offline) == 0) == (realm.name == game.realm), realm.name);
+        }
+
+    BOOST_TEST(eventually([&] { return server.run({"status", "--service", "login", "--json"}).data().at("clients").at("counters").at("logins").as_int64() == 3; }));
+    (void)server.ok({"ban", "account", "player", "permanent", "test"});
+    login::test::Wire wire{port};
+    login::test::TestClient client{12340, "player", "s3cret", 3};
+    BOOST_TEST(!login::test::tcp_login(wire, client).in(client));
+    BOOST_TEST(!centre.shown().contains("s3cret"));
+    BOOST_TEST(server.ok({"stop"}).ends_with("stopped\n"));
+}
+
+// A service that cannot start says why, each time, however soon it ends; it starts once the cause is gone.
+BOOST_AUTO_TEST_CASE(why_a_service_does_not_start_is_on_the_screen)
+{
+    Server const server;
+    (void)choose_ports(server);
+    auto const lifetime = [&](std::string const& value) {
+        auto db = cm::store::Database::open(server.data / "login.db");
+        BOOST_REQUIRE(db.has_value());
+        auto const& key = cm::login::setting::session_key_lifetime.key;
+        BOOST_REQUIRE(db->exec("DELETE FROM setting WHERE setting_key = ?", key).has_value());
+        BOOST_REQUIRE(db->exec("INSERT INTO setting (setting_key, value, updated_at) VALUES (?, ?, 0)", key, value).has_value());
+    };
+    lifetime("wrong");
+    Running centre{server.with_data({}), server.dir};
+    StopAtTheEnd const at_the_end{server};
+    auto const count = [&](std::string const& words) {
+        auto const shown = centre.shown();
+        int found = 0;
+        for (auto at = shown.find(words); at != std::string::npos; at = shown.find(words, at + 1))
+            ++found;
+        return found;
+    };
+    auto const screen = cm::test::lazy([&] { return centre.shown(); });
+    BOOST_TEST_REQUIRE(eventually([&] { return count("login 1 (login): exited with code 1") >= 3; }), screen);
+    lifetime("3600");
+    BOOST_TEST(count("login 1 (login): not ready: a setting") >= 3, screen);
+    BOOST_TEST(eventually([&] { return server.run({"account", "list"}).code == 0; }), screen);
+}
+
+// Another server on the port of the game clients: said, and changed by a command, without a restart.
+BOOST_AUTO_TEST_CASE(a_port_already_taken_is_changed_by_a_command)
+{
+    Server const server;
+    auto const port = choose_ports(server);
+    asio::io_context io;
+    asio::ip::tcp::acceptor const taken{io, asio::ip::tcp::endpoint{asio::ip::address_v4::loopback(), port}, false};
+    Running centre{server.with_data({}), server.dir};
+    auto const screen = cm::test::lazy([&] { return centre.shown(); });
+    StopAtTheEnd const at_the_end{server};
+    BOOST_TEST_REQUIRE(eventually([&] { return centre.shown().contains("not ready: the port of the game clients"); }), screen);
+    // With the words of the system, in its language.
+    BOOST_TEST(server.run({"status", "--service", "login", "--json"}).data().at("clients").as_object().contains("not_listening"));
+    auto const free = cm::link::test::pick_port();
+    (void)server.ok({"setting", "set", "login.port", std::to_string(free), "--service", "login"});
+    BOOST_TEST(eventually([&] { return cm::login::test::Wire{free}.connected(); }), screen);
+    BOOST_TEST(eventually([&] { return centre.shown().contains("login 1 (login): ready"); }), screen);
+    BOOST_TEST(!centre.shown().contains("login 1 (login): exited"), screen);
 }

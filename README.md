@@ -16,8 +16,9 @@ The plan:
 | Links between its processes: encrypted, or a local socket on one machine | done |
 | Starts its services, watches them, restarts one that falls, stops everything in order | done |
 | Command line: status, settings, logs followed live | done |
-| Login: a 3.3.5a client sees the realm | **next** |
-| Characters, chat, groups | to do |
+| Login: the 1.12.1, 2.4.3 and 3.3.5a clients log in and see the realms; accounts, bans, authenticator codes | done |
+| Characters | **next** |
+| Chat, groups | to do |
 | Entering the world | to do |
 | A new core for the maps, mods in Lua | to do |
 
@@ -44,6 +45,8 @@ cm status                           is everything running?
 cm log follow all                   what it does, as it does it
 cm log level store debug --for 5m   more details, for a while, without a restart
 cm service restart login            one service; the others are not touched
+cm account create <name>            an account; the password is asked
+cm realm create <name>              a realm; the game clients come to port 3724
 cm stop                             stops everything in order
 cm help                             the rest
 ```

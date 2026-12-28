@@ -5,6 +5,7 @@
 #include "centre/Service.h"
 #include "cli/Cli.h"
 #include "cli/Terminal.h"
+#include "login/server/LoginService.h"
 
 #include <cm/paths/Paths.h>
 
@@ -38,7 +39,10 @@ int run(std::vector<std::string> const& arguments)
         throw std::runtime_error{"the system does not say where this program is"};
     auto const data_dir = [](std::filesystem::path const& given) { return place(given.empty() ? "data" : given); };
     if (auto const* service = std::get_if<cm::app::RunService>(&asked))
-        return cm::centre::run_service({service->kind, data_dir(service->data_dir), service->supervised});
+    {
+        cm::centre::ServiceOptions const options{service->kind, data_dir(service->data_dir), service->supervised};
+        return service->kind == cm::link::ProcessKind::login ? cm::login::run_login(options) : cm::centre::run_service(options);
+    }
     if (auto const* command = std::get_if<cm::app::RunCommand>(&asked))
         return cm::cli::run(command->words, {data_dir(command->data_dir), command->service, command->json});
     auto const& centre = std::get<cm::app::RunCentre>(asked);
