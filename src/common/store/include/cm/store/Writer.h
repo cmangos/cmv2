@@ -154,7 +154,7 @@ struct WriterStats
     std::uint64_t abandoned_jobs = 0;
     std::uint64_t settled = 0; // batches whose answer was lost, found written: not run again (servers)
     std::uint64_t retries = 0; // batches run again after the disk failed them
-    // Over the last 1 024 commits.
+    // Over the last 1 024 commits; the times, over those that wrote something (told apart with the store's VFS only). 0: none yet.
     double batch_jobs_mean = 0;
     std::uint32_t batch_jobs_max = 0;
     double commit_ms_p50 = 0; // the COMMIT statement: WAL write and sync

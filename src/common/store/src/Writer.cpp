@@ -587,11 +587,13 @@ struct Writer::Impl
             batch_number = ++counters.batches;
             counters.jobs += batch.size();
             counters.failed_jobs += failed;
-            if (took)
+            // A batch that changed nothing asks nothing of the disk: its time would hide that of the others.
+            bool const is_empty = synced.measured && synced.syncs == 0;
+            if (took && !is_empty)
                 commit_ms.add(to_ms(*took));
             batch_jobs.add(static_cast<double>(batch.size()));
             counters.batch_jobs_max = std::max(counters.batch_jobs_max, static_cast<std::uint32_t>(batch.size()));
-            if (synced.measured)
+            if (synced.measured && !is_empty)
             {
                 sync_ms.add(static_cast<double>(synced.sync_ns) / 1e6);
                 counters.syncs += synced.syncs;

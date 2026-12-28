@@ -116,6 +116,28 @@ BOOST_AUTO_TEST_CASE(jobs_are_batched_and_run_in_order)
     BOOST_TEST(count_rows(path) == count);
 }
 
+BOOST_AUTO_TEST_CASE(a_commit_of_nothing_is_not_a_time)
+{
+    TempDir dir;
+    auto writer = open_writer(make_table_db(dir));
+    Results results;
+    Job nothing;
+    nothing.body = [](Database&) { return cm::expected<void, Error>{}; };
+    nothing.done = results.collector();
+    writer->post(std::move(nothing));
+    BOOST_REQUIRE(results.wait_for(1));
+    auto stats = writer->stats();
+    BOOST_TEST(stats.batches == 1U);
+    BOOST_TEST(stats.commit_ms_max == 0.0);
+    writer->post(insert_job(1, 10, results.collector()));
+    BOOST_REQUIRE(results.wait_for(2));
+    stats = writer->stats();
+    BOOST_TEST(stats.batches == 2U);
+    BOOST_TEST(stats.commit_ms_p50 > 0.0);
+    BOOST_TEST(stats.commit_ms_p50 == stats.commit_ms_max); // the only one
+    writer->stop();
+}
+
 BOOST_AUTO_TEST_CASE(a_failing_job_is_rolled_back_alone)
 {
     TempDir dir;
