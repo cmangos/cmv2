@@ -7,3 +7,7 @@ __pycache__/
 
 # Local CMake presets (ccache and build folders of this machine)
 CMakeUserPresets.json
+
+# The administration page: its libraries and what is built
+/web/node_modules/
+/web/dist/

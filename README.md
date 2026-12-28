@@ -17,6 +17,7 @@ The plan:
 | Starts its services, watches them, restarts one that falls, stops everything in order | done |
 | Command line: status, settings, logs followed live | done |
 | Login: the 1.12.1, 2.4.3 and 3.3.5a clients log in and see the realms; accounts, bans, authenticator codes | done |
+| Administration page: a living map of the server, to look at only for now | done |
 | Characters | **next** |
 | Chat, groups | to do |
 | Entering the world | to do |
@@ -50,11 +51,35 @@ cm account set <name> --clients tbc only this client may use it (any: every clie
 cm realm create <name>              a realm for 3.3.5a (--expansion tbc or classic: another one), on port 3724
                                     --database test.db, or mysql://user@host/name --password <it>: its characters there
 cm char list                        the characters of a realm; show, rename, delete, restore
+cm web account add <name>           who may open the administration page (not the accounts of the players)
 cm stop                             stops everything in order
 cm help                             the rest
 ```
 
 Its databases, keys and logs are in the folder `data`, beside the program (`--data <dir>` for another one).
+
+## The administration page
+
+`cm` serves it on http://127.0.0.1:8090/: every service, its database, the links between them, as they live. The first account is
+`admin`, password `cmangos`. Until this password is changed (on the page, or `cm web account password admin`), the page opens on
+the machine of the server only.
+
+```
+cm setting set web.address 0.0.0.0 --service web        from other machines too: put it behind HTTPS
+cm setting set web.names cm.example.org --service web   the name it is opened by, if it is not its address
+cm setting set web.port 8091 --service web
+```
+
+The page is built apart, with Node.js (20.19, 22.12 or newer). Without it `cm` is the same, and says on that address what is missing:
+
+```
+cd web
+npm ci
+npm run build                       writes web/dist
+cmake --build --preset release      copies it to the folder web, beside cm
+```
+
+Its libraries and fonts keep their own licences: see `licenses.txt` beside the built page.
 
 ## License
 

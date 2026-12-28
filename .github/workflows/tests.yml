@@ -93,6 +93,24 @@ jobs:
           CM_TEST_POSTGRESQL: postgresql://postgres:test@127.0.0.1:5432/
           BOOST_TEST_LOG_LEVEL: message
 
+  # Apart: the programs and their tests do not need Node.js.
+  page:
+    name: Administration page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Libraries
+        run: npm ci
+        working-directory: web
+      - name: Types and build
+        run: npm run build
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        with: { name: web-page, path: web/dist, if-no-files-found: error }
+
   static-analysis:
     name: Static analysis
     runs-on: ubuntu-24.04
