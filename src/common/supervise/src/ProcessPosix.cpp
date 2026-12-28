@@ -3,11 +3,14 @@
 
 #include <array>
 #include <cerrno>
+#include <chrono>
 #include <climits>
 #include <csignal>
+#include <string_view>
 #include <system_error>
 
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -56,6 +59,45 @@ bool make_pipe(Descriptor& read, Descriptor& write)
     read.reset(::fcntl(ends[0], F_DUPFD_CLOEXEC, 3));
     write.reset(::fcntl(ends[1], F_DUPFD_CLOEXEC, 3));
     return read.get() >= 0 && write.get() >= 0;
+}
+
+constexpr std::chrono::seconds longest_input{10};
+
+// What the pipe takes at once goes; false: an error, in errno.
+bool write_some(int pipe, std::string_view& left) noexcept
+{
+    while (!left.empty())
+    {
+        auto const written = ::write(pipe, left.data(), left.size());
+        if (written > 0)
+            left.remove_prefix(static_cast<std::size_t>(written));
+        else if (written < 0 && errno != EINTR)
+            return errno == EAGAIN || errno == EWOULDBLOCK;
+    }
+    return true;
+}
+
+// The rest, as the child reads it. Its own end is not an error here: it is told by whoever watches it. We keep the other end of
+// the pipe open meanwhile, so that no signal comes when the child is gone.
+bool write_rest(int pipe, std::string_view left, pid_t child) noexcept
+{
+    auto const until = std::chrono::steady_clock::now() + longest_input;
+    while (!left.empty())
+    {
+        siginfo_t end{};
+        if (::waitid(P_PID, static_cast<id_t>(child), &end, WEXITED | WNOHANG | WNOWAIT) == 0 && end.si_pid == child)
+            return true;
+        if (std::chrono::steady_clock::now() >= until)
+        {
+            errno = ETIMEDOUT;
+            return false;
+        }
+        pollfd room{pipe, POLLOUT, 0};
+        (void)::poll(&room, 1, 50);
+        if (!write_some(pipe, left))
+            return false;
+    }
+    return true;
 }
 
 // --- In the child, between fork and exec: nothing that allocates or locks. ---
@@ -109,16 +151,18 @@ cm::expected<Launched, std::string> launch(LaunchSpec const& spec)
         return failed("too much to write on its standard input");
 
     Descriptor input;
+    Descriptor input_end;
     Descriptor report;
     Descriptor report_end;
-    {
-        // Written before the child exists: a pipe holds it.
-        Descriptor write;
-        if (!make_pipe(input, write) || !make_pipe(report, report_end))
-            return failed(reason(errno));
-        if (::write(write.get(), spec.input.data(), spec.input.size()) != static_cast<ssize_t>(spec.input.size()))
-            return failed(reason(errno));
-    }
+    if (!make_pipe(input, input_end) || !make_pipe(report, report_end))
+        return failed(reason(errno));
+    // Written before the child exists: a pipe holds it all, unless this user has so many that the system makes small ones (Linux,
+    // /proc/sys/fs/pipe-user-pages-soft). The rest goes once the child reads.
+    std::string_view left{spec.input};
+    if (::fcntl(input_end.get(), F_SETFL, O_NONBLOCK) != 0 || !write_some(input_end.get(), left))
+        return failed(reason(errno));
+    if (left.empty())
+        input_end.reset();
     Descriptor output;
     if (!spec.output.empty())
     {
@@ -159,6 +203,15 @@ cm::expected<Launched, std::string> launch(LaunchSpec const& spec)
         {
         }
         return failed(reason(error));
+    }
+    if (!write_rest(input_end.get(), left, child))
+    {
+        auto const why = reason(errno);
+        (void)::kill(child, SIGKILL);
+        while (::waitpid(child, nullptr, 0) < 0 && errno == EINTR)
+        {
+        }
+        return failed("it does not read its standard input: " + why);
     }
     auto const pid = static_cast<platform::Pid>(child);
     return Launched{pid, platform::process_tag(pid).value_or(0)};

@@ -10,12 +10,18 @@
 #include <cm/supervise/Process.h>
 #include <cm/test/TempDir.h>
 
+#include <array>
 #include <chrono>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
+
+#ifdef __linux__
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 using namespace cm::supervise;
 using namespace std::chrono_literals;
@@ -152,6 +158,45 @@ BOOST_AUTO_TEST_CASE(a_big_input_arrives_whole)
     spec.input += 'x';
     BOOST_TEST(!launch(spec).has_value());
 }
+
+#ifdef __linux__
+// A user who has many pipes gets small ones, of one or two pages: the start neither waits for ever nor loses anything.
+BOOST_AUTO_TEST_CASE(a_big_input_arrives_whole_through_a_small_pipe)
+{
+    std::vector<std::array<int, 2>> many;
+    int size = 0;
+    while (many.size() < 400)
+    {
+        std::array<int, 2> ends{};
+        if (::pipe2(ends.data(), O_CLOEXEC) != 0)
+            break;
+        many.push_back(ends);
+        size = ::fcntl(ends[0], F_GETPIPE_SZ);
+        if (size < 32768)
+            break;
+        (void)::fcntl(ends[0], F_SETPIPE_SZ, 1 << 20); // as large as may be: the share of this user goes sooner
+    }
+    BOOST_TEST_MESSAGE("pipes of " << size << " bytes after " << many.size());
+    TempDir const dir;
+    auto spec = child({"tell"}, dir / "out.log");
+    spec.input = std::string(max_launch_input, 'x');
+    auto const begun = std::chrono::steady_clock::now();
+    auto const process = started(spec);
+    auto const never_reads = launch([] { // it ends at once: nothing to wait for
+        auto one = child({"exit", "3"});
+        one.input = std::string(max_launch_input, 'y');
+        return one;
+    }());
+    for (auto const& ends : many)
+        for (int const end : ends)
+            ::close(end);
+    BOOST_TEST(wait_for(process).exit_code.value_or(-1) == 0);
+    BOOST_TEST(text_of(dir / "out.log").find("input=" + spec.input + "\n") == 0U);
+    BOOST_TEST_REQUIRE(never_reads.has_value());
+    BOOST_TEST(wait_for(*never_reads).exit_code.value_or(-1) == 3);
+    BOOST_TEST((std::chrono::steady_clock::now() - begun < std::chrono::seconds{9}));
+}
+#endif
 
 BOOST_AUTO_TEST_CASE(its_end_is_told_once)
 {

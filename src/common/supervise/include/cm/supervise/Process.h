@@ -17,7 +17,7 @@
 namespace cm::supervise
 {
 
-inline constexpr std::size_t max_launch_input = 32 * std::size_t{1024}; // what a pipe holds on every system
+inline constexpr std::size_t max_launch_input = 32 * std::size_t{1024}; // what a pipe holds on every system, as a rule
 
 struct LaunchSpec
 {
