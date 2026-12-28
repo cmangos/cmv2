@@ -463,6 +463,10 @@ json::object LoginService::Impl::status_with(std::optional<NetworkState> const& 
     out["memory"] = json::object{{"accounts", number(accounts.size())}, {"bytes", number(accounts.bytes())},
         {"banned_addresses", number(accounts.ip_bans())}, {"realms", number(realms.realms().size())},
         {"session_keys", number(session_keys.size())}};
+    json::array names; // the store knows them by their number only
+    for (auto const& realm : realms.realms())
+        names.push_back(json::object{{"realm", number(realm.id)}, {"name", realm.name}});
+    out["realms"] = std::move(names);
     if (store_link)
         out["store"] = store_link->connected() ? "connected" : "not connected";
     auto const stats = disk->stats();

@@ -473,6 +473,7 @@ BOOST_AUTO_TEST_CASE(the_status_and_the_log_say_what_happens_never_a_secret)
 {
     Server server;
     server.start().ok("account.create", {{"name", "eve"}, {"password", "hush-hush"}});
+    server.ok("realm.create", {{"name", "Outland"}, {"expansion", "tbc"}});
     BOOST_TEST(server.gets_in(8606, "eve", "hush-hush"));
     BOOST_TEST(!server.gets_in(8606, "eve", "other-one"));
     BOOST_TEST(eventually([&] { return server.log().contains("wrong password for EVE from 127.0.0.1"); }));
@@ -493,6 +494,9 @@ BOOST_AUTO_TEST_CASE(the_status_and_the_log_say_what_happens_never_a_secret)
     BOOST_TEST(brief.at("clients").at("counters").at("logins").as_int64() == 1);
     BOOST_TEST(brief.at("database").at("engine").as_string() == "SQLite");
     BOOST_TEST(!brief.at("database").as_object().contains("schema")); // not read
+    BOOST_TEST(brief.at("realms").as_array().size() == 1U);
+    BOOST_TEST(brief.at("realms").at(0).at("realm").as_int64() == 1);
+    BOOST_TEST(brief.at("realms").at(0).at("name").as_string() == "Outland");
     auto const all = json::serialize(status) + json::serialize(server.ok("account.show", {{"name", "eve"}}));
     BOOST_TEST(!all.contains("verifier"), all);
 }
