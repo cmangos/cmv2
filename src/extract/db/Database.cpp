@@ -382,6 +382,7 @@ PartResult make_database(PartContext const& context)
     std::error_code error;
     std::filesystem::create_directories(context.shared, error); // an error is seen when opening
     store::OpenOptions options;
+    options.cache_kib = 2048; // the same on every system: that of macOS keeps four times more in memory
     options.private_file = false; // nothing secret in it: the page's process may be another user's
     auto database = store::Database::open(path, options);
     if (!database)
