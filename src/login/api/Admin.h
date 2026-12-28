@@ -54,7 +54,7 @@ using CommandRunner = std::function<void(admin::CommandSpec const& command,
 // The members are used on the service's thread only, but `events`.
 struct AdminContext
 {
-    store::Database& db;       // without a runner (or without write_setting): the commands run at once, on it
+    store::Database& db;       // without a runner (or without write_setting), for the tests: the commands run at once, on it
     store::Settings& settings; // the running service's, kept in step with the table
     Clock const& clock;
     crypto::RandomSource& random;
@@ -67,7 +67,7 @@ struct AdminContext
     std::function<boost::json::object()> live_status{}; // NOLINT(readability-redundant-member-init)
     AdminEvents* events = nullptr;
     CommandRunner run{};                  // NOLINT(readability-redundant-member-init)
-    admin::SettingWriter write_setting{}; // NOLINT(readability-redundant-member-init): where setting.set and setting.reset write
+    admin::SettingLater write_setting{}; // NOLINT(readability-redundant-member-init): where setting.set and setting.reset write
 };
 
 // Registers every command of login_commands() but api.* (the dispatcher's own). The context must outlive the dispatcher.

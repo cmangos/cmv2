@@ -45,6 +45,10 @@ using SettingWrite = std::function<cm::expected<void, store::Error>(store::Datab
 // `unavailable`).
 using SettingWriter = std::function<cm::expected<void, store::Error>(SettingWrite write)>;
 
+// The same without waiting: gives the write away, and calls `done` once, on the service's thread, when it is durable or failed.
+// Preferred by a service whose thread has others to serve: setting.set and setting.reset are then answered later, one at a time.
+using SettingLater = std::function<void(SettingWrite write, std::function<void(cm::expected<void, store::Error>)> done)>;
+
 struct SettingsContext
 {
     // The connection of the writes when there is no `write` (a program without a writer thread, tests); unused
@@ -63,6 +67,7 @@ struct SettingsContext
     SettingWriter write{}; // NOLINT(readability-redundant-member-init): GCC wants it
     // Held while the commands read or change `settings`, when other threads read them too. Nothing: no lock.
     std::mutex* lock = nullptr;
+    SettingLater write_later{}; // NOLINT(readability-redundant-member-init): instead of `write`
 };
 
 // Registers setting.get, setting.set, setting.reset and setting.list. The database, the settings, the lock and what

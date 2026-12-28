@@ -1296,7 +1296,7 @@ void add_admin_commands(admin::Dispatcher& dispatcher, AdminContext& context)
             .now = [&clock = context.clock] { return clock.unix_now(); },
             .applies_live = [](std::string_view key) { return setting::applies_live(key); },
             .on_changed = context.on_setting_changed,
-            .write = context.write_setting});
+            .write_later = context.write_setting});
 }
 
 } // namespace cm::login::api

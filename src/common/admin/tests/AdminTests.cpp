@@ -518,6 +518,62 @@ BOOST_AUTO_TEST_CASE(settings_written_through_the_service_writer)
     BOOST_TEST(changed.size() == 2U);
 }
 
+// Answered later: the thread of the service never waits, two changes at once keep each other's, a failed one changes nothing.
+BOOST_AUTO_TEST_CASE(settings_written_later)
+{
+    auto db = cm::store::Database::open_in_memory();
+    BOOST_REQUIRE(db.has_value());
+    BOOST_REQUIRE(db->execute_script(setting_table).has_value());
+    auto settings = load_settings(*db);
+    std::vector<std::pair<SettingWrite, std::function<void(cm::expected<void, cm::store::Error>)>>> given;
+    std::vector<std::string> changed;
+    Dispatcher dispatcher{"cm_thing", table};
+    add_setting_commands(dispatcher,
+        SettingsContext{.db = *db,
+            .settings = settings,
+            .now = [] { return std::int64_t{1'800'000'000}; },
+            .applies_live = {},
+            .on_changed = [&](std::string_view key) {
+                changed.emplace_back(key);
+                return std::vector<std::string>{};
+            },
+            .write_later = [&](SettingWrite write, auto done) { given.emplace_back(std::move(write), std::move(done)); }});
+    std::vector<cm::admin::Result> answers;
+    auto const ask = [&](std::string_view name, json::object args) {
+        dispatcher.dispatch_async(Request{1, std::string{name}, std::move(args)}, Caller{"tester"}, [&](cm::admin::Result result) { answers.push_back(std::move(result)); });
+    };
+    ask("setting.set", {{"key", "thing.port"}, {"value", "4000"}});
+    ask("setting.set", {{"key", "thing.mode"}, {"value", "slow"}});
+    ask("setting.set", {{"key", "thing.flag"}, {"value", "true"}});
+    ask("setting.set", {{"key", "thing.port"}, {"value", "0"}}); // refused at once
+    BOOST_REQUIRE(answers.size() == 1U);
+    BOOST_TEST(!answers.front().has_value());
+    BOOST_REQUIRE(given.size() == 1U); // one at a time
+    BOOST_TEST(settings.integer(setting_defs[0]) == 3724); // not before it is durable
+
+    auto const run = [&](std::size_t at, bool fails = false) {
+        auto const [write, done] = given.at(at);
+        auto const status = write(*db);
+        BOOST_TEST(status.has_value());
+        BOOST_TEST(write(*db).has_value()); // a writer may run it twice
+        done(fails ? cm::expected<void, cm::store::Error>{cm::unexpected(cm::store::Error{cm::store::ErrorKind::busy, 0, "no disk"})} : status);
+    };
+    run(0);
+    BOOST_TEST(settings.integer(setting_defs[0]) == 4000);
+    BOOST_REQUIRE(given.size() == 2U);
+    run(1, true);
+    BOOST_TEST(settings.text(setting_defs[2]) == "fast");
+    BOOST_REQUIRE(given.size() == 3U); // the others go on
+    run(2);
+    BOOST_TEST(settings.boolean(setting_defs[1]));
+    BOOST_TEST(settings.integer(setting_defs[0]) == 4000);
+    BOOST_REQUIRE(answers.size() == 4U);
+    BOOST_TEST(answers[1].has_value());
+    BOOST_TEST(answers[2].error().code == "unavailable");
+    BOOST_TEST(answers[3].has_value());
+    BOOST_TEST((changed == std::vector<std::string>{"thing.port", "thing.flag"}));
+}
+
 BOOST_AUTO_TEST_CASE(status_has_the_service_part_and_the_database)
 {
     TestService service;

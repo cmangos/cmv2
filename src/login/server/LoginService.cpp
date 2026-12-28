@@ -11,6 +11,7 @@
 
 #include <cm/admin/ApiServer.h>
 #include <cm/admin/Generic.h>
+#include <cm/admin/Later.h>
 #include <cm/admin/Services.h>
 #include <cm/crypto/Random.h>
 #include <cm/paths/Paths.h>
@@ -45,8 +46,6 @@ namespace
 
 constexpr auto housekeeping_period = std::chrono::minutes{1};
 constexpr std::chrono::milliseconds longest_beat{1000}; // between two signs of life of a thread
-// Before the client of a command gives up (admin::command_timeout).
-constexpr auto command_limit = std::chrono::seconds{25};
 
 std::int64_t number(auto value)
 {
@@ -267,15 +266,8 @@ void LoginService::Impl::add_commands()
         .live_status = [this] { return status(); },
         .run = [this](admin::CommandSpec const& command, std::function<admin::Result(store::Database&)> handler,
                    std::function<void(admin::Result)> done) { run_command(command, std::move(handler), std::move(done)); },
-        .write_setting = [this](admin::SettingWrite write) -> cm::expected<void, store::Error> {
-            // Short, and few: the one kind that waits for its commit.
-            auto const promise = std::make_shared<std::promise<Disk::Status>>();
-            auto future = promise->get_future();
-            disk->change(std::move(write), [promise](Disk::Status status) { promise->set_value(std::move(status)); },
-                [](cm::move_only_function<void()> work) { work(); });
-            if (future.wait_for(std::chrono::seconds{10}) != std::future_status::ready)
-                return cm::unexpected(store::Error{store::ErrorKind::busy, 0, "the database did not answer within 10 s"});
-            return future.get();
+        .write_setting = [this](admin::SettingWrite write, std::function<void(Disk::Status)> done) {
+            disk->change(std::move(write), std::move(done), [this](cm::move_only_function<void()> work) { asio::post(io_control, std::move(work)); });
         }});
     api::add_admin_commands(*dispatcher, *admin_context);
     dispatcher->set_observer([this](admin::CommandSpec const& command, admin::Args const& args, admin::Caller const& caller,
@@ -287,41 +279,18 @@ void LoginService::Impl::add_commands()
 void LoginService::Impl::run_command(admin::CommandSpec const& command, std::function<admin::Result(store::Database&)> handler,
     std::function<void(admin::Result)> done)
 {
-    struct Call
-    {
-        explicit Call(asio::io_context& io) : timer(io) {}
-        asio::steady_timer timer;
-        std::function<void(admin::Result)> done; // empty once answered
-        std::optional<admin::Result> result;
-        std::atomic<bool> given_up{false};
-    };
-    auto const call = std::make_shared<Call>(io_control);
-    call->done = std::move(done);
-    auto const answer = [call](admin::Result result) {
-        if (auto const once = std::exchange(call->done, nullptr))
-            once(std::move(result));
-    };
-    call->timer.expires_after(command_limit);
-    call->timer.async_wait([call, answer](error_code const& error) {
-        if (error)
-            return;
-        call->given_up = true; // not begun: it will not be
-        answer(cm::unexpected(admin::make_error(admin::code::unavailable,
-            std::format("the database did not answer within {} s: see later whether it was done", command_limit.count()))));
-    });
-
-    auto body = [call, handler = std::move(handler)](store::Database& on) -> Disk::Status {
-        if (call->given_up)
+    auto const later = admin::Later::start(io_control, std::move(done), "the database");
+    auto const result = std::make_shared<std::optional<admin::Result>>();
+    auto body = [later, result, handler = std::move(handler)](store::Database& on) -> Disk::Status {
+        if (later->given_up())
             return cm::unexpected(store::Error{store::ErrorKind::busy, 0, "too late"});
-        call->result.emplace(handler(on));
+        result->emplace(handler(on));
         return {};
     };
-    auto finished = [call, answer](Disk::Status const& status) {
-        call->timer.cancel();
+    auto finished = [later, result](Disk::Status const& status) {
         if (!status)
-            return answer(cm::unexpected(admin::from_store(status.error())));
-        answer(call->result ? std::move(*call->result)
-                            : cm::unexpected(admin::make_error(admin::code::internal, "the command did not run")));
+            return later->answer(cm::unexpected(admin::from_store(status.error())));
+        later->answer(*result ? std::move(**result) : cm::unexpected(admin::make_error(admin::code::internal, "the command did not run")));
     };
     store::Executor const here = [this](cm::move_only_function<void()> work) { asio::post(io_control, std::move(work)); };
     if (command.name == "status")

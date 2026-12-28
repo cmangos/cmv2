@@ -8,6 +8,7 @@
 #include <boost/json/string.hpp>
 
 #include <condition_variable>
+#include <deque>
 #include <filesystem>
 #include <format>
 #include <memory>
@@ -43,12 +44,77 @@ public:
             dispatcher.add(name, [commands, method](Args const& args, Caller const&) { return ((*commands).*method)(args); });
         };
         add("setting.get", &SettingCommands::get);
-        add("setting.set", &SettingCommands::set);
-        add("setting.reset", &SettingCommands::reset);
         add("setting.list", &SettingCommands::list);
+        if (!commands->m_context.write_later)
+        {
+            add("setting.set", &SettingCommands::set);
+            add("setting.reset", &SettingCommands::reset);
+            return;
+        }
+        auto const add_later = [&](std::string_view name, cm::expected<Change, ApiError> (SettingCommands::*prepare)(Args const&) const) {
+            dispatcher.add_async(name, [commands, prepare](Args const& args, Caller const&, Dispatcher::Done done) {
+                auto change = ((*commands).*prepare)(args);
+                if (!change)
+                    return done(cm::unexpected(change.error()));
+                commands->m_later.push_back({std::string{args.required_text("key")}, std::move(*change), std::move(done)});
+                if (commands->m_later.size() == 1)
+                    next(commands);
+            });
+        };
+        add_later("setting.set", &SettingCommands::prepare_set);
+        add_later("setting.reset", &SettingCommands::prepare_reset);
     }
 
 private:
+    // The change, on the table and on the running settings.
+    using Change = std::function<cm::expected<void, store::Error>(store::Settings&, store::Database&)>;
+
+    struct Waiting
+    {
+        std::string key;
+        Change change;
+        Dispatcher::Done done;
+    };
+
+    // The first one that waits is written on a copy of the settings, which replaces the running ones once it is durable. One at a
+    // time: two copies of the same settings would each forget the other's change.
+    static void next(std::shared_ptr<SettingCommands> const& self)
+    {
+        auto const result = std::make_shared<std::optional<store::Settings>>();
+        auto write = [result, base = self->copy(), change = self->m_later.front().change](store::Database& db) -> cm::expected<void, store::Error> {
+            auto copy = base; // every run starts from the same settings
+            if (auto const done = change(copy, db); !done)
+                return done;
+            *result = std::move(copy);
+            return {};
+        };
+        self->m_context.write_later(std::move(write), [self, result](cm::expected<void, store::Error> const& status) {
+            auto const one = std::move(self->m_later.front());
+            self->m_later.pop_front();
+            if (status && *result)
+            {
+                Guard const guard{self->m_context.lock};
+                self->m_context.settings = std::move(**result);
+            }
+            one.done(!status ? refused(status.error()) : self->changed(one.key));
+            if (!self->m_later.empty())
+                next(self);
+        });
+    }
+
+    [[nodiscard]] store::Settings copy() const
+    {
+        Guard const guard{m_context.lock};
+        return m_context.settings;
+    }
+
+    static Result refused(store::Error const& error)
+    {
+        if (error.kind == store::ErrorKind::invalid_setting)
+            return fail(code::invalid_argument, error.message);
+        return cm::unexpected(from_store(error));
+    }
+
     // Holds the context's lock, if it has one.
     class Guard
     {
@@ -68,11 +134,8 @@ private:
         return !m_context.applies_live || m_context.applies_live(key);
     }
 
-    // The change, on the table and on the running settings: on `db` at once, or through the service's writer. There,
-    // the write changes a copy of the settings, which replaces the running ones once it is durable (never before: a
-    // write the disk refuses changes nothing).
-    using Change = std::function<cm::expected<void, store::Error>(store::Settings&, store::Database&)>;
-
+    // On `db` at once, or through the service's writer. There, the write changes a copy of the settings, which replaces the
+    // running ones once it is durable (never before: a write the disk refuses changes nothing).
     cm::expected<void, store::Error> apply(Change change)
     {
         if (!m_context.write)
@@ -155,41 +218,38 @@ private:
         return *out;
     }
 
-    Result set(Args const& args)
+    // Checked before anything is written.
+    cm::expected<Change, ApiError> prepare_set(Args const& args) const
     {
         auto const key = args.required_text("key");
-        if (m_context.settings.find(key) == nullptr)
-            return fail(code::not_found, std::format("unknown setting '{}' (setting.list lists them)", key));
         auto const* const def = m_context.settings.find(key);
+        if (def == nullptr)
+            return fail(code::not_found, std::format("unknown setting '{}' (setting.list lists them)", key));
         auto value = store::normalise_setting(*def, args.required_text("value"));
-        if (!value) // checked here, before anything is written
+        if (!value)
             return fail(code::invalid_argument, value.error().message);
-        auto const now = m_context.now ? m_context.now() : 0;
-        auto const done = apply([key = std::string{key}, value = std::move(*value), now](
-                                    store::Settings& settings, store::Database& db) {
-            return settings.set(db, key, value, now);
-        });
-        if (!done)
-        {
-            if (done.error().kind == store::ErrorKind::invalid_setting)
-                return fail(code::invalid_argument, done.error().message);
-            return cm::unexpected(from_store(done.error()));
-        }
-        return changed(key);
+        return Change{[key = std::string{key}, value = std::move(*value), now = m_context.now ? m_context.now() : 0](
+                          store::Settings& settings, store::Database& db) { return settings.set(db, key, value, now); }};
     }
 
-    Result reset(Args const& args)
+    cm::expected<Change, ApiError> prepare_reset(Args const& args) const
     {
         auto const key = args.required_text("key");
         if (m_context.settings.find(key) == nullptr)
             return fail(code::not_found, std::format("unknown setting '{}' (setting.list lists them)", key));
-        auto const done = apply([key = std::string{key}](store::Settings& settings, store::Database& db) {
-            return settings.reset(db, key);
-        });
-        if (!done)
-            return cm::unexpected(from_store(done.error()));
-        return changed(key);
+        return Change{[key = std::string{key}](store::Settings& settings, store::Database& db) { return settings.reset(db, key); }};
     }
+
+    Result apply_now(cm::expected<Change, ApiError> change, Args const& args)
+    {
+        if (!change)
+            return cm::unexpected(change.error());
+        if (auto const done = apply(std::move(*change)); !done)
+            return refused(done.error());
+        return changed(args.required_text("key"));
+    }
+    Result set(Args const& args) { return apply_now(prepare_set(args), args); }
+    Result reset(Args const& args) { return apply_now(prepare_reset(args), args); }
 
     // NOLINTNEXTLINE(readability-make-member-function-const): the signature of every command
     Result list(Args const& /*args*/)
@@ -205,6 +265,7 @@ private:
     }
 
     SettingsContext m_context;
+    std::deque<Waiting> m_later; // the first one is being written
 };
 
 } // namespace
