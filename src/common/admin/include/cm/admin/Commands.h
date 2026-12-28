@@ -12,7 +12,7 @@
 //
 // Argument types, as JSON:
 //   text      a string (no control characters), at most max_length bytes
-//   password  the same; the command line never takes it from its arguments (it asks, or reads stdin)
+//   password  the same; the command line asks for it, or reads stdin, when it is not given
 //   integer   an integer in [min, max]
 //   boolean   true or false
 //   choice    one of the names of `choices`, or its number; the server works on the number

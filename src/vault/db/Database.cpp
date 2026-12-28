@@ -53,15 +53,17 @@ std::vector<Migration> migrations()
         table("setting", {text("setting_key", limits::setting_key).primary_key(), text("value"), integer("updated_at")})));
     first.push_back(create_table(table("realm",
         {integer("realm_id").between(limits::min_realm_id, limits::max_realm_id).primary_key(),
-            integer("expansion").between(0, static_cast<std::int64_t>(link::expansion_count) - 1)})));
+            integer("expansion").between(0, static_cast<std::int64_t>(link::expansion_count) - 1),
+            text("place", limits::text).default_value("")})));
 
     // Not "character": the word is taken in MySQL.
     first.push_back(create_table(table("character_identity",
         {integer("character_id").auto_increment(), realm_ref(), integer("account_id").at_least(1),
-            text("name", name_length).not_empty(), byte("race"), byte("class"), integer("gender").between(0, 1), byte("skin"),
+            text("name", name_length).not_empty(), text("name_key", name_key_length).not_empty(), byte("race"), byte("class"), integer("gender").between(0, 1), byte("skin"),
             byte("face"), byte("hair_style"), byte("hair_color"), byte("facial_style"), integer("created_at"),
             integer("deleted_at").nullable()})));
     first.push_back(create_index(index("ix_character_account", "character_identity", {"account_id", "realm_id"})));
+    first.push_back(create_index(index("ix_character_search", "character_identity", {"realm_id", "name_key"})));
 
     auto in_use = integer("character_id");
     in_use.unique().references("character_identity", "character_id", OnDelete::cascade);

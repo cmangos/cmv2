@@ -56,7 +56,7 @@ struct Game
         }
         open();
         for (auto const& [realm, expansion] : {std::pair{1, link::Expansion::classic}, {2, link::Expansion::tbc}, {3, link::Expansion::wotlk}})
-            BOOST_REQUIRE(put_realm(*db, realm, expansion).value_or(false));
+            BOOST_REQUIRE(put_realm(*db, {realm, expansion, {}}).value_or(false));
     }
     void open()
     {
@@ -233,11 +233,59 @@ BOOST_AUTO_TEST_CASE(only_so_many_for_an_account_on_a_realm)
 
 BOOST_AUTO_TEST_CASE(a_realm_with_characters_keeps_its_game)
 {
-    BOOST_TEST(put_realm(*db, 3, link::Expansion::tbc).value());
+    BOOST_TEST(put_realm(*db, {3, link::Expansion::tbc, {}}).value());
     make("Maria");
-    BOOST_TEST(!put_realm(*db, 3, link::Expansion::wotlk).value());
-    BOOST_TEST(put_realm(*db, 3, link::Expansion::tbc).value()); // the same: nothing to change
+    BOOST_TEST(!put_realm(*db, {3, link::Expansion::wotlk, {}}).value());
+    BOOST_TEST(put_realm(*db, {3, link::Expansion::tbc, {}}).value()); // the same: nothing to change
     BOOST_TEST(db->scalar_int64("SELECT expansion FROM realm WHERE realm_id = 3")->value_or(-1) == 1);
+}
+
+BOOST_AUTO_TEST_CASE(where_the_data_of_a_realm_are)
+{
+    BOOST_TEST(put_realm(*db, {9, link::Expansion::tbc, "elsewhere.db"}).value());
+    auto const rows = realm_rows(*db);
+    BOOST_REQUIRE(rows->size() == 4U);
+    BOOST_TEST((rows->back() == RealmRow{9, link::Expansion::tbc, "elsewhere.db"}));
+    BOOST_TEST(rows->front().place.empty());
+    make("Maria");
+    BOOST_TEST(has_characters(*db, 3).value());
+    BOOST_TEST(!has_characters(*db, 2).value());
+    BOOST_TEST(!put_realm(*db, {3, link::Expansion::wotlk, "elsewhere.db"}).value()); // her data would be left behind
+}
+
+BOOST_AUTO_TEST_CASE(searched_by_the_beginning_of_the_name)
+{
+    for (auto const* name : {"Maria", "Marc", "Zed", "Élodie"})
+        make(name);
+    make("Martin", 3, 8);
+    make("Mara", 2);
+    auto const gone = make("Marthe");
+    BOOST_REQUIRE(delete_character(*db, 3, gone.id, now).has_value());
+    auto const names = [&](std::string_view begins, std::optional<std::int64_t> account = {}, bool deleted = false, std::int64_t limit = 100) {
+        std::string out;
+        auto const found = search_characters(*db, 3, begins, account, deleted, limit);
+        for (auto const& one : *found)
+            out += one.name + " ";
+        return out;
+    };
+    BOOST_TEST(names("MAR") == "Marc Maria Martin ");
+    BOOST_TEST(names("mar", 7) == "Marc Maria ");
+    BOOST_TEST(names("mar", {}, true) == "Marthe ");
+    BOOST_TEST(names("mar", {}, false, 2) == "Marc Maria ");
+    BOOST_TEST(names("él") == "Élodie "); // case beyond ASCII, on every engine
+    BOOST_TEST(names("%").empty());
+    BOOST_TEST(names("m_r").empty());
+    BOOST_TEST(names("").size() == std::string_view{"Marc Maria Martin Zed Élodie "}.size());
+
+    auto const zed = find_character(*db, 3, "Zed")->id;
+    BOOST_REQUIRE(rename_character(*db, 3, zed, "Marx", {}).has_value());
+    BOOST_TEST(names("marx") == "Marx ");
+    BOOST_TEST(names("zed").empty());
+
+    BOOST_REQUIRE(reserve_name(*db, 3, "Thrall", now).has_value());
+    BOOST_REQUIRE(reserve_name(*db, 3, "Arthas", now).has_value());
+    BOOST_TEST((reserved_names(*db, 3).value() == std::vector<std::string>{"arthas", "thrall"}));
+    BOOST_TEST(reserved_names(*db, 2)->empty());
 }
 
 // Two of the same number cannot be, whatever was deleted.

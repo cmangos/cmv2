@@ -97,8 +97,19 @@ struct CreationRules
     std::int64_t per_realm = 10; // characters of an account on a realm: what the clients can show
 };
 
-// The realm has something here from now on. Its expansion changes only while it has no character: false then.
-[[nodiscard]] cm::expected<bool, store::Error> put_realm(store::Database& db, std::int64_t realm, link::Expansion expansion);
+struct RealmRow
+{
+    std::int64_t realm = 0;
+    link::Expansion expansion = link::Expansion::wotlk;
+    std::string place; // empty: its data are in this database
+
+    [[nodiscard]] bool operator==(RealmRow const&) const = default;
+};
+
+[[nodiscard]] cm::expected<std::vector<RealmRow>, store::Error> realm_rows(store::Database& db);
+// Writes the row of a realm. False, and nothing written, when it would change one whose characters are here.
+[[nodiscard]] cm::expected<bool, store::Error> put_realm(store::Database& db, RealmRow const& row);
+[[nodiscard]] cm::expected<bool, store::Error> has_characters(store::Database& db, std::int64_t realm);
 
 // Creates one: `wanted` without its id and dates. The character as it was written.
 [[nodiscard]] cm::expected<Character, Refusal> create_character(
@@ -109,6 +120,10 @@ struct CreationRules
 // Those of an account on a realm, the oldest first: the deleted ones, or the others.
 [[nodiscard]] cm::expected<std::vector<Character>, store::Error> characters_of(
     store::Database& db, std::int64_t realm, std::int64_t account, bool deleted = false);
+// Those of a realm whose name begins like this (all of them without), in the order of the names; of one account, when it is
+// given. The deleted ones, or the others.
+[[nodiscard]] cm::expected<std::vector<Character>, store::Error> search_characters(store::Database& db, std::int64_t realm,
+    std::string_view begins, std::optional<std::int64_t> account, bool deleted, std::int64_t limit);
 // How many each realm has for this account: (realm, number).
 [[nodiscard]] cm::expected<std::vector<std::pair<std::int64_t, std::int64_t>>, store::Error> character_counts(
     store::Database& db, std::int64_t account);
@@ -126,6 +141,7 @@ struct CreationRules
 // Names nobody takes from now on (those who have them keep them). False when it was so already.
 [[nodiscard]] cm::expected<bool, Refusal> reserve_name(
     store::Database& db, std::int64_t realm, std::string_view name, std::int64_t now);
+[[nodiscard]] cm::expected<std::vector<std::string>, store::Error> reserved_names(store::Database& db, std::int64_t realm);
 [[nodiscard]] cm::expected<bool, store::Error> release_name(store::Database& db, std::int64_t realm, std::string_view name);
 
 } // namespace cm::vault

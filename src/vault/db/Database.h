@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
-// The database of the game: what the players have, and later the state of the world, for every realm. Only the store service
+// A database of the game: what the players have, and later the state of the world, for every realm. Only the store service
 // opens it; the others ask it.
 //
 //   setting              the settings of the service
-//   realm                one row per realm that has something here. To create a realm is to write a row, nothing else
+//   realm                one row per realm. To create a realm is to write a row, nothing else. Its data are here, unless `place`
+//                        names a database of its own: a file, or one on a server. That one has the same tables, and the row of
+//                        the realm too, its `place` empty
 //   character_identity   who a character is: its realm, its account, its name, its looks. A deleted one stays, marked
 //   character_name       the names in use, one per realm; a deleted character has none here, so that its name is free
 //   reserved_name        the names nobody takes on a realm

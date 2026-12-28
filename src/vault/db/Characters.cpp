@@ -118,24 +118,44 @@ cm::expected<void, Refusal> room_for_one(
 
 } // namespace
 
-cm::expected<bool, store::Error> put_realm(store::Database& db, std::int64_t realm, link::Expansion expansion)
+cm::expected<std::vector<RealmRow>, store::Error> realm_rows(store::Database& db)
 {
-    auto const wanted = static_cast<std::int64_t>(expansion);
+    std::vector<RealmRow> out;
+    auto const done = store::each_row(db.query("SELECT realm_id, expansion, place FROM realm ORDER BY realm_id"),
+        [&](store::Statement const& row) { out.push_back({row.int64(0), static_cast<link::Expansion>(row.int64(1)), row.text(2)}); });
+    if (!done)
+        return cm::unexpected(done.error());
+    return out;
+}
+
+cm::expected<bool, store::Error> has_characters(store::Database& db, std::int64_t realm)
+{
+    auto const found = db.scalar_int64("SELECT count(*) FROM character_identity WHERE realm_id = ?", realm);
+    if (!found)
+        return cm::unexpected(found.error());
+    return found->value_or(0) != 0;
+}
+
+cm::expected<bool, store::Error> put_realm(store::Database& db, RealmRow const& row)
+{
     return store::atomically(db, [&]() -> cm::expected<bool, store::Error> {
-        auto const before = db.scalar_int64("SELECT expansion FROM realm WHERE realm_id = ?", realm);
-        if (!before)
-            return cm::unexpected(before.error());
-        if (before->has_value() && **before == wanted)
-            return true;
-        if (before->has_value())
+        auto const rows = realm_rows(db);
+        if (!rows)
+            return cm::unexpected(rows.error());
+        for (auto const& before : *rows)
         {
-            auto const used = db.scalar_int64("SELECT count(*) FROM character_identity WHERE realm_id = ?", realm);
+            if (before == row)
+                return true;
+            if (before.realm != row.realm)
+                continue;
+            auto const used = has_characters(db, row.realm);
             if (!used)
                 return cm::unexpected(used.error());
-            if (used->value_or(0) != 0)
+            if (*used)
                 return false;
         }
-        if (auto const written = db.upsert("realm", "realm_id", "expansion", realm, wanted); !written)
+        auto const written = db.upsert("realm", "realm_id", "expansion, place", row.realm, static_cast<std::int64_t>(row.expansion), row.place);
+        if (!written)
             return cm::unexpected(written.error());
         return true;
     });
@@ -157,9 +177,9 @@ cm::expected<Character, Refusal> create_character(
             return cm::unexpected(room.error());
 
         auto const& l = wanted.looks;
-        auto const identity = db.exec("INSERT INTO character_identity (realm_id, account_id, name, race, class, gender, skin, face, "
-                                      "hair_style, hair_color, facial_style, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            wanted.realm, wanted.account, name->name, int{l.race}, int{l.class_id}, int{l.gender}, int{l.skin}, int{l.face},
+        auto const identity = db.exec("INSERT INTO character_identity (realm_id, account_id, name, name_key, race, class, gender, skin, face, "
+                                      "hair_style, hair_color, facial_style, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            wanted.realm, wanted.account, name->name, name->key, int{l.race}, int{l.class_id}, int{l.gender}, int{l.skin}, int{l.face},
             int{l.hair_style}, int{l.hair_color}, int{l.facial_style}, now);
         if (!identity)
             return refuse(identity.error());
@@ -209,6 +229,19 @@ cm::expected<std::vector<Character>, store::Error> characters_of(
         account, realm);
 }
 
+cm::expected<std::vector<Character>, store::Error> search_characters(store::Database& db, std::int64_t realm,
+    std::string_view begins, std::optional<std::int64_t> account, bool deleted, std::int64_t limit)
+{
+    // No name holds a sign of LIKE: what is searched may, and finds nothing then.
+    std::string like;
+    for (auto const c : name_key(begins))
+        like += c == '%' || c == '_' || c == '!' ? std::string{'!', c} : std::string{c};
+    auto const where = std::format("WHERE i.realm_id = ? AND i.name_key LIKE ? ESCAPE '!' AND (? = 0 OR i.account_id = ?) AND "
+                                   "i.deleted_at IS {} NULL ORDER BY i.name_key, i.character_id LIMIT ?",
+        deleted ? "NOT" : "");
+    return read(db, where, realm, like + "%", account.value_or(0), account.value_or(0), limit);
+}
+
 cm::expected<std::vector<std::pair<std::int64_t, std::int64_t>>, store::Error> character_counts(
     store::Database& db, std::int64_t account)
 {
@@ -236,7 +269,7 @@ cm::expected<std::string, Refusal> rename_character(
             return cm::unexpected(free.error());
         if (auto const done = db.exec("UPDATE character_name SET name_key = ? WHERE character_id = ?", free->key, id); !done)
             return refuse(done.error());
-        if (auto const done = db.exec("UPDATE character_identity SET name = ? WHERE character_id = ?", free->name, id); !done)
+        if (auto const done = db.exec("UPDATE character_identity SET name = ?, name_key = ? WHERE character_id = ?", free->name, free->key, id); !done)
             return refuse(done.error());
         return free->name;
     });
@@ -273,7 +306,7 @@ cm::expected<Character, Refusal> restore_character(store::Database& db, std::int
         if (auto const room = room_for_one(db, realm, found->account, rules.per_realm); !room)
             return cm::unexpected(room.error());
         if (auto const done =
-                db.exec("UPDATE character_identity SET deleted_at = NULL, name = ? WHERE character_id = ?", free->name, id);
+                db.exec("UPDATE character_identity SET deleted_at = NULL, name = ?, name_key = ? WHERE character_id = ?", free->name, free->key, id);
             !done)
             return refuse(done.error());
         if (auto const done =
@@ -301,6 +334,16 @@ cm::expected<bool, Refusal> reserve_name(store::Database& db, std::int64_t realm
             return refuse(done.error());
         return true;
     });
+}
+
+cm::expected<std::vector<std::string>, store::Error> reserved_names(store::Database& db, std::int64_t realm)
+{
+    std::vector<std::string> out;
+    auto const done = store::each_row(db.query("SELECT name_key FROM reserved_name WHERE realm_id = ? ORDER BY name_key", realm),
+        [&](store::Statement const& row) { out.push_back(row.text(0)); });
+    if (!done)
+        return cm::unexpected(done.error());
+    return out;
 }
 
 cm::expected<bool, store::Error> release_name(store::Database& db, std::int64_t realm, std::string_view name)
