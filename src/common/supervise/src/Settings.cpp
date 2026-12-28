@@ -35,7 +35,7 @@ constexpr std::array settings{
     SettingDef{"restart.max_failures", SettingType::integer, "5", "give up after this many failures...", 1, 1'000},
     SettingDef{"restart.window_s", SettingType::integer, "600", "...within this many seconds", 1, 86'400},
     SettingDef{"memory.alert_mb", SettingType::integer, "8192",
-               "alarm when a process's resident memory is above (0: never)", 0, 1LL << 30},
+               "alarm when the memory a process takes is above (0: never)", 0, 1LL << 30},
     SettingDef{"memory.sample_ms", SettingType::integer, "5000", "how often the processes' memory is sampled", 10,
                day_ms},
     SettingDef{"process.listen_port", SettingType::integer, "0",

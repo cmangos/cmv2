@@ -12,7 +12,7 @@
 //   restart.delay_max_ms        60000   ...doubles up to this...
 //   restart.max_failures            5   ...and after this many failures...
 //   restart.window_s              600   ...within this window, it is given up (reported, forgotten)
-//   memory.alert_mb              8192   resident memory above it: an alarm (0: never)
+//   memory.alert_mb              8192   a process takes more: an alarm (0: never)
 //   memory.sample_ms             5000   how often the children's memory is sampled
 //   process.listen_port             0   the supervision link's port on loopback; 0: chosen at the first start outside
 //                                       the system's ephemeral ports (a restart finds it free), then kept

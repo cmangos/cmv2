@@ -130,13 +130,27 @@ Pid own_pid() noexcept
     return ::GetCurrentProcessId();
 }
 
-std::optional<std::uint64_t> resident_memory(Pid pid)
+std::optional<std::uint64_t> memory_use(Pid pid)
 {
+    // PROCESS_MEMORY_COUNTERS_EX2, which older kits do not have.
+    struct Counters
+    {
+        PROCESS_MEMORY_COUNTERS_EX known;
+        SIZE_T private_in_ram;
+        ULONG64 shared_commit;
+    };
     Handle const process{::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid)};
-    PROCESS_MEMORY_COUNTERS counters{};
-    if (!process || ended(process.get()) || !::K32GetProcessMemoryInfo(process.get(), &counters, sizeof counters))
+    if (!process || ended(process.get()))
         return std::nullopt;
-    return counters.WorkingSetSize;
+    Counters counters{};
+    auto* const out = reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+    if (::K32GetProcessMemoryInfo(process.get(), out, sizeof counters) && counters.private_in_ram != 0)
+        return counters.private_in_ram; // what the Task Manager shows
+    // An older Windows: its own memory, in RAM or not.
+    counters = {};
+    if (!::K32GetProcessMemoryInfo(process.get(), out, sizeof counters.known))
+        return std::nullopt;
+    return counters.known.PrivateUsage;
 }
 
 std::optional<std::uint64_t> process_tag(Pid pid)

@@ -45,8 +45,12 @@ std::optional<std::uint64_t> raise_open_files() noexcept;
 
 [[nodiscard]] Pid own_pid() noexcept;
 
-// The memory a process has in RAM, in bytes. Nothing when it is gone.
-[[nodiscard]] std::optional<std::uint64_t> resident_memory(Pid pid);
+// The memory a process takes in RAM, in bytes: what is its own, and on Linux its share of what others have too. The services are
+// one program: with all that each has in RAM, its code would be counted once for each of them. Linux walks through the memory of
+// the process: some 3 ms for 1 GB. Nothing when it is gone.
+[[nodiscard]] std::optional<std::uint64_t> memory_use(Pid pid);
+// The same in MB, for a status: rounded up, one that runs is never 0.
+[[nodiscard]] constexpr std::uint64_t to_mb(std::uint64_t bytes) noexcept { return (bytes + (std::uint64_t{1} << 20U) - 1) >> 20U; }
 
 // A number that tells a process from a later one with the same pid (the time it started). Nothing when it is gone.
 [[nodiscard]] std::optional<std::uint64_t> process_tag(Pid pid);

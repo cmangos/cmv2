@@ -839,7 +839,7 @@ json::object Centre::status() const
     json::array services;
     for (auto const kind : start_order)
         services.push_back(describe(service(kind)));
-    auto const memory = supervise::platform::resident_memory(supervise::platform::own_pid());
+    auto const memory = supervise::platform::memory_use(supervise::platform::own_pid());
     return json::object{
         {"version", m_options.software},
         {"pid", static_cast<std::int64_t>(supervise::platform::own_pid())},

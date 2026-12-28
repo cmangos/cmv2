@@ -495,7 +495,7 @@ struct ProcessStatus
     NotReadyCause cause = NotReadyCause::none; // with not_ready
     std::uint32_t pid = 0;                     // 0 once ended
     std::int32_t exit_code = 0;                // with stopped and crashed: >= 0 the exit status, < 0 minus the signal
-    std::uint64_t memory_mb = 0;               // resident memory when the status was sent
+    std::uint64_t memory_mb = 0;               // what it took in RAM when the status was sent
     bool memory_alarm = false;                 // above the supervisor's threshold
     std::vector<ProcessKey> keys;              // once the process has connected to its supervisor
     std::string detail;

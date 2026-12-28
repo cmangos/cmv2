@@ -78,7 +78,7 @@ std::unique_ptr<ServiceHost> ServiceHost::open(ServiceOptions const& options)
 
 json::object ServiceHost::status() const
 {
-    auto const memory = supervise::platform::resident_memory(supervise::platform::own_pid());
+    auto const memory = supervise::platform::memory_use(supervise::platform::own_pid());
     auto const uptime = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - m_started).count();
     return json::object{{"version", software}, {"pid", std::int64_t{supervise::platform::own_pid()}}, {"uptime", std::int64_t{uptime}},
         {"memory_kb", static_cast<std::int64_t>(memory.value_or(0) / 1024)}, {"state", link::to_string(m_runtime->state())},

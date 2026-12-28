@@ -1012,20 +1012,20 @@ void Supervisor::sample_memory()
     {
         if (!child.alive)
             continue;
-        auto const resident = platform::resident_memory(child.record.pid);
-        if (!resident)
+        auto const used = platform::memory_use(child.record.pid);
+        if (!used)
         {
             m_log.debug("{}: memory not sampled (pid {} unreadable)", child_name(child.record), child.record.pid);
             continue;
         }
-        child.memory_mb = *resident >> 20U;
+        child.memory_mb = platform::to_mb(*used);
         auto const worth = child.memory.sample(child.memory_mb);
-        m_log.debug("{}: {} MB resident (last reported {} MB)", child_name(child.record), child.memory_mb,
+        m_log.debug("{}: {} MB (last reported {} MB)", child_name(child.record), child.memory_mb,
                     child.memory.last_reported());
         if (threshold != 0 && child.memory_mb > threshold && !child.memory_alarm)
         {
             child.memory_alarm = true;
-            child.detail = std::format("memory alarm: {} MB resident, above memory.alert_mb = {}", child.memory_mb,
+            child.detail = std::format("memory alarm: {} MB, above memory.alert_mb = {}", child.memory_mb,
                                        threshold);
             m_log.warning("{}: {}", child_name(child.record), child.detail);
             report(child);
@@ -1052,8 +1052,8 @@ void Supervisor::report(Child& child)
 {
     // Its size now, not at the last sample: a process says it is ready right after loading, often before any sample.
     if (child.alive)
-        if (auto const resident = platform::resident_memory(child.record.pid))
-            child.memory_mb = *resident >> 20U;
+        if (auto const used = platform::memory_use(child.record.pid))
+            child.memory_mb = platform::to_mb(*used);
     child.memory.reported(child.memory_mb);
     m_log.debug("{}: status {}, {} MB, sent", child_name(child.record), link::to_string(child.state), child.memory_mb);
     if (m_on_status)

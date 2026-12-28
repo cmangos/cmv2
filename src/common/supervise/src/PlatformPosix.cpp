@@ -175,17 +175,20 @@ Pid own_pid() noexcept
     return static_cast<Pid>(::getpid());
 }
 
-std::optional<std::uint64_t> resident_memory(Pid pid)
+std::optional<std::uint64_t> memory_use(Pid pid)
 {
     if (!valid(pid))
         return std::nullopt;
 #ifdef __APPLE__
-    proc_taskinfo info{};
-    if (::proc_pidinfo(native(pid), PROC_PIDTASKINFO, 0, &info, sizeof info) != static_cast<int>(sizeof info))
+    rusage_info_v0 info{};
+    if (::proc_pid_rusage(native(pid), RUSAGE_INFO_V0, reinterpret_cast<rusage_info_t*>(&info)) != 0) // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
         return std::nullopt;
-    return info.pti_resident_size;
+    return info.ri_phys_footprint; // what the Activity Monitor shows
 #else
-    auto const kib = field(read_text("/proc/" + std::to_string(pid) + "/status"), "VmRSS");
+    auto const folder = "/proc/" + std::to_string(pid);
+    auto kib = field(read_text(folder + "/smaps_rollup"), "Pss");
+    if (!kib) // not ours to read, or a kernel without it: all that it has in RAM
+        kib = field(read_text(folder + "/status"), "VmRSS");
     return kib ? std::optional{*kib * 1024} : std::nullopt;
 #endif
 }

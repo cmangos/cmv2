@@ -15,6 +15,7 @@
 #include <iterator>
 #include <string>
 #include <thread>
+#include <vector>
 
 using namespace cm::supervise;
 using namespace std::chrono_literals;
@@ -90,14 +91,34 @@ BOOST_AUTO_TEST_CASE(the_machine)
 BOOST_AUTO_TEST_CASE(our_own_process)
 {
     auto const self = platform::own_pid();
-    BOOST_TEST(platform::resident_memory(self).value_or(0) > 100'000U);
     auto const tag = platform::process_tag(self);
     BOOST_REQUIRE(tag.has_value());
     BOOST_TEST((platform::process_tag(self) == tag)); // always the same
     BOOST_TEST((platform::check_process(self, *tag).liveness == Liveness::running));
     BOOST_TEST((platform::check_process(self, *tag + 1).liveness == Liveness::gone)); // another one had this pid
     BOOST_TEST((platform::check_process(0, 0).liveness == Liveness::gone));
-    BOOST_TEST(!platform::resident_memory(0).has_value());
+    BOOST_TEST(!platform::memory_use(0).has_value());
+}
+
+BOOST_AUTO_TEST_CASE(the_memory_is_what_a_process_takes)
+{
+    auto const self = platform::own_pid();
+    auto const before = platform::memory_use(self).value_or(0);
+    BOOST_TEST(before > 100'000U);
+    std::vector<char> const more(std::size_t{64} << 20U, 'x'); // written: in RAM
+    BOOST_TEST(platform::memory_use(self).value_or(0) >= before + (std::uint64_t{60} << 20U), more.back());
+#ifdef __linux__
+    // Not all that it has in RAM: the C library is there for others too.
+    std::ifstream status{"/proc/self/status"};
+    std::uint64_t all_kib = 0;
+    for (std::string line; std::getline(status, line);)
+        if (line.starts_with("VmRSS:"))
+            all_kib = std::stoull(line.substr(6));
+    BOOST_TEST(platform::memory_use(self).value_or(0) < all_kib * 1024);
+#endif
+    BOOST_TEST(platform::to_mb(0) == 0U);
+    BOOST_TEST(platform::to_mb(1) == 1U);
+    BOOST_TEST(platform::to_mb(std::uint64_t{3} << 20U) == 3U);
 }
 
 BOOST_AUTO_TEST_CASE(it_gets_its_input_its_words_and_its_folder)
@@ -157,7 +178,7 @@ BOOST_AUTO_TEST_CASE(one_that_runs_is_seen_then_killed)
     BOOST_TEST((platform::process_tag(process.pid) == process.tag));
     std::this_thread::sleep_for(50ms);
     BOOST_TEST((platform::check_process(process.pid, process.tag).liveness == Liveness::running));
-    BOOST_TEST(platform::resident_memory(process.pid).value_or(0) > 0U);
+    BOOST_TEST(platform::memory_use(process.pid).value_or(0) > 0U);
     platform::kill_process(process.pid);
     auto const end = wait_for(process);
     BOOST_TEST((end.liveness == Liveness::exited));
