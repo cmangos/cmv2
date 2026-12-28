@@ -25,6 +25,16 @@ fs::path socket_of(std::uint16_t port)
     return cm::paths::shared_dir().value() / (std::to_string(port) + ".sock");
 }
 
+// Somebody listens there.
+bool answers(fs::path const& path)
+{
+    asio::io_context io;
+    asio::local::stream_protocol::socket socket{io};
+    boost::system::error_code error;
+    socket.connect(asio::local::stream_protocol::endpoint{path.string()}, error);
+    return !error;
+}
+
 bool there(fs::path const& path)
 {
     std::error_code error;
@@ -94,7 +104,7 @@ BOOST_FIXTURE_TEST_CASE(either_side_may_want_the_network, Pair)
 
     server.options.transport = Transport::network;
     server.listen();
-    BOOST_TEST(!there(socket_of(server.port())));
+    BOOST_TEST(!answers(socket_of(server.port()))); // the file of a killed program may lie there
     BOOST_TEST(!talk(server.client_options(key))->local());
 }
 
