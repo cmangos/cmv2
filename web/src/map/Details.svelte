@@ -5,10 +5,11 @@
   import type { Box } from './model.ts';
   import type { Supervisor } from './types.ts';
   import Icon from '../lib/Icon.svelte';
+  import Actions from './Actions.svelte';
   import BaseLine from './BaseLine.svelte';
   import State from './State.svelte';
 
-  let { box, halted, onselect }: { box: Box; halted: boolean; onselect: (id: string) => void } = $props();
+  let { box, halted, live, onselect }: { box: Box; halted: boolean; live: boolean; onselect: (id: string) => void } = $props();
 
   const service = $derived(box.service);
   const clients = $derived(box.clients);
@@ -58,8 +59,8 @@
     <div><h2>{title}</h2><span class="muted">{t(`role.${box.id}` as Key)}</span></div>
     <State tone={box.tone} state={box.state} />
   </header>
-  {#if service?.held}<p class="note">{halted ? t('detail.halted') : t('detail.held', { name: box.id })}</p>{/if}
-  {#if service?.given_up}<p class="note">{t('detail.given_up', { name: box.id })}</p>{/if}
+  {#if service?.held}<p class="note">{halted ? t('detail.halted') : t('detail.held')}</p>{/if}
+  {#if service?.given_up}<p class="note">{t('detail.given_up')}</p>{/if}
   {#if service?.memory_alarm}<p class="note">{t('detail.memory_alarm')}</p>{/if}
   {#if why}
     <h3>{t('detail.why')}</h3>
@@ -77,9 +78,11 @@
     <h3>{t('detail.databases')}</h3>
     <div class="bases">{#each box.databases as base (base.database.path)}<BaseLine {base} selected="" {onselect} />{/each}</div>
   {/if}
+  {#if !clients && box.id !== 'supervisor' && !halted}<div class="ask"><Actions {box} {live} /></div>{/if}
 </section>
 
 <style>
+  .ask { margin-top: 18px; }
   header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
   header > div { flex: 1; min-width: 0; }
   header h2 { font-size: 20px; margin: 0; line-height: 1.2; }

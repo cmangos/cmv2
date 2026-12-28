@@ -52,10 +52,5 @@
 </dialog>
 
 <style>
-  dialog { border: 1px solid var(--line-strong); border-radius: 16px; background: var(--surface); color: var(--text); padding: 26px 28px; width: min(420px, calc(100vw - 32px)); box-shadow: var(--shadow); }
-  dialog::backdrop { background: rgb(4 8 14 / 0.6); }
-  h2 { margin: 0 0 4px; font-size: 20px; }
   form { display: grid; gap: 14px; }
-  p { margin: 0; }
-  .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px; }
 </style>

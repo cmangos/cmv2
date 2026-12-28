@@ -2,10 +2,12 @@
   import { onMount } from 'svelte';
   import Choices from './lib/Choices.svelte';
   import { clock, count, memory } from './lib/format.ts';
+  import Confirm from './lib/Confirm.svelte';
   import Icon from './lib/Icon.svelte';
   import { t, type Key } from './lib/i18n.svelte.ts';
   import { keep, kept } from './lib/storage.ts';
   import Login from './lib/Login.svelte';
+  import { order, said } from './lib/orders.svelte.ts';
   import PasswordDialog from './lib/PasswordDialog.svelte';
   import { logout, server, start } from './lib/server.svelte.ts';
   import BaseDetails from './map/BaseDetails.svelte';
@@ -14,6 +16,15 @@
   import Map from './map/Map.svelte';
   import { draw, idOf } from './map/model.ts';
   import Sign from './map/Sign.svelte';
+  import Realms from './realms/Realms.svelte';
+
+  // The screen is in the address: back, a bookmark and a reload find it again.
+  const screens = ['overview', 'realms'] as const;
+  type Screen = (typeof screens)[number];
+  const asked = (): Screen => screens.find((one) => location.hash === `#${one}`) ?? 'overview';
+  let screen = $state<Screen>(asked());
+  let making = $state(false); // a realm
+  let stopping = $state(false); // asked: the whole server
 
   let selected = $state('store');
   let changing = $state(false);
@@ -33,6 +44,9 @@
       selected = 'store';
       changing = false;
       changed = false;
+      making = false;
+      stopping = false;
+      said.text = '';
     }
   });
 
@@ -46,8 +60,10 @@
   const was_stopping = $derived(map?.supervisor.state === 'stopping');
   const reset = $derived(map?.supervisor.reset);
 
-  const soon: [string, Key][] = [['realms', 'nav.realms'], ['accounts', 'nav.accounts'], ['logs', 'nav.logs']];
+  const soon: [string, Key][] = [['accounts', 'nav.accounts'], ['logs', 'nav.logs']];
 </script>
+
+<svelte:window onhashchange={() => (screen = asked())} />
 
 {#if server.user === 'loading'}
   <p class="splash" role="status">{t('app.loading')}</p>
@@ -57,7 +73,9 @@
   <div class={["page", { narrow }]}>
   <nav aria-label={t('nav.label')}>
     <div class="brand"><img src="/icon.svg" alt="" width="52" height="52" /><div class="word"><b>CMaNGOSv2</b><span>{t('app.brand')}</span></div></div>
-    <a href="/" aria-current="page" title={t('nav.overview')} onclick={(event) => event.preventDefault()}><Icon of="overview" /><span class="word">{t('nav.overview')}</span></a>
+    {#each screens as one (one)}
+      <a href="#{one}" aria-current={screen === one ? 'page' : undefined} title={t(`nav.${one}`)}><Icon of={one} /><span class="word">{t(`nav.${one}`)}</span>{#if one === 'realms' && map?.realms}<em class="word">{map.realms.length}</em>{/if}</a>
+    {/each}
     <h2 class="word">{t('nav.soon')}</h2>
     {#each soon as [icon, name] (name)}<span class="soon" title="{t(name)} · {t('nav.soon')}"><Icon of={icon} /><span class="word">{t(name)}</span></span>{/each}
     <span class="grow"></span>
@@ -69,7 +87,7 @@
 
   <main>
     <header class="bar">
-      <h1>{t('nav.overview')}</h1>
+      <h1>{t(`nav.${screen}`)}</h1>
       {#if drawing && !stale && (was_stopping || drawing.problems > 0)}
         <p class="summary {was_stopping ? 'busy' : 'warn'}" role="status">
           <svg viewBox="-10 -10 20 20" width="18" height="18"><Sign tone={was_stopping ? 'busy' : 'warn'} /></svg>
@@ -88,6 +106,8 @@
         </details>
       {/if}
       <p class="live {server.live}" role="status"><i></i>{t(server.live === 'on' ? 'live.on' : server.live === 'connecting' ? 'live.connecting' : 'live.off')}</p>
+      {#if screen === 'realms'}<button class="primary" disabled={stale || !map?.realms} onclick={() => (making = true)}><Icon of="add" size={18} />{t('realm.new')}</button>
+      {:else}<button class="red" disabled={stale || was_stopping || map?.supervisor.answer !== 'fresh'} onclick={() => (stopping = true)}><Icon of="power" size={18} />{t('do.shutdown')}</button>{/if}
     </header>
     {#if changed}<div class="banner ok" role="status"><p>{t('password.done')}</p><button onclick={() => (changed = false)}>{t('detail.close')}</button></div>{/if}
     {#if server.live === 'off' && map}
@@ -96,12 +116,14 @@
         <p><b>{t(server.ended ? 'live.stopped' : 'live.lost')}</b> {t('live.last', { time: clock(server.at) })}</p>
       </div>
     {:else if map}
-      {#if reset?.state === 'halted'}<div class="banner bad" role="alert"><p>{t('alert.halted')}</p></div>
+      {#if reset?.state === 'halted'}<div class="banner bad" role="alert"><p>{t('alert.halted')}</p><button class="primary" onclick={() => order('service.resume', {}, 'order.resume')}>{t('do.resume')}</button></div>
       {:else if reset && reset.state !== 'normal' && reset.last?.fall}<div class="banner warn" role="alert"><p>{t('alert.resetting')}</p></div>{/if}
       {#if map.supervisor.answer !== 'fresh'}<div class="banner warn" role="alert"><p>{t('alert.supervisor')}</p></div>{/if}
     {/if}
 
-    {#if drawing && chosen}
+    {#if map && screen === 'realms'}
+      <Realms {map} live={!stale} bind:making />
+    {:else if drawing && chosen}
       <div class={["figures", { stale }]}>
         <div class="figure login"><span><Icon of="clients" size={24} /></span><div><b>{count(map?.clients?.open)}</b>{t('figure.connected')}</div></div>
         <div class="figure store"><span><Icon of="realms" size={24} /></span><div><b>{count(drawing.realms.ready)} <small>/ {count(drawing.realms.all)}</small></b>{t('figure.realms')}</div></div>
@@ -112,7 +134,7 @@
         <Map {drawing} {stale} {selected} onselect={(id) => (selected = id)} />
         <div class="chosen">
           {#if base}<BaseDetails {base} onselect={(id) => (selected = id)} />
-          {:else}<Details box={chosen} halted={reset?.state === 'halted'} onselect={(id) => (selected = id)} />{/if}
+          {:else}<Details box={chosen} halted={reset?.state === 'halted'} live={!stale && map?.supervisor.answer === 'fresh'} onselect={(id) => (selected = id)} />{/if}
         </div>
         <Events events={drawing.events} />
       </div>
@@ -121,6 +143,19 @@
     {/if}
   </main>
   </div>
+  {#if said.text}
+    <div class="said {said.tone}" role={said.tone === 'bad' ? 'alert' : 'status'}>
+      <svg viewBox="-10 -10 20 20" width="18" height="18"><Sign tone={said.tone} /></svg><p>{said.text}</p>
+      <button class="quiet" onclick={() => (said.text = '')}>{t('detail.close')}</button>
+    </div>
+  {/if}
+  {#if stopping}
+    <Confirm title={t('ask.shutdown')} text={t('ask.shutdown.text')} action={t('do.shutdown')} red
+      onanswer={(yes) => {
+        stopping = false;
+        if (yes) void order('service.shutdown', {}, 'order.shutdown');
+      }} />
+  {/if}
   {#if changing}
     <PasswordDialog
       onclose={(done) => {
@@ -142,7 +177,11 @@
   nav a, .soon { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; color: inherit; text-decoration: none; font-weight: 550; }
   nav a[aria-current] { background: var(--accent-strong); color: var(--on-accent); font-weight: 700; }
   nav a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  nav a em { margin-left: auto; font-style: normal; font-size: 14px; opacity: 0.8; }
   .soon { color: var(--muted); }
+  .said { position: fixed; z-index: 3; right: 24px; bottom: 24px; max-width: min(460px, calc(100vw - 32px)); display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
+  .said svg { flex: none; }
+  .said p { margin: 0; overflow-wrap: anywhere; }
   nav button { display: flex; align-items: center; gap: 9px; text-align: left; font-size: 14px; }
   nav :global(.choices) { display: grid; grid-template-columns: minmax(0, 1fr); font-size: 15px; }
   .grow { flex: 1; }

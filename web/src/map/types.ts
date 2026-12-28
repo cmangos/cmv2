@@ -48,6 +48,23 @@ export interface Realm {
   why_not?: string;
 }
 
+// As login has it: what it is, and what its owner says of it.
+export interface RealmInfo {
+  realm: number;
+  name?: string;
+  expansion?: number;
+  type?: number;
+  address: string;
+  open?: boolean; // what its owner wants
+  online?: boolean; // and it is
+  state?: 'normal' | 'recommended' | 'new' | 'full' | 'locked';
+  players?: number;
+  max_players?: number;
+  allowed_security?: number;
+  ready?: boolean; // its characters, in the store
+  why_not?: string;
+}
+
 export interface Database {
   owner: string;
   path: string;
@@ -86,5 +103,6 @@ export interface ServerMap {
   services: Service[];
   databases: Database[];
   clients?: Clients;
+  realms?: RealmInfo[]; // none said: login was never heard
   login_store: 'up' | 'down' | 'unknown';
 }

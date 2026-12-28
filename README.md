@@ -17,7 +17,7 @@ The plan:
 | Starts its services, watches them, restarts one that falls, stops everything in order | done |
 | Command line: status, settings, logs followed live | done |
 | Login: the 1.12.1, 2.4.3 and 3.3.5a clients log in and see the realms; accounts, bans, authenticator codes | done |
-| Administration page: a living map of the server, to look at only for now | done |
+| Administration page: a living map of the server, its services and its realms managed from there | done |
 | Characters | **next** |
 | Chat, groups | to do |
 | Entering the world | to do |
@@ -60,9 +60,10 @@ Its databases, keys and logs are in the folder `data`, beside the program (`--da
 
 ## The administration page
 
-`cm` serves it on http://127.0.0.1:8090/: every service, its database, the links between them, as they live. The first account is
-`admin`, password `cmangos`. Until this password is changed (on the page, or `cm web account password admin`), the page opens on
-the machine of the server only.
+`cm` serves it on http://127.0.0.1:8090/: every service, its database, the links between them, as they live. From there, one
+starts, restarts and stops the services, and makes, changes, locks and closes the realms; who asked what is in the log of `cm
+web`. The first account is `admin`, password `cmangos`. Until this password is changed (on the page, or `cm web account
+password admin`), the page opens on the machine of the server only.
 
 ```
 cm setting set web.address 0.0.0.0 --service web        from other machines too: put it behind HTTPS
