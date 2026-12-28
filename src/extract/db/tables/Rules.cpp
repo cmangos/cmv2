@@ -82,7 +82,7 @@ constexpr Field exhaustion[] = {
 };
 constexpr Field server_messages[] = {text("Text_lang", 1)}; // "[SERVER] Shutdown in %s"
 constexpr Field cfg_configs[] = {u32("RealmType", 1), u32("PlayerKillingAllowed", 2), u32("Roleplaying", 3)};
-constexpr Field cfg_categories[] = { // the zone of a realm; 1.12.1 has others, without an id
+constexpr Field cfg_categories[] = { // the zone of a realm; in 1.12.1 an id for each region, several rows with the same
     u32("LocaleMask", 1),
     u32("Create_charsetMask", 2), // the letters a name may have there
     u32("Flags", 3),

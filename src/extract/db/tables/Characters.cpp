@@ -17,6 +17,7 @@ constexpr Field chr_races[] = {
     u32("FemaleDisplayID", 5),
     string("ClientPrefix", 6), // of its files: "Hu"
     u32("BaseLanguage", 8, 8, 7),
+    u32("StartingTaxiNodes", 14, none, none), // those it knows from the start: 1 << (TaxiNodes - 1)
     string("ClientFileString", 15, 12, 11), // "Human"
     u32("CinematicSequenceID", 16, 13, 12),
     text("Name_lang", 17, 14, 14),

@@ -102,7 +102,7 @@ BOOST_AUTO_TEST_CASE(the_places)
     }
     auto const digest = link::sha256(all);
     BOOST_TEST(std::format("format {}: {:02x}{:02x}{:02x}{:02x}", cm::extract::parts::database.format, digest[0], digest[1], digest[2], digest[3]) ==
-               "format 3: 63c23b09");
+               "format 4: 54a1aab9");
 }
 
 BOOST_AUTO_TEST_SUITE_END()

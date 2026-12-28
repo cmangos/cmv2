@@ -17,14 +17,16 @@ constexpr Field map[] = {
     text("MapName_lang", 4, 4, 5),
     u32("MinLevel", 13, 21, none),
     u32("MaxLevel", 14, 22, none),
-    u32("MaxPlayers", 15, 23, 65),
+    u32("MaxPlayers", 15, 23, 65), // a battleground's, of a side; in 3.3.5a, a dungeon's or a raid's
     u32("ParentMapID", 19, none, none), // not a map: what AreaTableID is after
     u32("AreaTableID", none, 27, 22), // the area all of it is in; 0: its own areas tell
-    u32("unknown_1", 39, 63, none), // battlegrounds only: 10, arenas 5; close to MinPlayers of BattlemasterList
+    // Of a battleground; 2.4.3 has them in BattlemasterList too, and goes by those.
+    u32("LevelsPerBracket", 39, 63, none), // 10: from MinLevel, 10 levels play together, then the 10 after; 0: no brackets
+    u32("GroupsAllowed", 40, 64, none), // whether a group may join as one: not in Alterac Valley
     i32("CorpseMapID", none, 117, 59), // where the ghost of who died in it comes back; -1: nowhere
     real("Corpse", none, 118, 60).times(2),
-    u32("RaidResetTime", none, 120, none), // seconds; in 3.3.5a, RaidDuration of MapDifficulty
-    u32("HeroicResetTime", none, 121, none),
+    u32("ResetTimeRaid", none, 120, none), // seconds, at the normal difficulty; in 3.3.5a, RaidDuration of MapDifficulty
+    u32("ResetTimeHeroic", none, 121, none),
     u32("RaidOffset", none, none, 64), // seconds
     i32("TimeOfDayOverride", none, 123, 62), // minutes; -1: that of the realm
     u32("ExpansionID", none, 124, 63),
@@ -124,8 +126,7 @@ constexpr Field wmo_area_table[] = { // what the insides of a building are calle
 constexpr Field world_safe_locs[] = {u32("Continent", 1), real("Loc", 2).times(3), text("AreaName_lang", 5)}; // graveyards
 constexpr Field liquid_type[] = {
     string("Name", 1),
-    u32("Type", 2, 2, none), // 0: magma, 2: slime, 3: water
-    u32("Flags", none, none, 2),
+    u32("Flags", 2), // 1: ripples, 2: splashes, and more in 3.3.5a; so before it 0 is magma, 2 slime, 3 water
     u32("SoundBank", none, none, 3), // 0: water, 1: ocean, 2: magma, 3: slime
     u32("SpellID", 3, 3, 5), // cast on who is in it
 };
@@ -159,7 +160,7 @@ constexpr Field world_state_ui[] = {
     u32("AreaID", 2),
     u32("PhaseShift", none, none, 3),
     text("String_lang", 4, 4, 5), // "Bases: %1776w"
-    i32("unknown_1", 22, 38, none), // always -1
+    i32("unknown_1", 22, 38, none), // -1 in the oldest rows, 0 in the others; the client does not look at it
     u32("StateVariable", 23, 39, 39), // shown when it is not 0
     u32("Type", 24, 40, 40),
     string("ExtendedUI", 35, 59, 59), // "CAPTUREPOINT"
@@ -218,7 +219,7 @@ constexpr Field battlemaster_list[] = {
     u32("MinLevel", none, 10, 30),
     u32("MaxLevel", none, 11, 31),
     u32("MaxPlayers", none, 12, none), // of a side
-    u32("MinPlayers", none, 13, none),
+    u32("LevelsPerBracket", none, 13, none), // as in Map
 };
 constexpr Field pvp_difficulty[] = { // the brackets of the battlegrounds
     u32("MapID", 1),

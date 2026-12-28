@@ -88,10 +88,10 @@ constexpr Field creature_spell_data[] = {u32("Spells", 1).times(4), u32("Availab
 constexpr Field pet_loyalty[] = {text("Name_lang", 1)};
 constexpr Field pet_personality[] = {
     text("Name_lang", 1),
-    // Unhappy, content, happy: from how much, and what its blows are worth.
+    // Unhappy, content, happy: from how much, what its blows are worth, the loyalty it wins or loses.
     u32("HappinessThreshold", 10, 18, 18).times(3),
     real("HappinessDamage", 13, 21, 21).times(3),
-    real("unknown_1", 16, 24, none).times(3), // -10, 5, 20: the loyalty won, no doubt
+    real("LoyaltyRate", 16, 24, none).times(3), // -10, 5, 20
 };
 constexpr Field faction_group[] = {u32("MaskID", 1), string("InternalName", 2), text("Name_lang", 3)};
 constexpr Field vehicle[] = {
