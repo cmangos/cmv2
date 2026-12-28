@@ -157,10 +157,13 @@ struct Server
         BOOST_TEST_REQUIRE(reply.status == 200, reply.body);
         return out;
     }
+    // Soon: the log has its own thread.
     bool said(std::string const& text)
     {
-        std::lock_guard const lock{mutex};
-        return lines.contains(text);
+        return eventually([&] {
+            std::lock_guard const lock{mutex};
+            return lines.contains(text);
+        }, 5s);
     }
     std::string all_said()
     {
