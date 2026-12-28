@@ -7,7 +7,10 @@
 #   crypt/     the encryption of the headers
 #   packets/   the packets, read bounded, and written
 add_library(cm_game_client STATIC
-    Version.cpp)
+    Version.cpp
+    crypt/HeaderCrypt.cpp
+    packets/Compress.cpp
+    packets/Frame.cpp)
 add_library(cm::game_client ALIAS cm_game_client)
 include("${PROJECT_SOURCE_DIR}/cmake/CmArchives.cmake") # zlib: the AddOns, the account data, the updates of objects
 target_include_directories(cm_game_client PUBLIC "${PROJECT_SOURCE_DIR}/src")
@@ -17,6 +20,7 @@ target_link_libraries(cm_game_client PUBLIC cm::bytes cm::crypto cm::link PRIVAT
 cm_add_test(cm_game_client_tests DOMAINS game
     SOURCES
         tests/Main.cpp
+        tests/FrameTests.cpp
         tests/TablesTests.cpp
         tests/VersionTests.cpp
     LIBS cm::game_client)
@@ -32,3 +36,4 @@ if(Python3_FOUND)
     endif()
 endif()
 
+cm_add_fuzzer(cm_game_fuzz_decoder SOURCES fuzz/FuzzDecoder.cpp LIBS cm::game_client)
