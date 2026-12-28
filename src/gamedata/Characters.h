@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The client's tables that say how a character is made: races, classes, looks, what they wear, their skills.
+// Which of them go together, and which a player may ask for: CharacterRules.h.
 #pragma once
 
 #include "gamedata/Description.h"
@@ -110,7 +111,7 @@ struct CharSection
     Part part = Part::skin;
     std::uint8_t variation = 0;
     std::uint8_t color = 0;
-    std::uint8_t flags = 0; // whose it is, and 3.3.5a does not say it as the others do
+    std::uint8_t flags = 0; // whose it is, and 3.3.5a does not say it as the others do: CharacterRules.cpp
 
     static constexpr auto table()
     {

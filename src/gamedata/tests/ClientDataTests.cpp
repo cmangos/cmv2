@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "DataFixture.h"
 
-#include "gamedata/Characters.h"
+#include "gamedata/CharacterRules.h"
 #include "gamedata/Spells.h"
 
 #include <cm/paths/Paths.h>
@@ -112,6 +112,9 @@ BOOST_AUTO_TEST_CASE(every_table_is_as_described)
         auto client = data.open(version);
         BOOST_TEST_REQUIRE(client.has_value(), (client ? "" : client.error()));
         BOOST_TEST((client->version() == version));
+        auto const characters = CharacterData::read(*client);
+        BOOST_TEST_REQUIRE(characters.has_value(), (characters ? "" : characters.error()));
+        BOOST_TEST((characters->version == version));
         auto const spells = client->read<Spell>();
         BOOST_TEST_REQUIRE(spells.has_value(), (spells ? "" : spells.error()));
         BOOST_TEST(spells->size() == 0U);
