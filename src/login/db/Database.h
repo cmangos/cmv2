@@ -25,6 +25,7 @@
 #include <cm/store/Error.h>
 #include <cm/store/Migrations.h>
 #include <cm/store/Settings.h>
+#include <cm/store/Units.h>
 
 #include <array>
 #include <cstdint>
@@ -91,51 +92,6 @@ using ServerSecret = std::array<std::uint8_t, 32>;
 // ASCII letters in lower case: a realm's name as its unique key (realm.name_key), the key of a game setting.
 [[nodiscard]] std::string ascii_lower(std::string_view text);
 
-// --- All or nothing ---
-
-namespace detail
-{
-[[nodiscard]] cm::expected<void, store::Error> begin_part(store::Database& db);
-void undo_part(store::Database& db) noexcept;
-[[nodiscard]] cm::expected<void, store::Error> end_part(store::Database& db);
-} // namespace detail
-
-// Runs `body` (→ cm::expected<T, E>) as one unit, undone when it fails: in its own transaction, or as a part of the one already
-// open (a job of the writer runs inside its batch's). `to_error` turns a store::Error into the body's error.
-template <class F, class ToError>
-auto atomically(store::Database& db, F&& body, ToError&& to_error) -> std::invoke_result_t<F&>
-{
-    using R = std::invoke_result_t<F&>;
-    if (!db.in_transaction())
-    {
-        auto tx = db.begin();
-        if (!tx)
-            return R{cm::unexpected(to_error(tx.error()))};
-        auto result = std::invoke(body);
-        if (!result)
-            return result; // undone by the destructor
-        if (auto const committed = tx->commit(); !committed)
-            return R{cm::unexpected(to_error(committed.error()))};
-        return result;
-    }
-    if (auto const begun = detail::begin_part(db); !begun)
-        return R{cm::unexpected(to_error(begun.error()))};
-    auto result = std::invoke(body);
-    if (!result)
-    {
-        detail::undo_part(db);
-        return result;
-    }
-    if (auto const ended = detail::end_part(db); !ended)
-        return R{cm::unexpected(to_error(ended.error()))};
-    return result;
-}
-
-// The same for a body whose error is a store::Error.
-template <class F>
-auto atomically(store::Database& db, F&& body) -> std::invoke_result_t<F&>
-{
-    return atomically(db, std::forward<F>(body), [](store::Error const& error) { return error; });
-}
+using store::atomically;
 
 } // namespace cm::login::db

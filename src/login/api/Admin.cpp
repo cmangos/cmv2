@@ -76,7 +76,7 @@ cm::expected<std::optional<std::int64_t>, ApiError> scalar(store::Database& db, 
 
 // Calls on_row(statement) for each row.
 template <class F>
-cm::expected<void, ApiError> each_row(cm::expected<store::Statement, store::Error> statement, F&& on_row)
+cm::expected<void, ApiError> for_rows(cm::expected<store::Statement, store::Error> statement, F&& on_row)
 {
     if (auto const read = db::each_row(std::move(statement), std::forward<F>(on_row)); !read)
         return fail(read.error());
@@ -168,7 +168,7 @@ cm::expected<Ref, ApiError> find_account(store::Database& db, std::string_view g
 {
     auto const name = crypto::srp6::upper_latin(given);
     std::optional<Ref> found;
-    auto const read = each_row(db.query("SELECT account_id, username FROM account WHERE username = ?", name),
+    auto const read = for_rows(db.query("SELECT account_id, username FROM account WHERE username = ?", name),
         [&](store::Statement const& row) { found = Ref{row.int64(0), row.text(1)}; });
     if (!read)
         return cm::unexpected(read.error());
@@ -189,11 +189,11 @@ cm::expected<Ref, ApiError> find_realm(store::Database& db, std::string_view giv
     if (all_digits(given) && given.size() <= 3)
     {
         std::from_chars(given.data(), given.data() + given.size(), id);
-        read = each_row(db.query("SELECT realm_id, name FROM realm WHERE realm_id = ?", id), on_row);
+        read = for_rows(db.query("SELECT realm_id, name FROM realm WHERE realm_id = ?", id), on_row);
     }
     else
         // Names are unique ignoring case (realm.name_key).
-        read = each_row(db.query("SELECT realm_id, name FROM realm WHERE name_key = ?", db::ascii_lower(given)),
+        read = for_rows(db.query("SELECT realm_id, name FROM realm WHERE name_key = ?", db::ascii_lower(given)),
             on_row);
     if (!read)
         return cm::unexpected(read.error());
@@ -207,7 +207,7 @@ cm::expected<Ref, ApiError> find_realm(store::Database& db, std::string_view giv
 cm::expected<json::object, ApiError> account_json(store::Database& db, std::int64_t id, std::int64_t now)
 {
     json::object out;
-    auto read = each_row(db.query("SELECT account_id, username, security_level, clients, email, created_at, is_locked, "
+    auto read = for_rows(db.query("SELECT account_id, username, security_level, clients, email, created_at, is_locked, "
                                   "locked_ip, muted_until, flags, CASE WHEN totp_secret <> '' THEN 1 ELSE 0 END, "
                                   "failed_logins, last_locale, last_os, last_platform FROM account "
                                   "WHERE account_id = ?",
@@ -236,7 +236,7 @@ cm::expected<json::object, ApiError> account_json(store::Database& db, std::int6
         return fail(code::not_found, std::format("no account with id {}", id));
 
     json::array bans;
-    read = each_row(db.query("SELECT ban_id, created_at, expires_at, author, reason FROM account_ban WHERE account_id = ? "
+    read = for_rows(db.query("SELECT ban_id, created_at, expires_at, author, reason FROM account_ban WHERE account_id = ? "
                              "AND lifted_at IS NULL AND (expires_at IS NULL OR expires_at > ?) "
                              "ORDER BY ban_id",
                         id, now),
@@ -250,7 +250,7 @@ cm::expected<json::object, ApiError> account_json(store::Database& db, std::int6
     out["bans"] = std::move(bans);
 
     json::value last_logon = nullptr;
-    read = each_row(db.query("SELECT logged_at, ip FROM account_logon WHERE account_id = ? "
+    read = for_rows(db.query("SELECT logged_at, ip FROM account_logon WHERE account_id = ? "
                              "ORDER BY logged_at DESC, logon_id DESC LIMIT 1",
                         id),
         [&](store::Statement const& row) {
@@ -266,7 +266,7 @@ cm::expected<json::object, ApiError> account_json(store::Database& db, std::int6
 cm::expected<std::optional<std::string>, ApiError> last_logon_ip(store::Database& db, std::int64_t id)
 {
     std::optional<std::string> ip;
-    auto const read = each_row(db.query("SELECT ip FROM account_logon WHERE account_id = ? "
+    auto const read = for_rows(db.query("SELECT ip FROM account_logon WHERE account_id = ? "
                                         "ORDER BY logged_at DESC, logon_id DESC LIMIT 1",
                                    id),
         [&](store::Statement const& row) { ip = row.text(0); });
@@ -359,14 +359,14 @@ cm::expected<void, ApiError> check_realm_name_free(store::Database& db, std::str
 cm::expected<json::object, ApiError> realm_json(store::Database& db, std::int64_t id)
 {
     std::string stored_builds;
-    if (auto const builds = each_row(db.query("SELECT build FROM realm_build WHERE realm_id = ? ORDER BY build", id),
+    if (auto const builds = for_rows(db.query("SELECT build FROM realm_build WHERE realm_id = ? ORDER BY build", id),
             [&](store::Statement const& row) {
                 stored_builds += (stored_builds.empty() ? "" : " ") + std::to_string(row.int64(0));
             });
         !builds)
         return cm::unexpected(builds.error());
     json::object out;
-    auto const read = each_row(
+    auto const read = for_rows(
         db.query("SELECT realm_id, name, expansion, realm_type, timezone, flags, allowed_security, address, port, is_online, "
                  "(SELECT count(*) FROM realm_setting s WHERE s.realm_id = realm.realm_id) FROM realm WHERE realm_id = ?",
             id),
@@ -404,7 +404,7 @@ constexpr std::size_t max_realm_address = 31;
 cm::expected<void, ApiError> check_realm_address(store::Database& db, std::int64_t id)
 {
     std::string address;
-    if (auto const read = each_row(db.query("SELECT address, port FROM realm WHERE realm_id = ?", id),
+    if (auto const read = for_rows(db.query("SELECT address, port FROM realm WHERE realm_id = ?", id),
             [&](store::Statement const& row) { address = std::format("{}:{}", row.text_view(0), row.int64(1)); });
         !read)
         return cm::unexpected(read.error());
@@ -778,7 +778,7 @@ private:
             if (!total)
                 return cm::unexpected(total.error());
             json::array accounts;
-            auto const read = each_row(
+            auto const read = for_rows(
                 db.query("SELECT account_id, username, security_level, clients, is_locked, "
                          "CASE WHEN totp_secret <> '' THEN 1 ELSE 0 END, "
                          "CASE WHEN EXISTS (SELECT 1 FROM account_ban b WHERE b.account_id = account.account_id AND "
@@ -963,7 +963,7 @@ private:
                                                    columns),
                                           now, limit);
                 json::array accounts;
-                auto const read = each_row(std::move(rows), [&](store::Statement const& row) {
+                auto const read = for_rows(std::move(rows), [&](store::Statement const& row) {
                     json::object ban{{"id", row.int64(0)}, {"account", row.text_view(1)}, {"created_at", row.int64(2)},
                         {"expires_at", column_or_null(row, 3)}, {"author", row.text_view(4)}, {"reason", row.text_view(5)}};
                     if (history)
@@ -987,7 +987,7 @@ private:
                                     : db.query("SELECT ip, created_at, expires_at, author, reason FROM ip_ban "
                                                "WHERE expires_at IS NULL OR expires_at > ? ORDER BY created_at, ip LIMIT ?",
                                           now, limit);
-                auto const read = each_row(std::move(rows), [&](store::Statement const& row) {
+                auto const read = for_rows(std::move(rows), [&](store::Statement const& row) {
                     ips.push_back(json::object{{"ip", row.text_view(0)}, {"created_at", row.int64(1)},
                         {"expires_at", column_or_null(row, 2)}, {"author", row.text_view(3)}, {"reason", row.text_view(4)}});
                 });
@@ -1023,7 +1023,7 @@ private:
                 else
                 {
                     std::int64_t next = link::limits::min_realm_id;
-                    auto const read = each_row(db.query("SELECT realm_id FROM realm ORDER BY realm_id"),
+                    auto const read = for_rows(db.query("SELECT realm_id FROM realm ORDER BY realm_id"),
                         [&](store::Statement const& row) {
                             if (row.int64(0) == next)
                                 ++next;
@@ -1081,7 +1081,7 @@ private:
     {
         return [](store::Database& db) -> Result {
             std::vector<std::int64_t> ids;
-            auto const read = each_row(db.query("SELECT realm_id FROM realm ORDER BY realm_id"),
+            auto const read = for_rows(db.query("SELECT realm_id FROM realm ORDER BY realm_id"),
                 [&](store::Statement const& row) { ids.push_back(row.int64(0)); });
             if (!read)
                 return cm::unexpected(read.error());
@@ -1126,7 +1126,7 @@ private:
                 // The realm's settings travel together, in one message: they must fit in it.
                 std::size_t count = 1;
                 auto bytes = 2 + 4 + key.size() + value.size();
-                auto const read = each_row(
+                auto const read = for_rows(
                     db.query("SELECT setting_key, value FROM realm_setting WHERE realm_id = ? AND setting_key <> ?", realm->id,
                         key),
                     [&](store::Statement const& row) {
@@ -1157,7 +1157,7 @@ private:
             if (!realm)
                 return cm::unexpected(realm.error());
             json::object out;
-            auto const read = each_row(db.query("SELECT setting_key, value, updated_at FROM realm_setting "
+            auto const read = for_rows(db.query("SELECT setting_key, value, updated_at FROM realm_setting "
                                                 "WHERE realm_id = ? AND setting_key = ?",
                                            realm->id, db::ascii_lower(args.required_text("key"))),
                 [&](store::Statement const& row) {
@@ -1180,7 +1180,7 @@ private:
             if (!realm)
                 return cm::unexpected(realm.error());
             json::array settings;
-            auto const read = each_row(db.query("SELECT setting_key, value, updated_at FROM realm_setting "
+            auto const read = for_rows(db.query("SELECT setting_key, value, updated_at FROM realm_setting "
                                                 "WHERE realm_id = ? ORDER BY setting_key",
                                            realm->id),
                 [&](store::Statement const& row) {

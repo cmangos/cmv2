@@ -8,6 +8,7 @@ cm_find_libpq(CM_LIBPQ) # empty: built without PostgreSQL
 
 add_library(cm_store STATIC src/AsyncDatabase.cpp src/Connection.cpp src/Counter.cpp src/Database.cpp src/Migrations.cpp
     src/Mysql.cpp src/Operations.cpp src/PendingCommands.cpp src/ReadPool.cpp src/Settings.cpp src/Structure.cpp src/Tables.cpp
+    src/Units.cpp
     src/Vfs.cpp src/Writer.cpp)
 add_library(cm::store ALIAS cm_store)
 target_include_directories(cm_store PUBLIC include)
