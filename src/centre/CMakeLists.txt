@@ -8,7 +8,7 @@ endif()
 add_library(cm_centre STATIC ${system} Centre.cpp Commands.cpp Database.cpp Notify.cpp Run.cpp SelfWatch.cpp Service.cpp)
 add_library(cm::centre ALIAS cm_centre)
 target_include_directories(cm_centre PUBLIC "${PROJECT_SOURCE_DIR}/src")
-target_compile_definitions(cm_centre PRIVATE CM_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(cm_centre PUBLIC CM_VERSION="${PROJECT_VERSION}")
 target_link_libraries(cm_centre PUBLIC cm::admin cm::link cm::log cm::paths cm::store cm::supervise PRIVATE cm_warnings)
 
 if(CM_TESTS)
