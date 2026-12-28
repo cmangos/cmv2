@@ -74,16 +74,26 @@ BOOST_AUTO_TEST_CASE(classic_layout)
     BOOST_TEST(list.realms.at(1).id == 0); // unused byte in 1.12
 }
 
-BOOST_AUTO_TEST_CASE(offline_when_not_ready_or_build_not_served)
+// One that is not ready shows offline; one of another version of the game is not shown, to a game master either.
+BOOST_AUTO_TEST_CASE(offline_when_not_ready_and_only_those_of_its_version)
 {
     MemoryRealms realms;
     realms.add(realm(1, "Down", 0, false));
     auto served_elsewhere = realm(2, "Wotlk");
     served_elsewhere.builds = {12340};
     realms.add(served_elsewhere);
-    auto const list = list_for(realms, 0, 8606);
-    BOOST_TEST(list.realms.at(0).flags == realm_flag::offline);
-    BOOST_TEST(list.realms.at(1).flags == realm_flag::offline);
+    for (std::uint8_t const gm : {std::uint8_t{0}, std::uint8_t{3}})
+    {
+        auto const list = list_for(realms, gm, 8606);
+        BOOST_TEST(list.count == 1U);
+        BOOST_TEST_REQUIRE(list.realms.size() == 1U);
+        BOOST_TEST(list.realms.at(0).name == "Down");
+        BOOST_TEST(list.realms.at(0).flags == realm_flag::offline);
+    }
+    auto const other = list_for(realms, 0, 12340);
+    BOOST_TEST_REQUIRE(other.realms.size() == 1U);
+    BOOST_TEST(other.realms.at(0).name == "Wotlk");
+    BOOST_TEST(list_for(realms, 0, 6005).realms.empty()); // neither: an empty list
 }
 
 // What each state becomes for a player, a game master, and the client that has no lock.
@@ -192,23 +202,6 @@ BOOST_AUTO_TEST_CASE(version_shown_with_specify_build)
     auto const classic = list_for(realms, 0, 5875);
     BOOST_TEST(classic.realms.at(0).name == "Versioned (1,12,1)");
     BOOST_TEST(classic.realms.at(0).flags == 0); // 1.12 does not know the flag
-}
-
-// A realm the viewer's build cannot enter shows its own version.
-BOOST_AUTO_TEST_CASE(version_of_a_realm_for_another_client)
-{
-    MemoryRealms realms;
-    auto entry = realm(1, "Northgate");
-    entry.flags = realm_flag::specify_build;
-    entry.builds = {12340};
-    realms.add(entry);
-
-    auto const modern = list_for(realms, 0, 8606);
-    BOOST_REQUIRE(modern.realms.at(0).version.has_value());
-    BOOST_TEST(modern.realms.at(0).version.value().major == 3);
-    BOOST_TEST(modern.realms.at(0).version.value().build == 12340);
-    BOOST_TEST(modern.realms.at(0).flags == (realm_flag::specify_build | realm_flag::offline));
-    BOOST_TEST(list_for(realms, 0, 5875).realms.at(0).name == "Northgate (3,3,5)");
 }
 
 // A client hides a realm of a category it does not know.

@@ -13,9 +13,9 @@
 //   u16 0x0002                                     u16 0x0010
 //
 // Rules: a realm whose allowed security is above 0 is hidden from players; above the viewer's GM level it is
-// locked (the classic layout has no lock: such a realm shows offline). A realm that is not online or does not serve
-// the viewer's build shows offline, or is left out with RealmListOptions::hide_offline (a realm offline only because
-// it is locked stays). The count is the number of realms actually sent.
+// locked (the classic layout has no lock: such a realm shows offline). A realm that does not serve
+// the viewer's build is left out: a realm of another version of the game is not for them. One that is not online shows
+// offline, or is left out with RealmListOptions::hide_offline (a realm offline only because it is locked stays). The count is the number of realms actually sent.
 //
 // A client drops the whole list for one name above 255 bytes or one address above 31: such a realm is left out, and the
 // others stay. realm_problem() tells why, for whoever sets the realm up and for the log.
@@ -59,7 +59,7 @@ struct RealmListViewer
 
 struct RealmListOptions
 {
-    bool hide_offline = false; // leave out the realms the viewer cannot enter now (not online, build not served)
+    bool hide_offline = false; // leave out the realms that are not online
 };
 
 // The whole packet: command 0x10, u16 size, body. Realms with a problem and those that would not fit the packet (255 in the classic layout,

@@ -374,11 +374,10 @@ BOOST_AUTO_TEST_CASE(player_logs_in_and_lists_realms)
     auto const list_out = session.receive(TestClient::realm_list_request());
     auto const list = decode_realm_list(list_out.send, ClientFamily::modern);
     BOOST_REQUIRE(list.has_value());
-    BOOST_REQUIRE(list->realms.size() == 3u); // GM Island hidden from players
+    BOOST_REQUIRE(list->realms.size() == 1u); // GM Island hidden from players, the others from this client
     BOOST_TEST(list->realms[0].name == "Orchard");
     BOOST_TEST(list->realms[0].characters == 0);
     BOOST_TEST((list->realms[0].flags & realm_flag::offline) == 0);
-    BOOST_TEST((list->realms[1].flags & realm_flag::offline) != 0); // Ashwood does not serve 8606
 }
 
 BOOST_AUTO_TEST_CASE(wrong_password_is_counted)

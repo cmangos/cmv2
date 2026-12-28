@@ -23,32 +23,20 @@ constexpr std::size_t max_classic_realms = std::numeric_limits<std::uint8_t>::ma
 constexpr std::size_t max_modern_realms = std::numeric_limits<std::uint16_t>::max();
 constexpr std::size_t max_body = std::numeric_limits<std::uint16_t>::max();
 
-// The version shown with specify_build: the viewer's build when the realm serves it, else the realm's first build.
-std::optional<BuildInfo> shown_version(RealmEntry const& realm, bool serves_viewer, std::uint16_t viewer_build)
+bool serves(RealmEntry const& realm, std::uint16_t build)
 {
-    if (serves_viewer)
-        return find_accepted_build(viewer_build);
-    if (realm.builds.empty())
-        return std::nullopt;
-    return find_accepted_build(realm.builds.front());
+    return std::ranges::find(realm.builds, build) != realm.builds.end();
 }
 
-// The realm is online and serves the viewer's build.
-bool door_open(RealmEntry const& realm, std::uint16_t build)
-{
-    return realm.online && std::ranges::find(realm.builds, build) != realm.builds.end();
-}
-
-// One realm, without a problem.
+// One realm, without a problem, that serves the viewer.
 std::vector<std::uint8_t> encode_entry(RealmSource const& source, RealmEntry const& realm, RealmListViewer const& viewer)
 {
     auto const family = family_of(viewer.build);
     bool const locked = realm.allowed_security > viewer.gm_level || (realm.state == RealmState::locked && viewer.gm_level == 0);
-    bool const serves_viewer = std::ranges::find(realm.builds, viewer.build) != realm.builds.end();
-    auto const version = shown_version(realm, serves_viewer, viewer.build);
+    auto const version = find_accepted_build(viewer.build); // shown with specify_build
 
     std::uint8_t flags = realm.flags;
-    if (!door_open(realm, viewer.build))
+    if (!realm.online)
         flags |= realm_flag::offline;
     if (!version)
         flags = static_cast<std::uint8_t>(flags & ~realm_flag::specify_build);
@@ -141,7 +129,7 @@ std::vector<std::uint8_t> encode_realm_list(
     {
         if (viewer.gm_level == 0 && realm.allowed_security > 0)
             continue; // hidden from players
-        if (options.hide_offline && !door_open(realm, viewer.build))
+        if (!serves(realm, viewer.build) || (options.hide_offline && !realm.online))
             continue;
         if (realm_problem(realm))
             continue;

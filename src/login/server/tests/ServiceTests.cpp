@@ -225,7 +225,7 @@ ParsedRealmList realms_of(Server const& server, std::uint16_t build, std::string
 
 BOOST_AUTO_TEST_SUITE(players)
 
-// A new server, nothing set: one account, one realm for each game version; each client gets in and sees its own realm online.
+// A new server, nothing set: one account, one realm for each game version; each client gets in and sees its own realm, no other.
 BOOST_AUTO_TEST_CASE(each_client_gets_in_and_sees_the_realms)
 {
     Server server;
@@ -246,10 +246,11 @@ BOOST_AUTO_TEST_CASE(each_client_gets_in_and_sees_the_realms)
             {
                 auto const list = realm_list(wire, client);
                 BOOST_REQUIRE(list.has_value());
-                BOOST_TEST(list->count == 3U);
+                BOOST_TEST(list->count == 1U);
                 BOOST_TEST(find(*list, "GM Island") == nullptr);
                 for (auto const& [other, name] : own)
-                    BOOST_TEST(online(find(*list, name)) == (other == build), name);
+                    BOOST_TEST((find(*list, name) != nullptr) == (other == build), name);
+                BOOST_TEST(online(find(*list, own.at(build))));
                 BOOST_TEST(find(*list, own.at(build))->address.starts_with("127.0.0.1:"));
             }
         }

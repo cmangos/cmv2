@@ -557,9 +557,9 @@ BOOST_AUTO_TEST_CASE(players_log_in_on_a_new_server)
             BOOST_TEST_REQUIRE(login::test::tcp_login(wire, client).in(client), screen);
             auto const list = login::test::realm_list(wire, client);
             BOOST_REQUIRE(list.has_value());
-            BOOST_TEST(list->realms.size() == games.size());
-            for (auto const& realm : list->realms)
-                BOOST_TEST(((realm.flags & login::realm_flag::offline) == 0) == (realm.name == game.realm), realm.name);
+            BOOST_TEST_REQUIRE(list->realms.size() == 1U); // those of the other versions are not for this client
+            BOOST_TEST(list->realms.front().name == game.realm);
+            BOOST_TEST((list->realms.front().flags & login::realm_flag::offline) == 0);
         }
 
     BOOST_TEST(eventually([&] { return server.run({"status", "--service", "login", "--json"}).data().at("clients").at("counters").at("logins").as_int64() == 3; }));
