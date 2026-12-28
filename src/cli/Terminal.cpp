@@ -1,32 +1,30 @@
 // SPDX-License-Identifier: MIT
 #include "cli/Terminal.h"
 
+#include <cm/log/Log.h>
+
+#ifdef _WIN32
+#include <algorithm>
+
+#include <io.h>
+#include <windows.h>
+#endif
+
 namespace cm::cli
 {
 
 namespace
 {
 
-cm::expected<std::string, std::string> typed(HiddenKeys& keys, std::string_view prompt)
+#ifdef _WIN32
+std::wstring to_wide(std::string_view text)
 {
-    put(stderr, prompt);
-    HiddenLine line;
-    auto state = HiddenLine::State::typing;
-    while (state == HiddenLine::State::typing)
-    {
-        auto const key = keys.next();
-        if (!key)
-            state = HiddenLine::State::given_up;
-        for (std::size_t i = 0; key && i < key->size() && state == HiddenLine::State::typing; ++i)
-            state = line.feed((*key)[i]);
-    }
-    put(stderr, "\n");
-    if (state == HiddenLine::State::given_up)
-        return cm::unexpected(std::string{"no password typed"});
-    if (line.too_long())
-        return cm::unexpected(std::string{"password too long"});
-    return line.text();
+    auto const size = static_cast<int>(text.size());
+    std::wstring out(static_cast<std::size_t>(::MultiByteToWideChar(CP_UTF8, 0, text.data(), size, nullptr, 0)), L'\0');
+    ::MultiByteToWideChar(CP_UTF8, 0, text.data(), size, out.data(), static_cast<int>(out.size()));
+    return out;
 }
+#endif
 
 // One line of stdin, which is not a terminal.
 cm::expected<std::string, std::string> piped()
@@ -51,54 +49,50 @@ cm::expected<std::string, std::string> piped()
 
 } // namespace
 
-HiddenLine::State HiddenLine::feed(char byte)
+#ifdef _WIN32
+bool put(std::FILE* out, std::string_view text)
 {
-    switch (byte)
+    if (text.empty())
+        return true;
+    auto* const console = reinterpret_cast<HANDLE>(::_get_osfhandle(::_fileno(out)));
+    DWORD mode = 0;
+    if (::GetConsoleMode(console, &mode) == 0)
+        return std::fwrite(text.data(), 1, text.size(), out) == text.size() && std::fflush(out) == 0;
+    auto const wide = to_wide(text);
+    for (std::size_t at = 0; at < wide.size();)
     {
-    case '\r':
-    case '\n':
-        return State::done;
-    case '\x03': // Ctrl-C
-    case '\x04': // Ctrl-D
-        return State::given_up;
-    case '\x15': // Ctrl-U
-        m_text.clear();
-        m_too_long = false;
-        return State::typing;
-    case '\x08':
-    case '\x7F':
-        // A whole character: the bytes that continue it, then its first one.
-        while (!m_text.empty() && (static_cast<unsigned char>(m_text.back()) & 0xC0U) == 0x80U)
-            m_text.pop_back();
-        if (!m_text.empty())
-            m_text.pop_back();
-        return State::typing;
-    default:
-        break;
+        DWORD done = 0;
+        auto const size = static_cast<DWORD>(std::min<std::size_t>(wide.size() - at, 8192));
+        if (::WriteConsoleW(console, wide.data() + at, size, &done, nullptr) == 0 || done == 0)
+            return false;
+        at += done;
     }
-    if (static_cast<unsigned char>(byte) < 0x20)
-        return State::typing;
-    if (m_text.size() == max_password_line)
-        m_too_long = true;
-    else
-        m_text.push_back(byte);
-    return State::typing;
+    return true;
 }
+#else
+bool put(std::FILE* out, std::string_view text)
+{
+    return std::fwrite(text.data(), 1, text.size(), out) == text.size() && std::fflush(out) == 0;
+}
+#endif
 
 cm::expected<std::string, std::string> read_password(std::string_view prompt, bool confirm)
 {
-    auto const keys = HiddenKeys::open();
-    if (!keys)
+    if (!cm::log::input_is_typed())
         return piped();
-    auto first = typed(*keys, prompt);
-    if (!first || !confirm)
-        return first;
-    auto const second = typed(*keys, "again: ");
-    if (!second)
-        return second;
-    if (*first != *second)
-        return cm::unexpected(std::string{"the two passwords differ"});
-    return first;
+    auto const none = [] { return cm::unexpected(std::string{"no password typed"}); };
+    auto first = cm::log::read_secret(prompt);
+    if (!first)
+        return none();
+    if (confirm)
+    {
+        auto const second = cm::log::read_secret("again: ");
+        if (!second)
+            return none();
+        if (*first != *second)
+            return cm::unexpected(std::string{"the two passwords differ"});
+    }
+    return std::move(*first);
 }
 
 } // namespace cm::cli

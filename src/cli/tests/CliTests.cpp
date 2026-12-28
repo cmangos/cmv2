@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
-// Where a command goes, how replies are shown, the passwords typed, the logs followed.
+// Where a command goes, how replies are shown, the logs followed.
 #define BOOST_TEST_MODULE cm_cli
 #include <boost/test/included/unit_test.hpp>
 
 #include "Commands.h"
 #include "cli/Cli.h"
-#include "cli/Terminal.h"
 
 #include <cm/admin/ApiServer.h>
 #include <cm/admin/Commands.h>
@@ -166,41 +165,6 @@ BOOST_AUTO_TEST_CASE(status_of_every_service_in_one_view)
     BOOST_TEST(data.at("store").at("state").as_string() == "no_answer");
     BOOST_TEST(data.at("social").at("state").as_string() == "not_running");
     BOOST_TEST(data.at("social").at("detail").as_string() == "no socket /d/social.sock");
-}
-
-BOOST_AUTO_TEST_SUITE_END()
-
-BOOST_AUTO_TEST_SUITE(passwords)
-
-BOOST_AUTO_TEST_CASE(a_hidden_line_is_edited_like_any_other)
-{
-    using State = cli::HiddenLine::State;
-    auto const typed = [](std::string_view keys, State expected) {
-        cli::HiddenLine line;
-        auto state = State::typing;
-        for (auto const byte : keys)
-        {
-            BOOST_REQUIRE((state == State::typing));
-            state = line.feed(byte);
-        }
-        BOOST_TEST((state == expected));
-        return line.text();
-    };
-    BOOST_TEST(typed("abc\r", State::done) == "abc");
-    BOOST_TEST(typed("abx\x7F" "c\n", State::done) == "abc");
-    BOOST_TEST(typed("a\xC3\xA9\xE2\x82\xAC\x08\x08" "b\n", State::done) == "ab"); // whole characters: two of them
-    BOOST_TEST(typed("\x7F" "a\n", State::done) == "a");
-    BOOST_TEST(typed("wrong\x15right\n", State::done) == "right");
-    BOOST_TEST(typed("a\tb\n", State::done) == "ab");
-    typed("abc\x03", State::given_up);
-    typed("abc\x04", State::given_up);
-
-    cli::HiddenLine line;
-    for (std::size_t i = 0; i < cli::max_password_line; ++i)
-        line.feed('x');
-    BOOST_TEST(!line.too_long());
-    line.feed('x');
-    BOOST_TEST(line.too_long());
 }
 
 BOOST_AUTO_TEST_SUITE_END()
