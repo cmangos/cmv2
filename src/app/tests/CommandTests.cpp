@@ -10,6 +10,8 @@
 #include "login/server/tests/Wire.h"
 #include "vault/db/Characters.h"
 #include "vault/db/Database.h"
+#include "web/db/Database.h"
+#include "web/server/testing/PageClient.h"
 
 #include <cm/admin/ApiServer.h>
 #include <cm/admin/Commands.h>
@@ -36,6 +38,7 @@
 #include <format>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -254,6 +257,7 @@ struct Server
 {
     cm::test::TempDir dir{"cm_command"};
     fs::path data = dir / "data";
+    std::uint16_t web_port = cm::link::test::pick_port(); // written by choose_ports
 
     Server() { fs::create_directories(data); }
 
@@ -299,6 +303,12 @@ std::uint16_t choose_ports(Server const& server)
     BOOST_REQUIRE(settings.has_value());
     BOOST_REQUIRE(settings->set(login->db, cm::login::setting::login_port.key, std::to_string(port), 0));
     BOOST_REQUIRE(settings->set(login->db, cm::login::setting::login_address.key, "127.0.0.1", 0));
+
+    auto web = cm::web::open_database(server.data / "web.db", "test", 0);
+    BOOST_REQUIRE(web.has_value());
+    auto of_web = cm::store::Settings::load(web->db, cm::web::setting::all);
+    BOOST_REQUIRE(of_web.has_value());
+    BOOST_REQUIRE(of_web->set(web->db, cm::web::setting::port.key, std::to_string(server.web_port), 0));
     return port;
 }
 
@@ -559,6 +569,108 @@ BOOST_AUTO_TEST_CASE(players_log_in_on_a_new_server)
     BOOST_TEST(!login::test::tcp_login(wire, client).in(client));
     BOOST_TEST(!centre.shown().contains("s3cret"));
     BOOST_TEST(server.ok({"stop"}).ends_with("stopped\n"));
+}
+
+// The administration page of a whole server: open it, watch a service fall and come back, change the password, stop.
+BOOST_AUTO_TEST_CASE(the_page_shows_the_server_as_it_lives)
+{
+    namespace web = cm::web::test;
+    Server const server;
+    (void)choose_ports(server);
+    Running centre{server.with_data({}), server.dir};
+    auto const screen = cm::test::lazy([&] { return centre.shown(); });
+    StopAtTheEnd const at_the_end{server};
+    web::Browser browser{server.web_port};
+    BOOST_TEST_REQUIRE(eventually([&] { return browser.get("/api/session").status == 200; }), screen);
+    // Its lines reach the screen of `cm` a moment later.
+    BOOST_TEST(eventually([&] { return centre.shown().contains("web: the administration page: http://127.0.0.1:"); }), screen);
+    // The page itself is built apart: here or not, one is told.
+    auto const page = browser.get("/");
+    BOOST_TEST((page.status == 200 || (page.status == 503 && page.body.contains("npm run build"))), page.body);
+    BOOST_TEST_REQUIRE(browser.login("admin", "cmangos").status == 200, screen);
+    BOOST_TEST(server.ok({"web", "account", "list"}).contains("admin"));
+    (void)server.ok({"realm", "create", "Beside", "--database", "beside.db"});
+
+    web::LivePage live{browser};
+    auto const of = [](json::object const& map, std::string_view name) {
+        for (auto const& one : map.at("services").as_array())
+            if (one.at("name").as_string() == name)
+                return one.as_object();
+        return json::object{};
+    };
+    auto const runs = [&](json::object const& map, std::string_view name) {
+        auto const one = of(map, name);
+        return one.at("answer").as_string() == "fresh" && one.contains("state") && one.at("state").as_string() == "ready";
+    };
+    auto const all_run = [&](json::object const& map) {
+        return map.at("supervisor").at("answer").as_string() == "fresh" && runs(map, "login") && runs(map, "store") && runs(map, "social") && runs(map, "web");
+    };
+    auto const first = live.map_where([&](json::object const& map) { return all_run(map) && map.at("login_store").as_string() == "up" && map.at("databases").as_array().size() == 5; });
+    BOOST_TEST_REQUIRE(first.has_value(), screen);
+    BOOST_TEST(first->at("clients").at("open").as_int64() == 0);
+    auto const text = json::serialize(*first);
+    for (auto const* file : {"supervisor.db", "login.db", "store.db", "beside.db", "web.db"})
+        BOOST_TEST(text.contains(file), text);
+
+    // One falls: seen, then seen back.
+    auto const pid = of(*first, "social").at("pid").as_int64();
+    platform::kill_process(static_cast<platform::Pid>(pid));
+    BOOST_TEST_REQUIRE(live.map_where([&](json::object const& map) { return !runs(map, "social"); }).has_value(), screen);
+    auto const back = live.map_where([&](json::object const& map) { return all_run(map) && of(map, "social").at("pid").as_int64() != pid; });
+    BOOST_TEST_REQUIRE(back.has_value(), screen);
+    BOOST_TEST(of(*back, "social").at("restarts").as_int64() == 1);
+    BOOST_TEST(of(*back, "social").at("history").as_array().size() == 3U);
+
+    auto const changed = browser.send("POST", "/api/password", R"({"current":"cmangos","password":"a better one"})");
+    BOOST_TEST_REQUIRE(changed.status == 200, changed.body);
+    BOOST_TEST(live.wait_for_the_end() == 4001);
+    BOOST_TEST(web::Browser{server.web_port}.login("admin", "cmangos").status == 401);
+
+    // The page itself falls: the game does not notice, the supervisor brings it back, and its user is still in.
+    auto const login = of(*back, "login").at("pid").as_int64();
+    platform::kill_process(static_cast<platform::Pid>(of(*back, "web").at("pid").as_int64()));
+    BOOST_TEST_REQUIRE(eventually([&] { return browser.get("/api/session").status == 200; }), screen);
+    BOOST_TEST(browser.get("/api/session").json().at("name").as_string() == "admin");
+    web::LivePage again{browser};
+    auto const after = again.map_where(all_run);
+    BOOST_TEST_REQUIRE(after.has_value(), screen);
+    BOOST_TEST(of(*after, "login").at("pid").as_int64() == login);
+    BOOST_TEST(of(*after, "web").at("restarts").as_int64() == 1);
+
+    (void)server.ok({"web", "account", "add", "Eve", "--password", "long enough"});
+    server.refused(1, {"web", "account", "add", "eve", "--password", "long enough"}, "taken");
+    BOOST_TEST(server.ok({"web", "account", "password", "eve"}, "another one\n").contains("Eve"));
+    BOOST_TEST(web::Browser{server.web_port}.login("eve", "another one").status == 200);
+    (void)server.ok({"web", "account", "remove", "Eve"});
+    server.refused(1, {"web", "account", "remove", "admin"}, "last one");
+    BOOST_TEST(server.ok({"web", "help"}).contains("cm web account add <name>"));
+
+    // Read meanwhile, as a browser does: Windows forgets what was not read when the other side has gone.
+    auto told = std::async(std::launch::async, [&] { return again.wait_for_the_end(std::chrono::seconds{60}); });
+    BOOST_TEST(server.ok({"stop"}).ends_with("stopped\n"));
+    BOOST_TEST(told.get() == 1001); // told, not cut
+    BOOST_TEST(centre.ended());
+    BOOST_TEST(centre.code() == 0, screen);
+    BOOST_TEST(!centre.shown().contains("a better one"));
+}
+
+// Another program on the port of the page: the game is there all the same.
+BOOST_AUTO_TEST_CASE(a_page_without_its_port_does_not_hold_the_game)
+{
+    Server const server;
+    auto const port = choose_ports(server);
+    asio::io_context io;
+    auto taken = std::make_unique<asio::ip::tcp::acceptor>(io, asio::ip::tcp::endpoint{asio::ip::address_v4::loopback(), server.web_port}, false);
+    Running centre{server.with_data({}), server.dir};
+    auto const screen = cm::test::lazy([&] { return centre.shown(); });
+    StopAtTheEnd const at_the_end{server};
+    BOOST_TEST_REQUIRE(eventually([&] { return centre.shown().contains("web 4 (web): not ready: the port of the page"); }), screen);
+    BOOST_TEST(eventually([&] { return cm::login::test::Wire{port}.connected(); }), screen);
+    BOOST_TEST(server.ok({"status"}).contains("web         running"));
+    auto const free = cm::link::test::pick_port();
+    (void)server.ok({"setting", "set", "web.port", std::to_string(free), "--service", "web"});
+    BOOST_TEST(eventually([&] { return cm::web::test::Browser{free}.get("/api/session").status == 200; }), screen);
+    BOOST_TEST(eventually([&] { return centre.shown().contains("web 4 (web): ready"); }), screen);
 }
 
 // A service that cannot start says why, each time, however soon it ends; it starts once the cause is gone.

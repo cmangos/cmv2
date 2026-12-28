@@ -1,0 +1,4 @@
+# Read as if a coroutine ran at once inside the one that calls it, Boost.Asio (awaitable.hpp) seems to follow a pointer before it is
+# set. The pointer is set when the coroutine is resumed; the tests run under AddressSanitizer.
+InheritParentConfig: true
+Checks: '-clang-analyzer-core.NullDereference'

@@ -7,6 +7,7 @@
 #include "cli/Terminal.h"
 #include "login/server/LoginService.h"
 #include "vault/server/VaultService.h"
+#include "web/server/WebService.h"
 
 #include <cm/paths/Paths.h>
 
@@ -46,6 +47,7 @@ int run(std::vector<std::string> const& arguments)
         {
         case cm::link::ProcessKind::login: return cm::login::run_login(options);
         case cm::link::ProcessKind::store: return cm::vault::run_store(options);
+        case cm::link::ProcessKind::web: return cm::web::run_web(options);
         default: return cm::centre::run_service(options);
         }
     }
