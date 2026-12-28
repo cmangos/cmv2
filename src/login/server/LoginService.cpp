@@ -5,6 +5,7 @@
 #include "login/api/Commands.h"
 #include "login/db/Accounts.h"
 #include "login/db/Database.h"
+#include "login/db/Rows.h"
 #include "login/db/Settings.h"
 #include "login/protocol/MemorySources.h"
 #include "login/server/LoginServer.h"
@@ -28,6 +29,7 @@
 #include <future>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <thread>
 #include <utility>
 #include <variant>
@@ -90,6 +92,7 @@ struct LoginService::Impl
     asio::io_context io_control{1};
     std::unique_ptr<Disk> disk; // its last callbacks are posted to the two above
     std::unique_ptr<LoginServer> login;
+    std::unique_ptr<StoreLink> store_link;
     std::unique_ptr<api::AdminContext> admin_context;
     std::unique_ptr<admin::Dispatcher> dispatcher;
     std::unique_ptr<admin::ApiServer> api_server;
@@ -114,6 +117,9 @@ struct LoginService::Impl
     using Listening = cm::expected<asio::ip::tcp::endpoint, std::string>;
     void open_port();
     void port_opened(Listening const& listening);
+    [[nodiscard]] cm::expected<void, std::string> open_store();
+    void tell_realms();
+    void place_realm(api::RealmPlacing const& wanted, std::function<void(cm::expected<void, std::string>)> done);
     void add_commands();
     void run_command(admin::CommandSpec const& command, std::function<admin::Result(store::Database&)> handler,
         std::function<void(admin::Result)> done);
@@ -168,6 +174,8 @@ cm::expected<void, std::string> LoginService::Impl::open()
 
     login = std::make_unique<LoginServer>(io_net, LoginServices{accounts, realms, session_keys, clock, random, net_login},
         net_admission, [this](LoginEvent const& event) { on_login_event(event); }, log);
+    if (auto const linked = open_store(); !linked)
+        return linked;
     add_commands();
     if (auto const listening = api_server->listen(admin::socket_path(options.data_dir, admin::Service::login)); !listening)
         return cm::unexpected(listening.error());
@@ -254,6 +262,67 @@ cm::expected<void, std::string> LoginService::Impl::read_memory()
     return {};
 }
 
+cm::expected<void, std::string> LoginService::Impl::open_store()
+{
+    if (!options.store)
+        return {};
+    realms.set_ready({}); // offline until the store says otherwise
+    auto linked = StoreLink::open(io_control, log, *options.store,
+        {.on_connected = [this] { tell_realms(); },
+            .on_lost = [this] { realms.set_ready({}); },
+            .on_ready =
+                [this](link::msg::RealmsReady const& ready) {
+                    std::set<std::uint8_t> now;
+                    for (auto const& one : ready.realms)
+                        now.insert(one.realm);
+                    realms.set_ready(std::move(now));
+                },
+            .on_counts =
+                [this](link::msg::CharacterCounts const& told) {
+                    std::vector<RealmMemory::Count> counts;
+                    counts.reserve(told.counts.size());
+                    for (auto const& one : told.counts)
+                        counts.push_back({one.account, one.realm, one.count});
+                    realms.set_counts(counts, told.full);
+                }});
+    if (!linked)
+        return cm::unexpected("the link to the store service: " + linked.error());
+    store_link = std::move(*linked);
+    return {};
+}
+
+// Every realm there is: the store may be a new one, or have missed some.
+void LoginService::Impl::tell_realms()
+{
+    auto const all = std::make_shared<std::vector<api::RealmPlacing>>();
+    disk->look(
+        [all](store::Database& on) -> Disk::Status {
+            return db::each_row(on.query("SELECT realm_id, expansion FROM realm ORDER BY realm_id"),
+                [&](store::Statement const& row) { all->push_back({.realm = row.int64(0), .expansion = row.int64(1), .is_new = false, .database = {}, .password = {}}); });
+        },
+        [this, all](Disk::Status const& status) {
+            if (!status)
+                return log.error("the store was not told the realms: {}", store::describe(status.error()));
+            for (auto const& one : *all)
+                place_realm(one, [this, realm = one.realm](cm::expected<void, std::string> const& placed) {
+                    if (!placed && !stopping)
+                        log.warning("the store and realm {}: {}", realm, placed.error());
+                });
+        },
+        [this](cm::move_only_function<void()> work) { asio::post(io_control, std::move(work)); });
+}
+
+void LoginService::Impl::place_realm(api::RealmPlacing const& wanted, std::function<void(cm::expected<void, std::string>)> done)
+{
+    link::msg::RealmPlace message;
+    message.realm = static_cast<std::uint8_t>(wanted.realm);
+    message.expansion = static_cast<link::Expansion>(wanted.expansion);
+    message.is_new = wanted.is_new;
+    message.place = wanted.database;
+    message.password = wanted.password;
+    store_link->place(message, std::move(done));
+}
+
 void LoginService::Impl::add_commands()
 {
     dispatcher = std::make_unique<admin::Dispatcher>(admin::to_string(admin::Service::login), api::login_commands());
@@ -269,6 +338,10 @@ void LoginService::Impl::add_commands()
         .write_setting = [this](admin::SettingWrite write, std::function<void(Disk::Status)> done) {
             disk->change(std::move(write), std::move(done), [this](cm::move_only_function<void()> work) { asio::post(io_control, std::move(work)); });
         }});
+    if (store_link)
+        admin_context->place_realm = [this](api::RealmPlacing const& wanted, std::function<void(cm::expected<void, std::string>)> done) {
+            place_realm(wanted, std::move(done));
+        };
     api::add_admin_commands(*dispatcher, *admin_context);
     dispatcher->set_observer([this](admin::CommandSpec const& command, admin::Args const& args, admin::Caller const& caller,
                                  admin::Result const& result) { log_command(log, command, args, caller, result); });
@@ -368,6 +441,8 @@ json::object LoginService::Impl::status()
     out["memory"] = json::object{{"accounts", number(accounts.size())}, {"bytes", number(accounts.bytes())},
         {"banned_addresses", number(accounts.ip_bans())}, {"realms", number(realms.realms().size())},
         {"session_keys", number(session_keys.size())}};
+    if (store_link)
+        out["store"] = store_link->connected() ? "connected" : "not connected";
     auto const stats = disk->stats();
     out["writer"] = json::object{{"health", store::to_string(stats.state.health)}, {"reason", store::to_string(stats.state.reason)},
         {"detail", stats.state.detail}, {"waiting", number(stats.waiting_jobs)}, {"committed", number(stats.committed)},
@@ -519,6 +594,8 @@ void LoginService::Impl::do_stop()
         writer_watch = {};
     });
     api_server->stop();
+    if (store_link)
+        store_link->stop();
     housekeeping.cancel();
     port_timer.cancel();
     control_timer.cancel();
@@ -585,6 +662,12 @@ int run_login(centre::ServiceOptions const& options)
             runtime.not_ready(link::NotReadyCause::failed, std::format("the port of the game clients: {}", why_not));
     };
     wanted.on_log_level = [&runtime](Level level) { runtime.set_log_level(level); };
+    wanted.store = StoreLinkOptions{.host = runtime.directory().store.host,
+        .port = runtime.directory().store.port,
+        .key = runtime.keys().client,
+        .centre_key = runtime.directory().centre_key,
+        .software = std::string{centre::ServiceHost::software},
+        .transport = runtime.transport()};
     auto const service = LoginService::open(std::move(wanted));
     if (!service)
     {

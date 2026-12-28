@@ -48,6 +48,8 @@ cm service restart login            one service; the others are not touched
 cm account create <name>            an account; the password is asked
 cm account set <name> --clients tbc only this client may use it (any: every client, as at first)
 cm realm create <name>              a realm for 3.3.5a (--expansion tbc or classic: another one), on port 3724
+                                    --database test.db, or mysql://user@host/name --password <it>: its characters there
+cm char list                        the characters of a realm; show, rename, delete, restore
 cm stop                             stops everything in order
 cm help                             the rest
 ```

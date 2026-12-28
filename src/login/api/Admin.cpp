@@ -556,8 +556,10 @@ public:
         add("ban.ip", &Admin::ban_ip);
         add("ban.lift", &Admin::ban_lift);
         add("ban.list", &Admin::ban_list);
-        add("realm.create", &Admin::realm_create);
-        add("realm.set", &Admin::realm_set);
+        dispatcher.add_async("realm.create",
+            [admin](Args const& args, Caller const&, admin::Dispatcher::Done done) { create_realm(admin, args, std::move(done)); });
+        dispatcher.add_async("realm.set",
+            [admin](Args const& args, Caller const&, admin::Dispatcher::Done done) { set_realm(admin, args, std::move(done)); });
         add("realm.list", &Admin::realm_list);
         add("realm.delete", &Admin::realm_delete);
         add("realm.setting.set", &Admin::realm_setting_set);
@@ -1001,49 +1003,122 @@ private:
 
     // --- realm ----------------------------------------------------------------------------------------------
 
-    Prepared realm_create(Args const& args, Caller const& /*caller*/) const
+    // The number of a new realm: the one asked for, or the first free one.
+    static cm::expected<std::int64_t, ApiError> number_for(store::Database& db, std::string const& name, std::optional<std::int64_t> wanted)
+    {
+        if (auto const free = check_realm_name_free(db, name, 0); !free)
+            return cm::unexpected(free.error());
+        if (wanted)
+        {
+            auto const used = scalar(db, "SELECT 1 FROM realm WHERE realm_id = ?", *wanted);
+            if (!used)
+                return cm::unexpected(used.error());
+            if (used->has_value())
+                return fail(code::conflict, std::format("realm id {} is taken", *wanted));
+            return *wanted;
+        }
+        std::int64_t next = link::limits::min_realm_id;
+        auto const read = for_rows(db.query("SELECT realm_id FROM realm ORDER BY realm_id"), [&](store::Statement const& row) {
+            if (row.int64(0) == next)
+                ++next;
+        });
+        if (!read)
+            return cm::unexpected(read.error());
+        if (next > link::limits::max_realm_id)
+            return fail(code::conflict, "every realm id (1 to 255) is taken");
+        return next;
+    }
+
+    static Handler write_realm(std::string name, Args const& args, std::optional<std::int64_t> wanted)
+    {
+        return [name = std::move(name), args, wanted](store::Database& db) {
+            return in_transaction(db, [&]() -> Result {
+                auto const id = number_for(db, name, wanted);
+                if (!id)
+                    return cm::unexpected(id.error());
+                // The rest is the schema's defaults: wotlk, normal, 127.0.0.1:8085, online.
+                auto const inserted = exec(db, "INSERT INTO realm (realm_id, name, name_key) VALUES (?, ?, ?)", *id, name, db::ascii_lower(name));
+                if (!inserted)
+                    return cm::unexpected(inserted.error());
+                if (auto const written = write_realm_fields(db, *id, args); !written)
+                    return cm::unexpected(written.error());
+                return realm_json(db, *id);
+            });
+        };
+    }
+
+    // Its number and what it asks are checked, the store finds a place for its characters, then only it is written: a realm that is
+    // there can be used. What the store prepared for one that is not written after all is empty, and serves at the next try.
+    static void create_realm(std::shared_ptr<Admin> const& self, Args const& args, admin::Dispatcher::Done done)
     {
         auto const name = realm_name(args.required_text("name"));
         if (!name)
-            return cm::unexpected(name.error());
-        return [name = *name, args](store::Database& db) {
-            return in_transaction(db, [&]() -> Result {
-                if (auto const free = check_realm_name_free(db, name, 0); !free)
-                    return cm::unexpected(free.error());
-                std::int64_t id = 0;
-                if (auto const wanted = args.integer("id"))
-                {
-                    auto const used = scalar(db, "SELECT 1 FROM realm WHERE realm_id = ?", *wanted);
-                    if (!used)
-                        return cm::unexpected(used.error());
-                    if (used->has_value())
-                        return fail(code::conflict, std::format("realm id {} is taken", *wanted));
-                    id = *wanted;
-                }
-                else
-                {
-                    std::int64_t next = link::limits::min_realm_id;
-                    auto const read = for_rows(db.query("SELECT realm_id FROM realm ORDER BY realm_id"),
-                        [&](store::Statement const& row) {
-                            if (row.int64(0) == next)
-                                ++next;
-                        });
-                    if (!read)
-                        return cm::unexpected(read.error());
-                    if (next > link::limits::max_realm_id)
-                        return fail(code::conflict, "every realm id (1 to 255) is taken");
-                    id = next;
-                }
-                // The rest is the schema's defaults: wotlk, normal, 127.0.0.1:8085, online.
-                auto const inserted = exec(db, "INSERT INTO realm (realm_id, name, name_key) VALUES (?, ?, ?)", id, name,
-                    db::ascii_lower(name));
-                if (!inserted)
-                    return cm::unexpected(inserted.error());
-                if (auto const written = write_realm_fields(db, id, args); !written)
-                    return cm::unexpected(written.error());
-                return realm_json(db, id);
+            return done(cm::unexpected(name.error()));
+        auto const& spec = *admin::find_command(login_commands(), "realm.create");
+        auto const wanted = args.integer("id");
+        if (!self->m_context.place_realm)
+        {
+            if (args.has("database"))
+                return done(fail(code::unavailable, "there is no store service to keep its characters"));
+            return self->run(spec, write_realm(*name, args, wanted), std::move(done));
+        }
+        // Tried, then undone: every mistake is known before the store is asked.
+        auto const tried = std::make_shared<std::int64_t>(0);
+        auto attempt = [name = *name, args, wanted, tried](store::Database& db) -> Result {
+            auto id = number_for(db, name, wanted);
+            if (!id)
+                return cm::unexpected(id.error());
+            *tried = *id;
+            std::optional<ApiError> wrong;
+            auto const undone = in_transaction(db, [&]() -> Result {
+                auto const written = write_realm(name, args, id.value())(db);
+                if (!written)
+                    wrong = written.error();
+                return fail(code::internal, "only a try");
             });
+            static_cast<void>(undone);
+            return wrong ? Result{cm::unexpected(*wrong)} : Result{json::object{{"id", *id}}};
         };
+        self->run(spec, std::move(attempt), [self, &spec, name = *name, args, tried, done = std::move(done)](Result const& ready) mutable {
+            if (!ready)
+                return done(ready);
+            auto const id = *tried;
+            RealmPlacing const placing{id, args.integer("expansion").value_or(2), true, std::string{args.text("database").value_or("")},
+                std::string{args.text("password").value_or("")}};
+            self->m_context.place_realm(placing, [self, &spec, name, args, id, done = std::move(done)](cm::expected<void, std::string> const& placed) mutable {
+                if (!placed)
+                    return done(fail(code::conflict, "no place for its characters: " + placed.error()));
+                self->run(spec, write_realm(name, args, id), std::move(done));
+            });
+        });
+    }
+
+    // Another game: the store first, which knows whether it has characters.
+    static void set_realm(std::shared_ptr<Admin> const& self, Args const& args, admin::Dispatcher::Done done)
+    {
+        auto const& spec = *admin::find_command(login_commands(), "realm.set");
+        auto prepared = self->realm_set(args, Caller{});
+        if (!prepared)
+            return done(cm::unexpected(prepared.error()));
+        auto const expansion = args.integer("expansion");
+        if (!expansion || !self->m_context.place_realm)
+            return self->run(spec, std::move(*prepared), std::move(done));
+        auto find = [args](store::Database& db) -> Result {
+            auto const realm = find_realm(db, args.required_text("realm"));
+            if (!realm)
+                return cm::unexpected(realm.error());
+            return json::object{{"id", realm->id}};
+        };
+        self->run(spec, std::move(find), [self, &spec, expansion = *expansion, write = std::move(*prepared), done = std::move(done)](Result const& found) mutable {
+            if (!found)
+                return done(found);
+            RealmPlacing const placing{.realm = found->at("id").as_int64(), .expansion = expansion, .is_new = false, .database = {}, .password = {}};
+            self->m_context.place_realm(placing, [self, &spec, write = std::move(write), done = std::move(done)](cm::expected<void, std::string> const& placed) mutable {
+                if (!placed)
+                    return done(fail(code::conflict, placed.error()));
+                self->run(spec, std::move(write), std::move(done));
+            });
+        });
     }
 
     Prepared realm_set(Args const& args, Caller const& /*caller*/) const

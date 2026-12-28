@@ -233,16 +233,52 @@ void RealmMemory::set(std::vector<RealmEntry> realms)
 std::vector<RealmEntry> RealmMemory::realms() const
 {
     std::shared_ptr<const std::vector<RealmEntry>> now;
+    std::optional<std::set<std::uint8_t>> ready;
     {
         std::lock_guard const lock{m_mutex};
         now = m_realms;
+        ready = m_ready;
     }
-    return *now;
+    auto out = *now;
+    if (ready)
+        for (auto& realm : out)
+            realm.online = realm.online && ready->contains(static_cast<std::uint8_t>(realm.id));
+    return out;
 }
 
-std::uint8_t RealmMemory::character_count(std::uint32_t, std::uint32_t) const
+namespace
 {
-    return 0;
+std::uint64_t key_of(std::uint32_t account, std::uint32_t realm) noexcept
+{
+    return (std::uint64_t{account} << 8U) | (realm & 0xFFU);
+}
+} // namespace
+
+std::uint8_t RealmMemory::character_count(std::uint32_t account_id, std::uint32_t realm_id) const
+{
+    std::lock_guard const lock{m_mutex};
+    auto const found = m_counts.find(key_of(account_id, realm_id));
+    return found == m_counts.end() ? std::uint8_t{0} : found->second;
+}
+
+void RealmMemory::set_ready(std::set<std::uint8_t> ready)
+{
+    std::lock_guard const lock{m_mutex};
+    m_ready = std::move(ready);
+}
+
+void RealmMemory::set_counts(std::span<Count const> counts, bool all)
+{
+    std::lock_guard const lock{m_mutex};
+    if (all)
+        m_counts.clear();
+    for (auto const& one : counts)
+    {
+        if (one.count == 0)
+            m_counts.erase(key_of(one.account, one.realm));
+        else
+            m_counts.insert_or_assign(key_of(one.account, one.realm), one.count);
+    }
 }
 
 } // namespace cm::login

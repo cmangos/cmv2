@@ -165,7 +165,7 @@ cm::expected<Work, admin::ApiError> prepare(
                 return fail(found.error());
             if (auto const done = delete_character(db, on, found->id, now); !done)
                 return fail(done.error());
-            return json::object{{"id", found->id}, {"name", found->name}, {"deleted_at", now},
+            return json::object{{"id", found->id}, {"account", found->account}, {"name", found->name}, {"deleted_at", now},
                 {"to_restore", std::format("cm char restore {} --realm {}", found->id, on)}};
         }};
     if (verb == "char.restore")

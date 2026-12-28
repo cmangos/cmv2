@@ -152,6 +152,46 @@ struct ProcessDead
     friend bool operator==(ProcessDead const&, ProcessDead const&) = default;
 };
 
+// The store's answer to a realm: its data have their place, or why not (for people).
+struct RealmPlaced
+{
+    bool done = false;
+    std::string why_not;
+
+    static void fields(auto& self, auto& io)
+    {
+        io.boolean(self.done);
+        io.string(self.why_not, limits::text);
+    }
+    friend bool operator==(RealmPlaced const&, RealmPlaced const&) = default;
+};
+
+// the login service → the store: a realm is about to be created (`is_new`: refused when characters of an earlier realm of
+// this number are kept), or exists already (at every connection; a store that does not know it takes it in its common database).
+// Asked again, it is answered the same.
+struct RealmPlace
+{
+    static constexpr Opcode opcode{0x0C04};
+    static constexpr MessageClass message_class = MessageClass::durable_keyed; // its key: the realm
+    using Reply = RealmPlaced;
+
+    std::uint8_t realm = 1;
+    Expansion expansion = Expansion::wotlk;
+    bool is_new = false;
+    std::string place;    // as an administrator writes it: a file, "mysql://user@host/game"; empty: the common database
+    std::string password; // of the account of that server; empty: none, or the one in `place`
+
+    static void fields(auto& self, auto& io)
+    {
+        io.u8(self.realm, limits::min_realm_id, limits::max_realm_id);
+        io.enumeration(self.expansion, last_expansion);
+        io.boolean(self.is_new);
+        io.string(self.place, limits::text);
+        io.string(self.password, limits::text);
+    }
+    friend bool operator==(RealmPlace const&, RealmPlace const&) = default;
+};
+
 // --- 0x19xx: the login service ↔ the store -------------------------------------------------------------------------------
 
 enum class ReserveResult : std::uint8_t
@@ -322,11 +362,35 @@ struct CharacterCounts
     friend bool operator==(CharacterCounts const&, CharacterCounts const&) = default;
 };
 
+struct RealmReady
+{
+    std::uint8_t realm = 1;
+
+    static void fields(auto& self, auto& io) { io.u8(self.realm, limits::min_realm_id, limits::max_realm_id); }
+    friend bool operator==(RealmReady const&, RealmReady const&) = default;
+};
+
+// the store → the login service (state): the realms whose data can be used now, at every connection and at every change. One that is
+// not there is shown offline.
+struct RealmsReady
+{
+    static constexpr Opcode opcode{0x1905};
+    static constexpr MessageClass message_class = MessageClass::state;
+
+    std::vector<RealmReady> realms;
+
+    static void fields(auto& self, auto& io)
+    {
+        io.list(self.realms, limits::max_realm_id);
+    }
+    friend bool operator==(RealmsReady const&, RealmsReady const&) = default;
+};
+
 // The families, for Registry.h.
 using CentrePeersFamily = TypeList<RegistryPeer, PeerRegistry, SessionEntry, SessionKey, SessionTableApplied,
-                                   SessionTable, ProcessDead>;
+                                   SessionTable, ProcessDead, RealmPlaced, RealmPlace>;
 using StoreLoginFamily = TypeList<Reserved, LeaseReserve, Granted, LeaseGrant, Holder, HolderOf, CharacterCount,
-                                  CharacterCounts>;
+                                  CharacterCounts, RealmReady, RealmsReady>;
 
 } // namespace msg
 

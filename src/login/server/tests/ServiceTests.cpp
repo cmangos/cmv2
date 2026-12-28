@@ -485,6 +485,28 @@ BOOST_AUTO_TEST_CASE(the_status_and_the_log_say_what_happens_never_a_secret)
     BOOST_TEST(!all.contains("verifier"), all);
 }
 
+// The store away: no realm is said to be there, none is made, the players still log in.
+BOOST_AUTO_TEST_CASE(without_its_store)
+{
+    auto const key = cm::link::KeyPair::generate();
+    BOOST_REQUIRE(key.has_value());
+    auto const nobody = cm::link::test::pick_port();
+    Server server{{}, [&](LoginServiceOptions& options) {
+                      options.store = StoreLinkOptions{.port = nobody, .key = *key, .centre_key = key->fingerprint()};
+                  }};
+    {
+        auto db = db::open_database(server.place(), "test", 0);
+        BOOST_REQUIRE(db->db.exec("INSERT INTO realm (realm_id, name, name_key) VALUES (1, 'Old', 'old')").has_value());
+    }
+    server.start().account("player");
+    auto const seen = realms_of(server, 12340, "player");
+    BOOST_REQUIRE(find(seen, "Old") != nullptr);
+    BOOST_TEST(!online(find(seen, "Old")));
+    BOOST_TEST(server.refused("realm.create", {{"name", "New"}}).contains("does not answer"));
+    BOOST_TEST(server.ok("realm.list").at("realms").as_array().size() == 1U);
+    BOOST_TEST(server.ok("status").at("store").as_string() == "not connected");
+}
+
 // Written by hand in the database: a client shown this one would lose its whole list.
 BOOST_AUTO_TEST_CASE(a_realm_no_client_can_read_is_named_and_the_others_shown)
 {
@@ -769,6 +791,34 @@ BOOST_AUTO_TEST_CASE(memory_follows_the_login_and_durable_writes)
     memory.login_succeeded(1);
     BOOST_TEST(memory.failed_logins(1) == 0U);
     BOOST_TEST(memory.bytes() > 0U);
+}
+
+BOOST_AUTO_TEST_CASE(realms_as_the_store_says)
+{
+    RealmMemory memory;
+    std::vector<RealmEntry> two(2);
+    two[0].id = 1;
+    two[0].online = true;
+    two[1].id = 2;
+    memory.set(two);
+    BOOST_TEST(memory.realms().front().online); // no store to ask
+    memory.set_ready({});
+    BOOST_TEST(!memory.realms().front().online);
+    memory.set_ready({1, 2});
+    BOOST_TEST(memory.realms().front().online);
+    BOOST_TEST(!memory.realms().back().online); // put offline by hand: it stays so
+
+    std::vector<RealmMemory::Count> const told{{7, 1, 3}, {7, 2, 1}, {4000000000, 1, 10}};
+    memory.set_counts(told, true);
+    BOOST_TEST(memory.character_count(7, 1) == 3);
+    BOOST_TEST(memory.character_count(7, 2) == 1);
+    BOOST_TEST(memory.character_count(4000000000, 1) == 10);
+    BOOST_TEST(memory.character_count(8, 1) == 0);
+    memory.set_counts(std::vector<RealmMemory::Count>{{7, 1, 0}}, false);
+    BOOST_TEST(memory.character_count(7, 1) == 0);
+    BOOST_TEST(memory.character_count(7, 2) == 1);
+    memory.set_counts({}, true);
+    BOOST_TEST(memory.character_count(7, 2) == 0);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

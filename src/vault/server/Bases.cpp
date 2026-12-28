@@ -72,6 +72,11 @@ cm::expected<Open, store::Error> start(store::Place const& place, BasesOptions c
     return out;
 }
 
+std::string kept_there(std::int64_t realm)
+{
+    return std::format("characters of an earlier realm {} are kept there: give this one another number (--id)", realm);
+}
+
 // A base of some realms: opened, brought to date, theirs. On the opener's thread.
 cm::expected<Open, std::string> prepare(
     store::Place const& place, std::vector<RealmRow> const& realms, bool must_be_empty, BasesOptions const& options)
@@ -85,7 +90,7 @@ cm::expected<Open, std::string> prepare(
         if (!used)
             return cm::unexpected(store::describe(used.error()));
         if (must_be_empty && *used)
-            return cm::unexpected(std::format("it already holds characters of a realm {}: another one's?", row.realm));
+            return cm::unexpected(kept_there(row.realm));
         auto const there = put_realm(opened->db, {row.realm, row.expansion, {}});
         if (!there)
             return cm::unexpected(store::describe(there.error()));
@@ -378,7 +383,10 @@ void Bases::place_realm(std::int64_t realm, link::Expansion expansion, std::stri
         auto const written = std::make_shared<bool>(false);
         change_common(
             [row = RealmRow{realm, expansion, place}, written](store::Database& db) -> Status {
-                auto const put = put_realm(db, row);
+                auto const used = has_characters(db, row.realm);
+                if (!used)
+                    return cm::unexpected(used.error());
+                auto const put = *used ? cm::expected<bool, store::Error>{false} : put_realm(db, row);
                 if (!put)
                     return cm::unexpected(put.error());
                 *written = *put;
@@ -388,7 +396,7 @@ void Bases::place_realm(std::int64_t realm, link::Expansion expansion, std::stri
                 if (!status)
                     return done(cm::unexpected(store::describe(status.error())));
                 if (!*written)
-                    return done(cm::unexpected(std::format("realm {} has characters already: it stays as it is", realm)));
+                    return done(cm::unexpected(kept_there(realm)));
                 m_impl->bases.emplace(base->key, base);
                 m_impl->realms.insert_or_assign(realm, Impl::Realm{RealmRow{realm, expansion, place}, base});
                 done({});
@@ -397,7 +405,7 @@ void Bases::place_realm(std::int64_t realm, link::Expansion expansion, std::stri
     if (base == impl.common)
         return note();
     if (!base->open)
-        return impl.open_later(base, {RealmRow{realm, expansion, {}}}, !impl.realms.contains(realm), [note, done](Result const& ready) {
+        return impl.open_later(base, {RealmRow{realm, expansion, {}}}, true, [note, done](Result const& ready) {
             if (!ready)
                 return done(ready);
             note();
@@ -405,16 +413,16 @@ void Bases::place_realm(std::int64_t realm, link::Expansion expansion, std::stri
     // Open already, for other realms.
     auto const refusal = std::make_shared<std::string>();
     impl.write(base,
-        [realm, expansion, refusal, is_new = !impl.realms.contains(realm)](store::Database& db) -> Status {
+        [realm, expansion, refusal](store::Database& db) -> Status {
             refusal->clear();
             auto const used = has_characters(db, realm);
             if (!used)
                 return cm::unexpected(used.error());
-            auto const put = is_new && *used ? cm::expected<bool, store::Error>{false} : put_realm(db, {realm, expansion, {}});
+            auto const put = *used ? cm::expected<bool, store::Error>{false} : put_realm(db, {realm, expansion, {}});
             if (!put)
                 return cm::unexpected(put.error());
             if (!*put)
-                *refusal = std::format("it already holds characters of a realm {}: another one's?", realm);
+                *refusal = kept_there(realm);
             return {};
         },
         [note, done, refusal](Status const& status) {
@@ -424,6 +432,36 @@ void Bases::place_realm(std::int64_t realm, link::Expansion expansion, std::stri
                 return done(cm::unexpected(*refusal));
             note();
         });
+}
+
+void Bases::change_game(std::int64_t realm, link::Expansion expansion, std::function<void(Result)> const& done)
+{
+    auto const known = m_impl->realms.find(realm);
+    if (known != m_impl->realms.end() && known->second.row.expansion == expansion)
+        return m_impl->here()([done] { done({}); });
+    // Its own base first, where its characters are; then what the common one says of it.
+    auto const refused = std::make_shared<bool>(false);
+    auto const put = [realm, expansion, refused](std::string place) {
+        return [row = RealmRow{realm, expansion, std::move(place)}, refused](store::Database& db) -> Status {
+            auto const written = put_realm(db, row);
+            if (!written)
+                return cm::unexpected(written.error());
+            *refused = !*written;
+            return {};
+        };
+    };
+    change(realm, put({}), [this, realm, expansion, put, refused, done](Status const& status) {
+        if (!status)
+            return done(cm::unexpected(store::describe(status.error())));
+        if (*refused)
+            return done(cm::unexpected(std::format("realm {} has characters: its game cannot change any more", realm)));
+        change_common(put(m_impl->realms.at(realm).row.place), [this, realm, expansion, done](Status const& noted) {
+            if (!noted)
+                return done(cm::unexpected(store::describe(noted.error())));
+            m_impl->realms.at(realm).row.expansion = expansion;
+            done({});
+        });
+    });
 }
 
 void Bases::stop()

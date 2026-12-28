@@ -10,7 +10,9 @@
 #include <cm/admin/Services.h>
 #include <cm/paths/Paths.h>
 #include <cm/paths/Private.h>
+#include <cm/link/Text.h>
 #include <cm/store/Settings.h>
+#include <cm/supervise/ServiceRuntime.h>
 
 #include <boost/asio/post.hpp>
 #include <boost/asio/steady_timer.hpp>
@@ -21,6 +23,7 @@
 #include <atomic>
 #include <format>
 #include <optional>
+#include <set>
 #include <thread>
 #include <utility>
 #include <variant>
@@ -56,6 +59,15 @@ std::int64_t number(auto value)
     return static_cast<std::int64_t>(value);
 }
 
+link::msg::CharacterCounts message_of(std::int64_t realm, std::vector<std::pair<std::int64_t, std::int64_t>> const& counts)
+{
+    link::msg::CharacterCounts out;
+    out.counts.reserve(counts.size());
+    for (auto const& [account, count] : counts)
+        out.counts.push_back({static_cast<std::uint32_t>(account), static_cast<std::uint8_t>(realm), static_cast<std::uint8_t>(std::min<std::int64_t>(count, 255))});
+    return out;
+}
+
 std::int64_t unix_now()
 {
     return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -75,6 +87,9 @@ struct VaultService::Impl
     std::unique_ptr<admin::Dispatcher> dispatcher;
     std::unique_ptr<admin::ApiServer> api_server;
     std::unique_ptr<Bases> bases;
+    std::unique_ptr<LoginDoor> door;
+    std::vector<std::uint8_t> told_ready; // what the login service knows
+    std::set<std::uint8_t> counted;       // the realms whose numbers of characters it was given
     asio::steady_timer beat_timer{io};
     supervise::Watchdog::Watch control_watch;
     supervise::Watchdog::Watch writer_watch;
@@ -89,6 +104,9 @@ struct VaultService::Impl
     [[nodiscard]] cm::expected<std::int64_t, admin::ApiError> realm_of(admin::Args const& args) const;
     void status(admin::Dispatcher::Done done);
     void apply_log_level() const;
+    void place(link::msg::RealmPlace const& wanted, std::function<void(link::msg::RealmPlaced)> const& answer);
+    void tell_login(bool everything);
+    void tell_all_counts(std::uint8_t realm);
     void beat();
     void do_stop();
 };
@@ -125,6 +143,15 @@ cm::expected<void, std::string> VaultService::Impl::open()
     bases = std::move(*started);
     log.info("{} realms", bases->realms().size());
 
+    if (options.door)
+    {
+        auto opened_door = LoginDoor::open(io, log, *options.door,
+            {.on_place = [this](link::msg::RealmPlace const& realm, std::function<void(link::msg::RealmPlaced)> const& answer) { place(realm, answer); },
+                .on_login = [this] { tell_login(true); }});
+        if (!opened_door)
+            return cm::unexpected("the door of the login service: " + opened_door.error());
+        door = std::move(*opened_door);
+    }
     add_commands();
     if (auto const listening = api_server->listen(admin::socket_path(options.data_dir, admin::Service::store)); !listening)
         return cm::unexpected(listening.error());
@@ -206,13 +233,29 @@ void VaultService::Impl::run_command(admin::CommandSpec const& command, admin::A
 
     auto const later = admin::Later::start(io, std::move(done), "the database");
     auto const result = std::make_shared<std::optional<admin::Result>>();
-    auto body = [later, result, work = std::move(*work)](store::Database& on) -> Bases::Status {
+    // How many characters the account has after a change: counted with it, so that the login service hears them in the order of
+    // the changes.
+    using Counts = std::vector<std::pair<std::int64_t, std::int64_t>>;
+    auto const counts = std::make_shared<Counts>();
+    auto body = [later, result, counts, realm = *realm, writes = command.writes, work = std::move(*work)](store::Database& on) -> Bases::Status {
         if (later->given_up())
             return cm::unexpected(store::Error{store::ErrorKind::busy, 0, "too late"});
         result->emplace(work(on));
+        counts->clear();
+        auto const* const about = **result ? (**result)->if_object() : nullptr;
+        auto const* const account = about != nullptr ? about->if_contains("account") : nullptr;
+        if (writes && account != nullptr && account->is_int64())
+        {
+            auto counted_now = accounts_of(on, realm, account->as_int64());
+            if (!counted_now)
+                return cm::unexpected(counted_now.error());
+            *counts = std::move(*counted_now);
+        }
         return {};
     };
-    auto finished = [later, result](Bases::Status const& status) {
+    auto finished = [this, later, result, counts, realm = *realm](Bases::Status const& status) {
+        if (status && door && !counts->empty())
+            door->tell_counts(message_of(realm, *counts));
         if (!status)
             return later->answer(cm::unexpected(admin::from_store(status.error())));
         later->answer(*result ? std::move(**result) : cm::unexpected(admin::make_error(admin::code::internal, "the command did not run")));
@@ -223,6 +266,76 @@ void VaultService::Impl::run_command(admin::CommandSpec const& command, admin::A
         bases->look(*realm, std::move(body), std::move(finished));
 }
 
+// A realm the login service has, or is about to create.
+void VaultService::Impl::place(link::msg::RealmPlace const& wanted, std::function<void(link::msg::RealmPlaced)> const& answer)
+{
+    auto const done = [this, answer, wanted](cm::expected<void, std::string> const& result) {
+        if (!result)
+            log.warning("realm {}: {}", wanted.realm, result.error());
+        else if (wanted.is_new)
+            log.info("realm {} has its place: {}", wanted.realm, wanted.place.empty() ? "the common database" : "a database of its own");
+        answer({result.has_value(), result ? std::string{} : link::sanitize_text(result.error(), link::limits::text)});
+        tell_login(false);
+    };
+    if (!wanted.is_new && bases->knows(wanted.realm))
+        return bases->change_game(wanted.realm, wanted.expansion, done);
+    auto place = wanted.place;
+    if (!wanted.password.empty())
+    {
+        auto parsed = supervise::parse_place(place, options.data_dir);
+        if (!parsed)
+            return done(cm::unexpected(parsed.error()));
+        auto* const server = std::get_if<store::ServerOptions>(&*parsed);
+        if (server == nullptr)
+            return done(cm::unexpected(std::string{"a file has no password"}));
+        server->password = wanted.password;
+        place = supervise::to_text(*parsed);
+    }
+    bases->place_realm(wanted.realm, wanted.expansion, std::move(place), done);
+}
+
+// Which realms can be used, and the numbers of characters of those it has not heard of yet. `everything`: it just came.
+void VaultService::Impl::tell_login(bool everything)
+{
+    if (!door || !door->connected())
+        return;
+    std::vector<std::uint8_t> ready;
+    for (auto const& one : bases->realms())
+        if (!one.why_not)
+            ready.push_back(static_cast<std::uint8_t>(one.realm));
+    if (everything)
+    {
+        counted.clear();
+        door->tell_counts({.full = true, .counts = {}}); // what it knew of an earlier time goes
+    }
+    if (everything || ready != told_ready)
+        door->tell_ready(ready);
+    told_ready = ready;
+    for (auto const realm : ready)
+        if (counted.insert(realm).second)
+            tell_all_counts(realm);
+}
+
+void VaultService::Impl::tell_all_counts(std::uint8_t realm)
+{
+    auto const counts = std::make_shared<std::vector<std::pair<std::int64_t, std::int64_t>>>();
+    // By the writer: in the order of the changes, as each change tells its own.
+    bases->change(realm,
+        [realm, counts](store::Database& on) -> Bases::Status {
+            auto found = accounts_of(on, realm);
+            if (!found)
+                return cm::unexpected(found.error());
+            *counts = std::move(*found);
+            return {};
+        },
+        [this, realm, counts](Bases::Status const& status) {
+            if (!status)
+                counted.erase(realm); // at the next beat
+            else if (door)
+                door->tell_counts(message_of(realm, *counts));
+        });
+}
+
 // The program, the realms, the databases. It answers even when a disk does not.
 void VaultService::Impl::status(admin::Dispatcher::Done done)
 {
@@ -230,6 +343,8 @@ void VaultService::Impl::status(admin::Dispatcher::Done done)
     out["service"] = admin::to_string(admin::Service::store);
     out["api_version"] = admin::version;
     out["commands"] = number(commands);
+    if (door)
+        out["login"] = door->connected() ? "connected" : "not connected";
     json::array realms;
     for (auto const& one : bases->realms())
     {
@@ -284,6 +399,7 @@ void VaultService::Impl::beat()
         writer_watch.pet();
     last_committed = stats.committed;
     last_retries = stats.retries;
+    tell_login(false); // a database that fell, or came back
     beat_timer.expires_after(std::min({longest_beat, options.limits.control / 4, options.limits.writer / 4}));
     beat_timer.async_wait([this](boost::system::error_code const& error) {
         if (!error)
@@ -297,6 +413,8 @@ void VaultService::Impl::do_stop()
     if (stopping.exchange(true))
         return;
     api_server->stop();
+    if (door)
+        door->stop();
     beat_timer.cancel();
     control_watch = {};
     writer_watch = {};
@@ -333,6 +451,11 @@ void VaultService::place_realm(
     });
 }
 
+std::uint16_t VaultService::door_port() const
+{
+    return m_impl->door ? m_impl->door->endpoint().port() : std::uint16_t{0};
+}
+
 int run_store(centre::ServiceOptions const& options)
 {
     auto const host = centre::ServiceHost::open(options);
@@ -347,6 +470,21 @@ int run_store(centre::ServiceOptions const& options)
     wanted.software = centre::ServiceHost::software;
     wanted.program_status = [&host] { return host->status(); };
     wanted.on_log_level = [&runtime](Level level) { runtime.set_log_level(level); };
+    if (auto const login = runtime.keys().peer(link::ProcessKind::login))
+    {
+        // On the machine itself, or where the directory says it is: relays and maps will come from others.
+        boost::system::error_code not_an_address;
+        auto address = asio::ip::make_address(runtime.directory().store.host, not_an_address);
+        if (not_an_address)
+            address = asio::ip::address_v4::loopback();
+        wanted.door = DoorOptions{.listen = {address, runtime.own_port().value_or(runtime.directory().store.port)},
+            .key = runtime.keys().server,
+            .login = *login,
+            .software = std::string{centre::ServiceHost::software},
+            .transport = runtime.transport()};
+    }
+    else
+        host->log().warning("the key of the login service is not known: it cannot come");
     auto const service = VaultService::open(std::move(wanted));
     if (!service)
     {

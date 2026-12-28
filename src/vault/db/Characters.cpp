@@ -255,6 +255,28 @@ cm::expected<std::vector<std::pair<std::int64_t, std::int64_t>>, store::Error> c
     return out;
 }
 
+cm::expected<std::vector<std::pair<std::int64_t, std::int64_t>>, store::Error> accounts_of(
+    store::Database& db, std::int64_t realm, std::optional<std::int64_t> account)
+{
+    std::vector<std::pair<std::int64_t, std::int64_t>> out;
+    if (account)
+    {
+        auto const count = db.scalar_int64(
+            "SELECT count(*) FROM character_identity WHERE account_id = ? AND realm_id = ? AND deleted_at IS NULL", *account, realm);
+        if (!count)
+            return cm::unexpected(count.error());
+        out.emplace_back(*account, count->value_or(0));
+        return out;
+    }
+    auto const done = store::each_row(db.query("SELECT account_id, count(*) FROM character_identity WHERE realm_id = ? AND "
+                                               "deleted_at IS NULL GROUP BY account_id ORDER BY account_id",
+                                          realm),
+        [&](store::Statement const& row) { out.emplace_back(row.int64(0), row.int64(1)); });
+    if (!done)
+        return cm::unexpected(done.error());
+    return out;
+}
+
 cm::expected<std::string, Refusal> rename_character(
     store::Database& db, std::int64_t realm, std::int64_t id, std::string_view name, link::msg::NamingRules const& rules)
 {

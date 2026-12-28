@@ -12,6 +12,7 @@
 
 #include "centre/Service.h"
 #include "login/server/Disk.h"
+#include "login/server/StoreLink.h"
 
 #include <cm/bytes/Expected.h>
 #include <cm/log/Log.h>
@@ -50,6 +51,7 @@ struct LoginServiceOptions
     // port_retry, and as soon as a command changes it: a port already taken must not end the one who would change it.
     std::function<void(std::string const& why_not)> on_listening;
     std::chrono::milliseconds port_retry{5'000};
+    std::optional<StoreLinkOptions> store; // where the characters are; nothing: there is none to ask
     DiskOptions disk{};
     WatchLimits limits{};
 };

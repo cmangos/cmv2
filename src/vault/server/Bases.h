@@ -92,9 +92,11 @@ public:
 
     // Gives a new realm its place: `place` as an administrator writes it ("test.db", "mysql://user:password@host/game"), empty for
     // the common one. Its base is opened and made ready before anything is written: `done` says why not, for people.
-    // The same realm again, at the same place: done already.
+    // The same realm again, at the same place: done already, unless characters of an earlier one of this number are there.
     void place_realm(std::int64_t realm, link::Expansion expansion, std::string place,
         std::function<void(cm::expected<void, std::string>)> const& done);
+    // The game of a realm that is here, wherever its data are. Refused once it has characters, unless it is the same one.
+    void change_game(std::int64_t realm, link::Expansion expansion, std::function<void(cm::expected<void, std::string>)> const& done);
 
     // Commits what is queued in every base. Nothing is called afterwards.
     void stop();

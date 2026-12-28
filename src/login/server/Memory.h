@@ -28,6 +28,8 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -107,8 +109,21 @@ public:
     // The characters are the store's: 0 until it tells their numbers.
     [[nodiscard]] std::uint8_t character_count(std::uint32_t account_id, std::uint32_t realm_id) const override;
 
+    // From now on, a realm is shown online only when the store has its data ready: the realms of `ready`, none at first.
+    void set_ready(std::set<std::uint8_t> ready);
+    // How many characters an account has on a realm. `all`: what was told before is forgotten.
+    struct Count
+    {
+        std::uint32_t account = 0;
+        std::uint8_t realm = 0;
+        std::uint8_t count = 0;
+    };
+    void set_counts(std::span<Count const> counts, bool all);
+
 private:
     mutable std::mutex m_mutex;
+    std::optional<std::set<std::uint8_t>> m_ready; // nothing: there is no store to ask
+    std::unordered_map<std::uint64_t, std::uint8_t> m_counts; // by account and realm; none is 0
     std::shared_ptr<const std::vector<RealmEntry>> m_realms = std::make_shared<const std::vector<RealmEntry>>();
 };
 

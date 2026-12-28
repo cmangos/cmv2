@@ -51,6 +51,18 @@ public:
 using CommandRunner = std::function<void(admin::CommandSpec const& command,
     std::function<Result(store::Database&)> handler, std::function<void(Result)> done)>;
 
+// Asks the store service, which keeps the characters, for the place of a realm; `done` once, on the service's thread: nothing, or
+// why not.
+struct RealmPlacing
+{
+    std::int64_t realm = 0;
+    std::int64_t expansion = 2;
+    bool is_new = false; // false: its game changes
+    std::string database; // empty: the common one
+    std::string password;
+};
+using RealmPlacer = std::function<void(RealmPlacing const& wanted, std::function<void(cm::expected<void, std::string>)> done)>;
+
 // The members are used on the service's thread only, but `events`.
 struct AdminContext
 {
@@ -66,6 +78,7 @@ struct AdminContext
     // The running service's part of `status` (process, connections, counters).
     std::function<boost::json::object()> live_status{}; // NOLINT(readability-redundant-member-init)
     AdminEvents* events = nullptr;
+    RealmPlacer place_realm{}; // NOLINT(readability-redundant-member-init): nothing: there is no store to ask
     CommandRunner run{};                  // NOLINT(readability-redundant-member-init)
     admin::SettingLater write_setting{}; // NOLINT(readability-redundant-member-init): where setting.set and setting.reset write
 };

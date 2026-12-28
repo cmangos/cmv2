@@ -254,7 +254,7 @@ BOOST_AUTO_TEST_CASE(opcodes_are_unique_and_named)
     // 0x1520: 12. Client data, tutorials and GM tickets (compte-3b): 0x1705, 0x1706, 0x170A, 0x170B, 0x1640-0x1642,
     // 0x1850: 8. Following the lines: LogFollow 0x0108, LogLines 0x0109: 2. The name of any character:
     // NameQuery 0x1650: 1. The channels' game data: SocialGameData 0x2105: 1.
-    BOOST_TEST(seen.size() == 42u + 2u + 6u + 7u + 3u + 9u + 4u + 9u + 10u + 4u + 12u + 8u + 2u + 2u + 1u + 1u);
+    BOOST_TEST(seen.size() == 42u + 2u + 6u + 7u + 3u + 9u + 4u + 9u + 10u + 4u + 12u + 8u + 2u + 2u + 1u + 1u + 2u);
     BOOST_TEST(registered_messages.size() == seen.size());
 }
 
@@ -914,7 +914,7 @@ BOOST_AUTO_TEST_CASE(the_game_data_of_the_channels_is_bounded)
 
 BOOST_AUTO_TEST_CASE(one_version)
 {
-    BOOST_TEST(protocol_version == 10);
+    BOOST_TEST(protocol_version == 11);
     BOOST_TEST(msg::Hello{}.version == protocol_version);
     BOOST_TEST(msg::Welcome{}.version == protocol_version);
 }

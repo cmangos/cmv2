@@ -128,6 +128,10 @@ struct RealmRow
 [[nodiscard]] cm::expected<std::vector<std::pair<std::int64_t, std::int64_t>>, store::Error> character_counts(
     store::Database& db, std::int64_t account);
 
+// The accounts that have some on a realm: (account, number). Of one account only, when it is given: 0 then when it has none.
+[[nodiscard]] cm::expected<std::vector<std::pair<std::int64_t, std::int64_t>>, store::Error> accounts_of(
+    store::Database& db, std::int64_t realm, std::optional<std::int64_t> account = {});
+
 // Its new name, as it was written.
 [[nodiscard]] cm::expected<std::string, Refusal> rename_character(
     store::Database& db, std::int64_t realm, std::int64_t id, std::string_view name, link::msg::NamingRules const& rules);

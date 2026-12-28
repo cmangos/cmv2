@@ -257,8 +257,9 @@ BOOST_AUTO_TEST_CASE(a_place_that_cannot_be_is_refused_and_nothing_is_kept)
 BOOST_AUTO_TEST_CASE(the_data_of_another_realm_are_never_mixed)
 {
     BOOST_TEST(place(1, "one.db") == "");
+    BOOST_TEST(place(1, "one.db") == "");                    // the same again: nobody is there yet
     BOOST_TEST(make(1, "Maria") == "");
-    BOOST_TEST(place(1, "one.db") == "");                    // the same again
+    BOOST_TEST(place(1, "one.db").contains("another number")); // a new realm of this number would take her
     BOOST_TEST(place(1, "").contains("already"));            // elsewhere: not like that
     BOOST_TEST(place(1, "two.db").contains("already"));
     BOOST_TEST(place(1, "one.db", Expansion::tbc).size() > 0U); // another game, with characters
@@ -274,10 +275,37 @@ BOOST_AUTO_TEST_CASE(the_data_of_another_realm_are_never_mixed)
         theirs.name = "Theirs";
         BOOST_REQUIRE(create_character(other->db, theirs, {}, now).has_value());
     }
-    BOOST_TEST(place(2, "other.db").contains("another one's"));
+    BOOST_TEST(place(2, "other.db").contains("another number"));
     BOOST_TEST(place(3, "other.db") == ""); // a realm it does not have
-    BOOST_TEST(place(2, "other.db").contains("another one's"));
+    BOOST_TEST(place(2, "other.db").contains("another number"));
     BOOST_TEST(!bases->knows(2));
+}
+
+BOOST_AUTO_TEST_CASE(the_game_of_a_realm_changes_while_nobody_is_there)
+{
+    auto const change = [&](std::int64_t realm, Expansion expansion) {
+        std::optional<std::string> answer;
+        bases->change_game(realm, expansion, [&](cm::expected<void, std::string> const& result) { answer = result ? std::string{} : result.error(); });
+        BOOST_REQUIRE(until([&] { return answer.has_value(); }));
+        return *answer;
+    };
+    for (auto const* where : {"", "one.db"})
+    {
+        std::int64_t const realm = std::string_view{where}.empty() ? 1 : 2;
+        BOOST_TEST(place(realm, where) == "");
+        BOOST_TEST(change(realm, Expansion::tbc) == "");
+        BOOST_TEST((state(realm).expansion == Expansion::tbc));
+        BOOST_TEST(make(realm, "Maria") == "");
+        BOOST_TEST(change(realm, Expansion::tbc) == "");
+        BOOST_TEST(change(realm, Expansion::wotlk).contains("cannot change"));
+        BOOST_TEST((state(realm).expansion == Expansion::tbc));
+    }
+    BOOST_TEST(change(7, Expansion::tbc).contains("no realm 7"));
+    start(); // it is written, in the common one and in its own
+    BOOST_REQUIRE(ready(2));
+    BOOST_TEST((state(1).expansion == Expansion::tbc));
+    BOOST_TEST((state(2).expansion == Expansion::tbc));
+    BOOST_TEST(names(2) == "Maria ");
 }
 
 BOOST_AUTO_TEST_CASE(a_slow_one_slows_nobody_else)

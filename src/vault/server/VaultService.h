@@ -11,6 +11,7 @@
 
 #include "centre/Service.h"
 #include "vault/server/Bases.h"
+#include "vault/server/LoginDoor.h"
 
 #include <cm/bytes/Expected.h>
 #include <cm/log/Log.h>
@@ -22,6 +23,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -44,6 +46,7 @@ struct VaultServiceOptions
     std::string software = "cm";
     std::function<boost::json::object()> program_status; // what `status` says of the program (version, pid...)
     std::function<void(cm::log::Level)> on_log_level;    // the setting log.level: at the start, then at each change
+    std::optional<DoorOptions> door; // where the login service comes; nothing: nobody does
     std::chrono::milliseconds base_retry{10'000};
     store::WriterOptions writer{};
     VaultLimits limits{};
@@ -64,6 +67,8 @@ public:
 
     // See Bases::place_realm. From any thread; `done` comes on the control one.
     void place_realm(std::int64_t realm, link::Expansion expansion, std::string place, std::function<void(cm::expected<void, std::string>)> done);
+
+    [[nodiscard]] std::uint16_t door_port() const; // 0 without a door
 
 private:
     struct Impl;

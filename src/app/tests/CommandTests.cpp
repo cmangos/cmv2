@@ -8,6 +8,8 @@
 #include "login/db/Database.h"
 #include "login/db/Settings.h"
 #include "login/server/tests/Wire.h"
+#include "vault/db/Characters.h"
+#include "vault/db/Database.h"
 
 #include <cm/admin/ApiServer.h>
 #include <cm/admin/Commands.h>
@@ -41,6 +43,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -605,4 +608,95 @@ BOOST_AUTO_TEST_CASE(a_port_already_taken_is_changed_by_a_command)
     BOOST_TEST(eventually([&] { return cm::login::test::Wire{free}.connected(); }), screen);
     BOOST_TEST(eventually([&] { return centre.shown().contains("login 1 (login): ready"); }), screen);
     BOOST_TEST(!centre.shown().contains("login 1 (login): exited"), screen);
+}
+
+// Each realm where it is told to be, its characters counted for the players, and nobody else's given to a new one.
+BOOST_AUTO_TEST_CASE(realms_and_their_characters)
+{
+    namespace login = cm::login;
+    namespace vault = cm::vault;
+    Server const server;
+    auto const port = choose_ports(server);
+    { // one that is older than the store
+        auto earlier = login::db::open_database(server.data / "login.db", "test", 0);
+        BOOST_REQUIRE(earlier.has_value());
+        BOOST_REQUIRE(earlier->db.exec("INSERT INTO realm (realm_id, name, name_key) VALUES (9, 'Old', 'old')").has_value());
+    }
+    auto const list = [&] { // as the player sees it: name -> (online, characters)
+        std::map<std::string, std::pair<bool, int>> out;
+        login::test::Wire wire{port};
+        login::test::TestClient client{12340, "player", "s3cret", 2};
+        if (!login::test::tcp_login(wire, client).in(client))
+            return out;
+        if (auto const seen = login::test::realm_list(wire, client))
+            for (auto const& realm : seen->realms)
+                out[realm.name] = {(realm.flags & login::realm_flag::offline) == 0, realm.characters};
+        return out;
+    };
+    auto const sees = [&](std::string const& realm, bool online, int characters) {
+        return eventually([&] {
+            auto const all = list();
+            auto const one = all.find(realm);
+            return one != all.end() && one->second == std::pair{online, characters};
+        });
+    };
+    {
+        Running centre{server.with_data({}), server.dir};
+        auto const screen = cm::test::lazy([&] { return centre.shown(); });
+        StopAtTheEnd const at_the_end{server};
+        BOOST_TEST_REQUIRE(eventually([&] { return server.run({"account", "list"}).code == 0; }), screen);
+        BOOST_TEST_REQUIRE(eventually([&] { return server.run({"status", "--service", "login", "--json"}).data().at("store").as_string() == "connected"; }), screen);
+        (void)server.ok({"account", "create", "player", "--password", "s3cret"});
+        (void)server.ok({"realm", "create", "Here"});
+        (void)server.ok({"realm", "create", "Beside", "--database", "beside.db"});
+        BOOST_TEST(fs::exists(server.data / "beside.db"));
+        // No place: no realm.
+        server.refused(1, {"realm", "create", "Nowhere", "--database", "no/such/folder/x.db"}, "no place for its characters");
+        server.refused(1, {"realm", "create", "Nowhere", "--database", "x.db", "--password", "hush"}, "a file has no password");
+        server.refused(1, {"realm", "create", "here"}, "conflict");
+        BOOST_TEST(!server.ok({"realm", "list"}).contains("Nowhere"));
+        BOOST_TEST(sees("Here", true, 0), screen);
+        BOOST_TEST(sees("Old", true, 0), screen);
+        BOOST_TEST(sees("Beside", true, 0), screen);
+        BOOST_TEST(server.ok({"realm", "set", "Beside", "--expansion", "tbc"}).contains("tbc")); // nobody there yet
+        (void)server.ok({"realm", "set", "Beside", "--expansion", "wotlk"});
+    }
+    // The game will make them; here, the test does.
+    for (auto const& [file, realm, names] : std::vector<std::tuple<std::string, int, Words>>{{"store.db", 1, {"Maria", "Marc"}}, {"beside.db", 2, {"Zed"}}})
+    {
+        auto opened = vault::open_database(server.data / file, "test", 1);
+        BOOST_REQUIRE(opened.has_value());
+        for (auto const& name : names)
+        {
+            vault::Character wanted;
+            wanted.realm = realm;
+            wanted.account = 1;
+            wanted.name = name;
+            BOOST_REQUIRE(vault::create_character(opened->db, wanted, {}, 1).has_value());
+        }
+    }
+    Running centre{server.with_data({}), server.dir};
+    auto const screen = cm::test::lazy([&] { return centre.shown(); });
+    StopAtTheEnd const at_the_end{server};
+    BOOST_TEST_REQUIRE(sees("Here", true, 2), screen);
+    BOOST_TEST_REQUIRE(sees("Beside", true, 1), screen);
+    BOOST_TEST(server.ok({"char", "list", "--realm", "2"}).contains("Zed"));
+    // Told at once.
+    (void)server.ok({"char", "delete", "Marc", "--realm", "1"});
+    BOOST_TEST(sees("Here", true, 1), screen);
+    server.refused(1, {"realm", "set", "Here", "--expansion", "tbc"}, "its game cannot change any more");
+    // Its number again, for another realm: not with these characters.
+    (void)server.ok({"realm", "delete", "Here"});
+    server.refused(1, {"realm", "create", "Other"}, "another number");
+    (void)server.ok({"realm", "create", "Other", "--id", "5"});
+    BOOST_TEST(sees("Other", true, 0), screen);
+
+    // Without the store, nobody is told that a realm is there. The supervisor brings it back.
+    auto const pid = server.run({"status", "--service", "store", "--json"}).data().at("pid").as_int64();
+    platform::kill_process(static_cast<platform::Pid>(pid));
+    BOOST_TEST(eventually([&] {
+        auto const status = server.run({"status", "--service", "store", "--json"});
+        return status.code == 0 && status.data().at("pid").as_int64() != pid;
+    }), screen);
+    BOOST_TEST(sees("Beside", true, 1), screen);
 }
