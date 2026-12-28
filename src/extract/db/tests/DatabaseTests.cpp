@@ -228,7 +228,7 @@ BOOST_AUTO_TEST_CASE(a_cut_in_the_middle)
     shared.made(made_client(tbc, "enUS", 0, "a"));
     cm::test::TempDir const cut{"cm_extract"};
     int asked = 0;
-    auto const run = shared.make(made_client(tbc, "enUS", 0, "b", 400), [&] { // enough to write before the end
+    auto const run = shared.make(made_client(tbc, "enUS", 0, "b", 8000), [&] { // more than SQLite keeps in memory, 8 MB on macOS: it writes before the end
         if (++asked == 47)
             for (auto const* end : {"", "-wal"})
                 std::filesystem::copy_file(shared.file.string() + end, cut / (std::string{"client.db"} + end));
