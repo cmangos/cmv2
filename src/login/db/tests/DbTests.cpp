@@ -1,0 +1,308 @@
+// SPDX-License-Identifier: MIT
+// The database of the login service: its tables and their constraints, the login secret, the settings, units of writes. On
+// SQLite, or on the server of CM_TEST_ENGINE (TestData.h).
+#define BOOST_TEST_MODULE cm_login_db
+#include <boost/test/included/unit_test.hpp>
+
+#include "login/db/Database.h"
+#include "login/db/Settings.h"
+#include "login/db/tests/TestData.h"
+
+#include <cm/store/Migrations.h>
+#include <cm/store/Settings.h>
+#include <cm/store/Writer.h>
+#include <cm/test/TempDir.h>
+
+#include <algorithm>
+#include <chrono>
+#include <string>
+#include <vector>
+
+using namespace cm;
+using namespace cm::login;
+using namespace cm::login::test;
+
+namespace
+{
+
+bool refused(cm::expected<int, store::Error> const& done)
+{
+    return !done.has_value() && done.error().kind == store::ErrorKind::constraint;
+}
+
+std::vector<std::uint8_t> bytes(std::size_t size, std::uint8_t value = 1)
+{
+    return std::vector<std::uint8_t>(size, value);
+}
+
+} // namespace
+
+BOOST_AUTO_TEST_SUITE(schema)
+
+BOOST_AUTO_TEST_CASE(a_new_database_gets_the_latest_schema)
+{
+    // A file, or a database of the server.
+    cm::test::TempDir const dir{"cm_login_db"};
+    std::unique_ptr<cm::test::ServerDatabase> server;
+    store::Place place = dir / "login.db";
+    if (test_engine() != store::Engine::sqlite)
+    {
+        server = std::make_unique<cm::test::ServerDatabase>(test_engine());
+        place = server->options();
+    }
+    auto const latest = store::latest_version(db::schema());
+    {
+        auto opened = db::open_database(place, "test", data_epoch);
+        if (!opened.has_value())
+            BOOST_FAIL(store::describe(opened.error()));
+        BOOST_TEST(opened->migration.from == 0u);
+        BOOST_TEST(opened->migration.to == latest);
+        BOOST_TEST(!opened->migration.backup.has_value());
+        for (auto const* table : {"setting", "secret", "account", "account_ban", "ip_ban", "account_logon", "realm",
+                 "realm_build", "realm_setting"})
+            BOOST_TEST(opened->db.table_exists(table).value_or(false), table);
+    }
+    // Reopened: nothing to do.
+    auto again = db::open_database(place, "test 2", data_epoch + 10);
+    BOOST_REQUIRE(again.has_value());
+    BOOST_TEST(again->migration.from == latest);
+    BOOST_TEST(again->migration.to == latest);
+    // One of a newer version: refused.
+    BOOST_REQUIRE(again->db.exec("UPDATE schema_version SET version = ?", latest + 1).has_value());
+    auto const newer = db::open_database(place, "test", data_epoch);
+    BOOST_REQUIRE(!newer.has_value());
+    BOOST_TEST(static_cast<int>(newer.error().kind) == static_cast<int>(store::ErrorKind::schema_too_new));
+}
+
+// Another program's database, given by mistake, is refused and left untouched.
+BOOST_AUTO_TEST_CASE(the_database_of_another_program_is_refused)
+{
+    TestDatabase place{false};
+    store::Schema const other{0x1234, {{1, "other", {store::create_table(store::table("account",
+                                                        {store::integer("id").primary_key()}))}}}};
+    BOOST_REQUIRE(store::migrate(*place, other, {.binary_version = "other", .now = 1, .backup = false}).has_value());
+    auto const refusal = db::migrate(*place, "test", data_epoch);
+    BOOST_REQUIRE(!refusal.has_value());
+    BOOST_TEST(static_cast<int>(refusal.error().kind) == static_cast<int>(store::ErrorKind::not_our_database));
+    BOOST_TEST(!place->table_exists("account_ban").value_or(true));
+}
+
+BOOST_AUTO_TEST_CASE(account_constraints)
+{
+    TestDatabase place;
+    auto& db = *place;
+    auto const insert = [&](std::string_view name, std::size_t salt, std::size_t verifier, int gm_level = 0) {
+        return db.exec("INSERT INTO account (username, salt, verifier, security_level, created_at) VALUES (?, ?, ?, ?, 0)", name,
+            bytes(salt), bytes(verifier), gm_level);
+    };
+    BOOST_TEST(refused(insert("lower", 32, 32)));
+    BOOST_TEST(refused(insert("MiXED", 32, 32)));
+    BOOST_TEST(refused(insert("", 32, 32)));
+    BOOST_TEST(refused(insert("SHORT", 31, 32)));
+    BOOST_TEST(!insert("SHORT", 32, 33).has_value());
+    BOOST_TEST(refused(insert("GOD", 32, 32, 4)));
+    BOOST_TEST(insert("FIRST", 32, 32).has_value());
+    BOOST_TEST(refused(insert("FIRST", 32, 32)));
+
+    // An id is never given twice, whatever was deleted; one brought by an import moves the next ones on.
+    BOOST_REQUIRE(insert("SECOND", 32, 32).has_value());
+    auto const second = db.last_insert_id();
+    BOOST_REQUIRE(db.exec("DELETE FROM account WHERE account_id = ?", second).has_value());
+    BOOST_REQUIRE(insert("THIRD", 32, 32).has_value());
+    BOOST_TEST(db.last_insert_id() > second);
+    BOOST_REQUIRE(db.exec("INSERT INTO account (account_id, username, salt, verifier, created_at) VALUES (1000, 'IMPORTED', "
+                          "?, ?, 0)",
+                        bytes(32), bytes(32))
+                      .has_value());
+    BOOST_REQUIRE(db.continue_ids("account", "account_id").has_value());
+    BOOST_REQUIRE(db.exec("DELETE FROM account WHERE account_id = 1000").has_value());
+    BOOST_REQUIRE(insert("NEXT", 32, 32).has_value());
+    BOOST_TEST(db.last_insert_id() == 1001);
+}
+
+BOOST_AUTO_TEST_CASE(realm_constraints)
+{
+    TestDatabase place;
+    auto& db = *place;
+    auto const insert = [&](int id, std::string_view name) {
+        return db.exec("INSERT INTO realm (realm_id, name, name_key) VALUES (?, ?, ?)", id, name, db::ascii_lower(name));
+    };
+    BOOST_TEST(insert(1, "One").has_value());
+    BOOST_TEST(insert(255, "Last").has_value());
+    BOOST_TEST(refused(insert(256, "Too far")));
+    BOOST_TEST(refused(insert(0, "Zero")));
+    BOOST_TEST(refused(insert(2, "ONE"))); // names are unique without case
+    BOOST_TEST(refused(db.exec("UPDATE realm SET port = 0 WHERE realm_id = 1")));
+    BOOST_TEST(refused(db.exec("UPDATE realm SET allowed_security = 4 WHERE realm_id = 1")));
+    BOOST_TEST(db.exec("INSERT INTO realm_build (realm_id, build) VALUES (1, 8606)").has_value());
+    BOOST_TEST(refused(db.exec("INSERT INTO realm_build (realm_id, build) VALUES (1, 8606)")));
+    BOOST_TEST(refused(db.exec("INSERT INTO realm_build (realm_id, build) VALUES (1, 0)")));
+
+    // Game settings: keys in lower case (the program folds them).
+    auto const set = [&](int realm, std::string_view key) {
+        return db.exec("INSERT INTO realm_setting (realm_id, setting_key, value, updated_at) VALUES (?, ?, '2', 0)", realm, key);
+    };
+    BOOST_TEST(set(1, "rate.xp.kill").has_value());
+    BOOST_TEST(refused(set(1, "Rate.XP.Quest")));
+    BOOST_TEST(refused(set(1, "rate.xp.kill")));
+    BOOST_TEST(set(255, "rate.xp.kill").has_value());
+    BOOST_TEST(refused(set(9, "x"))); // no such realm
+
+    // They go with their realm.
+    BOOST_REQUIRE(db.exec("DELETE FROM realm WHERE realm_id = 1").has_value());
+    BOOST_TEST(db.scalar_int64("SELECT count(*) FROM realm_setting")->value_or(-1) == 1);
+    BOOST_TEST(db.scalar_int64("SELECT count(*) FROM realm_build")->value_or(-1) == 0);
+}
+
+BOOST_AUTO_TEST_CASE(deleting_an_account_deletes_what_refers_to_it)
+{
+    TestDatabase place;
+    auto& db = *place;
+    BOOST_REQUIRE(fill_accounts_and_realms(db).has_value());
+    BOOST_REQUIRE(db::add_logon(db, player_id, "1.2.3.4", 5).has_value());
+    BOOST_REQUIRE(db::add_logon(db, gm_id, "1.2.3.4", 5).has_value());
+    BOOST_REQUIRE(db::add_account_ban(db, player_id, 5, std::nullopt, "", "").has_value());
+    BOOST_TEST(!db::add_logon(db, 99, "x", 1).has_value());
+    BOOST_TEST(!db::add_account_ban(db, 99, 5, std::nullopt, "", "").has_value());
+
+    BOOST_REQUIRE(db::remove_account(db, player_id).has_value());
+    BOOST_TEST(db.scalar_int64("SELECT count(*) FROM account_logon")->value_or(-1) == 1);
+    BOOST_TEST(db.scalar_int64("SELECT count(*) FROM account_ban")->value_or(-1) == 2);
+    BOOST_TEST(db.scalar_int64("SELECT count(*) FROM account")->value_or(-1) == 8);
+}
+
+BOOST_AUTO_TEST_CASE(login_secret_is_made_once)
+{
+    TestDatabase place;
+    crypto::SeededRandom random{7};
+    auto const first = db::login_secret(*place, random, data_epoch);
+    BOOST_REQUIRE(first.has_value());
+    auto const second = db::login_secret(*place, random, data_epoch + 100);
+    BOOST_REQUIRE(second.has_value());
+    BOOST_TEST(*first == *second);
+
+    TestDatabase other;
+    auto const elsewhere = db::login_secret(*other, random, data_epoch);
+    BOOST_REQUIRE(elsewhere.has_value());
+    BOOST_TEST(*elsewhere != *first);
+}
+
+// A unit that fails takes nothing with it but itself: alone, or inside a transaction that already wrote and that goes on, as in
+// a batch of the writer.
+BOOST_AUTO_TEST_CASE(a_unit_is_all_or_nothing)
+{
+    TestDatabase place;
+    auto& db = *place;
+    auto const ban = [&](std::string_view ip) { return db::ban_address(db, ip, 1, std::nullopt, "", "", true).has_value(); };
+    auto const count = [&] { return db.scalar_int64("SELECT count(*) FROM ip_ban")->value_or(-1); };
+    using Done = cm::expected<void, store::Error>;
+    auto const good = [&](std::string_view ip) {
+        return db::atomically(db, [&]() -> Done { return ban(ip) ? Done{} : cm::unexpected(store::Error{}); }).has_value();
+    };
+    auto const bad = [&](std::string_view ip) {
+        return db::atomically(db, [&]() -> Done {
+            BOOST_TEST(ban(ip));
+            BOOST_TEST(!db.exec("INSERT INTO realm (realm_id, name, name_key) VALUES (0, 'x', 'x')").has_value());
+            return cm::unexpected(store::Error{});
+        }).has_value();
+    };
+    BOOST_TEST(good("a"));
+    BOOST_TEST(!bad("b"));
+    BOOST_TEST(!db.in_transaction());
+    BOOST_TEST(count() == 1);
+
+    auto tx = db.begin();
+    BOOST_REQUIRE(tx.has_value());
+    BOOST_REQUIRE(db.savepoint().has_value()); // the writer's, around its job
+    BOOST_TEST(ban("c"));
+    BOOST_TEST(good("d"));
+    BOOST_TEST(!bad("e"));
+    BOOST_TEST(good("f"));
+    BOOST_TEST(ban("g"));
+    BOOST_TEST(count() == 5);
+    BOOST_REQUIRE(db.release_savepoint().has_value());
+    BOOST_REQUIRE(tx->commit().has_value());
+    BOOST_TEST(count() == 5);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(login_settings_table)
+
+// Every duration carries its unit in its key.
+BOOST_AUTO_TEST_CASE(setting_keys_carry_their_unit)
+{
+    for (auto const& def : setting::all)
+    {
+        if (def.description.starts_with("Seconds"))
+            BOOST_TEST(def.key.ends_with("_s"), def.key);
+        if (def.description.starts_with("Milliseconds"))
+            BOOST_TEST(def.key.ends_with("_ms"), def.key);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(empty_table_gives_the_documented_defaults)
+{
+    TestDatabase place;
+    auto const settings = db::load_settings(*place);
+    if (!settings.has_value())
+        BOOST_FAIL(store::describe(settings.error()));
+    BOOST_TEST(settings->text(setting::login_address) == "0.0.0.0");
+    BOOST_TEST(settings->integer(setting::login_port) == 3724);
+    BOOST_TEST(settings->text(setting::log_level) == "info");
+
+    db::ServerSecret secret{};
+    secret[0] = 9;
+    auto const login = login_settings(*settings, secret);
+    BOOST_TEST(login.server_secret[0] == 9);
+    BOOST_TEST(!login.strict_version_check);
+    BOOST_TEST(login.step_timeout.count() == 30);
+    BOOST_TEST(login.challenge_timeout.count() == 10);
+    BOOST_TEST(login.authenticated_timeout.count() == 120);
+    BOOST_TEST(login.refused_timeout.count() == 5);
+    BOOST_TEST(login.session_key_lifetime.count() == 86400);
+    BOOST_TEST(login.totp_window == 1u);
+    BOOST_TEST(!login.hide_offline_realms);
+
+    auto const policy = wrong_pass_policy(*settings);
+    BOOST_TEST(policy.max_count == 0u);
+    BOOST_TEST(policy.ban_time.count() == 600);
+    BOOST_TEST((policy.target == WrongPassPolicy::Target::ip));
+}
+
+BOOST_AUTO_TEST_CASE(stored_settings_reach_the_login)
+{
+    TestDatabase place;
+    auto& db = *place;
+    BOOST_REQUIRE(set_test_settings(db, 4000).has_value());
+    auto settings = db::load_settings(db);
+    BOOST_REQUIRE(settings.has_value());
+    BOOST_TEST(settings->integer(setting::login_port) == 4000);
+    BOOST_TEST(settings->text(setting::login_address) == "127.0.0.1");
+    BOOST_REQUIRE(settings->set(db, "login.totp_window", "0", data_epoch).has_value());
+    BOOST_REQUIRE(settings->set(db, "login.strict_version_check", "yes", data_epoch).has_value());
+    BOOST_TEST(!settings->set(db, "wrong_pass.ban_type", "everything", data_epoch).has_value());
+    BOOST_TEST(!settings->set(db, "login.port", "65536", data_epoch).has_value());
+
+    auto const login = login_settings(*settings, db::ServerSecret{});
+    BOOST_TEST(login.step_timeout.count() == 3);
+    BOOST_TEST(login.totp_window == 0u);
+    BOOST_TEST(login.strict_version_check);
+    auto const policy = wrong_pass_policy(*settings);
+    BOOST_TEST(policy.max_count == 3u);
+    BOOST_TEST(policy.ban_time.count() == 3600);
+    BOOST_TEST((policy.target == WrongPassPolicy::Target::account));
+}
+
+BOOST_AUTO_TEST_CASE(every_key_is_unique_and_described)
+{
+    std::vector<std::string_view> keys;
+    for (auto const& def : setting::all)
+    {
+        BOOST_TEST(!def.description.empty(), def.key);
+        BOOST_TEST((std::ranges::find(keys, def.key) == keys.end()), def.key);
+        keys.push_back(def.key);
+    }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
