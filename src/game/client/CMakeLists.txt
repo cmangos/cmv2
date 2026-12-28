@@ -10,7 +10,14 @@ add_library(cm_game_client STATIC
     Version.cpp
     crypt/HeaderCrypt.cpp
     packets/Compress.cpp
-    packets/Frame.cpp)
+    packets/Frame.cpp
+    packets/MoveOrders.cpp
+    packets/Movement.cpp
+    packets/Objects.cpp
+    packets/Queries.cpp
+    packets/Texts.cpp
+    packets/Units.cpp
+    packets/Update.cpp)
 add_library(cm::game_client ALIAS cm_game_client)
 include("${PROJECT_SOURCE_DIR}/cmake/CmArchives.cmake") # zlib: the AddOns, the account data, the updates of objects
 target_include_directories(cm_game_client PUBLIC "${PROJECT_SOURCE_DIR}/src")
@@ -20,8 +27,12 @@ target_link_libraries(cm_game_client PUBLIC cm::bytes cm::crypto cm::link PRIVAT
 cm_add_test(cm_game_client_tests DOMAINS game
     SOURCES
         tests/Main.cpp
+        tests/CreaturesTests.cpp
         tests/FrameTests.cpp
+        tests/MovementTests.cpp
+        tests/ObjectsTests.cpp
         tests/TablesTests.cpp
+        tests/UpdateTests.cpp
         tests/VersionTests.cpp
     LIBS cm::game_client)
 
