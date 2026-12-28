@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: MIT
+// The database of the game: what the players have, and later the state of the world, for every realm. Only the store service
+// opens it; the others ask it.
+//
+//   setting              the settings of the service
+//   realm                one row per realm that has something here. To create a realm is to write a row, nothing else
+//   character_identity   who a character is: its realm, its account, its name, its looks. A deleted one stays, marked
+//   character_name       the names in use, one per realm; a deleted character has none here, so that its name is free
+//   reserved_name        the names nobody takes on a realm
+//   character_place      where it is, and where it comes back if its map falls (the entrance of the instance it is in)
+//   character_progress   its level, its money, its time played
+//
+// A table comes with what uses it, by a migration. Dates are Unix seconds (UTC). The number of a character is never given twice;
+// everywhere else, a character is named by its realm and its number.
+#pragma once
+
+#include <cm/bytes/Expected.h>
+#include <cm/store/Connection.h>
+#include <cm/store/Database.h>
+#include <cm/store/Error.h>
+#include <cm/store/Migrations.h>
+
+#include <cstdint>
+#include <string_view>
+
+namespace cm::vault
+{
+
+inline constexpr std::uint32_t application_id = 0x434D5641; // "CMVA"
+
+[[nodiscard]] store::Schema schema();
+
+struct Opened
+{
+    store::Database db;
+    store::MigrationReport migration;
+};
+
+// Opens the database (made if there is none) and brings it to the latest migration, an existing one backed up first.
+[[nodiscard]] cm::expected<Opened, store::Error> open_database(
+    store::Place const& place, std::string_view software, std::int64_t now);
+
+// The same on a database already open.
+[[nodiscard]] cm::expected<store::MigrationReport, store::Error> migrate(
+    store::Database& db, std::string_view software, std::int64_t now);
+
+} // namespace cm::vault

@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: MIT
+// The characters of the realms: created, listed, renamed, deleted, given back. Each write is one unit: all of it, or nothing.
+//
+// A character belongs to its realm for good: every function takes both, and one of another realm is not found. What the game's
+// data decide (which race may be of which class, where one begins) is given by the caller.
+#pragma once
+
+#include "vault/db/Names.h"
+
+#include <cm/bytes/Expected.h>
+#include <cm/link/Expansion.h>
+#include <cm/store/Database.h>
+#include <cm/store/Error.h>
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace cm::vault
+{
+
+struct Point
+{
+    std::int64_t map = 0;
+    double x = 0;
+    double y = 0;
+    double z = 0;
+    double orientation = 0;
+
+    [[nodiscard]] bool operator==(Point const&) const = default;
+};
+
+struct Place
+{
+    Point at;
+    std::int64_t zone = 0;
+    std::optional<std::int64_t> instance;
+    std::optional<Point> comes_back; // where, if its map falls; nothing: where it is
+};
+
+struct Looks
+{
+    std::uint8_t race = 0;
+    std::uint8_t class_id = 0;
+    std::uint8_t gender = 0; // 0 male, 1 female
+    std::uint8_t skin = 0;
+    std::uint8_t face = 0;
+    std::uint8_t hair_style = 0;
+    std::uint8_t hair_color = 0;
+    std::uint8_t facial_style = 0;
+
+    [[nodiscard]] bool operator==(Looks const&) const = default;
+};
+
+struct Character
+{
+    std::int64_t id = 0;
+    std::int64_t realm = 0;
+    std::int64_t account = 0;
+    std::string name;
+    Looks looks;
+    Place place;
+    std::int64_t level = 1;
+    std::int64_t xp = 0;
+    std::int64_t money = 0;
+    std::int64_t health = 1;
+    std::int64_t played = 0; // seconds
+    std::int64_t created_at = 0;
+    std::optional<std::int64_t> deleted_at;
+};
+
+// Why something was not done.
+struct Refusal
+{
+    enum class Why : std::uint8_t
+    {
+        database, // see `error`
+        no_such_realm,
+        not_found,
+        name_invalid, // see `problem`
+        name_taken,
+        name_reserved,
+        too_many, // characters of this account on this realm
+        not_deleted,
+    };
+
+    Why why = Why::database;
+    link::msg::NameProblem problem = link::msg::NameProblem::none;
+    store::Error error{};
+};
+
+struct CreationRules
+{
+    link::msg::NamingRules naming;
+    std::int64_t per_realm = 10; // characters of an account on a realm: what the clients can show
+};
+
+// The realm has something here from now on. Its expansion changes only while it has no character: false then.
+[[nodiscard]] cm::expected<bool, store::Error> put_realm(store::Database& db, std::int64_t realm, link::Expansion expansion);
+
+// Creates one: `wanted` without its id and dates. The character as it was written.
+[[nodiscard]] cm::expected<Character, Refusal> create_character(
+    store::Database& db, Character wanted, CreationRules const& rules, std::int64_t now);
+[[nodiscard]] cm::expected<Character, Refusal> find_character(store::Database& db, std::int64_t realm, std::int64_t id);
+// By its name, in any case; a deleted one has none.
+[[nodiscard]] cm::expected<Character, Refusal> find_character(store::Database& db, std::int64_t realm, std::string_view name);
+// Those of an account on a realm, the oldest first: the deleted ones, or the others.
+[[nodiscard]] cm::expected<std::vector<Character>, store::Error> characters_of(
+    store::Database& db, std::int64_t realm, std::int64_t account, bool deleted = false);
+// How many each realm has for this account: (realm, number).
+[[nodiscard]] cm::expected<std::vector<std::pair<std::int64_t, std::int64_t>>, store::Error> character_counts(
+    store::Database& db, std::int64_t account);
+
+// Its new name, as it was written.
+[[nodiscard]] cm::expected<std::string, Refusal> rename_character(
+    store::Database& db, std::int64_t realm, std::int64_t id, std::string_view name, link::msg::NamingRules const& rules);
+// Its name is free at once; the rest stays.
+[[nodiscard]] cm::expected<void, Refusal> delete_character(
+    store::Database& db, std::int64_t realm, std::int64_t id, std::int64_t now);
+// Gives a deleted one back, under its name, or under `name` when that one was taken meanwhile.
+[[nodiscard]] cm::expected<Character, Refusal> restore_character(store::Database& db, std::int64_t realm, std::int64_t id,
+    CreationRules const& rules, std::optional<std::string_view> name = {});
+
+// Names nobody takes from now on (those who have them keep them). False when it was so already.
+[[nodiscard]] cm::expected<bool, Refusal> reserve_name(
+    store::Database& db, std::int64_t realm, std::string_view name, std::int64_t now);
+[[nodiscard]] cm::expected<bool, store::Error> release_name(store::Database& db, std::int64_t realm, std::string_view name);
+
+} // namespace cm::vault
