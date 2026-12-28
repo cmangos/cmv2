@@ -1,0 +1,2 @@
+# The administration page as it was built: byte for byte, and not to be read in a diff.
+/web/dist/** -text -diff linguist-generated

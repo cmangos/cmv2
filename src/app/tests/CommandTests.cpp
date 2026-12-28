@@ -584,9 +584,10 @@ BOOST_AUTO_TEST_CASE(the_page_shows_the_server_as_it_lives)
     BOOST_TEST_REQUIRE(eventually([&] { return browser.get("/api/session").status == 200; }), screen);
     // Its lines reach the screen of `cm` a moment later.
     BOOST_TEST(eventually([&] { return centre.shown().contains("web: the administration page: http://127.0.0.1:"); }), screen);
-    // The page itself is built apart: here or not, one is told.
+    // The page itself is there from the first start.
     auto const page = browser.get("/");
-    BOOST_TEST((page.status == 200 || (page.status == 503 && page.body.contains("npm run build"))), page.body);
+    BOOST_TEST(page.status == 200, page.body);
+    BOOST_TEST(page.body.contains("<title>CMV2</title>"), page.body);
     BOOST_TEST_REQUIRE(browser.login("admin", "cmangos").status == 200, screen);
     BOOST_TEST(server.ok({"web", "account", "list"}).contains("admin"));
     (void)server.ok({"realm", "create", "Beside", "--database", "beside.db"});

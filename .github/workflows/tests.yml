@@ -93,7 +93,7 @@ jobs:
           CM_TEST_POSTGRESQL: postgresql://postgres:test@127.0.0.1:5432/
           BOOST_TEST_LOG_LEVEL: message
 
-  # Apart: the programs and their tests do not need Node.js.
+  # The built page is kept with its sources, so that nobody needs Node.js to build cm: it must be the one they give.
   page:
     name: Administration page
     runs-on: ubuntu-24.04
@@ -108,8 +108,13 @@ jobs:
       - name: Types and build
         run: npm run build
         working-directory: web
-      - uses: actions/upload-artifact@v4
-        with: { name: web-page, path: web/dist, if-no-files-found: error }
+      - name: web/dist is up to date
+        run: |
+          if [ -n "$(git status --porcelain web/dist)" ]; then
+            git status --short web/dist
+            echo "::error::web/dist is not what web/src gives: npm ci, npm run build, and commit web/dist too"
+            exit 1
+          fi
 
   static-analysis:
     name: Static analysis

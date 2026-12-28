@@ -795,7 +795,7 @@ BOOST_AUTO_TEST_CASE(a_page_that_is_not_built_is_said_and_found_once_it_is)
     BOOST_TEST_REQUIRE(eventually([&] { return server.said("the page is not built"); }));
     auto const missing = browser.get("/");
     BOOST_TEST(missing.status == 503);
-    BOOST_TEST(missing.body.contains("npm run build"));
+    BOOST_TEST(missing.body.contains("beside the program"));
     BOOST_TEST(!missing.body.contains(server.dir.string())); // the log says where
     BOOST_TEST(!server.ok("status").at("page_built").as_bool());
     std::ofstream{server.dir / "web" / "index.html"} << "built";

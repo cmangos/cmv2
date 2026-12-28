@@ -789,8 +789,8 @@ asio::awaitable<HttpReply> WebService::Impl::answer(HttpRequest request)
 HttpReply WebService::Impl::file(HttpRequest const& request) const
 {
     if (!files)
-        return text_reply(503, "The page is not there: it is built apart, with Node.js, in the folder web of the sources (npm ci, npm run build),\n"
-                               "then copied to the folder web beside the program. The server itself runs without it: cm status\n");
+        return text_reply(503, "The page is not there: it is the folder web, beside the program (web/dist in the sources: the build of cm copies it).\n"
+                               "The server itself runs without it: cm status\n");
     auto const found = files->find(request.path);
     if (found == files->end())
         return text_reply(404, "Nothing here.\n");

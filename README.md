@@ -70,7 +70,8 @@ cm setting set web.names cm.example.org --service web   the name it is opened by
 cm setting set web.port 8091 --service web
 ```
 
-The page is built apart, with Node.js (20.19, 22.12 or newer). Without it `cm` is the same, and says on that address what is missing:
+It is there as soon as `cm` is built: the sources hold it ready-made, in `web/dist`. To change it, one needs Node.js (20.19, 22.12 or
+newer), and commits what was built with the change:
 
 ```
 cd web
