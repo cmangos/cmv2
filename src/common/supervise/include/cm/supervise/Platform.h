@@ -37,6 +37,10 @@ struct PortRange
 };
 [[nodiscard]] PortRange ephemeral_ports();
 
+// How many files this process may have open at once, raised as far as the system lets it (a connection is one). Nothing: no such
+// limit there.
+std::optional<std::uint64_t> raise_open_files() noexcept;
+
 // ---- Processes ----
 
 [[nodiscard]] Pid own_pid() noexcept;

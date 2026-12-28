@@ -101,7 +101,14 @@ void SupervisedLink::set_state(link::ProcessState state, link::NotReadyCause cau
     m_state = state;
     m_cause = state == link::ProcessState::not_ready ? cause : link::NotReadyCause::none;
     m_detail = link::sanitize_text(detail, link::limits::text);
+    m_reported = false;
     send_state();
+}
+
+bool SupervisedLink::wait_reported(milliseconds timeout)
+{
+    std::unique_lock lock{m_mutex};
+    return m_report.wait_for(lock, timeout, [this] { return m_reported; });
 }
 
 void SupervisedLink::close()
@@ -174,7 +181,10 @@ void SupervisedLink::send_state()
     status.state = m_state;
     status.cause = m_cause;
     status.detail = m_detail;
-    (void)connection->notify(status);
+    if (!connection->notify(status))
+        return;
+    m_reported = true;
+    m_report.notify_all();
 }
 
 void SupervisedLink::watch(std::shared_ptr<Watchdog> watchdog, milliseconds period)

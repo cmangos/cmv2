@@ -12,12 +12,14 @@
 #include <string_view>
 #include <thread>
 
+#include <sys/resource.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #ifdef __APPLE__
 #include <libproc.h>
+#include <sys/syslimits.h>
 #include <mach/mach.h>
 #include <sys/proc.h>
 #include <sys/sysctl.h>
@@ -148,6 +150,24 @@ PortRange ephemeral_ports()
     if (first < 1 || first > last || last > 65535)
         return usual;
     return {static_cast<std::uint16_t>(first), static_cast<std::uint16_t>(last)};
+}
+
+std::optional<std::uint64_t> raise_open_files() noexcept
+{
+    rlimit limit{};
+    if (::getrlimit(RLIMIT_NOFILE, &limit) != 0)
+        return std::nullopt;
+    if (limit.rlim_cur < limit.rlim_max)
+    {
+        auto const before = limit.rlim_cur;
+        limit.rlim_cur = limit.rlim_max;
+#ifdef __APPLE__
+        limit.rlim_cur = std::min<rlim_t>(limit.rlim_max, OPEN_MAX); // more is refused
+#endif
+        if (::setrlimit(RLIMIT_NOFILE, &limit) != 0)
+            limit.rlim_cur = before;
+    }
+    return static_cast<std::uint64_t>(limit.rlim_cur);
 }
 
 Pid own_pid() noexcept

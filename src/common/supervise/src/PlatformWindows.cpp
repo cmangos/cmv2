@@ -120,6 +120,11 @@ PortRange ephemeral_ports()
     return range;
 }
 
+std::optional<std::uint64_t> raise_open_files() noexcept
+{
+    return std::nullopt;
+}
+
 Pid own_pid() noexcept
 {
     return ::GetCurrentProcessId();

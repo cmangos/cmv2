@@ -406,6 +406,9 @@ void ServiceRuntime::fail(link::NotReadyCause cause, std::string detail)
     m_log.error("cannot start: {}", detail);
     set(ProcessState::not_ready, cause == link::NotReadyCause::none ? link::NotReadyCause::failed : cause,
         std::move(detail));
+    // The process ends next: its supervisor must know why, even when this comes before the link is open.
+    if (m_impl->link)
+        (void)m_impl->link->wait_reported(std::chrono::seconds{2});
 }
 
 ProcessState ServiceRuntime::state() const

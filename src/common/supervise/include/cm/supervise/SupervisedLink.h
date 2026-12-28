@@ -39,6 +39,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -86,6 +87,9 @@ public:
     // Reported now if connected, and after every reconnection. Once stuck, only `stopping` replaces the report.
     void set_state(link::ProcessState state, link::NotReadyCause cause = link::NotReadyCause::none,
                    std::string detail = {});
+    // Waits until the last state set was handed to the link (a process that ends at once would close it before it is even
+    // open, and nobody would know why). False after `timeout`. Not on the link's own thread.
+    [[nodiscard]] bool wait_reported(std::chrono::milliseconds timeout);
     // Checks the watchdog every `period` from now on (it must stay alive as long as this link).
     void watch(std::shared_ptr<Watchdog> watchdog, std::chrono::milliseconds period = std::chrono::seconds{1});
     // Ends the link for good: Goodbye(shutdown) to the supervisor, no more reconnection; cut 2 s later if it is still
@@ -122,6 +126,8 @@ private:
     link::ProcessState m_state = link::ProcessState::loading;
     link::NotReadyCause m_cause = link::NotReadyCause::none;
     std::string m_detail;
+    bool m_reported = false; // that state was handed to a connection
+    std::condition_variable m_report;
     std::atomic<bool> m_stuck{false};
     std::atomic<bool> m_stop_called{false};
     std::atomic<bool> m_closing{false};
