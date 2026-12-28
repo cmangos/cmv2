@@ -25,6 +25,14 @@ fs::path socket_of(std::uint16_t port)
     return cm::paths::shared_dir().value() / (std::to_string(port) + ".sock");
 }
 
+// To listen there: without the file that a killed program may have left.
+asio::local::stream_protocol::endpoint free_place(fs::path const& path)
+{
+    std::error_code none;
+    fs::remove(path, none);
+    return asio::local::stream_protocol::endpoint{path.string()};
+}
+
 // Somebody listens there.
 bool answers(fs::path const& path)
 {
@@ -126,7 +134,7 @@ BOOST_FIXTURE_TEST_CASE(what_a_dead_server_left_is_no_obstacle, Pair)
     auto const port = server.port();
     auto const path = socket_of(port);
     {
-        asio::local::stream_protocol::acceptor const dead{io, asio::local::stream_protocol::endpoint{path.string()}, false};
+        asio::local::stream_protocol::acceptor const dead{io, free_place(path), false};
     }
     BOOST_TEST(there(path));
     BOOST_TEST(!talk(server.client_options(key))->local());
@@ -146,7 +154,7 @@ BOOST_FIXTURE_TEST_CASE(another_server_behind_the_socket_is_not_taken_for_ours, 
     server.options.transport = Transport::network;
     server.listen();
     TestServer other{io};
-    asio::local::stream_protocol::acceptor door{io, asio::local::stream_protocol::endpoint{socket_of(server.port()).string()}, false};
+    asio::local::stream_protocol::acceptor door{io, free_place(socket_of(server.port())), false};
     // What comes there goes to the other server, as a relay would.
     asio::local::stream_protocol::socket in{io};
     asio::local::stream_protocol::socket out{io};
@@ -188,7 +196,7 @@ BOOST_FIXTURE_TEST_CASE(a_silent_one_holds_nobody_for_ever, Pair)
 {
     server.options.transport = Transport::network;
     server.listen();
-    asio::local::stream_protocol::acceptor const door{io, asio::local::stream_protocol::endpoint{socket_of(server.port()).string()}, false};
+    asio::local::stream_protocol::acceptor const door{io, free_place(socket_of(server.port())), false};
     auto options = server.client_options(key);
     options.timing.handshake_timeout = 300ms;
     auto const refused = connect_once(io, tls_for(key), options);
