@@ -80,4 +80,19 @@ cm::expected<void, std::string> make_private(std::filesystem::path const& path)
     return {};
 }
 
+cm::expected<std::filesystem::path, std::string> shared_dir()
+{
+    // Not TMPDIR, nor XDG_RUNTIME_DIR: they are not the same for a service and for a terminal.
+    std::filesystem::path dir = "/tmp/cm-" + std::to_string(::geteuid());
+    if (auto const made = detail::new_dir(dir); !made)
+        return cm::unexpected(made.error());
+    // Anybody may make a folder of that name there before us.
+    struct stat info{};
+    if (::lstat(dir.c_str(), &info) != 0)
+        return cm::unexpected(detail::system_error("cannot look at", dir, errno));
+    if (!S_ISDIR(info.st_mode) || info.st_uid != ::geteuid() || (info.st_mode & 077U) != 0)
+        return cm::unexpected(dir.string() + " is not a private folder of this user");
+    return dir;
+}
+
 } // namespace cm::paths

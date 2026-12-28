@@ -96,4 +96,14 @@ BOOST_AUTO_TEST_CASE(a_new_one_never_replaces_another)
     BOOST_TEST(std::distance(fs::directory_iterator{place.path()}, {}) == 21); // no temporary file left
 }
 
+BOOST_AUTO_TEST_CASE(one_folder_for_the_programs_of_a_user)
+{
+    auto const dir = shared_dir();
+    BOOST_REQUIRE_MESSAGE(dir.has_value(), (dir ? std::string{} : dir.error()));
+    BOOST_TEST(fs::is_directory(*dir));
+    BOOST_TEST(!open_to_others(*dir));
+    BOOST_TEST(shared_dir().value() == *dir);
+    BOOST_TEST(dir->u8string().size() < 80U); // the name of a socket fits after it
+}
+
 BOOST_AUTO_TEST_SUITE_END()

@@ -4,7 +4,9 @@
 #include <cm/paths/Private.h>
 
 #include <array>
+#include <cstdlib>
 #include <memory>
+#include <system_error>
 #include <type_traits>
 
 #ifndef NOMINMAX
@@ -163,6 +165,21 @@ cm::expected<void, std::string> make_private(std::filesystem::path const& path)
     if (error != ERROR_SUCCESS)
         return cm::unexpected(detail::system_error("cannot take from the other users", path, static_cast<int>(error)));
     return {};
+}
+
+cm::expected<std::filesystem::path, std::string> shared_dir()
+{
+    auto const user = user_sid();
+    auto const* const common = std::getenv("ProgramData");
+    if (user.empty() || common == nullptr)
+        return cm::unexpected(std::string{"the system does not say who this user is, or where the common data goes"});
+    auto dir = std::filesystem::path{common} / (L"cm-" + user);
+    if (auto const made = detail::new_dir(dir); !made)
+        return cm::unexpected(made.error());
+    std::error_code error;
+    if (!std::filesystem::is_directory(dir, error) || open_to_others(dir))
+        return cm::unexpected(dir.string() + " is not a private folder of this user");
+    return dir;
 }
 
 } // namespace cm::paths

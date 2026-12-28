@@ -28,4 +28,9 @@ namespace cm::paths
 // Creates the folder, and those above it that do not exist, private. One that exists is left as it is.
 [[nodiscard]] cm::expected<void, std::string> make_private_dir(std::filesystem::path const& dir);
 
+// A private folder that all the programs of this user find, whatever their data and their place: /tmp/cm-<user>, or
+// C:\\ProgramData\\cm-<user> on Windows. Made when it is missing. Its path is short, and plain ASCII: a local socket fits in it. An
+// error when it is somebody else's, or open to others.
+[[nodiscard]] cm::expected<std::filesystem::path, std::string> shared_dir();
+
 } // namespace cm::paths
