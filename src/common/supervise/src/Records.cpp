@@ -121,7 +121,7 @@ std::vector<ChildKey> unpack_keys(std::span<const std::uint8_t> packed)
     std::vector<ChildKey> keys;
     for (std::size_t at = 0; at + key_entry <= packed.size(); at += key_entry)
     {
-        if (packed[at] > static_cast<std::uint8_t>(link::ProcessKind::map))
+        if (packed[at] > static_cast<std::uint8_t>(link::ProcessKind::web))
             continue;
         link::Sha256 digest{};
         for (std::size_t i = 0; i < digest.size(); ++i)
@@ -196,6 +196,7 @@ std::vector<store::Table> supervise_tables()
     using store::blob;
     using store::integer;
     using store::text;
+    // As first released: what changed since is supervise_changes_for_web().
     return {
         store::table("supervise_profile",
             {text("name", link::limits::name).primary_key(), integer("kind").between(0, 4), text("program", 1024).not_empty(),
@@ -208,6 +209,15 @@ std::vector<store::Table> supervise_tables()
                 integer("updated_at")}),
         store::table("supervise_state", {text("name", 64).primary_key(), integer("value")}),
     };
+}
+
+std::vector<store::Operation> supervise_changes_for_web()
+{
+    auto const kind = [] {
+        auto column = store::integer("kind");
+        return column.between(0, 5);
+    };
+    return {store::change_column("supervise_profile", kind()), store::change_column("supervise_child", kind())};
 }
 
 StoreResult<std::vector<Profile>> DatabaseChildStore::profiles()

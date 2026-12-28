@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// `cm login`, `cm store`, `cm social`: a service of the centre. What the three have in common: its log, its keys, its supervisor,
+// `cm login`, `cm store`, `cm social`, `cm web`: a service of the centre. What they have in common: its log, its keys, its supervisor,
 // what `status` says of the program (ServiceHost); and a service that has nothing of its own to do yet (run_service).
 #pragma once
 
@@ -20,7 +20,7 @@ namespace cm::centre
 
 struct ServiceOptions
 {
-    link::ProcessKind kind = link::ProcessKind::store; // login, store or social
+    link::ProcessKind kind = link::ProcessKind::store; // login, store, social or web
     std::filesystem::path data_dir;
     bool supervised = false; // launched by the supervisor: its launch block is on standard input
 };

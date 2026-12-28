@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
-// Who answers what: the four roles of the centre, the socket of each in the data directory, and the one that answers each
+// Who answers what: the five roles of the centre, the socket of each in the data directory, and the one that answers each
 // domain of commands. They are all the same program, so the command line never asks anyone.
 //
 //     cm account create bob      account.* -> login      -> <data>/login.sock
 //     cm char show Maria         char.*    -> store      -> <data>/store.sock
 //     cm channel list            channel.* -> social     -> <data>/social.sock
+//     cm web account list        web.*     -> web        -> <data>/web.sock
 //     cm service restart store   service.* -> supervisor -> <data>/supervisor.sock
 //     cm log level store debug   log.*     -> supervisor (its services); a game process: process.log.* -> login
 //     cm status                  every one, then one view
@@ -28,9 +29,11 @@ enum class Service : std::uint8_t
     login,      // accounts, bans, realms, nodes, placement, sessions
     store,      // characters and their economy
     social,     // chat channels, presence, queues
+    web,        // the administration page
 };
 
-inline constexpr std::array<Service, 4> all_services{Service::supervisor, Service::login, Service::store, Service::social};
+inline constexpr std::array<Service, 5> all_services{
+    Service::supervisor, Service::login, Service::store, Service::social, Service::web};
 
 // "login": the word the command line takes (`--service login`, `service restart login`), and that a log shows.
 [[nodiscard]] constexpr std::string_view to_string(Service service) noexcept
@@ -45,6 +48,8 @@ inline constexpr std::array<Service, 4> all_services{Service::supervisor, Servic
         return "store";
     case Service::social:
         return "social";
+    case Service::web:
+        return "web";
     }
     return "?";
 }
@@ -69,7 +74,7 @@ struct Domain
     std::string_view summary;         // for the command line's help
 };
 
-inline constexpr std::array<Domain, 16> domains{{
+inline constexpr std::array<Domain, 17> domains{{
     {"account", Reach::one, Service::login, "accounts: create, change, show, list, delete"},
     {"ban", Reach::one, Service::login, "bans of accounts and addresses"},
     {"realm", Reach::one, Service::login, "realms and their game settings"},
@@ -81,6 +86,7 @@ inline constexpr std::array<Domain, 16> domains{{
     {"store", Reach::one, Service::store, "the vault: its database, its leases"},
     {"channel", Reach::one, Service::social, "chat channels"},
     {"social", Reach::one, Service::social, "presence, groups, queues"},
+    {"web", Reach::one, Service::web, "the administration page: its accounts"},
     {"service", Reach::one, Service::supervisor, "the services of the centre: list, restart, stop"},
     {"log", Reach::one, Service::supervisor, "the log level of any process, changed at once (cm log level|status)"},
     {"status", Reach::every, Service::supervisor, "the state of every service"},

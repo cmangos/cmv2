@@ -42,7 +42,18 @@ std::vector<store::Migration> migrations()
                 return cm::unexpected(done.error());
         return {};
     }});
-    return {{1, "the supervisor's tables", std::move(first)}};
+
+    auto const service_or_web = [] {
+        auto column = text("service", 16);
+        return column.one_of({"login", "store", "social", "web"}).primary_key();
+    };
+    std::vector<Operation> web{change_column("service_hold", service_or_web()), change_column("service_database", service_or_web())};
+    for (auto& change : supervise::supervise_changes_for_web())
+        web.push_back(std::move(change));
+    web.push_back(Step{[](Database& db) -> cm::expected<void, Error> {
+        return db.exec("INSERT INTO service_database (service, place, updated_at) VALUES ('web', 'web.db', 0)").transform([](int) {});
+    }});
+    return {{1, "the supervisor's tables", std::move(first)}, {2, "the web page is a service", std::move(web)}};
 }
 
 } // namespace

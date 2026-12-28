@@ -112,6 +112,7 @@ std::string_view to_string(PeerRole role) noexcept
     case PeerRole::node: return "node";
     case PeerRole::relay: return "relay";
     case PeerRole::map: return "map";
+    case PeerRole::web: return "web";
     }
     return "unknown";
 }

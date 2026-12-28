@@ -126,7 +126,7 @@ public:
 
     [[nodiscard]] static store::Schema schema();
 
-    // The database of a service ("login", "store", "social"), read without the supervisor, for the commands that work on it
+    // The database of a service ("login", "store", "social", "web"), read without the supervisor, for the commands that work on it
     // while it is stopped. Nothing when there is no supervisor.db yet: the default place, then. Never made nor migrated here.
     [[nodiscard]] static cm::expected<std::optional<store::Place>, std::string> stored_place(
         const std::filesystem::path& data_dir, std::string_view service);
@@ -138,7 +138,7 @@ public:
     // cm::supervise's settings, from the stored values.
     [[nodiscard]] cm::expected<supervise::Settings, std::string> supervision() const;
 
-    // The services held stopped by an operator ("login", "store", "social").
+    // The services held stopped by an operator ("login", "store", "social", "web").
     [[nodiscard]] cm::expected<std::set<std::string, std::less<>>, std::string> holds();
     [[nodiscard]] cm::expected<void, std::string> set_hold(std::string_view service, bool held);
 

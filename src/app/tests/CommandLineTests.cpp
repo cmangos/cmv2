@@ -52,6 +52,8 @@ BOOST_AUTO_TEST_CASE(a_command_keeps_its_words_and_gives_its_options)
     BOOST_TEST(!restart.service.has_value());
     auto const settings = ask<RunCommand>({"setting", "set", "x", "--service", "social", "--", "--json", "--data"});
     BOOST_TEST((settings.service == cm::admin::Service::social));
+    BOOST_TEST((ask<RunService>({"web", "--supervised"}).kind == cm::link::ProcessKind::web));
+    BOOST_TEST(ask<RunCommand>({"web", "account", "list"}).words.size() == 3U);
     BOOST_TEST(settings.words == (Words{"setting", "set", "x", "--", "--json", "--data"}));
     BOOST_TEST(!settings.json);
     // The store alone is the service; with a word more, a command of its domain.

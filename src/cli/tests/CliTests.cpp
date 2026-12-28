@@ -84,7 +84,7 @@ BOOST_AUTO_TEST_CASE(what_every_service_has_needs_a_name)
     BOOST_TEST(routed({"setting", "list"}, Service::social) == "social generic");
     BOOST_TEST(routed({"api", "ping"}, Service::supervisor) == "supervisor generic");
     auto const unnamed = routed({"setting", "list"});
-    BOOST_TEST(unnamed.contains("which? --service supervisor|login|store|social"), unnamed);
+    BOOST_TEST(unnamed.contains("which? --service supervisor|login|store|social|web"), unnamed);
     BOOST_TEST(routed({"api", "ping"}).starts_with("error: api commands"));
 }
 

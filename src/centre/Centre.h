@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
-// The centre at work: the supervisor and its three services, each a process of the same program (`cm store --data <dir>
+// The centre at work: the supervisor and its services, each a process of the same program (`cm store --data <dir>
 // --supervised`).
 //
 //   start      finds again what still runs (cm::supervise), then starts what is missing in order: the store, the login service,
-//              the social service, each once the one before is ready (or settled, or after service.start_wait_s); a service an
+//              the social service, the web page, each once the one before is ready (or settled, or after service.start_wait_s); a service an
 //              operator stopped (`cm service stop`) stays stopped
 //   watch      a crash or a freeze (silence, or the service's watchdog): stopped, then restarted with growing delays; given up
 //              after restart.max_failures within restart.window_s (`cm service start` tries again)
-//   shutdown   `cm stop`, Ctrl-C, a closed window: the social service, then the login service, then the store, each told to stop
+//   shutdown   `cm stop`, Ctrl-C, a closed window: the social service, then the login service, then the store, then the web page (it shows the others
+//              stop), each told to stop
 //              (it drains) and given service.stop_grace_s before it is killed; then the supervisor ends. Holds are kept
 //   crash      a supervisor that dies leaves its services running; the next one finds them again
 //   history    each service's starts, re-adoptions and ends since the supervisor started (the last `history_size`, in memory),
@@ -17,8 +18,9 @@
 //              service's launch block carries the era (`centre_reset`) until it is ready: it forgets every session and account
 //              lock. A reset comes from the store's first start, its fall (a crash, a freeze, its disk refusing writes: exit code
 //              74), or an operator's `cm service start|restart store`; `cm service stop store` alone is refused. Each one is
-//              kept in supervisor.db (centre_reset) with its era and cause
-//   guard      the max_store_falls-th fall within store_fall_window: every service stopped and held, nothing started again
+//              kept in supervisor.db (centre_reset) with its era and cause. The web page has no part in it: it keeps running, and
+//              shows it
+//   guard      the max_store_falls-th fall within store_fall_window: every service but the web page stopped and held, nothing started again
 //              until an administrator says `cm service resume`; kept across restarts
 //
 // It stops what it launched, and nothing else: a node on another machine is its own supervisor.
@@ -59,9 +61,20 @@
 namespace cm::centre
 {
 
-// The three services, in the order they are started.
-inline constexpr std::array<link::ProcessKind, 3> start_order{link::ProcessKind::store, link::ProcessKind::login,
-                                                              link::ProcessKind::social};
+// The services, in the order they are started.
+inline constexpr std::array<link::ProcessKind, 4> start_order{
+    link::ProcessKind::store, link::ProcessKind::login, link::ProcessKind::social, link::ProcessKind::web};
+// Stopped and started again with the store; the game does not need the others.
+[[nodiscard]] constexpr bool is_reset_with_the_store(link::ProcessKind kind) noexcept
+{
+    return kind != link::ProcessKind::web;
+}
+
+// The place of a service in a table of the services: login 0, store 1, social 2, web 3.
+[[nodiscard]] constexpr std::size_t index_of(link::ProcessKind kind) noexcept
+{
+    return kind == link::ProcessKind::web ? 3 : static_cast<std::size_t>(kind);
+}
 
 // The events of a service kept for `status` (its starts and ends since the supervisor started).
 inline constexpr std::size_t history_size = 16;
@@ -72,10 +85,10 @@ inline constexpr std::chrono::seconds store_fall_window{600};
 // A reset: how long the social service and the login service have to end before they are killed.
 inline constexpr std::chrono::seconds reset_grace{5};
 
-// The child id the supervisor gives a service: fixed (login 1, store 2, social 3).
+// The child id the supervisor gives a service: fixed (login 1, store 2, social 3, web 4).
 [[nodiscard]] constexpr std::uint64_t service_id(link::ProcessKind kind) noexcept
 {
-    return static_cast<std::uint64_t>(kind) + 1;
+    return index_of(kind) + 1;
 }
 
 [[nodiscard]] admin::Service service_of(link::ProcessKind kind) noexcept;
@@ -237,13 +250,13 @@ private:
     std::chrono::seconds m_stop_grace{40};
     link::KeyPair m_own_key;
     supervise::Directory m_directory;
-    std::array<link::Fingerprint, 3> m_client_keys{}; // by ProcessKind (login, store, social)
+    std::array<link::Fingerprint, start_order.size()> m_client_keys{}; // by index_of
     std::shared_ptr<supervise::Supervisor> m_supervisor;
     std::shared_ptr<supervise::LogOrders> m_log_orders; // the supervisor's own log
     supervise::LogFollowers m_followers;                // the consoles that follow lines
-    std::array<Service, 3> m_services;
+    std::array<Service, start_order.size()> m_services; // by index_of
     boost::asio::steady_timer m_timer;
-    std::size_t m_start_next = 0; // in start_order; 3: the start sequence is over
+    std::size_t m_start_next = 0; // in start_order; its end: the start sequence is over
     std::optional<std::chrono::steady_clock::time_point> m_start_deadline;
     std::optional<Shutdown> m_shutdown;
     std::chrono::steady_clock::time_point m_started = std::chrono::steady_clock::now();

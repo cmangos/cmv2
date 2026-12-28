@@ -31,7 +31,7 @@ struct RunCentre
     std::filesystem::path log_dir;  // empty: as it was set
 };
 
-// `cm login`, `cm store`, `cm social`: one service, launched by the supervisor (supervised) or by hand.
+// `cm login`, `cm store`, `cm social`, `cm web`: one service, launched by the supervisor (supervised) or by hand.
 struct RunService
 {
     link::ProcessKind kind = link::ProcessKind::store;

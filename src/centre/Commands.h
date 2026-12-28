@@ -2,7 +2,7 @@
 // The commands of the supervisor (<data>/supervisor.sock): the services and the logs of the centre, then the generic ones
 // (setting.*, status, api.*).
 //
-//     cm service list                 the three services: state, pid, memory, failures, held
+//     cm service list                 the services: state, pid, memory, failures, held
 //     cm service start <service>      start it (and stop holding it)
 //     cm service stop <service>       stop it (it drains, then ends) and hold it stopped, across restarts
 //     cm service restart <service>    stop it, then start it again

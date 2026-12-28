@@ -26,7 +26,7 @@
 //
 // Supervised: the launch block (LaunchInfo.h) is read from standard input to its end. Besides the usual lines, the supervisor
 // writes the centre's own:
-//     login_key, store_key, social_key <fingerprint>    the client key of each service
+//     login_key, store_key, social_key, web_key <fingerprint>    the client key of each service
 //     database <text>            where its database is: a file, absolute, or the address of one on a server (to_text)
 //     log_dir <text>             the directory of its log file
 // (the two texts encoded by encode_text, LaunchInfo.h: any path, any password; the block never reaches a command line). A line
@@ -77,6 +77,7 @@ namespace centre_lines
 inline constexpr std::string_view login_key = "login_key";
 inline constexpr std::string_view store_key = "store_key";
 inline constexpr std::string_view social_key = "social_key";
+inline constexpr std::string_view web_key = "web_key";
 inline constexpr std::string_view reset = "centre_reset";
 // Where the service keeps its database and its log: Storage.
 inline constexpr std::string_view database = "database";
@@ -130,7 +131,7 @@ class ServiceRuntime
 public:
     struct Options
     {
-        link::ProcessKind kind = link::ProcessKind::login; // login, store or social
+        link::ProcessKind kind = link::ProcessKind::login; // login, store, social or web
         std::filesystem::path data_dir;                    // <data>/keys/ is there
         bool supervised = false;                           // started with --supervised: the block is on stdin
         std::string software = "cm";                       // in Hello to the supervisor
@@ -187,7 +188,7 @@ public:
     [[nodiscard]] const Keys& keys() const noexcept { return m_keys; }
     // Where each service listens, and the centre's key.
     [[nodiscard]] const Directory& directory() const noexcept { return m_directory; }
-    // Supervised: the port of this service's own line of the directory (it listens there). Alone: nothing.
+    // Supervised: the port of this service's own line of the directory (it listens there). Alone, or web: nothing.
     [[nodiscard]] std::optional<std::uint16_t> own_port() const;
     // Where its database and its log are: the block's (supervised), else the defaults.
     [[nodiscard]] const Storage& storage() const noexcept { return m_storage; }

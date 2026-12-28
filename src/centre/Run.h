@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// `cm` without a command: the supervisor of the centre. It starts the store, the login service and the social service, each as
+// `cm` without a command: the supervisor of the centre. It starts the store, the login service, the social service and the web page, each as
 // this same program with its role, watches them, starts them again, and answers its commands on <data_dir>/supervisor.sock
 // (Commands.h). No game logic, no game data. The work itself: Centre.h.
 //

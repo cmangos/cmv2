@@ -31,12 +31,10 @@ constexpr auto tick = 250ms;
 // After the grace, cm::supervise kills: a little longer to see the end before the next service is told.
 constexpr auto kill_margin = 5s;
 
-constexpr std::array<ProcessKind, 3> stop_order{ProcessKind::social, ProcessKind::login, ProcessKind::store};
-
-std::size_t index_of(ProcessKind kind) noexcept
-{
-    return static_cast<std::size_t>(kind); // login 0, store 1, social 2
-}
+constexpr std::array<ProcessKind, 4> stop_order{ProcessKind::social, ProcessKind::login, ProcessKind::store, ProcessKind::web};
+// In start_order, the first one the store does not take with it.
+constexpr std::size_t first_beside_the_game = 3;
+static_assert(!is_reset_with_the_store(start_order[first_beside_the_game]) && is_reset_with_the_store(start_order[first_beside_the_game - 1]));
 
 std::string_view name_of(ProcessKind kind) noexcept
 {
@@ -57,6 +55,7 @@ admin::Service service_of(ProcessKind kind) noexcept
     case ProcessKind::login: return admin::Service::login;
     case ProcessKind::store: return admin::Service::store;
     case ProcessKind::social: return admin::Service::social;
+    case ProcessKind::web: return admin::Service::web;
     case ProcessKind::relay:
     case ProcessKind::map: break;
     }
@@ -232,9 +231,9 @@ cm::expected<void, std::string> Centre::start()
         return cm::unexpected("supervision link: " + started.error());
     if (m_halted)
     {
-        m_start_next = start_order.size();
-        m_log.error("the centre is halted: the store fell {} times within {} s (era {}); every service stays stopped "
-                    "until `cm service resume`",
+        m_start_next = first_beside_the_game;
+        m_log.error("the centre is halted: the store fell {} times within {} s (era {}); every service but the web page stays "
+                    "stopped until `cm service resume`",
                     max_store_falls, store_fall_window.count(), m_era);
     }
     else
@@ -271,7 +270,7 @@ cm::expected<void, std::string> Centre::prepare_launch(const supervise::ChildRec
 {
     if (link::is_game_kind(child.kind))
         return cm::unexpected(std::string{"not a service of the centre"});
-    // The centre's own lines (): the client keys of the three services.
+    // The centre's own lines: the client keys of its services.
     for (auto const kind : start_order)
         block.extra.emplace_back(std::string{supervise::key_line(kind)}, m_client_keys[index_of(kind)].to_string());
     if (child.kind == ProcessKind::login && m_login_reset)
@@ -319,8 +318,8 @@ void Centre::on_status(const link::msg::ProcessStatus& status)
 {
     if (status.process_id == 0 || status.process_id > m_services.size())
         return;
-    auto const kind = static_cast<ProcessKind>(status.process_id - 1);
-    auto& s = service(kind);
+    auto& s = m_services[status.process_id - 1];
+    auto const kind = s.kind;
     auto const changed = !s.last || s.last->state != status.state;
     if (changed)
         s.since = std::chrono::system_clock::now();
@@ -481,10 +480,10 @@ json::object Centre::shutdown(std::function<void()> done)
     m_shutdown->done = std::move(done);
     m_reset.reset(); // a reset in progress ends here
     m_start_next = start_order.size(); // nothing more is started
-    m_log.info("ordered stop: social, login, store, each with {} s to drain and end; then the supervisor",
+    m_log.info("ordered stop: social, login, store, web, each with {} s to drain and end; then the supervisor",
                m_stop_grace.count());
     if (m_options.notify != nullptr)
-        m_options.notify->stopping("stopping the services: social, login, store");
+        m_options.notify->stopping("stopping the services: social, login, store, web");
     std::weak_ptr<Centre> weak = weak_from_this();
     asio::post(m_executor, [weak] {
         if (auto self = weak.lock())
@@ -664,7 +663,7 @@ std::optional<admin::ApiError> busy(bool shutdown, bool resetting, bool halted, 
 
 admin::Result Centre::start_service(ProcessKind kind)
 {
-    if (auto const refused = busy(m_shutdown.has_value(), m_reset.has_value(), m_halted, true))
+    if (auto const refused = busy(m_shutdown.has_value(), m_reset.has_value(), m_halted && is_reset_with_the_store(kind), true))
         return cm::unexpected(*refused);
     auto& s = service(kind);
     if (s.held)
@@ -728,7 +727,7 @@ admin::Result Centre::stop_service(ProcessKind kind)
 
 admin::Result Centre::restart_service(ProcessKind kind)
 {
-    if (auto const refused = busy(m_shutdown.has_value(), m_reset.has_value(), m_halted, true))
+    if (auto const refused = busy(m_shutdown.has_value(), m_reset.has_value(), m_halted && is_reset_with_the_store(kind), true))
         return cm::unexpected(*refused);
     auto& s = service(kind);
     if (s.held)
@@ -907,7 +906,7 @@ void Centre::new_era(std::string cause)
 void Centre::begin_reset(std::uint64_t era)
 {
     m_reset = Reset{era};
-    m_reset->stops = std::ranges::any_of(start_order, [this](ProcessKind kind) { return running(kind); });
+    m_reset->stops = std::ranges::any_of(start_order, [this](ProcessKind kind) { return is_reset_with_the_store(kind) && running(kind); });
     m_login_reset = era;
     m_redo.reset();
     ++m_resets;
@@ -916,7 +915,7 @@ void Centre::begin_reset(std::uint64_t era)
     m_start_deadline.reset();
     for (auto& s : m_services)
     {
-        s.restart_after = false;
+        s.restart_after = s.restart_after && !is_reset_with_the_store(s.kind);
         s.given_up = false;
     }
     if (m_reset->stops)
@@ -926,7 +925,7 @@ void Centre::begin_reset(std::uint64_t era)
     else
         m_log.info("the store, the login service and the social service start (era {})", era);
     for (auto const kind : stop_order)
-        if (running(kind))
+        if (is_reset_with_the_store(kind) && running(kind))
             if (auto stopped = m_supervisor->stop_child(service_id(kind), link::StopMode::graceful, reset_grace);
                 !stopped)
                 m_log.warning("{}: {}", name_of(kind), stopped.error().detail);
@@ -941,7 +940,7 @@ void Centre::advance_reset()
     if (!m_reset->starting)
     {
         for (auto const kind : start_order)
-            if (running(kind))
+            if (is_reset_with_the_store(kind) && running(kind))
                 return;
         m_reset->starting = true;
         m_start_next = 0;
@@ -950,8 +949,8 @@ void Centre::advance_reset()
             m_log.info("reset of era {}: every service ended, the centre starts again", m_reset->era);
         advance_start();
     }
-    if (m_start_next < start_order.size())
-        return;
+    if (m_start_next < first_beside_the_game)
+        return; // what comes after them, the game does not wait for
     auto const took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() -
                                                                             m_reset->started);
     if (auto saved = m_db.reset_done(m_reset->era, unix_now()); !saved)
@@ -966,21 +965,23 @@ void Centre::halt(std::uint64_t era)
     m_halted = true;
     m_reset.reset();
     m_login_reset = era;
-    m_start_next = start_order.size();
+    m_start_next = first_beside_the_game;
     m_start_deadline.reset();
     for (auto& s : m_services)
     {
+        if (!is_reset_with_the_store(s.kind))
+            continue;
         if (auto saved = m_db.set_hold(name_of(s.kind), true); !saved)
             m_log.error("supervisor.db: cannot hold {}: {}", name_of(s.kind), saved.error());
         s.held = true;
         s.restart_after = false;
     }
     for (auto const kind : stop_order)
-        if (running(kind))
+        if (is_reset_with_the_store(kind) && running(kind))
             if (auto stopped = m_supervisor->stop_child(service_id(kind), link::StopMode::graceful, reset_grace);
                 !stopped)
                 m_log.warning("{}: {}", name_of(kind), stopped.error().detail);
-    m_log.error("HALT: the store fell {} times within {} s (era {}): every service is stopped and stays stopped; the "
+    m_log.error("HALT: the store fell {} times within {} s (era {}): every service but the web page is stopped and stays stopped; the "
                 "realms are offline. Find the cause, then `cm service resume`",
                 m_falls.size(), store_fall_window.count(), era);
     tell_manager();
@@ -998,6 +999,8 @@ admin::Result Centre::resume()
         return cm::unexpected(admin::make_error(admin::code::internal, "supervisor.db: " + saved.error()));
     for (auto& s : m_services)
     {
+        if (!is_reset_with_the_store(s.kind))
+            continue; // held by the halt, it was not
         if (auto saved = m_db.set_hold(name_of(s.kind), false); !saved)
             return cm::unexpected(admin::make_error(admin::code::internal, "supervisor.db: " + saved.error()));
         s.held = false;
@@ -1098,9 +1101,7 @@ void Centre::log_levels(std::vector<admin::Service> targets, std::optional<link:
             gather->put(at, entry(cm::unexpected(link::Error{link::Errc::closed, "the supervisor is starting"})));
             continue;
         }
-        auto const kind = service == admin::Service::login   ? ProcessKind::login
-                          : service == admin::Service::store ? ProcessKind::store
-                                                             : ProcessKind::social;
+        auto const kind = *std::ranges::find(start_order, service, service_of); // the supervisor went above: always one of them
         auto const on_reply = [gather, at, entry](cm::expected<link::msg::LogLevelState, link::Error> state) {
             gather->put(at, entry(state));
         };
@@ -1153,13 +1154,8 @@ supervise::LogFollowers::ConsoleId Centre::follow_logs(std::vector<admin::Servic
     std::vector<std::uint64_t> keys;
     for (auto const service : targets)
     {
-        switch (service)
-        {
-        case admin::Service::supervisor: keys.push_back(0); break;
-        case admin::Service::login: keys.push_back(service_id(ProcessKind::login)); break;
-        case admin::Service::store: keys.push_back(service_id(ProcessKind::store)); break;
-        case admin::Service::social: keys.push_back(service_id(ProcessKind::social)); break;
-        }
+        auto const kind = std::ranges::find(start_order, service, service_of);
+        keys.push_back(kind == start_order.end() ? 0 : service_id(*kind)); // 0: the supervisor
     }
     return m_followers.add_console(
         level, [keys](std::uint64_t key) { return std::ranges::find(keys, key) != keys.end(); }, std::move(emit));

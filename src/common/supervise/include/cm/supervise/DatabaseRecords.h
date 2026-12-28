@@ -22,6 +22,8 @@ namespace cm::supervise
 
 // For the program's migrations: create_table() of each.
 [[nodiscard]] std::vector<store::Table> supervise_tables();
+// And for a later one: the web page is a kind of process too.
+[[nodiscard]] std::vector<store::Operation> supervise_changes_for_web();
 
 class DatabaseChildStore final : public ChildStore
 {

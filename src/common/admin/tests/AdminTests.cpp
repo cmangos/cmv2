@@ -646,7 +646,7 @@ BOOST_AUTO_TEST_CASE(each_domain_has_its_service)
         std::string_view command;
         cm::admin::Service service;
     };
-    for (auto const& c : std::array<Case, 11>{{
+    for (auto const& c : std::array<Case, 12>{{
              {"account.create", cm::admin::Service::login},
              {"ban.ip", cm::admin::Service::login},
              {"realm.setting.set", cm::admin::Service::login},
@@ -657,6 +657,7 @@ BOOST_AUTO_TEST_CASE(each_domain_has_its_service)
              {"char.show", cm::admin::Service::store},
              {"store.status", cm::admin::Service::store},
              {"channel.list", cm::admin::Service::social},
+             {"web.account.list", cm::admin::Service::web},
              {"service.restart", cm::admin::Service::supervisor},
          }})
     {

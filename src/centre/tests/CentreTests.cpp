@@ -250,7 +250,7 @@ public:
     bool all_ready()
     {
         auto const all = services();
-        return all.size() == 3 &&
+        return all.size() == 4 &&
                std::ranges::all_of(all, [](auto const& entry) { return entry.second.at("state").as_string() == "ready"; });
     }
     // Ready, and the reset that began it is over.
@@ -359,7 +359,7 @@ BOOST_AUTO_TEST_CASE(starts_in_order_restarts_a_killed_service)
     centre.wait_ready();
     BOOST_TEST(centre.event_at("store ready") >= 0);
     BOOST_TEST(centre.event_at("login ready") > centre.event_at("store ready"));
-    // The launch block: the directory, the centre's key, the client keys of the three.
+    // The launch block: the directory, the centre's key, the client keys of the services.
     auto const key = [&](CentreKey which) {
         auto const loaded = cm::supervise::load_key(cm::supervise::key_path(centre.data(), which), false);
         BOOST_REQUIRE(loaded.has_value());
@@ -370,6 +370,7 @@ BOOST_AUTO_TEST_CASE(starts_in_order_restarts_a_killed_service)
     BOOST_TEST(block.extra_value("login_key").value_or("") == key(CentreKey::login));
     BOOST_TEST(block.extra_value("store_key").value_or("") == key(CentreKey::store));
     BOOST_TEST(block.extra_value("social_key").value_or("") == key(CentreKey::social));
+    BOOST_TEST(block.extra_value("web_key").value_or("") == key(CentreKey::web));
 
     // The social service, the real one, answers on its own socket.
     auto const social_status = cm::admin::ask(centre.data(), cm::admin::Service::social, {1, "status", {}}, 5s);
@@ -405,6 +406,7 @@ BOOST_AUTO_TEST_CASE(starts_in_order_restarts_a_killed_service)
     BOOST_TEST(after.at("store") != before.at("store"));
     BOOST_TEST(after.at("login") != login);
     BOOST_TEST(after.at("social") != before.at("social"));
+    BOOST_TEST(after.at("web") == before.at("web")); // it shows all of this: it is not part of it
     BOOST_TEST(centre.failures("store") == 1);
     BOOST_TEST(centre.history("store") == (Names{"started", "crashed", "stopped", "started"}));
     BOOST_TEST(centre.history("social") == (Names{"started", "stopped", "started"}));
@@ -437,8 +439,8 @@ BOOST_AUTO_TEST_CASE(three_falls_of_the_store_halt_the_centre_until_resume)
     }
     BOOST_TEST_REQUIRE(eventually([&] {
         auto const all = centre.services();
-        return all.size() == 3 && std::ranges::all_of(all, [](auto const& entry) {
-            return entry.second.at("pid").as_int64() == 0 && entry.second.at("held").as_bool();
+        return all.size() == 4 && std::ranges::all_of(all, [](auto const& entry) {
+            return entry.first == "web" || (entry.second.at("pid").as_int64() == 0 && entry.second.at("held").as_bool());
         });
     }), centre.log());
     auto const halted = centre.ok("status").at("reset");
@@ -446,6 +448,10 @@ BOOST_AUTO_TEST_CASE(three_falls_of_the_store_halt_the_centre_until_resume)
     BOOST_TEST(halted.at("waits_for_administrator").as_bool());
     BOOST_TEST(halted.at("recent_falls").as_array().size() == 3U);
     BOOST_TEST(centre.refused("service.start", {{"service", "store"}}).contains("resume"));
+    // Who comes to see what is wrong finds the web page, and may restart it.
+    BOOST_TEST(centre.state("web") == "ready");
+    centre.ok("service.restart", {{"service", "web"}});
+    BOOST_TEST_REQUIRE(eventually([&] { return centre.restarts("web") == 1 && centre.state("web") == "ready"; }), centre.log());
 
     // Still halted after a restart of the supervisor.
     centre.kill();
@@ -453,8 +459,14 @@ BOOST_AUTO_TEST_CASE(three_falls_of_the_store_halt_the_centre_until_resume)
     std::this_thread::sleep_for(1s);
     BOOST_TEST(centre.ok("status").at("reset").at("state").as_string() == "halted");
     BOOST_TEST(centre.service_pid("store") == 0);
+    BOOST_TEST_REQUIRE(eventually([&] { return centre.state("web") == "ready"; }), centre.log());
+    // Held by an operator, it is not freed with the others.
+    centre.ok("service.stop", {{"service", "web"}});
 
     centre.ok("service.resume");
+    BOOST_TEST_REQUIRE(eventually([&] { return centre.state("social") == "ready"; }), centre.log());
+    BOOST_TEST(centre.state("web") == "held");
+    centre.ok("service.start", {{"service", "web"}});
     BOOST_TEST_REQUIRE(eventually([&] { return centre.settled(4); }), centre.log());
     auto const after = centre.ok("status").at("reset");
     BOOST_TEST(!after.at("waits_for_administrator").as_bool());
@@ -530,7 +542,7 @@ BOOST_AUTO_TEST_CASE(the_levels_of_the_logs_change_at_once)
     BOOST_TEST(centre.service_pid("store") == store); // no restart
 
     auto const all = centre.ok("log.status").at("processes").as_array();
-    BOOST_TEST_REQUIRE(all.size() == 4U);
+    BOOST_TEST_REQUIRE(all.size() == 5U);
     for (auto const& entry : all)
         BOOST_TEST(entry.at("ok").as_bool(), entry.at("process").as_string().c_str());
 
@@ -894,6 +906,44 @@ BOOST_AUTO_TEST_CASE(the_supervisor_says_when_its_own_thread_is_held)
     }
 }
 
+// A server made before the web page was one of the services: it keeps its orders and gets the new one.
+BOOST_AUTO_TEST_CASE(a_database_of_before_the_web_page_learns_of_it)
+{
+    cm::test::TempDir const dir{"cm_centre"};
+    using cm::centre::CentreDb;
+    {
+        auto before = CentreDb::schema();
+        before.migrations.resize(1);
+        auto db = cm::store::Database::open(dir / "supervisor.db");
+        BOOST_REQUIRE(db.has_value());
+        BOOST_REQUIRE(cm::store::migrate(*db, before, {"before", 1, true}).has_value());
+        BOOST_REQUIRE(!db->exec("INSERT INTO service_hold (service, held_at) VALUES ('web', 1)").has_value());
+        BOOST_REQUIRE(db->exec("INSERT INTO service_hold (service, held_at) VALUES ('social', 1)").has_value());
+        BOOST_REQUIRE(db->exec("UPDATE service_database SET place = 'elsewhere.db' WHERE service = 'login'").has_value());
+    }
+    auto db = CentreDb::open(dir, "test");
+    BOOST_REQUIRE_MESSAGE(db, (db ? std::string{} : db.error()));
+    BOOST_TEST((*db)->database_of("login").value() == "elsewhere.db");
+    BOOST_TEST((*db)->database_of("web").value() == "web.db");
+    BOOST_TEST_REQUIRE((*db)->set_hold("web", true).has_value());
+    BOOST_TEST((*db)->holds().value().size() == 2U);
+    cm::supervise::Profile profile;
+    profile.name = "web";
+    profile.kind = cm::link::ProcessKind::web;
+    profile.binary = profile.data_dir = dir.path();
+    BOOST_TEST((*db)->children().put_profile(profile).has_value());
+    cm::supervise::ChildRecord child;
+    child.id = 4;
+    child.kind = cm::link::ProcessKind::web;
+    child.profile = "web";
+    child.keys = {{cm::link::ProcessKind::web, {}}};
+    BOOST_TEST_REQUIRE((*db)->children().put_child(child).has_value());
+    auto const children = (*db)->children().children();
+    BOOST_REQUIRE(children.has_value());
+    BOOST_TEST_REQUIRE(children->size() == 1U);
+    BOOST_TEST((children->front().keys.at(0).kind == cm::link::ProcessKind::web));
+}
+
 BOOST_AUTO_TEST_CASE(its_database_says_where_each_service_keeps_its_own)
 {
     cm::test::TempDir const dir{"cm_centre"};
@@ -906,7 +956,7 @@ BOOST_AUTO_TEST_CASE(its_database_says_where_each_service_keeps_its_own)
     {
         auto db = CentreDb::open(dir, "test");
         BOOST_REQUIRE_MESSAGE(db, (db ? std::string{} : db.error()));
-        for (std::string const service : {"login", "store", "social"})
+        for (std::string const service : {"login", "store", "social", "web"})
             BOOST_TEST((*db)->database_of(service).value() == service + ".db");
         BOOST_TEST((*db)->settings().text(cm::centre::setting::log_dir) == "logs");
         BOOST_TEST((*db)->set_database_of("store", "mysql://cm:secret@host:3306/store").has_value());

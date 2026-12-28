@@ -181,7 +181,7 @@ BOOST_AUTO_TEST_CASE(names_and_kinds)
     BOOST_TEST(!parse_expansion("cata").has_value());
     BOOST_TEST(to_string(link::Expansion::wotlk) == "wotlk");
     for (auto const kind : {link::ProcessKind::login, link::ProcessKind::store, link::ProcessKind::social,
-                            link::ProcessKind::relay, link::ProcessKind::map})
+                            link::ProcessKind::relay, link::ProcessKind::map, link::ProcessKind::web})
     {
         BOOST_TEST((link::parse_process_kind(link::to_string(kind)) == kind));
         BOOST_TEST((link::process_kind(link::peer_role(kind)) == kind));
@@ -189,6 +189,7 @@ BOOST_AUTO_TEST_CASE(names_and_kinds)
     BOOST_TEST(!link::process_kind(link::PeerRole::node).has_value());
     BOOST_TEST(link::is_game_kind(link::ProcessKind::relay));
     BOOST_TEST(!link::is_game_kind(link::ProcessKind::social));
+    BOOST_TEST(!link::is_game_kind(link::ProcessKind::web));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

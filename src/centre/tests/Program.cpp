@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The program the tests of the centre run: the real supervisor (run_centre), which launches this same program as its services.
-// The social service is the real one (run_service); the login service and the store are played here, on ServiceRuntime like any
+// The social service and the web page are the common part of any service (run_service); the login service and the store are played here, on ServiceRuntime like any
 // service, and misbehave when a file of <data>/fake/ asks for it, <kind> being login or store:
 //   <kind>.crash_once    once ready: removes the file, then exits with code 3
 //   <kind>.stuck_once    once ready: removes the file; its worker stops petting its watchdog (limit 300 ms)
@@ -173,7 +173,7 @@ int main(int argc, char** argv)
         return play(ProcessKind::login, data, supervised);
     if (role == "store")
         return play(ProcessKind::store, data, supervised);
-    if (role == "social")
-        return cm::centre::run_service({ProcessKind::social, data, supervised});
+    if (role == "social" || role == "web")
+        return cm::centre::run_service({role == "web" ? ProcessKind::web : ProcessKind::social, data, supervised});
     return cm::centre::run_centre({data, cm::paths::executable(), logs});
 }

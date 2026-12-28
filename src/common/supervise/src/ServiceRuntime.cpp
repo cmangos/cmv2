@@ -32,7 +32,7 @@ using link::ProcessState;
 namespace
 {
 
-constexpr std::array<ProcessKind, 3> centre_kinds{ProcessKind::login, ProcessKind::store, ProcessKind::social};
+constexpr std::array<ProcessKind, 4> centre_kinds{ProcessKind::login, ProcessKind::store, ProcessKind::social, ProcessKind::web};
 
 // Standard input to its end, at most max_launch_block bytes (one more tells it is too long).
 cm::expected<std::string, std::string> read_stdin()
@@ -79,6 +79,7 @@ std::string_view key_line(ProcessKind kind) noexcept
     case ProcessKind::login: return centre_lines::login_key;
     case ProcessKind::store: return centre_lines::store_key;
     case ProcessKind::social: return centre_lines::social_key;
+    case ProcessKind::web: return centre_lines::web_key;
     case ProcessKind::relay:
     case ProcessKind::map: return {};
     }
@@ -373,6 +374,7 @@ std::optional<std::uint16_t> ServiceRuntime::own_port() const
     case ProcessKind::login: return m_info->login.port;
     case ProcessKind::store: return m_info->store.port;
     case ProcessKind::social: return m_info->social.port;
+    case ProcessKind::web: // no link comes to it
     case ProcessKind::relay:
     case ProcessKind::map: break;
     }

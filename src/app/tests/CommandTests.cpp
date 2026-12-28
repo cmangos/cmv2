@@ -359,7 +359,7 @@ BOOST_AUTO_TEST_CASE(what_every_service_has_is_named_with_service)
     BOOST_TEST(server.ok({"api", "ping", "--service", "store"}) == "store answers\n");
     BOOST_TEST(server.run({"api", "commands", "--service", "social", "--json"}).data().at("service").as_string() == "social");
     BOOST_TEST(server.run({"status", "--service", "store", "--json"}).data().at("name").as_string() == "store");
-    server.refused(2, {"setting", "list"}, "which? --service supervisor|login|store|social");
+    server.refused(2, {"setting", "list"}, "which? --service supervisor|login|store|social|web");
     server.refused(2, {"char", "list", "--service", "social"}, "answered by store, not social");
     server.refused(2, {"api", "ping", "--service", "nowhere"}, "'nowhere'");
     // One without a handler for a generic command says so.
@@ -445,20 +445,20 @@ BOOST_AUTO_TEST_CASE(a_whole_server_from_its_start_to_its_stop)
     };
     auto const ready = [&] {
         auto const all = services();
-        return all.size() == 3 && std::ranges::all_of(all, [](auto const& one) { return one.second.at("state").as_string() == "ready"; });
+        return all.size() == 4 && std::ranges::all_of(all, [](auto const& one) { return one.second.at("state").as_string() == "ready"; });
     };
     BOOST_TEST_REQUIRE(eventually(ready), screen);
     StopAtTheEnd const at_the_end{server};
 
     auto const status = server.ok({"status"});
-    for (auto const* line : {"supervisor  running, cm ", "login       running, cm ", "store       running, cm ", "social      running, cm "})
+    for (auto const* line : {"supervisor  running, cm ", "login       running, cm ", "store       running, cm ", "social      running, cm ", "web         running, cm "})
         BOOST_TEST(status.contains(line), status);
     BOOST_TEST(server.ok({"service", "list"}).starts_with("service  state"));
     BOOST_TEST(server.ok({"help"}).contains("service restart"));
 
     Running follow{server.with_data({"log", "follow", "all", "--level", "debug"}), server.dir};
     auto const followed = cm::test::lazy([&] { return follow.shown(); });
-    for (auto const* name : {"supervisor  -- followed", "login       -- followed", "store       -- followed", "social      -- followed"})
+    for (auto const* name : {"supervisor  -- followed", "login       -- followed", "store       -- followed", "social      -- followed", "web         -- followed"})
         BOOST_TEST_REQUIRE(eventually([&] { return follow.shown().contains(name); }), followed);
 
     // Held, then back.
@@ -478,7 +478,7 @@ BOOST_AUTO_TEST_CASE(a_whole_server_from_its_start_to_its_stop)
     BOOST_TEST(server.ok({"log", "level", "store", "detail", "--keep"}).contains("kept"));
     BOOST_TEST(server.ok({"log", "level", "store", "configured"}).contains("store       info        info        -"));
     auto const all = server.ok({"log", "status"});
-    BOOST_TEST(std::ranges::count(all, '\n') == 5, all);
+    BOOST_TEST(std::ranges::count(all, '\n') == 6, all);
 
     (void)server.ok({"setting", "set", "restart.delay_max_ms", "1500", "--service", "supervisor"});
     BOOST_TEST(server.ok({"setting", "get", "restart.delay_max_ms", "--service", "supervisor"}).contains("1500"));

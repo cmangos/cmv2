@@ -58,6 +58,7 @@ enum class ProcessKind : std::uint8_t
     social, // the social service
     relay,  // a relay (game side)
     map,    // a map process (game side)
+    web,    // the administration page
 };
 
 // What a process is told to do when stopped.
@@ -111,6 +112,7 @@ enum class ProcessOrderCode : std::uint16_t
     case ProcessKind::social: return PeerRole::social;
     case ProcessKind::relay: return PeerRole::relay;
     case ProcessKind::map: return PeerRole::map;
+    case ProcessKind::web: return PeerRole::web;
     }
     return PeerRole::map;
 }
@@ -125,6 +127,7 @@ enum class ProcessOrderCode : std::uint16_t
     case PeerRole::social: return ProcessKind::social;
     case PeerRole::relay: return ProcessKind::relay;
     case PeerRole::map: return ProcessKind::map;
+    case PeerRole::web: return ProcessKind::web;
     case PeerRole::supervisor:
     case PeerRole::node: return std::nullopt;
     }
@@ -146,6 +149,7 @@ enum class ProcessOrderCode : std::uint16_t
     case ProcessKind::social: return "social";
     case ProcessKind::relay: return "relay";
     case ProcessKind::map: return "map";
+    case ProcessKind::web: return "web";
     }
     return "unknown";
 }
@@ -154,7 +158,7 @@ enum class ProcessOrderCode : std::uint16_t
 [[nodiscard]] constexpr std::optional<ProcessKind> parse_process_kind(std::string_view text) noexcept
 {
     for (auto const kind : {ProcessKind::login, ProcessKind::store, ProcessKind::social, ProcessKind::relay,
-                            ProcessKind::map})
+                            ProcessKind::map, ProcessKind::web})
         if (text == to_string(kind))
             return kind;
     return std::nullopt;

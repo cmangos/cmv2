@@ -30,6 +30,7 @@ enum class PeerRole : std::uint8_t
     node,       // the node, on a game machine
     relay,      // a relay (the game side)
     map,        // a map process (the game side)
+    web,        // the administration page
 };
 
 enum class GoodbyeReason : std::uint8_t
@@ -128,10 +129,10 @@ struct Welcome
         io.u16(self.version);
         io.string(self.software, limits::name);
         io.u32(self.heartbeat_ms);
-        io.enumeration(self.server_role, PeerRole::map);
+        io.enumeration(self.server_role, PeerRole::web);
         io.string(self.server_name, limits::name);
         io.u64(self.client_id);
-        io.enumeration(self.client_role, PeerRole::map);
+        io.enumeration(self.client_role, PeerRole::web);
     }
     bool operator==(const Welcome&) const = default;
 };
