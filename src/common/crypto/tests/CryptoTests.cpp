@@ -8,6 +8,7 @@
 #include <cm/crypto/Error.h>
 #include <cm/crypto/Hmac.h>
 #include <cm/crypto/Random.h>
+#include <cm/crypto/Scrypt.h>
 #include <cm/crypto/Sha1.h>
 
 #include <array>
@@ -145,6 +146,21 @@ BOOST_AUTO_TEST_CASE(constant_time_compare)
     std::array<std::uint8_t, 4> secret{1, 2, 3, 4};
     wipe(secret);
     BOOST_TEST(to_hex(secret) == "00000000");
+}
+
+BOOST_AUTO_TEST_CASE(scrypt_known_vectors)
+{
+    // RFC 7914, section 12: the first 32 bytes, those of the first block that is asked.
+    auto const nacl = scrypt("password", text_bytes("NaCl"), {.log_n = 10, .r = 8, .p = 16});
+    BOOST_REQUIRE(nacl.has_value());
+    BOOST_TEST(to_hex(*nacl) == "fdbabe1c9d3472007856e7190d01e9fe7c6ad7cbc8237830e77376634b373162");
+    auto const sodium = scrypt("pleaseletmein", text_bytes("SodiumChloride"), {.log_n = 14, .r = 8, .p = 1});
+    BOOST_REQUIRE(sodium.has_value());
+    BOOST_TEST(to_hex(*sodium) == "7023bdcb3afd7348461c06cd81fd38ebfda8fbba904f8e3ea9b543f6545da1f2");
+    // Costs that a damaged database could ask for.
+    BOOST_TEST((scrypt("x", {}, {.log_n = 0}).error() == CryptoError::invalid_input));
+    BOOST_TEST((scrypt("x", {}, {.log_n = 20, .r = 32}).error() == CryptoError::invalid_input));
+    BOOST_TEST((scrypt("x", {}, {.p = 0}).error() == CryptoError::invalid_input));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
