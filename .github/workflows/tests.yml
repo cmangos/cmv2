@@ -5,6 +5,12 @@ on:
   pull_request:
   workflow_dispatch:
 
+# What was compiled is kept from a push to the next (ccache): only what changed is compiled again. Not with Visual Studio, whose
+# projects do not take it.
+env:
+  CCACHE_COMPILERCHECK: content
+  CCACHE_MAXSIZE: 500M
+
 permissions:
   contents: read
 
@@ -32,13 +38,22 @@ jobs:
 
       - name: Libraries (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build g++-14 clang-19 libboost1.83-dev libssl-dev libsqlite3-dev libpq-dev
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache g++-14 clang-19 libboost1.83-dev libssl-dev libsqlite3-dev libpq-dev
       - name: Libraries (macOS)
         if: runner.os == 'macOS'
-        run: brew install ninja boost openssl@3 sqlite libpq
+        run: brew install ninja ccache boost openssl@3 sqlite libpq
+      - name: What was compiled before
+        if: runner.os != 'Windows'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/ccache
+            ~/Library/Caches/ccache
+          key: ccache-${{ runner.os }}-${{ matrix.preset }}-${{ matrix.cxx }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-${{ matrix.preset }}-${{ matrix.cxx }}-
       - name: Configure
         if: runner.os != 'Windows'
-        run: cmake --preset ${{ matrix.preset }}
+        run: ccache -z && cmake --preset ${{ matrix.preset }} -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
         env:
           CXX: ${{ matrix.cxx }}
       - name: Configure (Windows)
@@ -46,8 +61,11 @@ jobs:
         run: cmake -B build/${{ matrix.preset }} -G "Visual Studio 17 2022" -A x64 -DCM_WARNINGS_AS_ERRORS=ON
       - name: Build
         run: cmake --build build/${{ matrix.preset }} --config Release --parallel 4
+      - name: What was compiled again
+        if: runner.os != 'Windows'
+        run: ccache -s
       - name: Test
-        run: ctest --test-dir build/${{ matrix.preset }} -C Release --output-on-failure
+        run: ctest --test-dir build/${{ matrix.preset }} -C Release --output-on-failure --parallel 3
         env:
           BOOST_TEST_LOG_LEVEL: message
 
@@ -117,9 +135,15 @@ jobs:
           fi
 
   static-analysis:
-    name: Static analysis
+    name: Static analysis (${{ matrix.part }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: # by halves, the second one being all that is not in the first
+        include:
+          - { part: "common, login", files: "(common|login)/" }
+          - { part: "the rest",      files: "(?!common/|login/)" }
     steps:
       - uses: actions/checkout@v7
       - name: Libraries
@@ -130,4 +154,4 @@ jobs:
           CXX: clang++-19
       # Without the tests: some of them do on purpose what it forbids.
       - name: clang-tidy
-        run: run-clang-tidy-19 -clang-tidy-binary clang-tidy-19 -p build/release -quiet "$PWD/src/.*"
+        run: run-clang-tidy-19 -clang-tidy-binary clang-tidy-19 -p build/release -quiet "$PWD/src/${{ matrix.files }}"
