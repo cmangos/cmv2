@@ -35,7 +35,7 @@ struct PartInfo
 // All the parts there are; the format each has now.
 namespace parts
 {
-inline constexpr PartInfo database{.name = "database", .format = 2, .place = "client.db", .shared = true};
+inline constexpr PartInfo database{.name = "database", .format = 3, .place = "client.db", .shared = true};
 inline constexpr PartInfo icons{.name = "icons", .format = 1, .place = "icons"};
 inline constexpr PartInfo maps{.name = "maps", .format = 1, .place = "worldmap"};
 } // namespace parts
