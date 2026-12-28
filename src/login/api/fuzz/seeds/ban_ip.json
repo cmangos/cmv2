@@ -1,0 +1,1 @@
+{"op":"cmd","id":12,"name":"ban.ip","args":{"ip":"192.0.2.7","duration":"30m","reason":"brute force"}}

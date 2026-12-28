@@ -1,0 +1,1 @@
+{"op":"cmd","id":14,"name":"ban.list","args":{"kind":"all","history":true,"limit":100}}

@@ -1,0 +1,1 @@
+{"op":"cmd","id":5,"name":"account.set","args":{"name":"bob","gm":2,"expansion":"wotlk","locked":true,"locked_ip":"10.0.0.1","email":"bob@example.org","flags":1}}

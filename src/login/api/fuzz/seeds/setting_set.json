@@ -1,0 +1,1 @@
+{"op":"cmd","id":26,"name":"setting.set","args":{"key":"log.level","value":"debug"}}

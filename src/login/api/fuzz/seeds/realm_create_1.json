@@ -1,0 +1,1 @@
+{"op":"cmd","id":15,"name":"realm.create","args":{"name":"Outland","id":7,"expansion":"tbc","type":"pvp","timezone":1,"flags":0,"allowed_security":0,"address":"127.0.0.1","port":8085,"builds":"8606","online":true}}

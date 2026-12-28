@@ -1,0 +1,1 @@
+{"op":"cmd","id":10,"name":"ban.account","args":{"name":"bob","duration":"1d","reason":"spam"}}

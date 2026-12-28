@@ -1,0 +1,1 @@
+{"op":"cmd","id":8,"name":"account.list","args":{"pattern":"b*","limit":10,"offset":0}}

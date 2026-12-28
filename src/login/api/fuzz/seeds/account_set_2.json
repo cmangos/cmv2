@@ -1,0 +1,1 @@
+{"op":"cmd","id":6,"name":"account.set","args":{"name":"bob","mute":"1h"}}

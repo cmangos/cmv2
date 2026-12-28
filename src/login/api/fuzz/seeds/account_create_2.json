@@ -1,0 +1,1 @@
+{"op":"cmd","id":2,"name":"account.create","args":{"name":"carol","password":"pw","expansion":0}}

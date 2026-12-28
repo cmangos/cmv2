@@ -1,0 +1,1 @@
+{"op":"cmd","id":20,"name":"realm.setting.set","args":{"realm":"Fuzz","key":"AllowTwoSide.Interaction.Chat","value":"1"}}

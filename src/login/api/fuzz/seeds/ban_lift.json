@@ -1,0 +1,1 @@
+{"op":"cmd","id":13,"name":"ban.lift","args":{"kind":"account","target":"bob"}}

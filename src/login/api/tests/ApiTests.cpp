@@ -1,0 +1,848 @@
+// SPDX-License-Identifier: MIT
+// The commands without their socket: the messages, the argument checks, and every command against a test database (effects checked
+// in the tables, and through the login's own reading of them). On SQLite, or on the server of CM_TEST_ENGINE (TestData.h).
+#define BOOST_TEST_MODULE cm_login_api
+#include <boost/test/included/unit_test.hpp>
+
+#include "login/api/Admin.h"
+#include "login/api/Commands.h"
+#include "login/db/Accounts.h"
+#include "login/db/Database.h"
+#include "login/db/Settings.h"
+#include "login/db/tests/TestData.h"
+#include "login/protocol/MemorySources.h"
+
+#include <cm/admin/Dispatcher.h>
+#include <cm/admin/Envelope.h>
+#include <cm/crypto/Srp6.h>
+#include <cm/crypto/Totp.h>
+
+#include <boost/json/parse.hpp>
+#include <boost/json/serialize.hpp>
+
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace cm;
+using namespace cm::login;
+using namespace cm::login::test;
+namespace json = boost::json;
+
+namespace
+{
+
+store::Settings load_settings(store::Database& db)
+{
+    auto settings = db::load_settings(db);
+    BOOST_REQUIRE(settings.has_value());
+    return std::move(*settings);
+}
+
+constexpr std::int64_t start_time = data_epoch + 1000;
+
+struct Events final : api::AdminEvents
+{
+    void account_changed(std::int64_t id, bool deleted) override { told.push_back(std::format("{} {}", deleted ? "deleted" : "changed", id)); }
+    void account_banned(std::int64_t id) override { told.push_back(std::format("banned {}", id)); }
+    void address_banned(std::string const& ip) override { told.push_back("banned " + ip); }
+    std::vector<std::string> told;
+};
+
+struct Api
+{
+    TestDatabase place;
+    store::Database& db = *place;
+    store::Settings settings = load_settings(db);
+    ManualClock clock{start_time};
+    crypto::SeededRandom random{7};
+    MemorySessionKeys keys;
+    Events events;
+    std::vector<std::string> changed;
+    std::vector<std::string> observed;
+    std::vector<std::function<void()>> later; // the answers, when they are held
+    bool hold = false;
+    admin::Dispatcher dispatcher{"login", api::login_commands()};
+    api::AdminContext context{.db = db,
+        .settings = settings,
+        .clock = clock,
+        .random = random,
+        .forget_session_key = [this](std::string_view account) { keys.erase(account); },
+        .on_setting_changed =
+            [this](std::string_view key) {
+                changed.emplace_back(key);
+                return std::vector<std::string>{};
+            },
+        .live_status = [] { return json::object{{"pid", 42}}; },
+        .events = &events,
+        .run =
+            [this](admin::CommandSpec const& command, std::function<api::Result(store::Database&)> const& handler,
+                std::function<void(api::Result)> done) {
+                auto result = as_the_writer(command, handler);
+                if (!hold)
+                    return done(std::move(result));
+                later.emplace_back([done = std::move(done), result = std::move(result)] { done(result); });
+            }};
+    admin::Caller caller{"tester"};
+
+    // `filled`: with the accounts and realms of TestData.h.
+    explicit Api(bool filled = true)
+    {
+        if (auto const done = filled ? fill_accounts_and_realms(db) : cm::expected<void, store::Error>{}; !done)
+            BOOST_FAIL(store::describe(done.error()));
+        api::add_admin_commands(dispatcher, context);
+        dispatcher.set_observer([this](admin::CommandSpec const& command, admin::Args const& args, admin::Caller const&,
+                                    api::Result const&) {
+            observed.push_back(std::string{command.name} + " " + json::serialize(args.values()));
+        });
+    }
+
+    // The handler runs as in a writer whose first batch failed: once for nothing, then for good, each time in a savepoint of a
+    // transaction. Reads run on a connection that is inside no write.
+    api::Result as_the_writer(admin::CommandSpec const& command, std::function<api::Result(store::Database&)> const& handler)
+    {
+        if (!command.writes)
+            return handler(db);
+        std::optional<api::Result> result;
+        for (bool const good : {false, true})
+        {
+            events.told.clear();
+            auto tx = db.begin();
+            BOOST_REQUIRE(tx.has_value());
+            BOOST_REQUIRE(db.savepoint().has_value());
+            result = handler(db);
+            BOOST_REQUIRE(db.release_savepoint().has_value());
+            if (good)
+                BOOST_REQUIRE(tx->commit().has_value());
+        }
+        return std::move(*result);
+    }
+
+    api::Result run(std::string_view name, json::object args = {})
+    {
+        std::optional<api::Result> result;
+        dispatcher.dispatch_async(admin::Request{.id = 1, .name = std::string{name}, .args = std::move(args)}, caller,
+            [&](api::Result answer) { result = std::move(answer); });
+        BOOST_REQUIRE(result.has_value());
+        return std::move(*result);
+    }
+
+    json::value line(std::string_view request)
+    {
+        std::string reply;
+        dispatcher.handle_line_async(request, caller, [&](std::string answer) { reply = std::move(answer); });
+        return json::parse(reply);
+    }
+
+    json::object ok(std::string_view name, json::object args = {})
+    {
+        auto const result = run(name, std::move(args));
+        if (!result)
+            BOOST_FAIL(std::string{name} + ": " + result.error().code + ": " + result.error().message);
+        BOOST_REQUIRE(result->is_object());
+        return result->as_object();
+    }
+
+    std::string error(std::string_view name, json::object args = {})
+    {
+        auto const result = run(name, std::move(args));
+        if (result)
+            BOOST_FAIL(std::string{name} + " should have failed: " + json::serialize(*result));
+        return result.error().code;
+    }
+
+    std::int64_t value(std::string_view sql)
+    {
+        auto const read = db.scalar_int64(sql);
+        BOOST_REQUIRE(read.has_value());
+        return read->value_or(-1);
+    }
+
+    std::string text(std::string_view sql)
+    {
+        auto row = db.query(sql);
+        BOOST_REQUIRE(row.has_value());
+        BOOST_REQUIRE(row->next().value_or(false));
+        return row->text(0);
+    }
+
+    std::optional<AccountRecord> account(std::string_view name)
+    {
+        StoredAccounts accounts{db};
+        auto found = accounts.find_account(name, clock.unix_now());
+        BOOST_REQUIRE(found.has_value());
+        return std::move(*found);
+    }
+};
+
+std::string field(json::object const& object, std::string_view key)
+{
+    auto const* value = object.if_contains(key);
+    if (value == nullptr)
+        return "<none>";
+    if (value->is_string())
+        return std::string{std::string_view{value->get_string()}};
+    return json::serialize(*value);
+}
+
+// The verifier of `password` for this salt, as the login checks it.
+bool password_matches(std::optional<AccountRecord> const& account, std::string_view password)
+{
+    BOOST_REQUIRE(account.has_value());
+    auto const identity = crypto::srp6::identity_hash(account->name, password);
+    BOOST_REQUIRE(identity.has_value());
+    auto const verifier = crypto::srp6::make_verifier(account->salt, *identity);
+    BOOST_REQUIRE(verifier.has_value());
+    return *verifier == account->verifier;
+}
+
+SessionKeyEntry key_of(std::string_view account)
+{
+    return SessionKeyEntry{1, std::string{account}, {}, "127.0.0.1", 8606, start_time + 3600};
+}
+
+} // namespace
+
+BOOST_AUTO_TEST_SUITE(api_messages)
+
+BOOST_AUTO_TEST_CASE(lines_in_lines_out)
+{
+    Api api;
+    auto const reply = api.line(R"({"op":"cmd","id":"a","name":"api.ping"})");
+    BOOST_TEST(reply.at("op").as_string() == "reply");
+    BOOST_TEST(reply.at("id").as_string() == "a");
+    BOOST_TEST(reply.at("ok").as_bool());
+    BOOST_TEST(reply.at("data").at("pong").as_bool());
+
+    auto const bad = api.line("{nope");
+    BOOST_TEST(bad.at("id").is_null());
+    BOOST_TEST(bad.at("error").at("code").as_string() == "bad_request");
+
+    auto const unknown = api.line(R"({"op":"cmd","id":2,"name":"no.such"})");
+    BOOST_TEST(unknown.at("id").as_int64() == 2);
+    BOOST_TEST(unknown.at("error").at("code").as_string() == "unknown_command");
+}
+
+// The fuzzer's starting corpus (src/login/api/fuzz/seeds: one request per file) stays valid: each, on the fuzzer's start (the
+// account bob and the realm Fuzz), is a known command with valid arguments, answered `ok` or `not_found`.
+BOOST_AUTO_TEST_CASE(the_fuzzers_seeds_are_valid_requests)
+{
+    std::size_t count = 0;
+    for (auto const& entry : std::filesystem::directory_iterator{std::filesystem::path{CM_LOGIN_FUZZ_SEEDS}})
+    {
+        BOOST_TEST_CONTEXT(entry.path().filename().string())
+        {
+            std::ifstream in{entry.path(), std::ios::binary};
+            std::string const line{std::istreambuf_iterator<char>{in}, {}};
+            BOOST_TEST(line.find('\n') == std::string::npos); // one line, as the fuzzer takes it
+            Api api{false};
+            api.ok("account.create", {{"name", "bob"}, {"password", "pw"}});
+            api.ok("realm.create", {{"name", "Fuzz"}});
+            auto const reply = api.line(line).as_object();
+            if (!reply.at("ok").as_bool())
+                BOOST_TEST(reply.at("error").at("code").as_string() == "not_found", json::serialize(reply));
+            ++count;
+        }
+    }
+    BOOST_TEST(count >= 30U);
+}
+
+// A command that is under way keeps nothing waiting: another one is answered meanwhile. What must follow a durable change waits
+// for it.
+BOOST_AUTO_TEST_CASE(commands_are_answered_later)
+{
+    Api api;
+    api.keys.put(SessionKeyEntry{player_id, "PLAYER", {}, "127.0.0.1", 12340, start_time + 3600});
+    api.hold = true;
+    std::vector<std::string> answers;
+    auto const ask = [&](std::string name, json::object args) {
+        api.dispatcher.dispatch_async(admin::Request{.id = 1, .name = name, .args = std::move(args)}, api.caller,
+            [&answers, name](api::Result const& result) { answers.push_back(name + (result ? " ok" : " " + result.error().code)); });
+    };
+    ask("account.password", {{"name", "player"}, {"password", "fresh"}});
+    ask("account.list", {});
+    ask("status", {});
+    ask("account.show", {{"name", 3}}); // refused before anything runs
+    ask("api.ping", {});
+    BOOST_TEST(answers == (std::vector<std::string>{"account.show invalid_argument", "api.ping ok"}), boost::test_tools::per_element());
+    BOOST_TEST(api.keys.find("PLAYER", start_time).has_value());
+    answers.clear();
+    for (auto const& answer : api.later)
+        answer();
+    BOOST_TEST(answers == (std::vector<std::string>{"account.password ok", "account.list ok", "status ok"}),
+        boost::test_tools::per_element());
+    BOOST_TEST(!api.keys.find("PLAYER", start_time).has_value());
+    BOOST_TEST(api::is_long_read("account.list"));
+    BOOST_TEST(api::is_long_read("ban.list"));
+    BOOST_TEST(!api::is_long_read("account.create"));
+}
+
+// Without a runner, at once on the database given.
+BOOST_AUTO_TEST_CASE(commands_run_without_a_runner)
+{
+    Api api;
+    api.context.run = nullptr;
+    BOOST_TEST(api.ok("account.create", {{"name", "bob"}, {"password", "pw"}}).at("id").as_int64() >= 10);
+    BOOST_TEST(api.error("account.create", {{"name", "bob"}, {"password", "pw"}}) == "conflict");
+}
+
+BOOST_AUTO_TEST_CASE(the_server_is_told_who_is_concerned)
+{
+    Api api;
+    auto const told = [&](std::string_view name, json::object args) {
+        api.ok(name, std::move(args));
+        return api.events.told.size() == 1 ? api.events.told.front() : std::to_string(api.events.told.size()) + " events";
+    };
+    BOOST_TEST(told("account.set", {{"name", "player"}, {"gm", 1}}) == "changed 1");
+    BOOST_TEST(told("ban.account", {{"name", "gm"}, {"duration", "1h"}}) == "banned 2");
+    BOOST_TEST(told("ban.ip", {{"ip", "10.0.0.1"}, {"duration", "1h"}}) == "banned 10.0.0.1");
+    BOOST_TEST(told("account.delete", {{"name", "gm"}}) == "deleted 2");
+    api.error("account.set", {{"name", "player"}, {"locked", true}}); // refused at its end: undone
+    BOOST_TEST(api.events.told.empty());
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(api_arguments)
+
+BOOST_AUTO_TEST_CASE(every_command_has_a_handler_and_a_description)
+{
+    Api api;
+    auto const described = api.ok("api.commands");
+    BOOST_TEST(described.at("commands").as_array().size() == api::login_commands().size());
+    for (auto const& command : api::login_commands())
+    {
+        BOOST_TEST_CONTEXT(command.name)
+        {
+            auto const result = api.run(command.name, json::object{{"no_such_argument", 1}});
+            BOOST_REQUIRE(!result.has_value());
+            BOOST_TEST(result.error().code == "invalid_argument"); // checked before running, never unknown_command
+            BOOST_TEST(!command.summary.empty());
+            for (auto const& arg : command.args)
+                BOOST_TEST(!arg.help.empty(), arg.name);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(arguments_are_checked_and_normalised)
+{
+    Api api;
+    struct Case
+    {
+        char const* command;
+        json::object args;
+    };
+    std::vector<Case> const refused{
+        {"account.show", {}},                                                         // missing
+        {"account.show", {{"name", 3}}},                                              // not a text
+        {"account.show", {{"name", "ABCDEFGHIJKLMNOPQ"}}},                            // 17 bytes
+        {"account.show", {{"name", "a\tb"}}},                                         // control character
+        {"account.set", {{"name", "player"}, {"gm", 4}}},                             // out of range
+        {"account.set", {{"name", "player"}, {"gm", "3"}}},                           // a text, not an integer
+        {"account.set", {{"name", "player"}, {"gm", 1.0}}},                           // a real, not an integer
+        {"account.set", {{"name", "player"}, {"locked", 1}}},                         // not a boolean
+        {"account.set", {{"name", "player"}, {"expansion", "cata"}}},                 // not a choice
+        {"account.set", {{"name", "player"}, {"expansion", 3}}},                      // number out of range
+        {"account.set", {{"name", "player"}, {"flags", 4294967296}}},                 // over 32 bits
+        {"ban.account", {{"name", "player"}, {"duration", "soon"}}},                  // not a duration
+        {"ban.account", {{"name", "player"}, {"duration", 0}}},                       // zero
+        {"ban.account", {{"name", "player"}, {"duration", -60}}},                     // negative
+        {"ban.lift", {{"kind", "all"}, {"target", "x"}}},                             // not a lift kind
+        {"realm.create", {{"name", "X"}, {"port", 0}}},                               // port 0
+        {"setting.set", {{"key", "log.level"}}},                                      // value missing
+        {"account.create", {{"name", "x"}, {"password", std::string(17, 'p')}}},      // password too long
+    };
+    for (auto const& c : refused)
+    {
+        BOOST_TEST_CONTEXT(c.command << " " << json::serialize(c.args))
+        {
+            BOOST_TEST(api.error(c.command, c.args) == "invalid_argument");
+        }
+    }
+    // Choices by name (any case) or number, durations as text or seconds: all accepted.
+    BOOST_TEST(api.ok("account.set", {{"name", "player"}, {"expansion", "TBC"}}).at("expansion").as_int64() == 1);
+    BOOST_TEST(api.ok("account.set", {{"name", "player"}, {"expansion", 0}}).at("expansion").as_int64() == 0);
+    auto const checked = admin::check_args(*admin::find_command(api::login_commands(), "ban.account"),
+        json::object{{"name", "x"}, {"duration", "1h"}, {"reason", "r"}});
+    BOOST_REQUIRE(checked.has_value());
+    BOOST_TEST(checked->integer("duration").value() == 3600);
+    auto const permanent =
+        admin::check_args(*admin::find_command(api::login_commands(), "ban.account"), json::object{{"name", "x"}, {"duration", "permanent"}});
+    BOOST_REQUIRE(permanent.has_value());
+    BOOST_TEST(permanent->has("duration"));
+    BOOST_TEST(!permanent->duration("duration").seconds.has_value());
+    auto const seconds = admin::check_args(*admin::find_command(api::login_commands(), "ban.account"), json::object{{"name", "x"}, {"duration", 90}});
+    BOOST_REQUIRE(seconds.has_value());
+    BOOST_TEST(seconds->duration("duration").seconds.value() == 90);
+}
+
+BOOST_AUTO_TEST_CASE(passwords_never_reach_the_observer)
+{
+    Api api;
+    api.ok("account.create", {{"name", "carol"}, {"password", "hunter2"}});
+    api.ok("account.password", {{"name", "carol"}, {"password", "hunter3"}});
+    BOOST_REQUIRE(api.observed.size() == 2u);
+    for (auto const& line : api.observed)
+    {
+        BOOST_TEST(line.find("hunter") == std::string::npos, line);
+        BOOST_TEST(line.find("carol") != std::string::npos, line);
+    }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(api_accounts)
+
+BOOST_AUTO_TEST_CASE(create)
+{
+    Api api;
+    auto const created =
+        api.ok("account.create", {{"name", "NewGuy"}, {"password", "Secret1"}, {"gm", 2}, {"expansion", "tbc"},
+                                     {"email", "new@example.org"}});
+    BOOST_TEST(field(created, "name") == "NEWGUY");
+    BOOST_TEST(created.at("id").as_int64() >= 10); // after the 9 test accounts
+    BOOST_TEST(created.at("gm").as_int64() == 2);
+    BOOST_TEST(created.at("expansion").as_int64() == 1);
+    BOOST_TEST(field(created, "email") == "new@example.org");
+    BOOST_TEST(created.at("created_at").as_int64() == start_time);
+    BOOST_TEST(created.at("banned").as_bool() == false);
+
+    // The login finds it, with a verifier of that password (case-insensitive, as the clients send it).
+    auto const account = api.account("NEWGUY");
+    BOOST_TEST(account->credentials_valid);
+    BOOST_TEST(password_matches(account, "SECRET1"));
+    BOOST_TEST(!password_matches(account, "secret2"));
+
+    // Defaults: player, wotlk.
+    auto const plain = api.ok("account.create", {{"name", "plain"}, {"password", "p"}});
+    BOOST_TEST(plain.at("gm").as_int64() == 0);
+    BOOST_TEST(plain.at("expansion").as_int64() == 2);
+
+    BOOST_TEST(api.error("account.create", {{"name", "newguy"}, {"password", "x"}}) == "conflict");
+    for (char const* name : {"", "a b", "a:b", "me@home", "a#b", "caf\xc3\xa9"})
+        BOOST_TEST(api.error("account.create", {{"name", name}, {"password", "x"}}) == "invalid_argument", name);
+    for (char const* password : {"", "pass\xc3\xa9"})
+        BOOST_TEST(api.error("account.create", {{"name", "other"}, {"password", password}}) == "invalid_argument");
+    BOOST_TEST(api.value("SELECT count(*) FROM account") == 11);
+}
+
+BOOST_AUTO_TEST_CASE(password_changes_and_forgets_the_session_key)
+{
+    Api api;
+    api.keys.put(key_of("RESET"));
+    auto const changed = api.ok("account.password", {{"name", "reset"}, {"password", "fresh"}});
+    BOOST_TEST(field(changed, "name") == "RESET");
+    auto const account = api.account("RESET");
+    BOOST_TEST(account->credentials_valid);
+    BOOST_TEST(password_matches(account, "fresh"));
+    BOOST_TEST(!api.keys.find("RESET", start_time).has_value()); // no reconnect with the old session
+    BOOST_TEST(api.error("account.password", {{"name", "nobody"}, {"password", "x"}}) == "not_found");
+}
+
+BOOST_AUTO_TEST_CASE(delete_takes_the_history_along)
+{
+    Api api;
+    api.keys.put(key_of("PLAYER"));
+    BOOST_REQUIRE(api.db.exec("INSERT INTO account_logon (account_id, ip, logged_at) VALUES (?, '1.2.3.4', 5)", player_id)
+                      .has_value());
+    auto const deleted = api.ok("account.delete", {{"name", "player"}});
+    BOOST_TEST(deleted.at("id").as_int64() == player_id);
+    BOOST_TEST(!api.account("PLAYER").has_value());
+    BOOST_TEST(api.value("SELECT count(*) FROM account_logon WHERE account_id = 1") == 0);
+    BOOST_TEST(!api.keys.find("PLAYER", start_time).has_value());
+    BOOST_TEST(api.error("account.delete", {{"name", "player"}}) == "not_found");
+    // Ids are never given again.
+    BOOST_TEST(api.ok("account.create", {{"name", "player"}, {"password", "p"}}).at("id").as_int64() >= 10);
+}
+
+BOOST_AUTO_TEST_CASE(set_fields)
+{
+    Api api;
+    auto out = api.ok("account.set", {{"name", "player"}, {"gm", 3}, {"expansion", "classic"},
+                                         {"email", "p@example.org"}, {"flags", 4294967295}});
+    BOOST_TEST(out.at("gm").as_int64() == 3);
+    BOOST_TEST(out.at("expansion").as_int64() == 0);
+    BOOST_TEST(field(out, "email") == "p@example.org");
+    BOOST_TEST(out.at("flags").as_int64() == 4294967295);
+    BOOST_TEST(api.account("PLAYER")->gm_level == 3); // the login sees it at once
+
+    out = api.ok("account.set", {{"name", "player"}, {"mute", "2h"}});
+    BOOST_TEST(out.at("mute_until").as_int64() == start_time + 7200);
+    BOOST_TEST(out.at("muted").as_bool());
+    out = api.ok("account.set", {{"name", "player"}, {"mute", "off"}});
+    BOOST_TEST(out.at("mute_until").is_null());
+    out = api.ok("account.set", {{"name", "player"}, {"mute_until", start_time + 5}});
+    BOOST_TEST(out.at("mute_until").as_int64() == start_time + 5);
+    out = api.ok("account.set", {{"name", "player"}, {"mute_until", 0}});
+    BOOST_TEST(out.at("mute_until").is_null());
+    BOOST_TEST(api.error("account.set", {{"name", "player"}, {"mute", "2h"}, {"mute_until", 5}}) == "invalid_argument");
+    BOOST_TEST(api.error("account.set", {{"name", "player"}, {"mute", "permanent"}}) == "invalid_argument");
+    BOOST_TEST(api.error("account.set", {{"name", "player"}}) == "invalid_argument"); // nothing to change
+    BOOST_TEST(api.error("account.set", {{"name", "nobody"}, {"gm", 1}}) == "not_found");
+}
+
+BOOST_AUTO_TEST_CASE(lock_to_an_address)
+{
+    Api api;
+    // Never logged in: no address to lock to, and nothing is changed.
+    BOOST_TEST(api.error("account.set", {{"name", "gm"}, {"locked", true}}) == "invalid_argument");
+    BOOST_TEST(api.value("SELECT is_locked FROM account WHERE account_id = 2") == 0);
+    BOOST_TEST(api.error("account.set", {{"name", "gm"}, {"locked_ip", "999.1.1.1"}}) == "invalid_argument");
+
+    // Locked to the address of its last login by default.
+    BOOST_REQUIRE(api.db.exec("INSERT INTO account_logon (account_id, ip, logged_at) VALUES (2, '10.0.0.1', 1), "
+                              "(2, '10.0.0.2', 2)")
+                      .has_value());
+    auto out = api.ok("account.set", {{"name", "gm"}, {"locked", true}});
+    BOOST_TEST(out.at("locked").as_bool());
+    BOOST_TEST(field(out, "locked_ip") == "10.0.0.2");
+    auto const account = api.account("GM");
+    BOOST_TEST(account->ip_locked);
+    BOOST_TEST(account->locked_ip == "10.0.0.2");
+
+    // Or to a given one (normalised as the login compares addresses).
+    out = api.ok("account.set", {{"name", "gm"}, {"locked_ip", "::ffff:192.168.1.9"}});
+    BOOST_TEST(field(out, "locked_ip") == "192.168.1.9");
+    // Not unaddressed while locked; fine once unlocked.
+    BOOST_TEST(api.error("account.set", {{"name", "gm"}, {"locked_ip", ""}}) == "invalid_argument");
+    out = api.ok("account.set", {{"name", "gm"}, {"locked", false}, {"locked_ip", ""}});
+    BOOST_TEST(!out.at("locked").as_bool());
+}
+
+BOOST_AUTO_TEST_CASE(show_and_list)
+{
+    Api api;
+    auto const player = api.ok("account.show", {{"name", "Player"}});
+    BOOST_TEST(player.at("id").as_int64() == player_id);
+    BOOST_TEST(player.at("last_logon").is_null());
+    BOOST_TEST(!player.contains("salt"));
+    BOOST_TEST(!player.contains("verifier"));
+    BOOST_TEST(!player.contains("totp_secret")); // only whether there is one
+    BOOST_TEST(api.ok("account.show", {{"name", "totp"}}).at("totp").as_bool());
+    auto const banned = api.ok("account.show", {{"name", "banned"}});
+    BOOST_TEST(banned.at("banned").as_bool());
+    BOOST_TEST(banned.at("bans").as_array()[0].at("expires_at").is_null());
+    BOOST_TEST(api.error("account.show", {{"name", "nobody"}}) == "not_found");
+
+    auto list = api.ok("account.list");
+    BOOST_TEST(list.at("total").as_int64() == 9);
+    BOOST_TEST(list.at("accounts").as_array().size() == 9u);
+    list = api.ok("account.list", {{"pattern", "admin"}});
+    BOOST_TEST(list.at("total").as_int64() == 1);
+    BOOST_TEST(list.at("accounts").as_array()[0].at("name").as_string() == "ADMINISTRATOR");
+    list = api.ok("account.list", {{"pattern", "?????"}}); // five letters exactly
+    BOOST_TEST(list.at("total").as_int64() == 2);           // BRUTE, RESET
+    list = api.ok("account.list", {{"limit", 2}, {"offset", 3}});
+    BOOST_TEST(list.at("total").as_int64() == 9);
+    BOOST_REQUIRE(list.at("accounts").as_array().size() == 2u);
+    BOOST_TEST(list.at("accounts").as_array()[0].at("id").as_int64() == 4);
+    BOOST_TEST(list.at("accounts").as_array()[1].at("banned").as_bool()); // BANNED
+}
+
+BOOST_AUTO_TEST_CASE(authenticator)
+{
+    Api api;
+    auto const enabled = api.ok("account.totp", {{"name", "player"}, {"enable", true}});
+    auto const secret = field(enabled, "secret");
+    BOOST_TEST(secret.size() == 32u);
+    auto const key = crypto::base32_decode(secret);
+    BOOST_REQUIRE(key.has_value());
+    BOOST_TEST(key->size() == 20u);
+    BOOST_TEST(field(enabled, "uri") ==
+               "otpauth://totp/CMaNGOS:PLAYER?secret=" + secret + "&issuer=CMaNGOS&algorithm=SHA1&digits=6&period=30");
+    BOOST_TEST(api.account("PLAYER")->totp_secret == secret);
+    // Never replaced silently: the authenticator already scanned would stop working.
+    BOOST_TEST(api.error("account.totp", {{"name", "player"}, {"enable", true}}) == "conflict");
+    BOOST_TEST(api.account("PLAYER")->totp_secret == secret);
+
+    BOOST_TEST(!api.ok("account.totp", {{"name", "player"}, {"enable", false}}).at("totp").as_bool());
+    BOOST_TEST(api.account("PLAYER")->totp_secret.empty());
+    BOOST_TEST(api.error("account.totp", {{"name", "player"}, {"enable", false}}) == "conflict");
+
+    api.ok("setting.set", {{"key", "account.totp_issuer"}, {"value", "My Realm & Co"}});
+    auto const again = api.ok("account.totp", {{"name", "player"}, {"enable", true}});
+    BOOST_TEST(field(again, "uri").starts_with("otpauth://totp/My%20Realm%20%26%20Co:PLAYER?secret="));
+    BOOST_TEST(field(again, "secret") != secret);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(api_bans)
+
+BOOST_AUTO_TEST_CASE(account_bans)
+{
+    Api api;
+    auto const ban = api.ok("ban.account", {{"name", "player"}, {"duration", "1d"}, {"reason", "spam"}});
+    BOOST_TEST(ban.at("expires_at").as_int64() == start_time + 86400);
+    BOOST_TEST(field(ban, "author") == "tester");
+    auto account = api.account("PLAYER");
+    BOOST_REQUIRE(account->bans.size() == 1u); // the login refuses it now
+    BOOST_TEST(account->bans[0].expires_at.value() == start_time + 86400);
+
+    auto const permanent = api.ok("ban.account", {{"name", "player"}, {"duration", "permanent"}});
+    BOOST_TEST(permanent.at("expires_at").is_null());
+    BOOST_TEST(api.account("PLAYER")->bans.size() == 2u);
+
+    auto list = api.ok("ban.list", {{"kind", "account"}});
+    BOOST_TEST(!list.contains("ips"));
+    BOOST_TEST(list.at("accounts").as_array().size() == 4u); // BANNED, SUSPENDED and these two
+
+    BOOST_REQUIRE(api.db.exec("UPDATE account SET failed_logins = 2 WHERE account_id = 1").has_value());
+    auto const lifted = api.ok("ban.lift", {{"kind", "account"}, {"target", "player"}});
+    BOOST_TEST(lifted.at("lifted").as_int64() == 2);
+    BOOST_TEST(api.account("PLAYER")->bans.empty());
+    BOOST_TEST(api.value("SELECT failed_logins FROM account WHERE account_id = 1") == 0);
+    BOOST_TEST(api.value("SELECT count(*) FROM account_ban WHERE account_id = 1 AND lifted_at = " +
+                         std::to_string(start_time) + " AND lifted_by = 'tester'") == 2);
+    BOOST_TEST(api.error("ban.lift", {{"kind", "account"}, {"target", "player"}}) == "not_found");
+    BOOST_TEST(api.error("ban.account", {{"name", "nobody"}, {"duration", "1h"}}) == "not_found");
+
+    // History: the lifted ones too, newest first.
+    list = api.ok("ban.list", {{"kind", "account"}, {"history", true}});
+    auto const& rows = list.at("accounts").as_array();
+    BOOST_TEST(rows.size() == 4u);
+    BOOST_TEST(rows[0].at("active").as_bool() == false);
+    BOOST_TEST(rows[0].at("lifted_by").as_string() == "tester");
+
+    // An expired ban is not in force (SUSPENDED's ends after ten years).
+    api.clock.advance(std::int64_t{86400} * 366 * 11);
+    BOOST_TEST(api.ok("ban.list", {{"kind", "account"}}).at("accounts").as_array().size() == 1u); // BANNED
+}
+
+BOOST_AUTO_TEST_CASE(ip_bans)
+{
+    Api api;
+    StoredAccounts accounts{api.db};
+    auto const ban = api.ok("ban.ip", {{"ip", "::ffff:10.1.2.3"}, {"duration", 3600}, {"reason", "flood"}});
+    BOOST_TEST(field(ban, "ip") == "10.1.2.3");
+    BOOST_TEST(accounts.is_ip_banned("10.1.2.3", start_time).value());
+    BOOST_TEST(!accounts.is_ip_banned("10.1.2.3", start_time + 3600).value());
+    // A new ban of the same address replaces the old one.
+    api.ok("ban.ip", {{"ip", "10.1.2.3"}, {"duration", "permanent"}});
+    BOOST_TEST(accounts.is_ip_banned("10.1.2.3", start_time + 999999).value());
+    api.ok("ban.ip", {{"ip", "2001:db8::1"}, {"duration", "1w"}});
+
+    auto const list = api.ok("ban.list", {{"kind", "ip"}});
+    BOOST_TEST(!list.contains("accounts"));
+    BOOST_TEST(list.at("ips").as_array().size() == 2u);
+
+    BOOST_TEST(api.ok("ban.lift", {{"kind", "ip"}, {"target", "10.1.2.3"}}).at("lifted").as_int64() == 1);
+    BOOST_TEST(!accounts.is_ip_banned("10.1.2.3", start_time).value());
+    BOOST_TEST(api.error("ban.lift", {{"kind", "ip"}, {"target", "10.1.2.3"}}) == "not_found");
+    BOOST_TEST(api.error("ban.ip", {{"ip", "10.1.2"}, {"duration", "1h"}}) == "invalid_argument");
+    BOOST_TEST(api.error("ban.ip", {{"ip", "host.example"}, {"duration", "1h"}}) == "invalid_argument");
+    BOOST_TEST(api.error("ban.lift", {{"kind", "ip"}, {"target", "nope"}}) == "invalid_argument");
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(api_realms)
+
+BOOST_AUTO_TEST_CASE(create_set_list_delete)
+{
+    Api api;
+    StoredRealms realms{api.db};
+    auto const created = api.ok("realm.create", {{"name", "New Realm"}, {"type", "pvp"}, {"expansion", "tbc"},
+                                                    {"online", true}, {"port", 8090}, {"builds", " 8606 "}});
+    BOOST_TEST(created.at("id").as_int64() == 5);
+    BOOST_TEST(created.at("type").as_int64() == 1);
+    BOOST_TEST(field(created, "builds") == "8606");
+    BOOST_TEST(field(created, "address") == "127.0.0.1"); // the schema's default
+    BOOST_TEST(created.at("timezone").as_int64() == 1);
+    // The login lists it at once.
+    auto const listed = realms.realms();
+    BOOST_REQUIRE(listed.size() == 5u);
+    BOOST_TEST(listed[4].name == "New Realm");
+    BOOST_TEST(listed[4].address == "127.0.0.1:8090");
+    BOOST_TEST(listed[4].online);
+
+    auto const chosen = api.ok("realm.create", {{"name", "Two Hundred"}, {"id", 200}, {"expansion", 0}});
+    BOOST_TEST(chosen.at("id").as_int64() == 200);
+    BOOST_TEST(chosen.at("served_builds").as_array().size() == 3u); // 5875 6005 6141
+    // With a name alone, a realm a 3.3.5a client can use.
+    auto const plain = api.ok("realm.create", {{"name", "Six"}});
+    BOOST_TEST(plain.at("id").as_int64() == 6);
+    BOOST_TEST(plain.at("expansion").as_int64() == 2);
+    BOOST_TEST(json::serialize(plain.at("served_builds")) == "[12340]");
+    BOOST_TEST(plain.at("online").as_bool());
+
+    BOOST_TEST(api.error("realm.create", {{"name", "new realm"}}) == "conflict");    // names ignore case
+    BOOST_TEST(api.error("realm.create", {{"name", "Other"}, {"id", 200}}) == "conflict");
+    BOOST_TEST(api.error("realm.create", {{"name", "123"}}) == "invalid_argument"); // would read as an id
+    BOOST_TEST(api.error("realm.create", {{"name", " Padded"}}) == "invalid_argument");
+    BOOST_TEST(api.error("realm.create", {{"name", "Bad"}, {"builds", "1234"}}) == "invalid_argument");
+    BOOST_TEST(api.error("realm.create", {{"name", "Bad"}, {"builds", "8606,12340"}}) == "invalid_argument");
+    BOOST_TEST(api.error("realm.create", {{"name", "Bad"}, {"address", "1.2.3.4:8085"}}) == "invalid_argument");
+    BOOST_TEST(api.value("SELECT count(*) FROM realm WHERE name = 'Bad'") == 0); // rolled back
+
+    // By id or by name, any case.
+    auto set = api.ok("realm.set", {{"realm", "new realm"}, {"online", false}, {"allowed_security", 2}});
+    BOOST_TEST(!set.at("online").as_bool());
+    BOOST_TEST(set.at("allowed_security").as_int64() == 2);
+    set = api.ok("realm.set", {{"realm", "5"}, {"name", "Renamed"}, {"address", "game.example.org"}});
+    BOOST_TEST(field(set, "name") == "Renamed");
+    BOOST_TEST(realms.realms()[4].address == "game.example.org:8090");
+    BOOST_TEST(api.error("realm.set", {{"realm", "renamed"}, {"name", "outland"}}) == "conflict");
+    BOOST_TEST(api.error("realm.set", {{"realm", "renamed"}}) == "invalid_argument");
+    BOOST_TEST(api.error("realm.set", {{"realm", "nowhere"}, {"online", true}}) == "not_found");
+    BOOST_TEST(api.error("realm.set", {{"realm", "77"}, {"online", true}}) == "not_found");
+
+    auto const list = api.ok("realm.list");
+    BOOST_TEST(list.at("realms").as_array().size() == 7u);
+
+    api.ok("realm.setting.set", {{"realm", "renamed"}, {"key", "Rate.XP.Kill"}, {"value", "2"}});
+    auto const deleted = api.ok("realm.delete", {{"realm", "Renamed"}});
+    BOOST_TEST(deleted.at("id").as_int64() == 5);
+    BOOST_TEST(api.value("SELECT count(*) FROM realm_setting WHERE realm_id = 5") == 0);
+    BOOST_TEST(realms.realms().size() == 6u);
+    BOOST_TEST(api.error("realm.delete", {{"realm", "Renamed"}}) == "not_found");
+    BOOST_TEST(api.ok("realm.delete", {{"realm", "outland"}}).at("id").as_int64() == outland_id);
+}
+
+// Over 31 characters with its port, the clients drop the whole realm list.
+BOOST_AUTO_TEST_CASE(an_address_the_clients_can_read)
+{
+    Api api;
+    std::string const longest(26, 'a'); // with ":8085": 31
+    BOOST_TEST(field(api.ok("realm.create", {{"name", "Fits"}, {"address", longest}}), "address") == longest);
+    auto const refused = api.run("realm.create", {{"name", "Long"}, {"address", longest + "a"}});
+    BOOST_REQUIRE(!refused.has_value());
+    BOOST_TEST(refused.error().code == "invalid_argument");
+    BOOST_TEST(refused.error().message.contains("is 32 characters long with its port, 31 at most"), refused.error().message);
+    BOOST_TEST(api.value("SELECT count(*) FROM realm WHERE name = 'Long'") == 0);
+    // Whichever of the two changes.
+    BOOST_TEST(api.error("realm.set", {{"realm", "fits"}, {"port", 18085}}) == "invalid_argument");
+    BOOST_TEST(api.value("SELECT port FROM realm WHERE name = 'Fits'") == 8085);
+    BOOST_TEST(api.error("realm.set", {{"realm", "fits"}, {"address", longest + "a"}}) == "invalid_argument");
+    api.ok("realm.set", {{"realm", "fits"}, {"address", longest + "a"}, {"port", 885}});
+    api.ok("realm.set", {{"realm", "fits"}, {"port", 1}});
+}
+
+// A client changes these names, then does not find the realm by what is left.
+BOOST_AUTO_TEST_CASE(a_name_the_clients_keep)
+{
+    Api api;
+    for (char const c : std::string_view{R"("*/:<>?\|)"})
+        BOOST_TEST(api.error("realm.create", {{"name", std::string{"A"} + c + "B"}}) == "invalid_argument", c);
+    for (char const* name : {"Name.", "Name ", "Name. .", " Name", "...", "a:"})
+        BOOST_TEST(api.error("realm.set", {{"realm", "outland"}, {"name", name}}) == "invalid_argument", name);
+    BOOST_TEST(field(api.ok("realm.set", {{"realm", "outland"}, {"name", "St. John's (PvP) #1"}}), "name") == "St. John's (PvP) #1");
+    BOOST_TEST(api.error("realm.create", {{"name", "ST. JOHN'S (PVP) #1"}}) == "conflict");
+}
+
+BOOST_AUTO_TEST_CASE(game_settings_of_a_realm)
+{
+    Api api;
+    auto const set = api.ok("realm.setting.set", {{"realm", "outland"}, {"key", "Rate.XP.Kill"}, {"value", "2.5"}});
+    BOOST_TEST(field(set, "applies") == "live_or_next_start");
+    api.ok("realm.setting.set", {{"realm", "1"}, {"key", "GameType"}, {"value", "1"}});
+    // Keys ignore case: this replaces the first one.
+    api.ok("realm.setting.set", {{"realm", "outland"}, {"key", "rate.xp.kill"}, {"value", "3"}});
+    BOOST_TEST(api.value("SELECT count(*) FROM realm_setting WHERE realm_id = 1") == 2);
+
+    auto const got = api.ok("realm.setting.get", {{"realm", "outland"}, {"key", "RATE.XP.KILL"}});
+    BOOST_TEST(field(got, "value") == "3");
+    auto const list = api.ok("realm.setting.list", {{"realm", "outland"}});
+    BOOST_REQUIRE(list.at("settings").as_array().size() == 2u);
+    BOOST_TEST(list.at("settings").as_array()[0].at("key").as_string() == "gametype"); // stored in lower case
+
+    api.ok("realm.setting.reset", {{"realm", "outland"}, {"key", "gametype"}});
+    BOOST_TEST(api.error("realm.setting.get", {{"realm", "outland"}, {"key", "GameType"}}) == "not_found");
+    BOOST_TEST(api.error("realm.setting.reset", {{"realm", "outland"}, {"key", "GameType"}}) == "not_found");
+    BOOST_TEST(api.error("realm.setting.set", {{"realm", "outland"}, {"key", "bad key"}, {"value", "1"}}) ==
+               "invalid_argument");
+    BOOST_TEST(api.error("realm.setting.set", {{"realm", "nowhere"}, {"key", "A"}, {"value", "1"}}) == "not_found");
+    BOOST_TEST(api.error("realm.setting.list", {{"realm", "nowhere"}}) == "not_found");
+}
+
+// A realm's settings travel together, in one message: their total is bounded
+// (link::limits::settings_bytes), and a write past it is refused rather than cut.
+BOOST_AUTO_TEST_CASE(game_settings_fit_in_a_message)
+{
+    Api api;
+    auto const value = std::string(4000, 'v');
+    int stored = 0;
+    for (; stored < 200; ++stored)
+    {
+        auto const result = api.run("realm.setting.set",
+            json::object{{"realm", "outland"}, {"key", std::format("Key.{}", stored)}, {"value", value}});
+        if (!result)
+        {
+            BOOST_TEST(result.error().code == "invalid_argument");
+            BOOST_TEST(result.error().message.find("reset some") != std::string::npos);
+            break;
+        }
+    }
+    BOOST_TEST(stored == 130); // 130 values of 4 kB fit in 512 KiB, not 131
+    // Replacing a value does not count it twice; a shorter one still fits.
+    api.ok("realm.setting.set", {{"realm", "outland"}, {"key", "Key.0"}, {"value", value}});
+    api.ok("realm.setting.set", {{"realm", "outland"}, {"key", "Key.0"}, {"value", "1"}});
+    api.ok("realm.setting.set", {{"realm", "outland"}, {"key", "Small"}, {"value", "1"}});
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(api_settings)
+
+BOOST_AUTO_TEST_CASE(get_set_reset_list)
+{
+    Api api;
+    auto const list = api.ok("setting.list");
+    BOOST_TEST(list.at("settings").as_array().size() == setting::all.size());
+    BOOST_TEST(list.at("unknown").as_array().empty());
+
+    auto got = api.ok("setting.get", {{"key", "login.port"}});
+    BOOST_TEST(field(got, "applies") == "next_start");
+    BOOST_TEST(field(got, "value") == "3724");
+    BOOST_TEST(got.at("is_default").as_bool());
+    got = api.ok("setting.get", {{"key", "realm_list.hide_offline"}});
+    BOOST_TEST(field(got, "applies") == "now");
+    BOOST_TEST(field(got, "type") == "boolean");
+
+    auto const set = api.ok("setting.set", {{"key", "realm_list.hide_offline"}, {"value", "on"}});
+    BOOST_TEST(field(set, "value") == "true");
+    BOOST_TEST(!set.at("is_default").as_bool());
+    BOOST_TEST(set.at("updated_at").as_int64() == start_time);
+    BOOST_TEST(api.settings.boolean(setting::hide_offline_realms)); // the running server's copy
+    BOOST_TEST(api.text("SELECT value FROM setting WHERE setting_key = 'realm_list.hide_offline'") == "true");
+    BOOST_REQUIRE(api.changed.size() == 1u);
+    BOOST_TEST(api.changed[0] == "realm_list.hide_offline");
+
+    auto const reset = api.ok("setting.reset", {{"key", "realm_list.hide_offline"}});
+    BOOST_TEST(reset.at("is_default").as_bool());
+    BOOST_TEST(!api.settings.boolean(setting::hide_offline_realms));
+    BOOST_TEST(api.value("SELECT count(*) FROM setting WHERE setting_key = 'realm_list.hide_offline'") == 0);
+    BOOST_TEST(api.changed.size() == 2u);
+
+    BOOST_TEST(api.error("setting.set", {{"key", "login.port"}, {"value", "70000"}}) == "invalid_argument");
+    BOOST_TEST(api.error("setting.set", {{"key", "log.level"}, {"value", "loud"}}) == "invalid_argument");
+    BOOST_TEST(api.error("setting.set", {{"key", "no.such"}, {"value", "1"}}) == "not_found");
+    BOOST_TEST(api.error("setting.get", {{"key", "no.such"}}) == "not_found");
+    BOOST_TEST(api.error("setting.reset", {{"key", "no.such"}}) == "not_found");
+    BOOST_TEST(api.changed.size() == 2u); // refused changes are not applied
+    BOOST_TEST(api.settings.integer(setting::login_port) == 3724);
+}
+
+BOOST_AUTO_TEST_CASE(status_of_the_server)
+{
+    Api api;
+    auto const status = api.ok("status");
+    BOOST_TEST(status.at("pid").as_int64() == 42); // the live part
+    BOOST_TEST(status.at("service").as_string() == "login");
+    BOOST_TEST(status.at("api_version").as_int64() == 1);
+    BOOST_TEST(status.at("database").at("schema").as_int64() == store::latest_version(db::schema()));
+    BOOST_TEST(status.at("database").at("latest_schema").as_int64() == store::latest_version(db::schema()));
+    BOOST_TEST(status.at("totals").at("accounts").as_int64() == 9);
+    BOOST_TEST(status.at("totals").at("realms").as_int64() == 4);
+    BOOST_TEST(status.at("totals").at("realms_online").as_int64() == 3);
+    BOOST_TEST(status.at("totals").at("account_bans").as_int64() == 2);
+    BOOST_TEST(status.at("totals").at("ip_bans").as_int64() == 0);
+}
+
+BOOST_AUTO_TEST_SUITE_END()

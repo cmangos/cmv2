@@ -1,0 +1,1269 @@
+// SPDX-License-Identifier: MIT
+#include "login/api/Admin.h"
+
+#include "login/api/Commands.h"
+#include "login/db/Accounts.h"
+#include "login/db/Database.h"
+#include "login/db/Image.h"
+#include "login/db/Rows.h"
+#include "login/db/Settings.h"
+#include "login/protocol/Builds.h"
+
+#include <cm/crypto/Srp6.h>
+#include <cm/crypto/Totp.h>
+#include <cm/link/Limits.h>
+
+#include <boost/asio/ip/address.hpp>
+#include <boost/json/array.hpp>
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <format>
+#include <memory>
+#include <utility>
+
+namespace cm::login::api
+{
+
+namespace json = boost::json;
+namespace code = admin::code;
+
+namespace
+{
+
+using admin::ApiError;
+using admin::Args;
+using admin::Caller;
+using admin::from_store;
+using admin::make_error;
+
+constexpr std::size_t totp_secret_bytes = 20; // 160 bits, as RFC 4226 recommends
+constexpr std::int64_t default_list_limit = 100;
+constexpr std::int64_t default_ban_list_limit = 1000;
+// Each program of the realm applies live what it can of its game settings, the rest at its next start.
+constexpr std::string_view applies_live_or_next_start = "live_or_next_start";
+
+// --- Errors and database helpers ------------------------------------------------------------------------------
+
+cm::unexpected<ApiError> fail(std::string_view code, std::string message)
+{
+    return cm::unexpected(make_error(code, std::move(message)));
+}
+
+cm::unexpected<ApiError> fail(store::Error const& error)
+{
+    return cm::unexpected(from_store(error));
+}
+
+template <class... Args>
+cm::expected<int, ApiError> exec(store::Database& db, std::string_view sql, Args const&... args)
+{
+    auto const done = db.exec(sql, args...);
+    if (!done)
+        return fail(done.error());
+    return *done;
+}
+
+template <class... Args>
+cm::expected<std::optional<std::int64_t>, ApiError> scalar(store::Database& db, std::string_view sql, Args const&... args)
+{
+    auto const value = db.scalar_int64(sql, args...);
+    if (!value)
+        return fail(value.error());
+    return *value;
+}
+
+// Calls on_row(statement) for each row.
+template <class F>
+cm::expected<void, ApiError> each_row(cm::expected<store::Statement, store::Error> statement, F&& on_row)
+{
+    if (auto const read = db::each_row(std::move(statement), std::forward<F>(on_row)); !read)
+        return fail(read.error());
+    return {};
+}
+
+// Runs `body` (→ Result) as one unit: undone when it fails.
+template <class F>
+Result in_transaction(store::Database& db, F&& body)
+{
+    return db::atomically(db, std::forward<F>(body), [](store::Error const& error) { return from_store(error); });
+}
+
+json::value optional_value(std::optional<std::int64_t> value)
+{
+    if (value)
+        return *value;
+    return nullptr;
+}
+
+json::value column_or_null(store::Statement const& row, int column)
+{
+    return optional_value(row.optional_int64(column));
+}
+
+// --- Checks ---------------------------------------------------------------------------------------------------
+
+bool all_digits(std::string_view text) noexcept
+{
+    return !text.empty() && std::ranges::all_of(text, [](char c) { return c >= '0' && c <= '9'; });
+}
+
+bool printable_ascii(std::string_view text, char low) noexcept
+{
+    return std::ranges::all_of(text, [low](char c) { return c >= low && c <= '~'; });
+}
+
+cm::expected<std::string, ApiError> account_name(std::string_view given)
+{
+    auto name = crypto::srp6::upper_latin(given);
+    // ':' would mix the name with the password (SRP6); the clients take '@' for another kind of account and cut a name at '#'.
+    if (name.empty() || !printable_ascii(name, '!') || name.find_first_of(":@#") != std::string::npos)
+        return fail(code::invalid_argument, "name: letters, digits and punctuation (ASCII), no space, no ':', no '@' and no '#'");
+    return name;
+}
+
+cm::expected<void, ApiError> check_password(std::string_view password)
+{
+    if (password.empty() || !printable_ascii(password, ' '))
+        return fail(code::invalid_argument, "password: 1 to 16 ASCII characters (what the game clients can type)");
+    return {};
+}
+
+// --- Lookups --------------------------------------------------------------------------------------------------
+
+struct Ref
+{
+    std::int64_t id = 0;
+    std::string name;
+};
+
+cm::expected<Ref, ApiError> find_account(store::Database& db, std::string_view given)
+{
+    auto const name = crypto::srp6::upper_latin(given);
+    std::optional<Ref> found;
+    auto const read = each_row(db.query("SELECT account_id, username FROM account WHERE username = ?", name),
+        [&](store::Statement const& row) { found = Ref{row.int64(0), row.text(1)}; });
+    if (!read)
+        return cm::unexpected(read.error());
+    if (!found)
+        return fail(code::not_found, std::format("no account {}", name));
+    return *found;
+}
+
+cm::expected<Ref, ApiError> find_realm(store::Database& db, std::string_view given)
+{
+    std::optional<Ref> found;
+    auto const on_row = [&](store::Statement const& row) {
+        if (!found)
+            found = Ref{row.int64(0), row.text(1)};
+    };
+    cm::expected<void, ApiError> read;
+    std::int64_t id = 0;
+    if (all_digits(given) && given.size() <= 3)
+    {
+        std::from_chars(given.data(), given.data() + given.size(), id);
+        read = each_row(db.query("SELECT realm_id, name FROM realm WHERE realm_id = ?", id), on_row);
+    }
+    else
+        // Names are unique ignoring case (realm.name_key).
+        read = each_row(db.query("SELECT realm_id, name FROM realm WHERE name_key = ?", db::ascii_lower(given)),
+            on_row);
+    if (!read)
+        return cm::unexpected(read.error());
+    if (!found)
+        return fail(code::not_found, std::format("no realm '{}'", given));
+    return *found;
+}
+
+// --- Accounts -------------------------------------------------------------------------------------------------
+
+cm::expected<json::object, ApiError> account_json(store::Database& db, std::int64_t id, std::int64_t now)
+{
+    json::object out;
+    auto read = each_row(db.query("SELECT account_id, username, security_level, expansion, email, created_at, is_locked, "
+                                  "locked_ip, muted_until, flags, CASE WHEN totp_secret <> '' THEN 1 ELSE 0 END, "
+                                  "failed_logins, last_locale, last_os, last_platform FROM account "
+                                  "WHERE account_id = ?",
+                             id),
+        [&](store::Statement const& row) {
+            out["id"] = row.int64(0);
+            out["name"] = row.text_view(1);
+            out["gm"] = row.int64(2);
+            out["expansion"] = row.int64(3);
+            out["email"] = row.text_view(4);
+            out["created_at"] = row.int64(5);
+            out["locked"] = row.int64(6) != 0;
+            out["locked_ip"] = row.text_view(7);
+            out["mute_until"] = column_or_null(row, 8);
+            out["muted"] = row.optional_int64(8).value_or(0) > now;
+            out["flags"] = row.int64(9);
+            out["totp"] = row.int64(10) != 0;
+            out["failed_logins"] = row.int64(11);
+            out["last_locale"] = row.text_view(12);
+            out["last_os"] = row.text_view(13);
+            out["last_platform"] = row.text_view(14);
+        });
+    if (!read)
+        return cm::unexpected(read.error());
+    if (out.empty())
+        return fail(code::not_found, std::format("no account with id {}", id));
+
+    json::array bans;
+    read = each_row(db.query("SELECT ban_id, created_at, expires_at, author, reason FROM account_ban WHERE account_id = ? "
+                             "AND lifted_at IS NULL AND (expires_at IS NULL OR expires_at > ?) "
+                             "ORDER BY ban_id",
+                        id, now),
+        [&](store::Statement const& row) {
+            bans.push_back(json::object{{"id", row.int64(0)}, {"created_at", row.int64(1)},
+                {"expires_at", column_or_null(row, 2)}, {"author", row.text_view(3)}, {"reason", row.text_view(4)}});
+        });
+    if (!read)
+        return cm::unexpected(read.error());
+    out["banned"] = !bans.empty();
+    out["bans"] = std::move(bans);
+
+    json::value last_logon = nullptr;
+    read = each_row(db.query("SELECT logged_at, ip FROM account_logon WHERE account_id = ? "
+                             "ORDER BY logged_at DESC, logon_id DESC LIMIT 1",
+                        id),
+        [&](store::Statement const& row) {
+            last_logon = json::object{{"at", row.int64(0)}, {"ip", row.text_view(1)}};
+        });
+    if (!read)
+        return cm::unexpected(read.error());
+    out["last_logon"] = std::move(last_logon);
+    return out;
+}
+
+// The address the account last logged in from, if any.
+cm::expected<std::optional<std::string>, ApiError> last_logon_ip(store::Database& db, std::int64_t id)
+{
+    std::optional<std::string> ip;
+    auto const read = each_row(db.query("SELECT ip FROM account_logon WHERE account_id = ? "
+                                        "ORDER BY logged_at DESC, logon_id DESC LIMIT 1",
+                                   id),
+        [&](store::Statement const& row) { ip = row.text(0); });
+    if (!read)
+        return cm::unexpected(read.error());
+    return ip;
+}
+
+std::string uri_component(std::string_view text)
+{
+    std::string out;
+    for (char const c : text)
+    {
+        auto const byte = static_cast<unsigned char>(c);
+        bool const unreserved = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                                c == '-' || c == '.' || c == '_' || c == '~';
+        if (unreserved)
+            out.push_back(c);
+        else
+            out += std::format("%{:02X}", byte);
+    }
+    return out;
+}
+
+// --- Realms ---------------------------------------------------------------------------------------------------
+
+cm::expected<std::string, ApiError> realm_name(std::string_view name)
+{
+    if (name.empty() || name.find_first_not_of(' ') == std::string_view::npos || all_digits(name))
+        return fail(code::invalid_argument, "name: a realm name, not empty and not only digits");
+    // The clients put a space in place of these characters, drop the spaces and dots at the end, then look for the realm by the
+    // name that is left: it would not be found, or another one would.
+    if (name.find_first_of(R"("*/:<>?\|)") != std::string_view::npos)
+        return fail(code::invalid_argument, R"(name: none of " * / : < > ? \ | (the game clients change them))");
+    if (name.front() == ' ' || name.back() == ' ' || name.back() == '.')
+        return fail(code::invalid_argument, "name: no space at either end, and no dot at the end (the game clients drop them)");
+    return std::string{name};
+}
+
+cm::expected<std::string, ApiError> realm_address(std::string_view address)
+{
+    bool const valid = !address.empty() && std::ranges::all_of(address, [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-';
+    });
+    if (!valid)
+        return fail(code::invalid_argument, "address: a host name or an IPv4 address (the port is separate)");
+    return std::string{address};
+}
+
+cm::expected<std::string, ApiError> realm_builds(std::string_view text)
+{
+    std::string out;
+    std::size_t words = 0;
+    std::size_t position = 0;
+    while (position < text.size())
+    {
+        auto const start = text.find_first_not_of(' ', position);
+        if (start == std::string_view::npos)
+            break;
+        auto const end = std::min(text.find(' ', start), text.size());
+        auto const word = text.substr(start, end - start);
+        position = end;
+        ++words;
+        auto const builds = parse_builds(word);
+        if (!all_digits(word) || builds.size() != 1 || !find_accepted_build(builds.front()))
+            return fail(code::invalid_argument, std::format("builds: '{}' is not a client build that can log in "
+                                                            "(5875, 6005, 6141, 8606, 12340...)",
+                                                    word));
+        if (!out.empty())
+            out.push_back(' ');
+        out += std::to_string(builds.front());
+    }
+    if (words == 0 && !text.empty())
+        return fail(code::invalid_argument, "builds: build numbers separated by spaces");
+    return out;
+}
+
+// A realm name already taken (ignoring case) by another realm.
+cm::expected<void, ApiError> check_realm_name_free(store::Database& db, std::string_view name, std::int64_t except_id)
+{
+    auto const taken = scalar(db, "SELECT realm_id FROM realm WHERE name_key = ? AND realm_id <> ?",
+        db::ascii_lower(name), except_id);
+    if (!taken)
+        return cm::unexpected(taken.error());
+    if (auto const id = taken->value_or(0); id != 0) // realm ids start at 1
+        return fail(code::conflict, std::format("realm {} is already named '{}'", id, name));
+    return {};
+}
+
+cm::expected<json::object, ApiError> realm_json(store::Database& db, std::int64_t id)
+{
+    std::string stored_builds;
+    if (auto const builds = each_row(db.query("SELECT build FROM realm_build WHERE realm_id = ? ORDER BY build", id),
+            [&](store::Statement const& row) {
+                stored_builds += (stored_builds.empty() ? "" : " ") + std::to_string(row.int64(0));
+            });
+        !builds)
+        return cm::unexpected(builds.error());
+    json::object out;
+    auto const read = each_row(
+        db.query("SELECT realm_id, name, expansion, realm_type, timezone, flags, allowed_security, address, port, is_online, "
+                 "(SELECT count(*) FROM realm_setting s WHERE s.realm_id = realm.realm_id) FROM realm WHERE realm_id = ?",
+            id),
+        [&](store::Statement const& row) {
+            out["id"] = row.int64(0);
+            out["name"] = row.text_view(1);
+            out["expansion"] = row.int64(2);
+            out["type"] = row.int64(3);
+            out["timezone"] = row.int64(4);
+            out["flags"] = row.int64(5);
+            out["allowed_security"] = row.int64(6);
+            out["address"] = row.text_view(7);
+            out["port"] = row.int64(8);
+            out["builds"] = stored_builds;
+            auto served = parse_builds(stored_builds);
+            if (served.empty())
+                served = default_builds(row.int64(2));
+            json::array builds;
+            for (auto const build : served)
+                builds.push_back(std::int64_t{build});
+            out["served_builds"] = std::move(builds);
+            out["online"] = row.int64(9) != 0;
+            out["settings"] = row.int64(10);
+        });
+    if (!read)
+        return cm::unexpected(read.error());
+    if (out.empty())
+        return fail(code::not_found, std::format("no realm {}", id));
+    return out;
+}
+
+// The address of a realm as the clients get it, "host:port": one over the limit, and they drop the whole realm list.
+constexpr std::size_t max_realm_address = 31;
+
+cm::expected<void, ApiError> check_realm_address(store::Database& db, std::int64_t id)
+{
+    std::string address;
+    if (auto const read = each_row(db.query("SELECT address, port FROM realm WHERE realm_id = ?", id),
+            [&](store::Statement const& row) { address = std::format("{}:{}", row.text_view(0), row.int64(1)); });
+        !read)
+        return cm::unexpected(read.error());
+    if (address.size() > max_realm_address)
+        return fail(code::invalid_argument,
+            std::format("address: {} is {} characters long with its port, {} at most (over that, the game clients show no realm "
+                        "at all)",
+                address, address.size(), max_realm_address));
+    return {};
+}
+
+// The realm fields given to realm.create / realm.set, written to the realm `id`.
+cm::expected<int, ApiError> write_realm_fields(store::Database& db, std::int64_t id, Args const& args)
+{
+    db::note_realms(); // the login's memory takes the realms again
+    int changed = 0;
+    auto const set = [&](std::string_view sql, auto const& value) -> cm::expected<void, ApiError> {
+        auto const done = exec(db, sql, value, id);
+        if (!done)
+            return cm::unexpected(done.error());
+        ++changed;
+        return {};
+    };
+    cm::expected<void, ApiError> done;
+    if (auto const value = args.integer("expansion"); value && done)
+        done = set("UPDATE realm SET expansion = ? WHERE realm_id = ?", *value);
+    if (auto const value = args.integer("type"); value && done)
+        done = set("UPDATE realm SET realm_type = ? WHERE realm_id = ?", *value);
+    if (auto const value = args.integer("timezone"); value && done)
+        done = set("UPDATE realm SET timezone = ? WHERE realm_id = ?", *value);
+    if (auto const value = args.integer("flags"); value && done)
+        done = set("UPDATE realm SET flags = ? WHERE realm_id = ?", *value);
+    if (auto const value = args.integer("allowed_security"); value && done)
+        done = set("UPDATE realm SET allowed_security = ? WHERE realm_id = ?", *value);
+    if (auto const value = args.text("address"); value && done)
+    {
+        auto const address = realm_address(*value);
+        if (!address)
+            return cm::unexpected(address.error());
+        done = set("UPDATE realm SET address = ? WHERE realm_id = ?", *address);
+    }
+    if (auto const value = args.integer("port"); value && done)
+        done = set("UPDATE realm SET port = ? WHERE realm_id = ?", *value);
+    if (auto const value = args.text("builds"); value && done)
+    {
+        auto const builds = realm_builds(*value);
+        if (!builds)
+            return cm::unexpected(builds.error());
+        // The builds are rows of realm_build: replaced as a whole.
+        if (auto const cleared = exec(db, "DELETE FROM realm_build WHERE realm_id = ?", id); !cleared)
+            return cm::unexpected(cleared.error());
+        auto wanted = parse_builds(*builds);
+        std::ranges::sort(wanted);
+        wanted.erase(std::ranges::unique(wanted).begin(), wanted.end());
+        for (auto const build : wanted)
+        {
+            if (auto const added = exec(db, "INSERT INTO realm_build (realm_id, build) VALUES (?, ?)", id,
+                    std::int64_t{build});
+                !added)
+                return cm::unexpected(added.error());
+        }
+        ++changed;
+    }
+    if (auto const value = args.boolean("online"); value && done)
+        done = set("UPDATE realm SET is_online = ? WHERE realm_id = ?", *value);
+    if (done && (args.has("address") || args.has("port")))
+        done = check_realm_address(db, id);
+    if (!done)
+        return cm::unexpected(done.error());
+    return changed;
+}
+
+cm::expected<std::string, ApiError> realm_setting_key(std::string_view key)
+{
+    bool const valid = !key.empty() && std::ranges::all_of(key, [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' ||
+               c == '-';
+    });
+    if (!valid)
+        return fail(code::invalid_argument, "key: letters, digits, '.', '_' and '-'");
+    // Keys are stored in lower case.
+    return db::ascii_lower(key);
+}
+
+// --- The commands ---------------------------------------------------------------------------------------------
+//
+// Each has two halves. The first runs on the service's thread, with the arguments: what can be refused without the database, and
+// what needs the settings, the clock or the random source. It gives the second, the handler, which holds all it needs: it runs
+// where the database is, later, maybe more than once.
+
+using Handler = std::function<Result(store::Database&)>;
+using Prepared = cm::expected<Handler, ApiError>;
+
+cm::expected<crypto::srp6::Credentials, ApiError> credentials_of(
+    std::string_view name, std::string_view password, crypto::RandomSource& random)
+{
+    if (auto const checked = check_password(password); !checked)
+        return cm::unexpected(checked.error());
+    auto const credentials = crypto::srp6::make_credentials(name, password, random);
+    if (!credentials)
+        return fail(code::internal, "cannot compute the password verifier");
+    return *credentials;
+}
+
+// Memory takes the account's row again, and the server is told.
+void account_written(AdminEvents* events, std::int64_t id, bool deleted = false)
+{
+    db::note_account(static_cast<std::uint32_t>(id));
+    if (events != nullptr)
+        events->account_changed(id, deleted);
+}
+
+class Admin
+{
+public:
+    explicit Admin(AdminContext& context) noexcept : m_context(context) {}
+
+    // Each handler holds the Admin: it lives as long as the dispatcher keeps them.
+    static void register_all(admin::Dispatcher& dispatcher, std::shared_ptr<Admin> const& admin)
+    {
+        auto const add = [&](std::string_view name, Prepared (Admin::*prepare)(Args const&, Caller const&) const,
+                             bool forgets_session_key = false) {
+            auto const* const spec = admin::find_command(login_commands(), name);
+            if (spec == nullptr)
+                return; // not in the table: the tests look for it
+            dispatcher.add_async(name, [admin, prepare, spec, forgets_session_key](
+                                           Args const& args, Caller const& caller, admin::Dispatcher::Done done) {
+                auto handler = ((*admin).*prepare)(args, caller);
+                if (!handler)
+                    return done(cm::unexpected(std::move(handler).error()));
+                if (forgets_session_key)
+                    done = [admin, account = crypto::srp6::upper_latin(args.required_text("name")),
+                               done = std::move(done)](Result result) {
+                        if (result && admin->m_context.forget_session_key)
+                            admin->m_context.forget_session_key(account); // durable now: no reconnect with the old key
+                        done(std::move(result));
+                    };
+                admin->run(*spec, std::move(*handler), std::move(done));
+            });
+        };
+        add("account.create", &Admin::account_create);
+        add("account.delete", &Admin::account_delete, true);
+        add("account.password", &Admin::account_password, true);
+        add("account.set", &Admin::account_set);
+        add("account.show", &Admin::account_show);
+        add("account.list", &Admin::account_list);
+        add("account.totp", &Admin::account_totp);
+        add("ban.account", &Admin::ban_account);
+        add("ban.ip", &Admin::ban_ip);
+        add("ban.lift", &Admin::ban_lift);
+        add("ban.list", &Admin::ban_list);
+        add("realm.create", &Admin::realm_create);
+        add("realm.set", &Admin::realm_set);
+        add("realm.list", &Admin::realm_list);
+        add("realm.delete", &Admin::realm_delete);
+        add("realm.setting.set", &Admin::realm_setting_set);
+        add("realm.setting.get", &Admin::realm_setting_get);
+        add("realm.setting.list", &Admin::realm_setting_list);
+        add("realm.setting.reset", &Admin::realm_setting_reset);
+        dispatcher.add_async("status", [admin, service = std::string{dispatcher.service()}](Args const&, Caller const&,
+                                           admin::Dispatcher::Done done) { admin->status(service, std::move(done)); });
+    }
+
+private:
+    [[nodiscard]] std::int64_t now() const noexcept { return m_context.clock.unix_now(); }
+
+    void run(admin::CommandSpec const& command, Handler handler, std::function<void(Result)> done) const
+    {
+        if (m_context.run)
+            m_context.run(command, std::move(handler), std::move(done));
+        else
+            done(handler(m_context.db));
+    }
+
+    // --- account --------------------------------------------------------------------------------------------
+
+    Prepared account_create(Args const& args, Caller const& /*caller*/) const
+    {
+        auto const name = account_name(args.required_text("name"));
+        if (!name)
+            return cm::unexpected(name.error());
+        auto const credentials = credentials_of(*name, args.required_text("password"), m_context.random);
+        if (!credentials)
+            return cm::unexpected(credentials.error());
+        // Never the arguments themselves: they hold the password.
+        return [name = *name, credentials = *credentials, gm = args.integer("gm").value_or(0),
+                   expansion = args.integer("expansion").value_or(2), email = std::string{args.text("email").value_or("")},
+                   now = now(), events = m_context.events](store::Database& db) {
+            return in_transaction(db, [&]() -> Result {
+                auto const taken = scalar(db, "SELECT account_id FROM account WHERE username = ?", name);
+                if (!taken)
+                    return cm::unexpected(taken.error());
+                if (taken->has_value())
+                    return fail(code::conflict, std::format("account {} already exists", name));
+                auto const inserted = exec(db,
+                    "INSERT INTO account (username, salt, verifier, security_level, expansion, email, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    name, credentials.salt, credentials.verifier, gm, expansion, email, now);
+                if (!inserted)
+                    return cm::unexpected(inserted.error());
+                auto const id = db.last_insert_id();
+                account_written(events, id);
+                return account_json(db, id, now);
+            });
+        };
+    }
+
+    Prepared account_delete(Args const& args, Caller const& /*caller*/) const
+    {
+        return [args, events = m_context.events](store::Database& db) {
+            return in_transaction(db, [&]() -> Result {
+                auto const account = find_account(db, args.required_text("name"));
+                if (!account)
+                    return cm::unexpected(account.error());
+                if (auto const removed = db::remove_account(db, account->id); !removed)
+                    return fail(removed.error());
+                account_written(events, account->id, true);
+                return json::object{{"id", account->id}, {"name", account->name}};
+            });
+        };
+    }
+
+    Prepared account_password(Args const& args, Caller const& /*caller*/) const
+    {
+        auto name = crypto::srp6::upper_latin(args.required_text("name"));
+        auto const credentials = credentials_of(name, args.required_text("password"), m_context.random);
+        if (!credentials)
+            return cm::unexpected(credentials.error());
+        return [name = std::move(name), credentials = *credentials, events = m_context.events](store::Database& db) {
+            return in_transaction(db, [&]() -> Result {
+                auto const account = find_account(db, name);
+                if (!account)
+                    return cm::unexpected(account.error());
+                auto const updated =
+                    exec(db, "UPDATE account SET salt = ?, verifier = ?, failed_logins = 0 WHERE account_id = ?",
+                        credentials.salt, credentials.verifier, account->id);
+                if (!updated)
+                    return cm::unexpected(updated.error());
+                account_written(events, account->id);
+                return json::object{{"id", account->id}, {"name", account->name}};
+            });
+        };
+    }
+
+    Prepared account_set(Args const& args, Caller const& /*caller*/) const
+    {
+        constexpr std::array fields{"gm", "expansion", "locked", "locked_ip", "email", "mute", "mute_until", "flags"};
+        if (std::ranges::none_of(fields, [&](char const* field) { return args.has(field); }))
+            return fail(code::invalid_argument,
+                "account.set: nothing to change (gm, expansion, locked, locked_ip, email, mute, mute_until, flags)");
+        if (args.has("mute") && args.has("mute_until"))
+            return fail(code::invalid_argument, "account.set: mute or mute_until, not both");
+
+        auto const at = now();
+        std::optional<std::optional<std::int64_t>> mute_until; // set: the new value (nothing: not silenced)
+        if (auto const mute = args.text("mute"))
+        {
+            if (*mute == "off")
+                mute_until = std::optional<std::int64_t>{};
+            else if (auto const duration = admin::parse_duration(*mute); duration && duration->seconds)
+                mute_until = at + *duration->seconds;
+            else
+                return fail(code::invalid_argument, "mute: a duration such as 30m, 2h, 7d, or off");
+        }
+        else if (auto const until = args.integer("mute_until"); until && *until == 0)
+            mute_until = std::optional<std::int64_t>{};
+        else if (until)
+            mute_until = until;
+
+        std::optional<std::string> locked_ip;
+        if (auto const ip = args.text("locked_ip"))
+        {
+            if (ip->empty())
+                locked_ip = std::string{};
+            else if (auto normalised = normalise_ip(*ip))
+                locked_ip = std::move(*normalised);
+            else
+                return fail(code::invalid_argument, "locked_ip: an IPv4 or IPv6 address");
+        }
+
+        return [args, mute_until, locked_ip, at, events = m_context.events](store::Database& db) {
+            return in_transaction(db, [&]() -> Result {
+                auto const account = find_account(db, args.required_text("name"));
+                if (!account)
+                    return cm::unexpected(account.error());
+                auto const id = account->id;
+                cm::expected<int, ApiError> done = 0;
+                if (auto const value = args.integer("gm"); value && done)
+                    done = exec(db, "UPDATE account SET security_level = ? WHERE account_id = ?", *value, id);
+                if (auto const value = args.integer("expansion"); value && done)
+                    done = exec(db, "UPDATE account SET expansion = ? WHERE account_id = ?", *value, id);
+                if (auto const value = args.text("email"); value && done)
+                    done = exec(db, "UPDATE account SET email = ? WHERE account_id = ?", *value, id);
+                if (auto const value = args.integer("flags"); value && done)
+                    done = exec(db, "UPDATE account SET flags = ? WHERE account_id = ?", *value, id);
+                if (mute_until && done)
+                    done = exec(db, "UPDATE account SET muted_until = ? WHERE account_id = ?", *mute_until, id);
+                if (locked_ip && done)
+                    done = exec(db, "UPDATE account SET locked_ip = ? WHERE account_id = ?", *locked_ip, id);
+                if (auto const value = args.boolean("locked"); value && done)
+                    done = exec(db, "UPDATE account SET is_locked = ? WHERE account_id = ?", *value, id);
+                if (!done)
+                    return cm::unexpected(done.error());
+
+                // A locked account needs its address: by default, the one of its last login.
+                auto const unaddressed =
+                    scalar(db, "SELECT 1 FROM account WHERE account_id = ? AND is_locked = 1 AND locked_ip = ''", id);
+                if (!unaddressed)
+                    return cm::unexpected(unaddressed.error());
+                if (unaddressed->has_value())
+                {
+                    if (!args.boolean("locked").value_or(false))
+                        return fail(code::invalid_argument,
+                            "locked_ip: a locked account needs an address (unlock it first with locked=false)");
+                    auto const last = last_logon_ip(db, id);
+                    if (!last)
+                        return cm::unexpected(last.error());
+                    if (!*last)
+                        return fail(code::invalid_argument,
+                            std::format("{} never logged in: give the address to lock it to (locked_ip)", account->name));
+                    if (auto const written = exec(db, "UPDATE account SET locked_ip = ? WHERE account_id = ?", **last, id);
+                        !written)
+                        return cm::unexpected(written.error());
+                }
+                account_written(events, id);
+                return account_json(db, id, at);
+            });
+        };
+    }
+
+    Prepared account_show(Args const& args, Caller const& /*caller*/) const
+    {
+        return [args, now = now()](store::Database& db) -> Result {
+            auto const account = find_account(db, args.required_text("name"));
+            if (!account)
+                return cm::unexpected(account.error());
+            return account_json(db, account->id, now);
+        };
+    }
+
+    Prepared account_list(Args const& args, Caller const& /*caller*/) const
+    {
+        auto pattern = crypto::srp6::upper_latin(args.text("pattern").value_or(""));
+        if (pattern.find_first_of("*?") == std::string::npos)
+            pattern = "*" + pattern + "*";
+        // The shell's pattern (* any, ? one) as a LIKE ('!' escapes LIKE's own wildcards).
+        std::string like;
+        for (char const c : pattern)
+        {
+            if (c == '*')
+                like.push_back('%');
+            else if (c == '?')
+                like.push_back('_');
+            else
+            {
+                if (c == '%' || c == '_' || c == '!')
+                    like.push_back('!');
+                like.push_back(c);
+            }
+        }
+        return [like, limit = args.integer("limit").value_or(default_list_limit),
+                   offset = args.integer("offset").value_or(0), now = now()](store::Database& db) -> Result {
+            auto const total = scalar(db, "SELECT count(*) FROM account WHERE username LIKE ? ESCAPE '!'", like);
+            if (!total)
+                return cm::unexpected(total.error());
+            json::array accounts;
+            auto const read = each_row(
+                db.query("SELECT account_id, username, security_level, expansion, is_locked, "
+                         "CASE WHEN totp_secret <> '' THEN 1 ELSE 0 END, "
+                         "CASE WHEN EXISTS (SELECT 1 FROM account_ban b WHERE b.account_id = account.account_id AND "
+                         "b.lifted_at IS NULL AND (b.expires_at IS NULL OR b.expires_at > ?)) THEN 1 ELSE 0 END, "
+                         "(SELECT max(logged_at) FROM account_logon l WHERE l.account_id = account.account_id) "
+                         "FROM account WHERE username LIKE ? ESCAPE '!' ORDER BY account_id LIMIT ? OFFSET ?",
+                    now, like, limit, offset),
+                [&](store::Statement const& row) {
+                    accounts.push_back(json::object{{"id", row.int64(0)}, {"name", row.text_view(1)},
+                        {"gm", row.int64(2)}, {"expansion", row.int64(3)}, {"locked", row.int64(4) != 0},
+                        {"totp", row.int64(5) != 0}, {"banned", row.int64(6) != 0},
+                        {"last_logon_at", column_or_null(row, 7)}});
+                });
+            if (!read)
+                return cm::unexpected(read.error());
+            return json::object{{"total", total->value_or(0)}, {"accounts", std::move(accounts)}};
+        };
+    }
+
+    Prepared account_totp(Args const& args, Caller const& /*caller*/) const
+    {
+        std::string secret; // empty: remove it
+        if (args.required_boolean("enable"))
+        {
+            auto const key = crypto::random_array<totp_secret_bytes>(m_context.random);
+            if (!key)
+                return fail(code::internal, "no random bytes for the secret");
+            secret = crypto::base32_encode(*key);
+        }
+        return [name = std::string{args.required_text("name")}, secret, issuer = m_context.settings.text(setting::totp_issuer),
+                   events = m_context.events](store::Database& db) {
+            return in_transaction(db, [&]() -> Result {
+                auto const account = find_account(db, name);
+                if (!account)
+                    return cm::unexpected(account.error());
+                auto const present = scalar(db, "SELECT 1 FROM account WHERE account_id = ? AND totp_secret <> ''", account->id);
+                if (!present)
+                    return cm::unexpected(present.error());
+                if (secret.empty() && !present->has_value())
+                    return fail(code::conflict, std::format("{} has no authenticator", account->name));
+                if (!secret.empty() && present->has_value())
+                    return fail(code::conflict,
+                        std::format("{} already has an authenticator: remove it first (enable=false)", account->name));
+                if (auto const done = exec(db, "UPDATE account SET totp_secret = ? WHERE account_id = ?", secret, account->id);
+                    !done)
+                    return cm::unexpected(done.error());
+                account_written(events, account->id);
+                if (secret.empty())
+                    return json::object{{"name", account->name}, {"totp", false}};
+                auto const uri = std::format("otpauth://totp/{}:{}?secret={}&issuer={}&algorithm=SHA1&digits=6&period=30",
+                    uri_component(issuer), uri_component(account->name), secret, uri_component(issuer));
+                return json::object{{"name", account->name}, {"totp", true}, {"secret", secret}, {"uri", uri}};
+            });
+        };
+    }
+
+    // --- ban ------------------------------------------------------------------------------------------------
+
+    struct Ban
+    {
+        std::int64_t created_at = 0;
+        std::optional<std::int64_t> expires_at;
+        std::string author;
+        std::string reason;
+    };
+
+    [[nodiscard]] Ban ban_of(Args const& args, Caller const& caller) const
+    {
+        Ban ban{.created_at = now(), .expires_at = {}, .author = caller.name, .reason = std::string{args.text("reason").value_or("")}};
+        if (auto const duration = args.duration("duration"); duration.seconds)
+            ban.expires_at = ban.created_at + *duration.seconds;
+        return ban;
+    }
+
+    Prepared ban_account(Args const& args, Caller const& caller) const
+    {
+        return [name = std::string{args.required_text("name")}, ban = ban_of(args, caller), events = m_context.events](
+                   store::Database& db) {
+            return in_transaction(db, [&]() -> Result {
+                auto const account = find_account(db, name);
+                if (!account)
+                    return cm::unexpected(account.error());
+                auto const id =
+                    db::add_account_ban(db, account->id, ban.created_at, ban.expires_at, ban.author, ban.reason);
+                if (!id)
+                    return fail(id.error());
+                db::note_account(static_cast<std::uint32_t>(account->id));
+                if (events != nullptr)
+                    events->account_banned(account->id);
+                return json::object{{"id", *id}, {"account", account->name}, {"created_at", ban.created_at},
+                    {"expires_at", optional_value(ban.expires_at)}, {"author", ban.author}, {"reason", ban.reason}};
+            });
+        };
+    }
+
+    Prepared ban_ip(Args const& args, Caller const& caller) const
+    {
+        auto const ip = normalise_ip(args.required_text("ip"));
+        if (!ip)
+            return fail(code::invalid_argument, "ip: an IPv4 or IPv6 address");
+        return [ip = *ip, ban = ban_of(args, caller), events = m_context.events](store::Database& db) {
+            return in_transaction(db, [&]() -> Result {
+                // An explicit ban replaces the address's previous one, whatever it was.
+                auto const written =
+                    db::ban_address(db, ip, ban.created_at, ban.expires_at, ban.author, ban.reason, true);
+                if (!written)
+                    return fail(written.error());
+                db::note_ip(ip);
+                if (events != nullptr)
+                    events->address_banned(ip);
+                return json::object{{"ip", ip}, {"created_at", ban.created_at},
+                    {"expires_at", optional_value(ban.expires_at)}, {"author", ban.author}, {"reason", ban.reason}};
+            });
+        };
+    }
+
+    Prepared ban_lift(Args const& args, Caller const& caller) const
+    {
+        auto const target = args.required_text("target");
+        if (args.required_integer("kind") == 2)
+        {
+            auto const ip = normalise_ip(target);
+            if (!ip)
+                return fail(code::invalid_argument, "target: an IPv4 or IPv6 address");
+            return [ip = *ip, now = now()](store::Database& db) {
+                return in_transaction(db, [&]() -> Result {
+                    auto const in_force = scalar(
+                        db, "SELECT 1 FROM ip_ban WHERE ip = ? AND (expires_at IS NULL OR expires_at > ?)", ip, now);
+                    if (!in_force)
+                        return cm::unexpected(in_force.error());
+                    if (!in_force->has_value())
+                        return fail(code::not_found, std::format("{} is not banned", ip));
+                    if (auto const done = exec(db, "DELETE FROM ip_ban WHERE ip = ?", ip); !done)
+                        return cm::unexpected(done.error());
+                    db::note_ip(ip);
+                    return json::object{{"ip", ip}, {"lifted", 1}};
+                });
+            };
+        }
+        return [name = std::string{target}, author = caller.name, now = now(), events = m_context.events](store::Database& db) {
+            return in_transaction(db, [&]() -> Result {
+                auto const account = find_account(db, name);
+                if (!account)
+                    return cm::unexpected(account.error());
+                auto const in_force = scalar(db,
+                    "SELECT count(*) FROM account_ban WHERE account_id = ? AND lifted_at IS NULL AND "
+                    "(expires_at IS NULL OR expires_at > ?)",
+                    account->id, now);
+                if (!in_force)
+                    return cm::unexpected(in_force.error());
+                if (in_force->value_or(0) == 0)
+                    return fail(code::not_found, std::format("{} has no ban in force", account->name));
+                auto const lifted = exec(db,
+                    "UPDATE account_ban SET lifted_at = ?, lifted_by = ? WHERE account_id = ? AND lifted_at IS NULL AND "
+                    "(expires_at IS NULL OR expires_at > ?)",
+                    now, author, account->id, now);
+                if (!lifted)
+                    return cm::unexpected(lifted.error());
+                if (auto const reset = exec(db, "UPDATE account SET failed_logins = 0 WHERE account_id = ?", account->id);
+                    !reset)
+                    return cm::unexpected(reset.error());
+                account_written(events, account->id);
+                return json::object{{"account", account->name}, {"lifted", in_force->value_or(0)}};
+            });
+        };
+    }
+
+    Prepared ban_list(Args const& args, Caller const& /*caller*/) const
+    {
+        return [kind = args.integer("kind").value_or(0), history = args.boolean("history").value_or(false),
+                   limit = args.integer("limit").value_or(default_ban_list_limit), now = now()](store::Database& db) -> Result {
+            json::object out;
+            if (kind != 2)
+            {
+                // History: every row, newest first. Otherwise: the bans in force, oldest first.
+                constexpr std::string_view columns =
+                    "SELECT b.ban_id, a.username, b.created_at, b.expires_at, b.author, b.reason, b.lifted_at, b.lifted_by "
+                    "FROM account_ban b JOIN account a ON a.account_id = b.account_id ";
+                auto rows = history ? db.query(std::format("{} ORDER BY b.ban_id DESC LIMIT ?", columns), limit)
+                                    : db.query(std::format("{} WHERE b.lifted_at IS NULL AND (b.expires_at IS NULL OR "
+                                                           "b.expires_at > ?) ORDER BY b.ban_id LIMIT ?",
+                                                   columns),
+                                          now, limit);
+                json::array accounts;
+                auto const read = each_row(std::move(rows), [&](store::Statement const& row) {
+                    json::object ban{{"id", row.int64(0)}, {"account", row.text_view(1)}, {"created_at", row.int64(2)},
+                        {"expires_at", column_or_null(row, 3)}, {"author", row.text_view(4)}, {"reason", row.text_view(5)}};
+                    if (history)
+                    {
+                        ban["active"] = row.is_null(6) && (row.is_null(3) || row.int64(3) > now);
+                        ban["lifted_at"] = column_or_null(row, 6);
+                        ban["lifted_by"] = row.is_null(7) ? json::value(nullptr) : json::value(row.text_view(7));
+                    }
+                    accounts.push_back(std::move(ban));
+                });
+                if (!read)
+                    return cm::unexpected(read.error());
+                out["accounts"] = std::move(accounts);
+            }
+            if (kind != 1)
+            {
+                json::array ips;
+                auto rows = history ? db.query("SELECT ip, created_at, expires_at, author, reason FROM ip_ban "
+                                               "ORDER BY created_at, ip LIMIT ?",
+                                          limit)
+                                    : db.query("SELECT ip, created_at, expires_at, author, reason FROM ip_ban "
+                                               "WHERE expires_at IS NULL OR expires_at > ? ORDER BY created_at, ip LIMIT ?",
+                                          now, limit);
+                auto const read = each_row(std::move(rows), [&](store::Statement const& row) {
+                    ips.push_back(json::object{{"ip", row.text_view(0)}, {"created_at", row.int64(1)},
+                        {"expires_at", column_or_null(row, 2)}, {"author", row.text_view(3)}, {"reason", row.text_view(4)}});
+                });
+                if (!read)
+                    return cm::unexpected(read.error());
+                out["ips"] = std::move(ips);
+            }
+            return out;
+        };
+    }
+
+    // --- realm ----------------------------------------------------------------------------------------------
+
+    Prepared realm_create(Args const& args, Caller const& /*caller*/) const
+    {
+        auto const name = realm_name(args.required_text("name"));
+        if (!name)
+            return cm::unexpected(name.error());
+        return [name = *name, args](store::Database& db) {
+            return in_transaction(db, [&]() -> Result {
+                if (auto const free = check_realm_name_free(db, name, 0); !free)
+                    return cm::unexpected(free.error());
+                std::int64_t id = 0;
+                if (auto const wanted = args.integer("id"))
+                {
+                    auto const used = scalar(db, "SELECT 1 FROM realm WHERE realm_id = ?", *wanted);
+                    if (!used)
+                        return cm::unexpected(used.error());
+                    if (used->has_value())
+                        return fail(code::conflict, std::format("realm id {} is taken", *wanted));
+                    id = *wanted;
+                }
+                else
+                {
+                    std::int64_t next = link::limits::min_realm_id;
+                    auto const read = each_row(db.query("SELECT realm_id FROM realm ORDER BY realm_id"),
+                        [&](store::Statement const& row) {
+                            if (row.int64(0) == next)
+                                ++next;
+                        });
+                    if (!read)
+                        return cm::unexpected(read.error());
+                    if (next > link::limits::max_realm_id)
+                        return fail(code::conflict, "every realm id (1 to 255) is taken");
+                    id = next;
+                }
+                // The rest is the schema's defaults: wotlk, normal, 127.0.0.1:8085, online.
+                auto const inserted = exec(db, "INSERT INTO realm (realm_id, name, name_key) VALUES (?, ?, ?)", id, name,
+                    db::ascii_lower(name));
+                if (!inserted)
+                    return cm::unexpected(inserted.error());
+                if (auto const written = write_realm_fields(db, id, args); !written)
+                    return cm::unexpected(written.error());
+                return realm_json(db, id);
+            });
+        };
+    }
+
+    Prepared realm_set(Args const& args, Caller const& /*caller*/) const
+    {
+        return [args](store::Database& db) {
+            return in_transaction(db, [&]() -> Result {
+                auto const realm = find_realm(db, args.required_text("realm"));
+                if (!realm)
+                    return cm::unexpected(realm.error());
+                int changed = 0;
+                if (auto const given = args.text("name"))
+                {
+                    auto const name = realm_name(*given);
+                    if (!name)
+                        return cm::unexpected(name.error());
+                    if (auto const free = check_realm_name_free(db, *name, realm->id); !free)
+                        return cm::unexpected(free.error());
+                    if (auto const done = exec(db, "UPDATE realm SET name = ?, name_key = ? WHERE realm_id = ?", *name,
+                            db::ascii_lower(*name), realm->id);
+                        !done)
+                        return cm::unexpected(done.error());
+                    ++changed;
+                }
+                auto const written = write_realm_fields(db, realm->id, args);
+                if (!written)
+                    return cm::unexpected(written.error());
+                if (changed + *written == 0)
+                    return fail(code::invalid_argument, "realm.set: nothing to change");
+                return realm_json(db, realm->id);
+            });
+        };
+    }
+
+    Prepared realm_list(Args const& /*args*/, Caller const& /*caller*/) const
+    {
+        return [](store::Database& db) -> Result {
+            std::vector<std::int64_t> ids;
+            auto const read = each_row(db.query("SELECT realm_id FROM realm ORDER BY realm_id"),
+                [&](store::Statement const& row) { ids.push_back(row.int64(0)); });
+            if (!read)
+                return cm::unexpected(read.error());
+            json::array realms;
+            for (auto const id : ids)
+            {
+                auto realm = realm_json(db, id);
+                if (!realm)
+                    return cm::unexpected(realm.error());
+                realms.push_back(std::move(*realm));
+            }
+            return json::object{{"realms", std::move(realms)}};
+        };
+    }
+
+    Prepared realm_delete(Args const& args, Caller const& /*caller*/) const
+    {
+        return [args](store::Database& db) {
+            return in_transaction(db, [&]() -> Result {
+                auto const realm = find_realm(db, args.required_text("realm"));
+                if (!realm)
+                    return cm::unexpected(realm.error());
+                if (auto const done = exec(db, "DELETE FROM realm WHERE realm_id = ?", realm->id); !done)
+                    return cm::unexpected(done.error());
+                db::note_realms();
+                return json::object{{"id", realm->id}, {"name", realm->name}};
+            });
+        };
+    }
+
+    Prepared realm_setting_set(Args const& args, Caller const& /*caller*/) const
+    {
+        auto const key = realm_setting_key(args.required_text("key"));
+        if (!key)
+            return cm::unexpected(key.error());
+        return [key = *key, args, now = now()](store::Database& db) {
+            return in_transaction(db, [&]() -> Result {
+                auto const value = args.required_text("value");
+                auto const realm = find_realm(db, args.required_text("realm"));
+                if (!realm)
+                    return cm::unexpected(realm.error());
+                // The realm's settings travel together, in one message: they must fit in it.
+                std::size_t count = 1;
+                auto bytes = 2 + 4 + key.size() + value.size();
+                auto const read = each_row(
+                    db.query("SELECT setting_key, value FROM realm_setting WHERE realm_id = ? AND setting_key <> ?", realm->id,
+                        key),
+                    [&](store::Statement const& row) {
+                        ++count;
+                        bytes += 4 + row.text_view(0).size() + row.text_view(1).size();
+                    });
+                if (!read)
+                    return cm::unexpected(read.error());
+                if (count > link::limits::settings || bytes > link::limits::settings_bytes)
+                    return fail(code::invalid_argument,
+                        std::format("realm {} would have {} settings taking {} bytes: at most {} settings and {} bytes "
+                                    "(what its programs receive at once); reset some first",
+                            realm->name, count, bytes, link::limits::settings, link::limits::settings_bytes));
+                if (auto const done = db.upsert("realm_setting", "realm_id, setting_key", "value, updated_at", realm->id, key,
+                        value, now);
+                    !done)
+                    return fail(done.error());
+                return json::object{{"realm", realm->name}, {"key", key}, {"value", value}, {"updated_at", now},
+                    {"applies", applies_live_or_next_start}};
+            });
+        };
+    }
+
+    Prepared realm_setting_get(Args const& args, Caller const& /*caller*/) const
+    {
+        return [args](store::Database& db) -> Result {
+            auto const realm = find_realm(db, args.required_text("realm"));
+            if (!realm)
+                return cm::unexpected(realm.error());
+            json::object out;
+            auto const read = each_row(db.query("SELECT setting_key, value, updated_at FROM realm_setting "
+                                                "WHERE realm_id = ? AND setting_key = ?",
+                                           realm->id, db::ascii_lower(args.required_text("key"))),
+                [&](store::Statement const& row) {
+                    out = json::object{{"realm", realm->name}, {"key", row.text_view(0)}, {"value", row.text_view(1)},
+                        {"updated_at", row.int64(2)}, {"applies", applies_live_or_next_start}};
+                });
+            if (!read)
+                return cm::unexpected(read.error());
+            if (out.empty())
+                return fail(code::not_found, std::format("realm {} has no setting {} (the game's default applies)",
+                                                 realm->name, args.required_text("key")));
+            return out;
+        };
+    }
+
+    Prepared realm_setting_list(Args const& args, Caller const& /*caller*/) const
+    {
+        return [args](store::Database& db) -> Result {
+            auto const realm = find_realm(db, args.required_text("realm"));
+            if (!realm)
+                return cm::unexpected(realm.error());
+            json::array settings;
+            auto const read = each_row(db.query("SELECT setting_key, value, updated_at FROM realm_setting "
+                                                "WHERE realm_id = ? ORDER BY setting_key",
+                                           realm->id),
+                [&](store::Statement const& row) {
+                    settings.push_back(json::object{
+                        {"key", row.text_view(0)}, {"value", row.text_view(1)}, {"updated_at", row.int64(2)}});
+                });
+            if (!read)
+                return cm::unexpected(read.error());
+            return json::object{{"realm", realm->name}, {"settings", std::move(settings)}};
+        };
+    }
+
+    Prepared realm_setting_reset(Args const& args, Caller const& /*caller*/) const
+    {
+        return [args](store::Database& db) {
+            return in_transaction(db, [&]() -> Result {
+                auto const realm = find_realm(db, args.required_text("realm"));
+                if (!realm)
+                    return cm::unexpected(realm.error());
+                auto const key = args.required_text("key");
+                auto const done = exec(db, "DELETE FROM realm_setting WHERE realm_id = ? AND setting_key = ?", realm->id,
+                    db::ascii_lower(key));
+                if (!done)
+                    return cm::unexpected(done.error());
+                if (*done == 0)
+                    return fail(code::not_found, std::format("realm {} has no setting {}", realm->name, key));
+                return json::object{{"realm", realm->name}, {"key", key}, {"applies", applies_live_or_next_start}};
+            });
+        };
+    }
+
+    // --- status ---------------------------------------------------------------------------------------------
+
+    // The running server's part (process, connections, counters), then the totals of the tables and the database. It answers
+    // even when the database cannot: "totals_error" says why.
+    void status(std::string const& service, admin::Dispatcher::Done done) const
+    {
+        json::object out = m_context.live_status ? m_context.live_status() : json::object{};
+        out["service"] = service;
+        out["api_version"] = admin::version;
+        auto const* const spec = admin::find_command(login_commands(), "status");
+        if (spec == nullptr)
+            return done(fail(code::internal, "no status in the table"));
+        run(*spec,
+            [now = now()](store::Database& db) -> Result {
+                auto totals = count_totals(db, now);
+                if (!totals)
+                    return cm::unexpected(totals.error());
+                auto database = admin::database_status(db, db::schema());
+                if (!database)
+                    return cm::unexpected(database.error());
+                return json::object{{"totals", std::move(*totals)}, {"database", std::move(*database)}};
+            },
+            [out = std::move(out), done = std::move(done)](Result read) mutable {
+                if (!read)
+                    out["totals_error"] = read.error().message;
+                else if (auto* const parts = read->if_object())
+                    for (auto& part : *parts)
+                        out[part.key()] = std::move(part.value());
+                done(std::move(out));
+            });
+    }
+
+    static cm::expected<json::object, ApiError> count_totals(store::Database& db, std::int64_t now)
+    {
+        json::object totals;
+        for (auto const& [name, sql] : std::array<std::pair<std::string_view, std::string_view>, 3>{
+                 {{"accounts", "SELECT count(*) FROM account"}, {"realms", "SELECT count(*) FROM realm"},
+                     {"realms_online", "SELECT count(*) FROM realm WHERE is_online = 1"}}})
+        {
+            auto const value = scalar(db, sql);
+            if (!value)
+                return cm::unexpected(value.error());
+            totals[name] = value->value_or(0);
+        }
+        for (auto const& [name, sql] : std::array<std::pair<std::string_view, std::string_view>, 2>{
+                 {{"account_bans", "SELECT count(DISTINCT account_id) FROM account_ban WHERE lifted_at IS NULL AND "
+                                   "(expires_at IS NULL OR expires_at > ?)"},
+                     {"ip_bans", "SELECT count(*) FROM ip_ban WHERE expires_at IS NULL OR expires_at > ?"}}})
+        {
+            auto const value = scalar(db, sql, now);
+            if (!value)
+                return cm::unexpected(value.error());
+            totals[name] = value->value_or(0);
+        }
+        return totals;
+    }
+
+    AdminContext& m_context;
+};
+
+} // namespace
+
+std::optional<std::string> normalise_ip(std::string_view text)
+{
+    boost::system::error_code ec;
+    auto const address = boost::asio::ip::make_address(text, ec);
+    // Windows reads "10.1.2" as 10.1.0.2: a slip would ban somebody else.
+    if (ec || (address.is_v4() && address.to_string() != text))
+        return std::nullopt;
+    if (address.is_v6() && address.to_v6().is_v4_mapped())
+        return boost::asio::ip::make_address_v4(boost::asio::ip::v4_mapped, address.to_v6()).to_string();
+    return address.to_string();
+}
+
+void add_admin_commands(admin::Dispatcher& dispatcher, AdminContext& context)
+{
+    Admin::register_all(dispatcher, std::make_shared<Admin>(context));
+    // setting.*: the generic ones. Their writes go through `write_setting`; setting.get and setting.list read memory only.
+    admin::add_setting_commands(dispatcher,
+        admin::SettingsContext{.db = context.db,
+            .settings = context.settings,
+            .now = [&clock = context.clock] { return clock.unix_now(); },
+            .applies_live = [](std::string_view key) { return setting::applies_live(key); },
+            .on_changed = context.on_setting_changed,
+            .write = context.write_setting});
+}
+
+} // namespace cm::login::api

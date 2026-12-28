@@ -1,0 +1,1 @@
+{"op":"cmd","id":1,"name":"account.create","args":{"name":"alice","password":"secret","expansion":"tbc","gm":0,"email":"alice@example.org"}}

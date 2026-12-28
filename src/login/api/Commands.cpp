@@ -1,0 +1,254 @@
+// SPDX-License-Identifier: MIT
+#include "login/api/Commands.h"
+
+#include <cm/link/Limits.h>
+
+#include <array>
+#include <cstdint>
+
+namespace cm::login::api
+{
+
+namespace
+{
+
+using admin::ArgSpec;
+using admin::ArgType;
+using admin::Choice;
+using admin::CommandSpec;
+
+// One definition, shared with the link: what the login challenge carries, and what the game clients let a player
+// type.
+constexpr std::size_t max_account_name = link::limits::account_name;
+constexpr std::size_t max_password = link::limits::password;
+constexpr std::int64_t max_u32 = 4294967295;
+
+constexpr std::array<Choice, 4> expansions{{{"classic", 0}, {"vanilla", 0}, {"tbc", 1}, {"wotlk", 2}}};
+constexpr std::array<Choice, 4> realm_types{{{"normal", 0}, {"pvp", 1}, {"rp", 6}, {"rppvp", 8}}};
+constexpr std::array<Choice, 2> ban_kinds{{{"account", 1}, {"ip", 2}}};
+constexpr std::array<Choice, 3> ban_list_kinds{{{"all", 0}, {"account", 1}, {"ip", 2}}};
+
+// --- Arguments shared by several commands ---------------------------------------------------------------------
+
+constexpr ArgSpec account_name{.name = "name",
+    .type = ArgType::text,
+    .help = "account name (case does not matter)",
+    .required = true,
+    .positional = true,
+    .max_length = max_account_name};
+constexpr ArgSpec password{.name = "password",
+    .type = ArgType::password,
+    .help = "password, 1 to 16 characters (ASCII; case does not matter)",
+    .required = true,
+    .max_length = max_password};
+constexpr ArgSpec gm{.name = "gm", .type = ArgType::integer, .help = "GM level, 0 (player) to 3", .min = 0, .max = 3};
+constexpr ArgSpec expansion{.name = "expansion",
+    .type = ArgType::choice,
+    .help = "highest expansion allowed",
+    .min = 0,
+    .max = 2,
+    .choices = expansions};
+constexpr ArgSpec email{.name = "email", .type = ArgType::text, .help = "e-mail address", .max_length = 254};
+constexpr ArgSpec realm_ref{.name = "realm",
+    .type = ArgType::text,
+    .help = "realm id or name",
+    .required = true,
+    .positional = true,
+    .max_length = link::limits::name};
+constexpr ArgSpec reason{.name = "reason", .type = ArgType::text, .help = "why", .positional = true, .rest = true};
+constexpr ArgSpec duration{.name = "duration",
+    .type = ArgType::duration,
+    .help = "how long: 90m, 12h, 7d, 1w2d... or permanent",
+    .required = true,
+    .positional = true};
+
+// --- account ------------------------------------------------------------------------------------------------
+
+constexpr std::array account_create_args{account_name, password,
+    ArgSpec{.name = "expansion",
+        .type = ArgType::choice,
+        .help = "highest expansion allowed (default wotlk)",
+        .min = 0,
+        .max = 2,
+        .choices = expansions},
+    ArgSpec{.name = "gm", .type = ArgType::integer, .help = "GM level, 0 (default) to 3", .min = 0, .max = 3}, email};
+constexpr std::array account_name_only{account_name};
+constexpr std::array account_password_args{account_name, password};
+constexpr std::array account_set_args{account_name, gm, expansion,
+    ArgSpec{.name = "locked", .type = ArgType::boolean, .help = "allow logins from locked_ip only"},
+    ArgSpec{.name = "locked_ip",
+        .type = ArgType::text,
+        .help = "the address of a locked account (default: its last login's)",
+        .max_length = 64},
+    email,
+    ArgSpec{.name = "mute",
+        .type = ArgType::text,
+        .help = "silence it for this long from now (30m, 2h, 7d...), or off",
+        .max_length = 32},
+    ArgSpec{.name = "mute_until",
+        .type = ArgType::integer,
+        .help = "silence it until this Unix time (0: not silenced)",
+        .min = 0,
+        .max = std::int64_t{1} << 40},
+    ArgSpec{.name = "flags", .type = ArgType::integer, .help = "account flags (a 32-bit mask)", .min = 0, .max = max_u32}};
+constexpr std::array account_list_args{
+    ArgSpec{.name = "pattern",
+        .type = ArgType::text,
+        .help = "names containing this text, or a pattern with * and ?",
+        .positional = true,
+        .max_length = 64},
+    ArgSpec{.name = "limit", .type = ArgType::integer, .help = "at most this many (default 100)", .min = 1, .max = 10000},
+    ArgSpec{.name = "offset", .type = ArgType::integer, .help = "skip this many first", .min = 0, .max = max_u32}};
+constexpr std::array account_totp_args{account_name,
+    ArgSpec{.name = "enable",
+        .type = ArgType::boolean,
+        .help = "on: make a new secret (shown once); off: remove the authenticator",
+        .required = true,
+        .positional = true}};
+
+// --- ban ------------------------------------------------------------------------------------------------------
+
+constexpr std::array ban_account_args{account_name, duration, reason};
+constexpr std::array ban_ip_args{
+    ArgSpec{.name = "ip",
+        .type = ArgType::text,
+        .help = "IPv4 or IPv6 address",
+        .required = true,
+        .positional = true,
+        .max_length = 64},
+    duration, reason};
+constexpr std::array ban_lift_args{
+    ArgSpec{.name = "kind",
+        .type = ArgType::choice,
+        .help = "account or ip",
+        .required = true,
+        .positional = true,
+        .min = 1,
+        .max = 2,
+        .choices = ban_kinds},
+    ArgSpec{.name = "target",
+        .type = ArgType::text,
+        .help = "the account name or the address",
+        .required = true,
+        .positional = true,
+        .max_length = 64}};
+constexpr std::array ban_list_args{
+    ArgSpec{.name = "kind",
+        .type = ArgType::choice,
+        .help = "all (default), account or ip",
+        .positional = true,
+        .min = 0,
+        .max = 2,
+        .choices = ban_list_kinds},
+    ArgSpec{.name = "history",
+        .type = ArgType::boolean,
+        .help = "also the lifted and expired bans"},
+    ArgSpec{.name = "limit", .type = ArgType::integer, .help = "at most this many of each (default 1000)", .min = 1,
+        .max = 100000}};
+
+// --- realm ----------------------------------------------------------------------------------------------------
+
+constexpr ArgSpec realm_expansion{
+    .name = "expansion", .type = ArgType::choice, .help = "classic (1.12.1), tbc (2.4.3) or wotlk (3.3.5a, the default)",
+    .min = 0, .max = 2, .choices = expansions};
+constexpr ArgSpec realm_type{.name = "type",
+    .type = ArgType::choice,
+    .help = "icon: normal, pvp, rp, rppvp or a number",
+    .min = 0,
+    .max = 255,
+    .choices = realm_types};
+constexpr ArgSpec realm_timezone{
+    .name = "timezone", .type = ArgType::integer, .help = "time zone (realm category)", .min = 0, .max = 255};
+constexpr ArgSpec realm_flags{.name = "flags",
+    .type = ArgType::integer,
+    .help = "realm list flags (0x04: show the version, 0x20: new players, 0x40: recommended, 0x80: full)",
+    .min = 0,
+    .max = 255};
+constexpr ArgSpec realm_security{.name = "allowed_security",
+    .type = ArgType::integer,
+    .help = "lowest GM level let in (above 0: hidden from players)",
+    .min = 0,
+    .max = 3};
+constexpr ArgSpec realm_address{
+    .name = "address", .type = ArgType::text,
+    .help = "game server address, as clients reach it (with \":\" and the port, 31 characters at most)", .max_length = 253};
+constexpr ArgSpec realm_port{.name = "port", .type = ArgType::integer, .help = "game server port", .min = 1, .max = 65535};
+constexpr ArgSpec realm_builds{.name = "builds",
+    .type = ArgType::text,
+    .help = "client builds served, e.g. \"12340\" (empty: those of the expansion)",
+    .max_length = 128};
+constexpr ArgSpec realm_online{.name = "online",
+    .type = ArgType::boolean,
+    .help = "shown online in the realm list (default on)"};
+
+constexpr std::array realm_create_args{
+    ArgSpec{.name = "name",
+        .type = ArgType::text,
+        .help = "realm name (unique, not only digits)",
+        .required = true,
+        .positional = true,
+        .max_length = link::limits::name},
+    ArgSpec{.name = "id", .type = ArgType::integer, .help = "realm id (default: the first free one)", .min = 1, .max = 255},
+    realm_expansion, realm_type, realm_timezone, realm_flags, realm_security, realm_address, realm_port, realm_builds,
+    realm_online};
+constexpr std::array realm_set_args{realm_ref,
+    ArgSpec{.name = "name", .type = ArgType::text, .help = "new name", .max_length = link::limits::name}, realm_expansion,
+    realm_type, realm_timezone, realm_flags, realm_security, realm_address, realm_port, realm_builds, realm_online};
+constexpr std::array realm_ref_only{realm_ref};
+
+constexpr ArgSpec realm_setting_key{.name = "key",
+    .type = ArgType::text,
+    .help = "a game setting, e.g. Rate.XP.Kill (case does not matter)",
+    .required = true,
+    .positional = true,
+    .max_length = link::limits::setting_key};
+constexpr std::array realm_setting_set_args{realm_ref, realm_setting_key,
+    ArgSpec{.name = "value",
+        .type = ArgType::text,
+        .help = "the value",
+        .required = true,
+        .positional = true,
+        .rest = true,
+        .max_length = link::limits::setting_value}};
+constexpr std::array realm_setting_key_args{realm_ref, realm_setting_key};
+
+constexpr std::array<CommandSpec, 19> own_commands{{
+    {"account.create", "create an account", account_create_args, true},
+    {"account.delete", "delete an account and its history", account_name_only, true},
+    {"account.password", "change an account's password", account_password_args, true},
+    {"account.set", "change an account's GM level, expansion, lock, e-mail, silence or flags", account_set_args, true},
+    {"account.show", "show an account", account_name_only, false},
+    {"account.list", "list accounts", account_list_args, false},
+    {"account.totp", "add an authenticator to an account (shows its secret once), or remove it", account_totp_args,
+        true},
+    {"ban.account", "ban an account", ban_account_args, true},
+    {"ban.ip", "ban an address", ban_ip_args, true},
+    {"ban.lift", "lift the bans of an account, or an address's ban", ban_lift_args, true},
+    {"ban.list", "list the bans in force", ban_list_args, false},
+    {"realm.create", "create a realm", realm_create_args, true},
+    {"realm.set", "change a realm", realm_set_args, true},
+    {"realm.list", "list the realms", {}, false},
+    {"realm.delete", "delete a realm (and its game settings)", realm_ref_only, true},
+    {"realm.setting.set", "set a game setting of a realm", realm_setting_set_args, true},
+    {"realm.setting.get", "show a game setting of a realm", realm_setting_key_args, false},
+    {"realm.setting.list", "list the game settings of a realm", realm_ref_only, false},
+    {"realm.setting.reset", "remove a game setting of a realm (back to the game's default)", realm_setting_key_args,
+        true},
+}};
+
+// The generic commands (setting.*, status, api.*) after its own.
+constexpr auto all_commands = admin::with_generic_commands(own_commands);
+
+} // namespace
+
+std::span<const CommandSpec> login_commands() noexcept
+{
+    return all_commands;
+}
+
+bool is_long_read(std::string_view command) noexcept
+{
+    return command == "account.list" || command == "ban.list" || command == "status";
+}
+
+} // namespace cm::login::api
