@@ -18,6 +18,7 @@ The plan:
 | Command line: status, settings, logs followed live | done |
 | Login: the 1.12.1, 2.4.3 and 3.3.5a clients log in and see the realms; accounts, bans, authenticator codes | done |
 | Administration page: a living map of the server, its services and its realms managed from there | done |
+| `cm_extract`: what the server needs of your own client (tables and texts, icons, painted maps; the terrain later) | done |
 | Characters | **next** |
 | Chat, groups | to do |
 | Entering the world | to do |
@@ -59,6 +60,22 @@ cm help                             the rest
 ```
 
 Its databases, keys and logs are in the folder `data`, beside the program (`--data <dir>` for another one).
+
+## The files of the client
+
+The server comes with nothing of Blizzard's: `cm_extract`, built beside `cm`, makes what it needs from your own clients
+(1.12.1, 2.4.3, 3.3.5a). It never writes in them, and takes a few seconds for each. Keep what it makes for yourself.
+Nothing reads these files yet: the server will as it grows.
+
+The tables and their texts, for the three versions and every language extracted, are in one SQLite file, `client.db`. Its columns
+have the names the community knows them by, those of [WoWDBDefs](https://github.com/wowdev/WoWDBDefs), whom we thank; nothing of
+its files is in ours.
+
+```
+cm_extract --client "/games/World of Warcraft" --client /games/tbc     into the folder data/client, beside the program
+cm_extract --client /games/tbc --only icons,maps                       some parts only: database, icons, maps
+cm_extract --client /games/wotlk --locale frFR                         for a client that has several languages
+```
 
 ## The administration page
 
