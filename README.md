@@ -1,12 +1,27 @@
 # CMV2
 
-A World of Warcraft server, written from scratch in C++. **Early work: its processes start, and wait for something to do.**
+A World of Warcraft server, written from scratch in C++. **Early work: you cannot play on it yet.**
 
 The plan:
 
 - One program, `cm`. Started alone, it runs the whole server; started with a role, it runs one part of it, on the same machine or on another one.
 - WotLK (3.3.5a) first, then TBC (2.4.3) and Vanilla (1.12.1).
 - Mods are written in Lua and turned on with a setting: nothing to compile.
+
+## Where it is
+
+| | |
+|---|---|
+| Databases: SQLite, MySQL / MariaDB, PostgreSQL | done |
+| Links between its processes: encrypted, or a local socket on one machine | done |
+| Starts its services, watches them, restarts one that falls, stops everything in order | done |
+| Command line: status, settings, logs followed live | done |
+| Login: a 3.3.5a client sees the realm | **next** |
+| Characters, chat, groups | to do |
+| Entering the world | to do |
+| A new core for the maps, mods in Lua | to do |
+
+It is written for Linux, Windows and macOS.
 
 ## Building
 
