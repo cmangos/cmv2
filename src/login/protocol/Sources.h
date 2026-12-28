@@ -104,6 +104,8 @@ struct RealmEntry
     RealmState state = RealmState::normal;
     std::uint32_t max_players = 0; // 0: no limit
     std::uint32_t players = 0;     // in the game now
+    std::uint8_t expansion = 2;    // the game it is: 0 (1.12.1), 1 (2.4.3), 2 (3.3.5a)
+    bool is_open = false;          // what its owner wants; `online` once it is ready too
 };
 
 class RealmSource

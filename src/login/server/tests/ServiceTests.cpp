@@ -497,6 +497,9 @@ BOOST_AUTO_TEST_CASE(the_status_and_the_log_say_what_happens_never_a_secret)
     BOOST_TEST(brief.at("realms").as_array().size() == 1U);
     BOOST_TEST(brief.at("realms").at(0).at("realm").as_int64() == 1);
     BOOST_TEST(brief.at("realms").at(0).at("name").as_string() == "Outland");
+    BOOST_TEST(brief.at("realms").at(0).at("expansion").as_int64() == 1);
+    BOOST_TEST(brief.at("realms").at(0).at("open").as_bool());
+    BOOST_TEST(brief.at("realms").at(0).at("state").as_string() == "normal");
     auto const all = json::serialize(status) + json::serialize(server.ok("account.show", {{"name", "eve"}}));
     BOOST_TEST(!all.contains("verifier"), all);
 }

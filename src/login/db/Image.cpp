@@ -153,7 +153,9 @@ cm::expected<RealmsImage, store::Error> read_realms(store::Database& db)
                 realm.builds = found->second;
             else
                 realm.builds = default_builds(row.int64(2));
+            realm.expansion = to_byte(row.int64(2));
             realm.online = row.int64(9) != 0;
+            realm.is_open = realm.online;
             auto const state = std::ranges::find(realm_state_names, row.text_view(10));
             realm.state = state == realm_state_names.end() ? RealmState::normal : static_cast<RealmState>(state - realm_state_names.begin());
             realm.max_players = to_u32(row.int64(11));
