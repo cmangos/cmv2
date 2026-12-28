@@ -1,21 +1,74 @@
 // SPDX-License-Identifier: MIT
 #include "CommandLine.h"
 
+#include "centre/Run.h"
+#include "centre/Service.h"
+
+#include <cm/paths/Paths.h>
+
 #include <cstdio>
 #include <exception>
-#include <string_view>
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+#include <variant>
 #include <vector>
 
+namespace
+{
+
+// From the folder of the program, never from the current one.
+std::filesystem::path place(std::filesystem::path const& given)
+{
+    return (cm::paths::executable_dir() / given).lexically_normal();
+}
+
+int run(std::vector<std::string> const& arguments)
+{
+    auto const asked = cm::app::parse(arguments);
+    if (auto const* answer = std::get_if<cm::app::Answer>(&asked))
+    {
+        static_cast<void>(std::fputs(answer->text.c_str(), answer->is_error ? stderr : stdout));
+        return answer->exit_code;
+    }
+    auto const program = cm::paths::executable();
+    if (program.empty())
+        throw std::runtime_error{"the system does not say where this program is"};
+    auto const data_dir = [](std::filesystem::path const& given) { return place(given.empty() ? "data" : given); };
+    if (auto const* service = std::get_if<cm::app::RunService>(&asked))
+        return cm::centre::run_service({service->kind, data_dir(service->data_dir), service->supervised});
+    auto const& centre = std::get<cm::app::RunCentre>(asked);
+    return cm::centre::run_centre(
+        {data_dir(centre.data_dir), program, centre.log_dir.empty() ? std::filesystem::path{} : place(centre.log_dir)});
+}
+
+int run_safely(std::vector<std::string> const& arguments) noexcept
+{
+    try
+    {
+        return run(arguments);
+    }
+    catch (std::exception const& error)
+    {
+        static_cast<void>(std::fprintf(stderr, "cm: %s\n", error.what()));
+        return 1;
+    }
+}
+
+} // namespace
+
+#ifdef _WIN32
+// The words as Windows has them: the others would be in the language of the machine.
+int wmain(int argc, wchar_t** argv)
+{
+    std::vector<std::string> arguments;
+    for (int i = 1; i < argc; ++i)
+        arguments.push_back(cm::paths::to_utf8(argv[i]));
+    return run_safely(arguments);
+}
+#else
 int main(int argc, char** argv)
-try
 {
-    std::vector<std::string_view> const arguments(argv + (argc > 0 ? 1 : 0), argv + argc);
-    auto const answer = cm::app::answer(arguments);
-    static_cast<void>(std::fputs(answer.text.c_str(), answer.is_error ? stderr : stdout));
-    return answer.exit_code;
+    return run_safely(std::vector<std::string>(argv + (argc > 0 ? 1 : 0), argv + argc));
 }
-catch (std::exception const& error)
-{
-    static_cast<void>(std::fprintf(stderr, "cm: %s\n", error.what()));
-    return 1;
-}
+#endif

@@ -3,10 +3,10 @@
 add_library(cm_app STATIC CommandLine.cpp)
 target_include_directories(cm_app PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(cm_app PRIVATE CM_VERSION="${PROJECT_VERSION}")
-target_link_libraries(cm_app PRIVATE cm_warnings)
+target_link_libraries(cm_app PUBLIC cm::link PRIVATE cm::paths cm_warnings)
 
 add_executable(cm Main.cpp)
-target_link_libraries(cm PRIVATE cm_app cm_warnings)
+target_link_libraries(cm PRIVATE cm_app cm::centre cm_warnings)
 
 cm_add_test(cm_app_tests DOMAINS app SOURCES tests/CommandLineTests.cpp LIBS cm_app)
 if(CM_TESTS)
