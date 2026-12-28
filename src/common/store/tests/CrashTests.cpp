@@ -96,11 +96,11 @@ void write_all(int fd, void const* data, std::size_t size)
     }
 }
 
-// Reads 8-byte values from `fd` until `deadline` (or EOF when the deadline is max).
+// Reads 8-byte values from `fd` until `deadline` (or EOF when the deadline is max), or until there is one, with `first_only`.
 void drain(int fd, std::vector<std::int64_t>& out, std::vector<unsigned char>& partial,
-    std::chrono::steady_clock::time_point deadline)
+    std::chrono::steady_clock::time_point deadline, bool first_only = false)
 {
-    while (true)
+    while (!first_only || out.empty())
     {
         int timeout_ms = -1;
         if (deadline != std::chrono::steady_clock::time_point::max())
@@ -165,6 +165,14 @@ BOOST_AUTO_TEST_CASE(every_acknowledged_job_survives_kill_9)
         ::close(fds[1]);
         std::vector<std::int64_t> acked;
         std::vector<unsigned char> partial;
+        // One run in five is killed while it opens the database, or soon after. The others are killed while they write, however slow
+        // the disk is: their delay begins at the first acknowledgement.
+        bool const is_early = run % 5 == 4;
+        if (!is_early)
+        {
+            drain(fds[0], acked, partial, std::chrono::steady_clock::now() + 60s, true);
+            BOOST_TEST(!acked.empty(), "run " << run << ": nothing was acknowledged");
+        }
         drain(fds[0], acked, partial, std::chrono::steady_clock::now() + std::chrono::milliseconds(delay_ms(random)));
         ::kill(pid, SIGKILL);
         int status = 0;
@@ -212,7 +220,7 @@ BOOST_AUTO_TEST_CASE(every_acknowledged_job_survives_kill_9)
         BOOST_REQUIRE(present.contains(value));
     BOOST_TEST_MESSAGE("kill -9: " << runs << " runs, " << runs_with_acks << " with acknowledgements, " << acked_total
                                    << " acknowledged rows, all present");
-    BOOST_TEST(runs_with_acks > runs / 2);
+    BOOST_TEST(runs_with_acks >= runs - runs / 5);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
