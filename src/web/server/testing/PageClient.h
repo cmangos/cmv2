@@ -282,12 +282,21 @@ private:
         }
         if (in.size() < head + size)
             return std::nullopt;
+        bool const is_last = (byte(0) & 0x80U) != 0;
         std::pair<int, std::string> out{static_cast<int>(byte(0) & 0x0FU), in.substr(head, size)};
         in.erase(0, head + size);
-        return out;
+        if (out.first >= 8) // a control frame may come between two parts of a message
+            return out;
+        if (out.first != 0)
+            m_begun = {out.first, {}};
+        m_begun.second += out.second;
+        if (!is_last)
+            return take();
+        return std::exchange(m_begun, {});
     }
 
     Wire m_wire;
+    std::pair<int, std::string> m_begun; // a long message comes in several frames
 };
 
 } // namespace cm::web::test

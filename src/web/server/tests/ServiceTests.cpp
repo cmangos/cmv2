@@ -766,6 +766,22 @@ BOOST_AUTO_TEST_CASE(a_service_that_is_silent_or_away_does_not_hide_the_others)
 
 // --- What it withstands -----------------------------------------------------------------------------------------------------------
 
+// Many realms: a message in several frames.
+BOOST_AUTO_TEST_CASE(a_large_map_comes_whole)
+{
+    json::array realms;
+    for (int i = 1; i <= 200; ++i)
+        realms.push_back(json::object{{"realm", i}, {"name", std::format("Realm {}", i)}, {"address", "127.0.0.1:8085"}, {"open", true}});
+    Server server;
+    Played const login{admin::Service::login, server.dir, json::serialize(json::object{{"pid", 7}, {"state", "ready"}, {"realms", realms}})};
+    server.start();
+    auto const browser = server.logged_in();
+    LivePage page{browser};
+    auto const map = page.map_where([](json::object const& one) { return answer_of(one, "login") == "fresh"; });
+    BOOST_TEST_REQUIRE(map.has_value());
+    BOOST_TEST(map->at("realms").as_array().size() == 200U);
+}
+
 BOOST_AUTO_TEST_CASE(what_comes_is_bounded)
 {
     Server server{[](WebServiceOptions& options) {
