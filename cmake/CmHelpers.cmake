@@ -21,6 +21,13 @@ endif()
 add_library(cm_test_support INTERFACE)
 target_include_directories(cm_test_support INTERFACE "${CMAKE_CURRENT_LIST_DIR}/../tests/include")
 
+# A program whose texts are UTF-8 on Windows too (utf8.manifest).
+function(cm_program name)
+    if(WIN32)
+        target_sources(${name} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/utf8.manifest")
+    endif()
+endfunction()
+
 # cm_add_test(<name> DOMAINS <domains...> SOURCES <files...> [LIBS <targets...>] [TIMEOUT <seconds>]): a test program, with
 # Boost.Test (its headers only: one file defines BOOST_TEST_MODULE and includes <boost/test/included/unit_test.hpp>). The
 # domains are its labels: ctest -L crypto
@@ -37,6 +44,7 @@ function(cm_add_test name)
     endif()
     include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/CmBoost.cmake")
     add_executable(${name} ${ARG_SOURCES})
+    cm_program(${name})
     target_link_libraries(${name} PRIVATE ${ARG_LIBS} cm::boost cm_test_support cm_warnings)
     add_test(NAME ${name} COMMAND ${name})
     set_tests_properties(${name} PROPERTIES TIMEOUT ${ARG_TIMEOUT} LABELS "${ARG_DOMAINS}")

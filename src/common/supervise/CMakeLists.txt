@@ -17,12 +17,14 @@ target_link_libraries(cm_supervise PUBLIC cm::bytes cm::link cm::log cm::paths c
 
 if(CM_TESTS)
     add_executable(cm_supervise_child tests/Child.cpp)
+    cm_program(cm_supervise_child)
     target_link_libraries(cm_supervise_child PRIVATE cm_test_support cm_warnings)
     # A supervised process, whose behaviour the tests choose; a supervisor of its own process, that they kill.
     foreach(name fake_child test_supervisor)
         string(REPLACE "fake_child" "FakeChild" file "${name}")
         string(REPLACE "test_supervisor" "TestSupervisor" file "${file}")
         add_executable(cm_supervise_${name} tests/${file}.cpp)
+        cm_program(cm_supervise_${name})
         target_link_libraries(cm_supervise_${name} PRIVATE cm::supervise cm_warnings)
     endforeach()
 endif()

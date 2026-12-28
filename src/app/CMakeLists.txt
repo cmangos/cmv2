@@ -6,6 +6,7 @@ target_compile_definitions(cm_app PRIVATE CM_VERSION="${PROJECT_VERSION}")
 target_link_libraries(cm_app PUBLIC cm::admin cm::link PRIVATE cm::cli cm::paths cm_warnings)
 
 add_executable(cm Main.cpp)
+cm_program(cm)
 target_link_libraries(cm PRIVATE cm_app cm::centre cm::cli cm_warnings)
 
 cm_add_test(cm_app_tests DOMAINS app SOURCES tests/CommandLineTests.cpp LIBS cm_app)

@@ -9,6 +9,10 @@
 #include <fstream>
 #include <string>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 namespace fs = std::filesystem;
 
 namespace
@@ -81,3 +85,11 @@ BOOST_AUTO_TEST_CASE(paths_travel_as_utf8)
     BOOST_TEST((cm::paths::from_utf8(cm::paths::to_utf8(path)) == path));
     BOOST_TEST(cm::paths::from_utf8("").empty());
 }
+
+#ifdef _WIN32
+// Else the messages of the system, in the language of the machine, would be read as broken UTF-8 (cmake/utf8.manifest).
+BOOST_AUTO_TEST_CASE(texts_are_utf8)
+{
+    BOOST_TEST(::GetACP() == static_cast<unsigned>(CP_UTF8));
+}
+#endif

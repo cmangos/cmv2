@@ -14,6 +14,7 @@ target_link_libraries(cm_centre PUBLIC cm::admin cm::link cm::log cm::paths cm::
 if(CM_TESTS)
     # The program of the tests: the real supervisor, and services that misbehave when they are asked to.
     add_executable(cm_centre_program tests/Program.cpp)
+    cm_program(cm_centre_program)
     target_link_libraries(cm_centre_program PRIVATE cm::centre cm_test_support cm_warnings)
 endif()
 cm_add_test(cm_centre_tests DOMAINS centre SOURCES tests/CentreTests.cpp TIMEOUT 300
