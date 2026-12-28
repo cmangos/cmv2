@@ -3,6 +3,7 @@
 // them; any other one, a new service's too, is shown whole.
 #include "cli/Cli.h"
 
+#include <cm/link/Expansion.h>
 #include <cm/link/Text.h>
 
 #include <boost/json/serialize.hpp>
@@ -33,6 +34,31 @@ bool is_nested(json::value const& value)
     return value.is_object() || (list != nullptr && std::ranges::any_of(*list, [](auto const& one) { return one.is_structured(); }));
 }
 
+// The numbers of a realm's type that have a name (its icon in the client's list).
+std::string realm_type(std::int64_t value)
+{
+    switch (value)
+    {
+    case 0:
+        return "normal";
+    case 1:
+        return "pvp";
+    case 6:
+        return "rp";
+    case 8:
+        return "rppvp";
+    default:
+        return std::to_string(value);
+    }
+}
+
+std::string expansion(std::int64_t value)
+{
+    return value < 0 || value > static_cast<std::int64_t>(link::last_expansion)
+        ? std::to_string(value)
+        : std::string{link::to_string(static_cast<link::Expansion>(value))};
+}
+
 // One value in one cell, or after "key: ". A text may come from anywhere: it never drives the terminal.
 std::string scalar(std::string_view key, json::value const& value)
 {
@@ -48,6 +74,10 @@ std::string scalar(std::string_view key, json::value const& value)
             return *number == 0 ? "-" : local_time(*number);
         if (key == "uptime")
             return admin::format_duration(*number);
+        if (key == "expansion")
+            return expansion(*number);
+        if (key == "type")
+            return realm_type(*number);
         return std::to_string(*number);
     }
     if (auto const* list = value.if_array(); list != nullptr && !is_nested(value))
@@ -175,6 +205,38 @@ std::string render(admin::CommandSpec const& command, json::value const& data)
             out += "(under way: cm service list shows it)\n";
         return out;
     }
+    if (name == "account.list")
+        if (auto const* rows = list_in(*object, "accounts"))
+        {
+            constexpr std::array<std::string_view, 8> columns{
+                "id", "name", "gm", "expansion", "banned", "locked", "totp", "last_logon_at"};
+            auto out = table(*rows, columns, "");
+            if (auto const* total = object->if_contains("total"))
+                out += std::format("{} shown, {} matching\n", rows->size(), scalar("", *total));
+            return out;
+        }
+    if (name == "realm.list")
+        if (auto const* rows = list_in(*object, "realms"))
+        {
+            constexpr std::array<std::string_view, 9> columns{"id", "name", "expansion", "type", "address", "port",
+                "served_builds", "online", "allowed_security"};
+            return table(*rows, columns, "");
+        }
+    if (name == "ban.list")
+    {
+        std::string out;
+        if (auto const* rows = list_in(*object, "accounts"))
+            out += "Account bans:\n" + table(*rows, {}, "  ");
+        if (auto const* rows = list_in(*object, "ips"))
+            out += "Address bans:\n" + table(*rows, {}, "  ");
+        return out;
+    }
+    if (name == "realm.setting.list")
+        if (auto const* rows = list_in(*object, "settings"))
+        {
+            constexpr std::array<std::string_view, 3> columns{"key", "value", "updated_at"};
+            return table(*rows, columns, "");
+        }
     if (name == "setting.list")
         if (auto const* rows = list_in(*object, "settings"))
         {
@@ -191,8 +253,12 @@ std::string render(admin::CommandSpec const& command, json::value const& data)
             return table(*rows, columns, "");
         }
     auto out = tree(*object, "");
+    if (name == "account.totp" && object->contains("uri"))
+        out += "\nScan the uri (as a QR code) or type the secret in the authenticator app: it is shown only this once.\n";
     if (auto const* applies = object->if_contains("applies"); applies != nullptr && *applies == "next_start")
         out += "(applies at the service's next start)\n";
+    else if (applies != nullptr && *applies == "live_or_next_start")
+        out += "(each program of the realm applies it live where it can, otherwise at its next start)\n";
     return out;
 }
 
