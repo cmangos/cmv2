@@ -43,7 +43,7 @@ bool door_open(RealmEntry const& realm, std::uint16_t build)
 std::vector<std::uint8_t> encode_entry(RealmSource const& source, RealmEntry const& realm, RealmListViewer const& viewer)
 {
     auto const family = family_of(viewer.build);
-    bool const locked = realm.allowed_security > viewer.gm_level;
+    bool const locked = realm.allowed_security > viewer.gm_level || (realm.state == RealmState::locked && viewer.gm_level == 0);
     bool const serves_viewer = std::ranges::find(realm.builds, viewer.build) != realm.builds.end();
     auto const version = shown_version(realm, serves_viewer, viewer.build);
 
@@ -112,6 +112,19 @@ std::optional<RealmProblem> realm_problem(RealmEntry const& realm) noexcept
     if (realm.name.find('\0') != std::string::npos || realm.address.find('\0') != std::string::npos)
         return RealmProblem::nul_character;
     return std::nullopt;
+}
+
+void show_load(RealmEntry& realm) noexcept
+{
+    auto const most = realm.max_players == 0 ? usual_players : realm.max_players;
+    realm.population = std::min(2.0F * static_cast<float>(realm.players) / static_cast<float>(most), 2.0F);
+    realm.flags = static_cast<std::uint8_t>(realm.flags & ~(realm_flag::recommended | realm_flag::new_realm | realm_flag::full));
+    if (realm.state == RealmState::full || (realm.max_players != 0 && realm.players >= realm.max_players))
+        realm.flags |= realm_flag::full;
+    else if (realm.state == RealmState::recommended)
+        realm.flags |= realm_flag::recommended;
+    else if (realm.state == RealmState::new_realm)
+        realm.flags |= realm_flag::new_realm;
 }
 
 std::vector<std::uint8_t> encode_realm_list(

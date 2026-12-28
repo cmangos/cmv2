@@ -139,7 +139,7 @@ cm::expected<RealmsImage, store::Error> read_realms(store::Database& db)
         return cm::unexpected(read.error());
     RealmsImage out;
     auto const read = each_row(db.query("SELECT realm_id, name, expansion, realm_type, timezone, flags, allowed_security, "
-                                        "address, port, is_online FROM realm ORDER BY realm_id"),
+                                        "address, port, is_online, state, max_players FROM realm ORDER BY realm_id"),
         [&](store::Statement const& row) {
             RealmEntry realm;
             realm.id = to_u32(row.int64(0));
@@ -154,6 +154,9 @@ cm::expected<RealmsImage, store::Error> read_realms(store::Database& db)
             else
                 realm.builds = default_builds(row.int64(2));
             realm.online = row.int64(9) != 0;
+            auto const state = std::ranges::find(realm_state_names, row.text_view(10));
+            realm.state = state == realm_state_names.end() ? RealmState::normal : static_cast<RealmState>(state - realm_state_names.begin());
+            realm.max_players = to_u32(row.int64(11));
             out.realms.push_back(std::move(realm));
         });
     if (!read)

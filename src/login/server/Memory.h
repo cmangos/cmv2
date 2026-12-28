@@ -111,6 +111,8 @@ public:
 
     // From now on, a realm is shown online only when the store has its data ready: the realms of `ready`, none at first.
     void set_ready(std::set<std::uint8_t> ready);
+    // How many are in the game on a realm: its load, and whether it is full.
+    void set_players(std::uint8_t realm, std::uint32_t players);
     // How many characters an account has on a realm. `all`: what was told before is forgotten.
     struct Count
     {
@@ -123,6 +125,7 @@ public:
 private:
     mutable std::mutex m_mutex;
     std::optional<std::set<std::uint8_t>> m_ready; // nothing: there is no store to ask
+    std::map<std::uint32_t, std::uint32_t> m_players; // by realm
     std::unordered_map<std::uint64_t, std::uint8_t> m_counts; // by account and realm; none is 0
     std::shared_ptr<const std::vector<RealmEntry>> m_realms = std::make_shared<const std::vector<RealmEntry>>();
 };

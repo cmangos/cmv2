@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "login/server/Memory.h"
 
+#include "login/protocol/RealmList.h"
+
 #include <algorithm>
 
 namespace cm::login
@@ -234,15 +236,22 @@ std::vector<RealmEntry> RealmMemory::realms() const
 {
     std::shared_ptr<const std::vector<RealmEntry>> now;
     std::optional<std::set<std::uint8_t>> ready;
+    std::map<std::uint32_t, std::uint32_t> players;
     {
         std::lock_guard const lock{m_mutex};
         now = m_realms;
         ready = m_ready;
+        players = m_players;
     }
     auto out = *now;
-    if (ready)
-        for (auto& realm : out)
+    for (auto& realm : out)
+    {
+        if (ready)
             realm.online = realm.online && ready->contains(static_cast<std::uint8_t>(realm.id));
+        if (auto const in_game = players.find(realm.id); in_game != players.end())
+            realm.players = in_game->second;
+        show_load(realm);
+    }
     return out;
 }
 
@@ -265,6 +274,12 @@ void RealmMemory::set_ready(std::set<std::uint8_t> ready)
 {
     std::lock_guard const lock{m_mutex};
     m_ready = std::move(ready);
+}
+
+void RealmMemory::set_players(std::uint8_t realm, std::uint32_t players)
+{
+    std::lock_guard const lock{m_mutex};
+    m_players.insert_or_assign(realm, players);
 }
 
 void RealmMemory::set_counts(std::span<Count const> counts, bool all)

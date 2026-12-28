@@ -11,6 +11,7 @@
 #include <cm/bytes/Expected.h>
 #include <cm/crypto/Srp6.h>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -69,10 +70,23 @@ namespace realm_flag
 inline constexpr std::uint8_t invalid = 0x01;
 inline constexpr std::uint8_t offline = 0x02;
 inline constexpr std::uint8_t specify_build = 0x04; // the client shows the realm's version after its name
-inline constexpr std::uint8_t new_players = 0x20;
-inline constexpr std::uint8_t recommended = 0x40;
+// As the clients show them, whatever their usual names: 0x20 is "Recommended" in 1.12.1 and 2.4.3, "New Players" in 3.3.5a;
+// 0x40 is "New" in all three.
+inline constexpr std::uint8_t recommended = 0x20;
+inline constexpr std::uint8_t new_realm = 0x40;
 inline constexpr std::uint8_t full = 0x80;
 } // namespace realm_flag
+
+// What the owner of a server says of a realm.
+enum class RealmState : std::uint8_t
+{
+    normal,      // its load is shown as it is, and "full" when it is
+    recommended, // first of the list; 3.3.5a says "New Players"
+    new_realm,
+    full,        // said to be, whatever its load
+    locked,      // everyone sees it, nobody gets in but the game masters (1.12 has no lock: shown offline)
+};
+inline constexpr std::array<std::string_view, 5> realm_state_names{"normal", "recommended", "new", "full", "locked"};
 
 // A realm as the realm list shows it. Online only when its map server is ready.
 struct RealmEntry
@@ -84,9 +98,12 @@ struct RealmEntry
     std::uint8_t flags = 0; // realm_flag; `offline` is added when the realm is not online
     std::uint8_t timezone = 0;
     std::uint8_t allowed_security = 0; // hidden from players and locked below this GM level
-    float population = 0.0f; // the load; the clients read exactly 200, 400 and 600 as recommended, full and new players
+    float population = 0.0f; // the load, set by show_load; the clients read exactly 200, 400 and 600 as new, full and recommended
     std::vector<std::uint16_t> builds; // client builds the realm serves
     bool online = false;
+    RealmState state = RealmState::normal;
+    std::uint32_t max_players = 0; // 0: no limit
+    std::uint32_t players = 0;     // in the game now
 };
 
 class RealmSource

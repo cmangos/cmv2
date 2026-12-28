@@ -44,6 +44,12 @@ enum class RealmProblem : std::uint8_t
 // Why no client can be shown this realm, or nothing.
 [[nodiscard]] std::optional<RealmProblem> realm_problem(RealmEntry const& realm) noexcept;
 
+// Sets what the clients show of the state and the load: the flags, and `population`. The clients say "low", "medium" or "high" by
+// comparing the realms of the list with each other, by more than 0.6 of their standard deviation; one realm alone is compared with
+// 1. So: 0 when empty, 1 half full, 2 full; without a limit, as if it were usual_players.
+inline constexpr std::uint32_t usual_players = 1000;
+void show_load(RealmEntry& realm) noexcept;
+
 struct RealmListViewer
 {
     std::uint32_t account_id = 0;

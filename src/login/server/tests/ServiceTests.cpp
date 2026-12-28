@@ -443,6 +443,14 @@ BOOST_AUTO_TEST_CASE(a_change_is_seen_at_the_next_login)
     BOOST_TEST(!online(find(offline, "Here")));
     server.ok("setting.set", {{"key", "realm_list.hide_offline"}, {"value", "true"}});
     BOOST_TEST(find(realms_of(server, 12340, "dave"), "Here") == nullptr);
+    server.ok("setting.reset", {{"key", "realm_list.hide_offline"}});
+    server.ok("realm.set", {{"realm", "Here"}, {"online", true}, {"state", "recommended"}, {"max_players", 300}});
+    BOOST_TEST((find(realms_of(server, 12340, "dave"), "Here")->flags & realm_flag::recommended) != 0);
+    server.ok("realm.set", {{"realm", "Here"}, {"state", "locked"}});
+    auto const closed = realms_of(server, 12340, "dave");
+    BOOST_TEST(find(closed, "Here")->locked);
+    BOOST_TEST(online(find(closed, "Here"))); // seen, not entered
+    BOOST_TEST(server.refused("realm.set", {{"realm", "Here"}, {"state", "open"}}).starts_with("invalid_argument"));
     server.ok("realm.delete", {{"realm", "Here"}});
     server.ok("setting.reset", {{"key", "realm_list.hide_offline"}});
     BOOST_TEST(realms_of(server, 12340, "dave").realms.empty());
@@ -791,6 +799,25 @@ BOOST_AUTO_TEST_CASE(memory_follows_the_login_and_durable_writes)
     memory.login_succeeded(1);
     BOOST_TEST(memory.failed_logins(1) == 0U);
     BOOST_TEST(memory.bytes() > 0U);
+}
+
+BOOST_AUTO_TEST_CASE(a_realm_fills)
+{
+    RealmMemory memory;
+    std::vector<RealmEntry> one(1);
+    one[0].id = 3;
+    one[0].max_players = 10;
+    memory.set(one);
+    BOOST_TEST(memory.realms()[0].population == 0.0f);
+    memory.set_players(3, 5);
+    memory.set_players(4, 99);
+    BOOST_TEST(memory.realms()[0].population == 1.0f);
+    memory.set_players(3, 10);
+    BOOST_TEST((memory.realms()[0].flags & realm_flag::full) != 0);
+    memory.set(one); // written again: those who play still do
+    BOOST_TEST((memory.realms()[0].flags & realm_flag::full) != 0);
+    memory.set_players(3, 9);
+    BOOST_TEST((memory.realms()[0].flags & realm_flag::full) == 0);
 }
 
 BOOST_AUTO_TEST_CASE(realms_as_the_store_says)

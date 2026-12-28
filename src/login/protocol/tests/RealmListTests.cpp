@@ -86,6 +86,53 @@ BOOST_AUTO_TEST_CASE(offline_when_not_ready_or_build_not_served)
     BOOST_TEST(list.realms.at(1).flags == realm_flag::offline);
 }
 
+// What each state becomes for a player, a game master, and the client that has no lock.
+BOOST_AUTO_TEST_CASE(the_state_of_a_realm)
+{
+    auto const shown = [](RealmState state, std::uint32_t players, std::uint32_t most, std::uint16_t build, std::uint8_t gm) {
+        MemoryRealms realms;
+        auto one = realm(1, "One");
+        one.builds = {5875, 8606, 12340};
+        one.flags = 0xF8; // what is left of an earlier load goes
+        one.state = state;
+        one.players = players;
+        one.max_players = most;
+        show_load(one);
+        realms.add(one);
+        auto const list = decode_realm_list(encode_realm_list(realms, {1, gm, build}), family_of(build));
+        BOOST_REQUIRE((list && list->realms.size() == 1u));
+        return list->realms.front();
+    };
+    constexpr std::uint8_t loads = realm_flag::recommended | realm_flag::new_realm | realm_flag::full;
+    for (std::uint16_t const build : {std::uint16_t{5875}, std::uint16_t{8606}, std::uint16_t{12340}})
+        BOOST_TEST_CONTEXT("build " << build)
+        {
+            BOOST_TEST((shown(RealmState::normal, 0, 0, build, 0).flags & loads) == 0);
+            BOOST_TEST((shown(RealmState::recommended, 0, 0, build, 0).flags & loads) == realm_flag::recommended);
+            BOOST_TEST((shown(RealmState::new_realm, 0, 0, build, 0).flags & loads) == realm_flag::new_realm);
+            BOOST_TEST((shown(RealmState::full, 0, 0, build, 0).flags & loads) == realm_flag::full);
+            BOOST_TEST((shown(RealmState::recommended, 0, 0, build, 0).flags & loads) == 0x20); // seen on the three clients
+            BOOST_TEST((shown(RealmState::new_realm, 0, 0, build, 0).flags & loads) == 0x40);
+            // Its load: 0 empty, 1 half full, 2 full, and "full" said by itself, before "recommended".
+            BOOST_TEST(shown(RealmState::normal, 0, 100, build, 0).population == 0.0f);
+            BOOST_TEST(shown(RealmState::normal, 50, 100, build, 0).population == 1.0f);
+            BOOST_TEST((shown(RealmState::normal, 99, 100, build, 0).flags & loads) == 0);
+            BOOST_TEST((shown(RealmState::recommended, 100, 100, build, 0).flags & loads) == realm_flag::full);
+            BOOST_TEST(shown(RealmState::normal, 100, 100, build, 0).population == 2.0f);
+            BOOST_TEST(shown(RealmState::normal, usual_players / 2, 0, build, 0).population == 1.0f);
+            BOOST_TEST((shown(RealmState::normal, 1'000'000, 0, build, 0).flags & loads) == 0); // no limit: never full
+            BOOST_TEST(shown(RealmState::normal, 1'000'000, 0, build, 0).population == 2.0f);   // never one of the clients' own numbers
+
+            auto const player = shown(RealmState::locked, 0, 0, build, 0);
+            auto const master = shown(RealmState::locked, 0, 0, build, 1);
+            bool const classic = build == 5875;
+            BOOST_TEST(player.locked == !classic);
+            BOOST_TEST(((player.flags & realm_flag::offline) != 0) == classic);
+            BOOST_TEST(!master.locked);
+            BOOST_TEST((master.flags & realm_flag::offline) == 0);
+        }
+}
+
 // realm_list.hide_offline: offline realms are left out, locked ones stay (they are up, the viewer may not enter).
 BOOST_AUTO_TEST_CASE(offline_realms_hidden_on_request)
 {

@@ -368,7 +368,7 @@ cm::expected<json::object, ApiError> realm_json(store::Database& db, std::int64_
     json::object out;
     auto const read = for_rows(
         db.query("SELECT realm_id, name, expansion, realm_type, timezone, flags, allowed_security, address, port, is_online, "
-                 "(SELECT count(*) FROM realm_setting s WHERE s.realm_id = realm.realm_id) FROM realm WHERE realm_id = ?",
+                 "(SELECT count(*) FROM realm_setting s WHERE s.realm_id = realm.realm_id), state, max_players FROM realm WHERE realm_id = ?",
             id),
         [&](store::Statement const& row) {
             out["id"] = row.int64(0);
@@ -390,6 +390,8 @@ cm::expected<json::object, ApiError> realm_json(store::Database& db, std::int64_
             out["served_builds"] = std::move(builds);
             out["online"] = row.int64(9) != 0;
             out["settings"] = row.int64(10);
+            out["state"] = row.text_view(11);
+            out["max_players"] = row.int64(12);
         });
     if (!read)
         return cm::unexpected(read.error());
@@ -436,7 +438,11 @@ cm::expected<int, ApiError> write_realm_fields(store::Database& db, std::int64_t
     if (auto const value = args.integer("timezone"); value && done)
         done = set("UPDATE realm SET timezone = ? WHERE realm_id = ?", *value);
     if (auto const value = args.integer("flags"); value && done)
-        done = set("UPDATE realm SET flags = ? WHERE realm_id = ?", *value);
+        done = set("UPDATE realm SET flags = ? WHERE realm_id = ?", *value & realm_flag::specify_build);
+    if (auto const value = args.integer("state"); value && done)
+        done = set("UPDATE realm SET state = ? WHERE realm_id = ?", realm_state_names.at(static_cast<std::size_t>(*value)));
+    if (auto const value = args.integer("max_players"); value && done)
+        done = set("UPDATE realm SET max_players = ? WHERE realm_id = ?", *value);
     if (auto const value = args.integer("allowed_security"); value && done)
         done = set("UPDATE realm SET allowed_security = ? WHERE realm_id = ?", *value);
     if (auto const value = args.text("address"); value && done)

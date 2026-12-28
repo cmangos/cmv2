@@ -98,7 +98,18 @@ std::vector<store::Migration> migrations()
     second.push_back(add_column("account", text("clients", name_size).default_value("")));
     second.push_back(sql("UPDATE account SET clients = CASE expansion WHEN 0 THEN 'classic' WHEN 1 THEN 'classic tbc' ELSE '' END"));
     second.push_back(drop_column("account", "expansion"));
-    return {{1, "accounts, bans, logons, realms", std::move(first)}, {2, "the clients an account may use", std::move(second)}};
+
+    // What a realm is said to be had its bits among the flags; only the one that shows the version stays there.
+    std::vector<Operation> third;
+    auto state = text("state", name_size);
+    state.one_of({"normal", "recommended", "new", "full", "locked"}).default_value("normal");
+    third.push_back(add_column("realm", std::move(state)));
+    third.push_back(add_column("realm", integer("max_players").at_least(0).default_value(0)));
+    third.push_back(sql("UPDATE realm SET state = CASE WHEN (flags & 128) <> 0 THEN 'full' WHEN (flags & 32) <> 0 THEN 'recommended' "
+                        "WHEN (flags & 64) <> 0 THEN 'new' ELSE 'normal' END"));
+    third.push_back(sql("UPDATE realm SET flags = flags & 4"));
+    return {{1, "accounts, bans, logons, realms", std::move(first)}, {2, "the clients an account may use", std::move(second)},
+        {3, "the state of a realm, its most players", std::move(third)}};
 }
 
 } // namespace

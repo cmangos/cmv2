@@ -153,9 +153,17 @@ constexpr ArgSpec realm_timezone{
     .name = "timezone", .type = ArgType::integer, .help = "time zone (realm category)", .min = 0, .max = 255};
 constexpr ArgSpec realm_flags{.name = "flags",
     .type = ArgType::integer,
-    .help = "realm list flags (0x04: show the version, 0x20: new players, 0x40: recommended, 0x80: full)",
+    .help = "realm list flags (4: show the version after the name)",
     .min = 0,
-    .max = 255};
+    .max = 4};
+constexpr std::array<Choice, 5> realm_states{{{"normal", 0}, {"recommended", 1}, {"new", 2}, {"full", 3}, {"locked", 4}}};
+constexpr ArgSpec realm_state{.name = "state",
+    .type = ArgType::choice,
+    .help = "what the players are told: its real load (normal), recommended, new, full, or locked (seen, but closed to them)",
+    .min = 0,
+    .max = 4,
+    .choices = realm_states};
+constexpr ArgSpec realm_max_players{.name = "max_players", .type = ArgType::integer, .help = "full from this many players on (0: no limit)", .min = 0, .max = 100000};
 constexpr ArgSpec realm_security{.name = "allowed_security",
     .type = ArgType::integer,
     .help = "lowest GM level let in (above 0: hidden from players)",
@@ -181,7 +189,7 @@ constexpr std::array realm_create_args{
         .positional = true,
         .max_length = link::limits::name},
     ArgSpec{.name = "id", .type = ArgType::integer, .help = "realm id (default: the first free one)", .min = 1, .max = 255},
-    realm_expansion, realm_type, realm_timezone, realm_flags, realm_security, realm_address, realm_port, realm_builds,
+    realm_expansion, realm_type, realm_timezone, realm_flags, realm_state, realm_max_players, realm_security, realm_address, realm_port, realm_builds,
     realm_online,
     ArgSpec{.name = "database", .type = ArgType::text,
         .help = "keep its characters in a database of its own: a file, or mysql://user@host/name, postgresql://... (default: the common one)",
@@ -189,7 +197,7 @@ constexpr std::array realm_create_args{
     ArgSpec{.name = "password", .type = ArgType::password, .help = "the password of that server's account", .max_length = link::limits::text}};
 constexpr std::array realm_set_args{realm_ref,
     ArgSpec{.name = "name", .type = ArgType::text, .help = "new name", .max_length = link::limits::name}, realm_expansion,
-    realm_type, realm_timezone, realm_flags, realm_security, realm_address, realm_port, realm_builds, realm_online};
+    realm_type, realm_timezone, realm_flags, realm_state, realm_max_players, realm_security, realm_address, realm_port, realm_builds, realm_online};
 constexpr std::array realm_ref_only{realm_ref};
 
 constexpr ArgSpec realm_setting_key{.name = "key",

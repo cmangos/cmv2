@@ -5,6 +5,7 @@
 #include <boost/test/included/unit_test.hpp>
 
 #include "login/db/Database.h"
+#include "login/db/Image.h"
 #include "login/db/Settings.h"
 #include "login/db/tests/TestData.h"
 
@@ -14,7 +15,9 @@
 #include <cm/test/TempDir.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <format>
 #include <string>
 #include <vector>
 
@@ -109,6 +112,33 @@ BOOST_AUTO_TEST_CASE(accounts_of_the_first_version_keep_what_they_may_do)
     // What refers to an account still does.
     BOOST_REQUIRE(db.exec("DELETE FROM account WHERE username = 'OLD'").has_value());
     BOOST_TEST(db.scalar_int64("SELECT count(*) FROM account_ban")->value_or(1) == 0);
+}
+
+// Version 2 had what a realm is said to be among its flags.
+BOOST_AUTO_TEST_CASE(realms_of_the_second_version_keep_their_state)
+{
+    TestDatabase place{false};
+    auto& db = *place;
+    auto second = db::schema();
+    second.migrations.resize(2);
+    BOOST_REQUIRE(store::migrate(db, second, {.binary_version = "test", .now = 1, .backup = false}).has_value());
+    int id = 0;
+    for (int const flags : {0, 0x20, 0x44, 0x80, 0xC4, 0x02})
+        BOOST_REQUIRE(db.exec("INSERT INTO realm (realm_id, name, name_key, flags) VALUES (?, ?, ?, ?)", ++id, std::format("R{}", id),
+                          std::format("r{}", id), flags).has_value());
+    auto const done = store::migrate(db, db::schema(), {.binary_version = "test", .now = 2, .backup = false});
+    if (!done)
+        BOOST_FAIL(store::describe(done.error()));
+    auto const read = db::read_realms(db);
+    BOOST_REQUIRE((read && read->realms.size() == 6u));
+    using State = RealmState;
+    std::array<std::pair<State, int>, 6> const expected{{{State::normal, 0}, {State::recommended, 0}, {State::new_realm, 4}, {State::full, 0}, {State::full, 4}, {State::normal, 0}}};
+    for (std::size_t i = 0; i < expected.size(); ++i)
+    {
+        BOOST_TEST((read->realms[i].state == expected[i].first), i);
+        BOOST_TEST(int{read->realms[i].flags} == expected[i].second, i);
+        BOOST_TEST(read->realms[i].max_players == 0u);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(the_database_of_another_program_is_refused)
