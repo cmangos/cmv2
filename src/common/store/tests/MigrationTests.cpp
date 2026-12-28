@@ -12,6 +12,7 @@
 #include <chrono>
 #include <thread>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -193,6 +194,30 @@ BOOST_AUTO_TEST_CASE(two_starts_at_once_apply_a_migration_once)
     auto db = open(dir / "app.db");
     BOOST_TEST(db.scalar_int64("SELECT count(*) FROM hit")->value_or(-1) == 1);
     BOOST_TEST(schema_version(db).value_or(0) == 2u);
+}
+
+// Another program may be making the same copy at this moment: its folder is not ours to take away. One left by a crash is.
+BOOST_AUTO_TEST_CASE(a_backup_leaves_that_of_another_program_alone)
+{
+    TempDir dir;
+    auto db = open(dir / "app.db");
+    BOOST_REQUIRE(migrate(db, schema_up_to(1), options()).has_value());
+    auto const others = [&](std::string const& end) {
+        auto const folder = dir / ("copy.db.making" + end);
+        std::filesystem::create_directory(folder);
+        std::ofstream{folder / "copy.db"} << "half";
+        return folder;
+    };
+    auto const first_one = others("");
+    auto const second_one = others("-0a1b2c3d");
+    auto const left_over = others("-4e5f6071");
+    std::filesystem::last_write_time(left_over, std::filesystem::file_time_type::clock::now() - std::chrono::hours{25});
+    auto const made = db.backup_to(dir / "copy.db");
+    BOOST_REQUIRE_MESSAGE(made.has_value(), (made ? std::string{} : made.error().message));
+    BOOST_TEST(std::filesystem::exists(dir / "copy.db"));
+    BOOST_TEST(std::filesystem::exists(first_one / "copy.db"));
+    BOOST_TEST(std::filesystem::exists(second_one / "copy.db"));
+    BOOST_TEST(!std::filesystem::exists(left_over));
 }
 
 BOOST_AUTO_TEST_CASE(second_backup_of_the_same_second_gets_another_name)

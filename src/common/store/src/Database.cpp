@@ -13,8 +13,13 @@
 #include <limits>
 #include <algorithm>
 #include <charconv>
+#include <chrono>
+#include <filesystem>
+#include <format>
+#include <random>
 #include <system_error>
 #include <thread>
+#include <vector>
 
 
 namespace cm::store
@@ -839,6 +844,32 @@ std::string Database::upsert_sql(Engine engine, std::string_view table, std::str
                                           : detail::concat("ON CONFLICT (", keys, ") DO UPDATE SET ", changes));
 }
 
+namespace
+{
+
+// What a crash left of the copies made beside `target`: those of today may be another program's, still at work.
+void remove_old_copies(std::filesystem::path const& target)
+{
+    std::error_code ec;
+    auto const start = target.stem().native().substr(0, target.stem().native().find(std::filesystem::path{".backup-v"}.native()));
+    std::vector<std::filesystem::path> old;
+    auto const dir = target.has_parent_path() ? target.parent_path() : std::filesystem::path{"."};
+    for (std::filesystem::directory_iterator it{dir, ec}, end; !ec && it != end; it.increment(ec))
+    {
+        auto const name = it->path().filename();
+        if (!name.native().starts_with(start) || !name.extension().native().starts_with(std::filesystem::path{".making"}.native()))
+            continue;
+        std::error_code gone;
+        auto const made = it->last_write_time(gone);
+        if (!gone && it->is_directory(gone) && std::filesystem::file_time_type::clock::now() - made > std::chrono::hours{24})
+            old.push_back(it->path());
+    }
+    for (auto const& one : old)
+        std::filesystem::remove_all(one, ec);
+}
+
+} // namespace
+
 cm::expected<void, Error> Database::backup_to(std::filesystem::path const& target)
 {
     if (m_remote)
@@ -849,16 +880,19 @@ cm::expected<void, Error> Database::backup_to(std::filesystem::path const& targe
             Error{ErrorKind::backup_failed, 0, detail::concat(target.string(), " already exists")});
     // Made in a folder that only its owner may enter, then put in its place, whole. (An empty private file for VACUUM INTO to
     // fill would do, but the SQLite of macOS refuses it.)
+    // A name of its own: two programs may start at once and copy the same database.
+    remove_old_copies(target);
     auto folder = target;
-    folder += ".making";
-    std::filesystem::remove_all(folder, ec); // left by a crash
+    std::random_device random;
+    folder += std::format(".making-{:08x}", random());
     auto const failed = [&](std::string text) {
         std::error_code ignored;
         std::filesystem::remove_all(folder, ignored);
         return cm::unexpected(Error{ErrorKind::backup_failed, 0, std::move(text)});
     };
     if (!std::filesystem::create_directory(folder, ec))
-        return failed(detail::concat("cannot create ", folder.string(), ": ", ec.message()));
+        return cm::unexpected(Error{ErrorKind::backup_failed, 0,
+            detail::concat("cannot create ", folder.string(), ": ", ec ? ec.message() : "it exists already")}); // not ours: left there
     using std::filesystem::perms;
     std::filesystem::permissions(folder, perms::owner_all, ec);
     if (ec)
