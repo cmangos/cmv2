@@ -140,4 +140,27 @@ BOOST_AUTO_TEST_CASE(damaged)
     BOOST_TEST(!Mpq::parse(huge).has_value());
 }
 
+// A byte changed in a compressed file: it is said, or changes nothing; never other bytes for good ones.
+BOOST_AUTO_TEST_CASE(a_damaged_file_is_not_taken_for_a_good_one)
+{
+    auto const plain = some(3000, true);
+    for (bool const bzip2 : {false, true})
+    {
+        auto const good = make_mpq({{"a", {plain, mpq_flag::compressed, 0, bzip2}}}, false);
+        auto const tables = Mpq::parse(good)->tables().size();
+        std::size_t said = 0;
+        for (std::size_t at = 32; at < good.size() - (tables - 32); ++at)
+        {
+            auto bytes = good;
+            bytes[at] ^= 0x10;
+            auto const mpq = Mpq::parse(std::move(bytes));
+            BOOST_TEST_REQUIRE(mpq.has_value());
+            auto const read = mpq->read(0, "a");
+            said += read ? 0 : 1;
+            BOOST_TEST((!read || *read == plain), at);
+        }
+        BOOST_TEST(said > 0U);
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()

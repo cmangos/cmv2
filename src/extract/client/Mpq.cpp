@@ -154,10 +154,11 @@ cm::expected<void, std::string> inflate_into(std::span<const std::uint8_t> in, s
     z.avail_out = static_cast<uInt>(out.size());
     if (inflateInit(&z) != Z_OK)
         return cm::unexpected(std::string{"zlib does not start"});
-    inflate(&z, Z_FINISH);
+    // To the end of the stream, where its checksum is: a sector may be damaged and still have its size.
+    auto const done = inflate(&z, Z_FINISH);
     auto const left = z.avail_out;
     inflateEnd(&z);
-    if (left != 0)
+    if (done != Z_STREAM_END || left != 0)
         return cm::unexpected(std::string{"a damaged compressed sector"});
     return {};
 }
