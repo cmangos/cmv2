@@ -53,6 +53,8 @@ namespace cm::supervise
 
 inline constexpr std::string_view launch_block_format = "cmnode2";
 inline constexpr std::size_t max_launch_block = 4096;
+// The extra line that says how the process reaches the others (link::Transport); left out: by itself.
+inline constexpr std::string_view transport_key = "transport";
 
 // Where a service listens.
 struct Address

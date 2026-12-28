@@ -186,6 +186,7 @@ cm::expected<void, std::string> Centre::start()
     options.name = "supervisor";
     options.software = m_options.software;
     options.directory = m_directory;
+    options.transport = link::parse_transport(m_db.settings().text(setting::transport)).value_or(link::Transport::automatic);
     // Its services follow it if it has to move to another port.
     options.port_file = m_options.data_dir / supervise::default_port_file;
     // What a service writes outside its log (a crash, a start that fails early): beside the logs.
@@ -611,6 +612,8 @@ json::object Centre::describe(const Service& s) const
                      {"held", s.held},
                      {"given_up", s.given_up},
                      {"changed_at", to_unix(s.since)}};
+    if (!s.link.empty())
+        out["link"] = s.link;
     auto const& detail = current ? current->detail : s.last ? s.last->detail : s.refusal;
     if (!detail.empty())
         out["detail"] = detail;
@@ -1111,6 +1114,9 @@ void Centre::log_levels(std::vector<admin::Service> targets, std::optional<link:
 
 void Centre::on_service_link(std::uint64_t id, link::Connection* link)
 {
+    for (auto& s : m_services)
+        if (service_id(s.kind) == id)
+            s.link = link == nullptr ? std::string_view{} : link->local() ? "local" : "network";
     if (link == nullptr)
         return m_followers.unlinked(id);
     std::string name;

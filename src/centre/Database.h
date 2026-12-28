@@ -78,6 +78,13 @@ inline constexpr SettingDef stop_grace{.key = "service.stop_grace_s",
     .min = 1,
     .max = 3600};
 
+inline constexpr std::array<std::string_view, 2> transports{"automatic", "network"};
+inline constexpr SettingDef transport{.key = "link.transport",
+    .type = SettingType::text,
+    .default_value = "automatic",
+    .description = "How the programs of the server reach each other. automatic: a local socket on the same machine, the encrypted "
+                   "network otherwise; network: always the encrypted network. At the next start of cm",
+    .choices = transports};
 inline constexpr std::array<std::string_view, 6> log_levels{"error", "warning", "info", "basic", "detail", "debug"};
 inline constexpr SettingDef log_level{.key = "log.level",
     .type = SettingType::text,

@@ -419,6 +419,16 @@ bool ServiceRuntime::connected() const
     return m_impl->link && m_impl->link->connected();
 }
 
+link::LinkStats ServiceRuntime::link_stats() const
+{
+    return m_impl->link ? m_impl->link->stats() : link::LinkStats{};
+}
+
+link::Transport ServiceRuntime::transport() const
+{
+    return m_info ? transport_of(*m_info) : link::Transport::automatic;
+}
+
 void ServiceRuntime::on_stop(Stop stop)
 {
     {

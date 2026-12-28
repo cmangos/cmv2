@@ -51,6 +51,9 @@ namespace cm::supervise
 
 class LogOrders; // LogOrders.h
 
+// How this process reaches the others: what its block says.
+[[nodiscard]] link::Transport transport_of(const LaunchInfo& info) noexcept;
+
 class SupervisedLink : public std::enable_shared_from_this<SupervisedLink>
 {
 public:

@@ -792,6 +792,26 @@ BOOST_AUTO_TEST_CASE(settings_are_changed_while_it_runs)
     (void)centre.refused("setting.set", {{"key", "log.level"}, {"value", "loud"}});
 }
 
+// On one machine, the services take the local socket by themselves; a setting puts everything on the network.
+BOOST_AUTO_TEST_CASE(the_services_take_the_local_socket_unless_told_not_to)
+{
+    Centre centre;
+    centre.start();
+    centre.wait_ready();
+    for (auto const& [name, entry] : centre.services())
+        BOOST_TEST(entry.at("link").as_string() == "local", name);
+    BOOST_TEST(centre.ok("setting.set", {{"key", "link.transport"}, {"value", "network"}}).at("applies").as_string() == "next_start");
+    centre.ok("service.shutdown");
+    BOOST_TEST_REQUIRE(eventually([&] { return !centre.running(); }), centre.log());
+    centre.start();
+    centre.wait_ready();
+    for (auto const& [name, entry] : centre.services())
+        BOOST_TEST(entry.at("link").as_string() == "network", name);
+    auto const social = cm::admin::ask(centre.data(), cm::admin::Service::social, {1, "status", {}}, 5s);
+    BOOST_TEST_REQUIRE(social.has_value());
+    BOOST_TEST(social->reply.result->at("link").as_string() == "network");
+}
+
 // Its commands: each one of the table has its handler.
 BOOST_AUTO_TEST_CASE(every_command_is_answered)
 {

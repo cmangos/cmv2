@@ -83,7 +83,8 @@ int run_service(ServiceOptions const& options)
              return json::object{{"version", software}, {"pid", std::int64_t{supervise::platform::own_pid()}},
                  {"uptime", std::int64_t{std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count()}},
                  {"memory_kb", static_cast<std::int64_t>(memory.value_or(0) / 1024)},
-                 {"state", link::to_string(runtime.state())}, {"supervised", runtime.supervised()}, {"connected", runtime.connected()}};
+                 {"state", link::to_string(runtime.state())}, {"supervised", runtime.supervised()}, {"connected", runtime.connected()},
+                 {"link", !runtime.connected() ? "none" : runtime.link_stats().local ? "local" : "network"}};
          }});
     admin::ApiServer api{io, dispatcher, log};
     if (auto const listening = api.listen(admin::socket_path(options.data_dir, *service)); !listening)

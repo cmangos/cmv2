@@ -167,6 +167,7 @@ private:
         std::deque<Event> history;   // the last history_size, oldest first
         std::optional<link::msg::ProcessStatus> last;
         std::chrono::system_clock::time_point since = std::chrono::system_clock::now();
+        std::string_view link; // "local", "network": its supervision link; empty: none now
         std::string refusal; // why it could not be started, if it could not
     };
 

@@ -18,6 +18,12 @@ namespace cm::supervise
 namespace asio = boost::asio;
 using std::chrono::milliseconds;
 
+link::Transport transport_of(const LaunchInfo& info) noexcept
+{
+    auto const text = info.extra_value(transport_key);
+    return text ? link::parse_transport(*text).value_or(link::Transport::automatic) : link::Transport::automatic;
+}
+
 cm::expected<std::shared_ptr<SupervisedLink>, std::string> SupervisedLink::create(
     const asio::any_io_executor& executor, LaunchInfo info, link::TlsContext tls, Options options)
 {
@@ -33,6 +39,7 @@ cm::expected<std::shared_ptr<SupervisedLink>, std::string> SupervisedLink::creat
     reconnect.client.software = std::move(options.software);
     reconnect.client.role = link::peer_role(identity.kind);
     reconnect.client.timing = options.timing;
+    reconnect.client.transport = transport_of(info);
     reconnect.first_delay = options.first_delay;
     reconnect.max_delay = options.max_delay;
     reconnect.seed = options.seed;

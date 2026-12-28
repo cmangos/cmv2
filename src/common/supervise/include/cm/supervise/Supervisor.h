@@ -155,6 +155,7 @@ struct SupervisorOptions
     std::string name = "supervisor";   // in Welcome, to the children
     std::string software = "cm"; // in Welcome
     std::string launch_flag;          // after `--data <dir>`; empty: --node for a node, --supervised for the supervisor
+    link::Transport transport = link::Transport::automatic; // network: said to the children too, in their block
     Directory directory;              // written in every launch block (set_directory() changes it)
     // Where the port of the local link is written at each listen, and named in every launch block (PortFile.h): the
     // children follow a supervisor that moved. Empty: none (they know the port of their block only). 

@@ -60,6 +60,7 @@ std::span<const store::SettingDef> setting::all()
                                            stop_grace};
         for (auto const& def : supervise::setting_table())
             out.push_back(def);
+        out.push_back(transport);
         out.push_back(log_level);
         out.push_back(log_dir);
         return out;

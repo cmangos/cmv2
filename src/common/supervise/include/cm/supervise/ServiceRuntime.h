@@ -205,6 +205,10 @@ public:
     [[nodiscard]] link::ProcessState state() const;
     // Whether the supervision link is up (always false alone).
     [[nodiscard]] bool connected() const;
+    // Its counters, and whether it is a local socket.
+    [[nodiscard]] link::LinkStats link_stats() const;
+    // How this service listens and reaches the others.
+    [[nodiscard]] link::Transport transport() const;
 
     // Blocks until a stop is asked, then says `stopping` and returns it. At once if it was asked already.
     [[nodiscard]] Stop wait();

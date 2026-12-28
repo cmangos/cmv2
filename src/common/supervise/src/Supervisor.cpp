@@ -191,6 +191,7 @@ cm::expected<void, std::string> Supervisor::start()
         return cm::unexpected("store: " + kept.error().message);
 
     auto const& settings = m_options.settings;
+    m_server.transport = m_options.transport;
     m_server.name = m_options.name;
     m_server.role = m_options.role;
     m_server.software = m_options.software;
@@ -585,6 +586,8 @@ cm::expected<void, std::string> Supervisor::launch(Child& child)
     info.centre_key = m_options.directory.centre_key;
     if (!m_options.port_file.empty())
         info.extra.emplace_back(std::string{port_file_key}, encode_text(cm::paths::to_utf8(m_options.port_file)));
+    if (m_options.transport != link::Transport::automatic)
+        info.extra.emplace_back(std::string{transport_key}, std::string{link::to_string(m_options.transport)});
     if (m_options.prepare_launch)
         if (auto prepared = m_options.prepare_launch(child.record, info); !prepared)
         {
