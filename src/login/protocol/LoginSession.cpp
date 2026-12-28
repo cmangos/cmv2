@@ -331,6 +331,9 @@ void LoginSession::on_logon_proof(std::span<const std::uint8_t> frame, Output& o
         if (!check_second_factor(*proof))
             return fail(out, FailReason::wrong_second_factor, wrong);
     }
+    // Only now: before, anyone could learn which accounts exist and what they are limited to.
+    if (!m_account->clients.allows_build(build))
+        return fail(out, FailReason::client_not_allowed, encode_proof_version_invalid());
 
     if (m_services.settings.strict_version_check)
     {
@@ -420,6 +423,8 @@ void LoginSession::on_reconnect_proof(std::span<const std::uint8_t> frame, Outpu
         return fail(out, FailReason::internal_error);
     if (!crypto::equal_constant_time(*expected, proof->proof))
         return fail(out, FailReason::wrong_session_proof);
+    if (!m_account->clients.allows_build(m_request.build)) // limited since its login
+        return fail(out, FailReason::client_not_allowed, encode_reconnect_version_invalid());
 
     if (m_services.settings.strict_version_check)
     {

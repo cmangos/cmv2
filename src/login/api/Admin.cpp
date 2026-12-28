@@ -123,6 +123,32 @@ cm::expected<std::string, ApiError> account_name(std::string_view given)
     return name;
 }
 
+// The argument `clients`, when it is given.
+cm::expected<std::optional<AllowedClients>, ApiError> allowed_clients(Args const& args)
+{
+    auto const words = args.text("clients");
+    if (!words)
+        return std::nullopt;
+    auto const given = AllowedClients::parse(*words);
+    if (!given)
+        return fail(code::invalid_argument, "clients: classic, tbc, wotlk, several of them with commas, or any");
+    return given;
+}
+
+// ["classic", "tbc"]; ["any"] for an account that is not limited.
+json::array clients_json(std::string_view stored)
+{
+    json::array out;
+    auto const words = stored.empty() ? std::string_view{"any"} : stored;
+    for (std::size_t at = 0; at < words.size();)
+    {
+        auto const end = std::min(words.find(' ', at), words.size());
+        out.emplace_back(words.substr(at, end - at));
+        at = end + 1;
+    }
+    return out;
+}
+
 cm::expected<void, ApiError> check_password(std::string_view password)
 {
     if (password.empty() || !printable_ascii(password, ' '))
@@ -181,7 +207,7 @@ cm::expected<Ref, ApiError> find_realm(store::Database& db, std::string_view giv
 cm::expected<json::object, ApiError> account_json(store::Database& db, std::int64_t id, std::int64_t now)
 {
     json::object out;
-    auto read = each_row(db.query("SELECT account_id, username, security_level, expansion, email, created_at, is_locked, "
+    auto read = each_row(db.query("SELECT account_id, username, security_level, clients, email, created_at, is_locked, "
                                   "locked_ip, muted_until, flags, CASE WHEN totp_secret <> '' THEN 1 ELSE 0 END, "
                                   "failed_logins, last_locale, last_os, last_platform FROM account "
                                   "WHERE account_id = ?",
@@ -190,7 +216,7 @@ cm::expected<json::object, ApiError> account_json(store::Database& db, std::int6
             out["id"] = row.int64(0);
             out["name"] = row.text_view(1);
             out["gm"] = row.int64(2);
-            out["expansion"] = row.int64(3);
+            out["clients"] = clients_json(row.text_view(3));
             out["email"] = row.text_view(4);
             out["created_at"] = row.int64(5);
             out["locked"] = row.int64(6) != 0;
@@ -563,9 +589,12 @@ private:
         auto const credentials = credentials_of(*name, args.required_text("password"), m_context.random);
         if (!credentials)
             return cm::unexpected(credentials.error());
+        auto const clients = allowed_clients(args);
+        if (!clients)
+            return cm::unexpected(clients.error());
         // Never the arguments themselves: they hold the password.
         return [name = *name, credentials = *credentials, gm = args.integer("gm").value_or(0),
-                   expansion = args.integer("expansion").value_or(2), email = std::string{args.text("email").value_or("")},
+                   clients = clients->value_or(AllowedClients{}).text(), email = std::string{args.text("email").value_or("")},
                    now = now(), events = m_context.events](store::Database& db) {
             return in_transaction(db, [&]() -> Result {
                 auto const taken = scalar(db, "SELECT account_id FROM account WHERE username = ?", name);
@@ -574,9 +603,9 @@ private:
                 if (taken->has_value())
                     return fail(code::conflict, std::format("account {} already exists", name));
                 auto const inserted = exec(db,
-                    "INSERT INTO account (username, salt, verifier, security_level, expansion, email, created_at) "
+                    "INSERT INTO account (username, salt, verifier, security_level, clients, email, created_at) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    name, credentials.salt, credentials.verifier, gm, expansion, email, now);
+                    name, credentials.salt, credentials.verifier, gm, clients, email, now);
                 if (!inserted)
                     return cm::unexpected(inserted.error());
                 auto const id = db.last_insert_id();
@@ -625,10 +654,10 @@ private:
 
     Prepared account_set(Args const& args, Caller const& /*caller*/) const
     {
-        constexpr std::array fields{"gm", "expansion", "locked", "locked_ip", "email", "mute", "mute_until", "flags"};
+        constexpr std::array fields{"gm", "clients", "locked", "locked_ip", "email", "mute", "mute_until", "flags"};
         if (std::ranges::none_of(fields, [&](char const* field) { return args.has(field); }))
             return fail(code::invalid_argument,
-                "account.set: nothing to change (gm, expansion, locked, locked_ip, email, mute, mute_until, flags)");
+                "account.set: nothing to change (gm, clients, locked, locked_ip, email, mute, mute_until, flags)");
         if (args.has("mute") && args.has("mute_until"))
             return fail(code::invalid_argument, "account.set: mute or mute_until, not both");
 
@@ -659,7 +688,11 @@ private:
                 return fail(code::invalid_argument, "locked_ip: an IPv4 or IPv6 address");
         }
 
-        return [args, mute_until, locked_ip, at, events = m_context.events](store::Database& db) {
+        auto const allowed = allowed_clients(args);
+        if (!allowed)
+            return cm::unexpected(allowed.error());
+
+        return [args, clients = *allowed, mute_until, locked_ip, at, events = m_context.events](store::Database& db) {
             return in_transaction(db, [&]() -> Result {
                 auto const account = find_account(db, args.required_text("name"));
                 if (!account)
@@ -668,8 +701,8 @@ private:
                 cm::expected<int, ApiError> done = 0;
                 if (auto const value = args.integer("gm"); value && done)
                     done = exec(db, "UPDATE account SET security_level = ? WHERE account_id = ?", *value, id);
-                if (auto const value = args.integer("expansion"); value && done)
-                    done = exec(db, "UPDATE account SET expansion = ? WHERE account_id = ?", *value, id);
+                if (clients && done)
+                    done = exec(db, "UPDATE account SET clients = ? WHERE account_id = ?", clients->text(), id);
                 if (auto const value = args.text("email"); value && done)
                     done = exec(db, "UPDATE account SET email = ? WHERE account_id = ?", *value, id);
                 if (auto const value = args.integer("flags"); value && done)
@@ -746,7 +779,7 @@ private:
                 return cm::unexpected(total.error());
             json::array accounts;
             auto const read = each_row(
-                db.query("SELECT account_id, username, security_level, expansion, is_locked, "
+                db.query("SELECT account_id, username, security_level, clients, is_locked, "
                          "CASE WHEN totp_secret <> '' THEN 1 ELSE 0 END, "
                          "CASE WHEN EXISTS (SELECT 1 FROM account_ban b WHERE b.account_id = account.account_id AND "
                          "b.lifted_at IS NULL AND (b.expires_at IS NULL OR b.expires_at > ?)) THEN 1 ELSE 0 END, "
@@ -755,7 +788,7 @@ private:
                     now, like, limit, offset),
                 [&](store::Statement const& row) {
                     accounts.push_back(json::object{{"id", row.int64(0)}, {"name", row.text_view(1)},
-                        {"gm", row.int64(2)}, {"expansion", row.int64(3)}, {"locked", row.int64(4) != 0},
+                        {"gm", row.int64(2)}, {"clients", clients_json(row.text_view(3))}, {"locked", row.int64(4) != 0},
                         {"totp", row.int64(5) != 0}, {"banned", row.int64(6) != 0},
                         {"last_logon_at", column_or_null(row, 7)}});
                 });

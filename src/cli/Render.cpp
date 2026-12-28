@@ -209,7 +209,7 @@ std::string render(admin::CommandSpec const& command, json::value const& data)
         if (auto const* rows = list_in(*object, "accounts"))
         {
             constexpr std::array<std::string_view, 8> columns{
-                "id", "name", "gm", "expansion", "banned", "locked", "totp", "last_logon_at"};
+                "id", "name", "gm", "clients", "banned", "locked", "totp", "last_logon_at"};
             auto out = table(*rows, columns, "");
             if (auto const* total = object->if_contains("total"))
                 out += std::format("{} shown, {} matching\n", rows->size(), scalar("", *total));

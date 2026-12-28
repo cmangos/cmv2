@@ -92,7 +92,13 @@ std::vector<store::Migration> migrations()
                                                     text("value"), integer("updated_at")});
     realm_setting.primary_key({"realm_id", "setting_key"}).check("setting_key = LOWER(setting_key)");
     first.push_back(create_table(std::move(realm_setting)));
-    return {{1, "accounts, bans, logons, realms", std::move(first)}};
+
+    // An account may use any client unless it is limited to some: it was "up to an expansion".
+    std::vector<Operation> second;
+    second.push_back(add_column("account", text("clients", name_size).default_value("")));
+    second.push_back(sql("UPDATE account SET clients = CASE expansion WHEN 0 THEN 'classic' WHEN 1 THEN 'classic tbc' ELSE '' END"));
+    second.push_back(drop_column("account", "expansion"));
+    return {{1, "accounts, bans, logons, realms", std::move(first)}, {2, "the clients an account may use", std::move(second)}};
 }
 
 } // namespace

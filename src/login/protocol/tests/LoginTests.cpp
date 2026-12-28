@@ -4,6 +4,7 @@
 #define BOOST_TEST_MODULE cm_login_protocol
 #include <boost/test/included/unit_test.hpp>
 
+#include "login/protocol/Clients.h"
 #include "login/protocol/testing/TestWorld.h"
 
 #include <array>
@@ -362,6 +363,59 @@ BOOST_AUTO_TEST_CASE(build_not_accepted_is_refused_at_the_proof)
     }
 }
 
+BOOST_AUTO_TEST_CASE(the_words_of_the_allowed_clients)
+{
+    using cm::link::Expansion;
+    BOOST_TEST(AllowedClients{}.any());
+    BOOST_TEST(AllowedClients{}.text().empty());
+    BOOST_TEST(AllowedClients{}.allows_build(1234)); // refused elsewhere, not here
+    auto const two = AllowedClients::parse(" WotLK, vanilla ").value();
+    BOOST_TEST(two.text() == "classic wotlk");
+    BOOST_TEST((two == AllowedClients::stored(two.text())));
+    BOOST_TEST((two.allows(Expansion::classic) && !two.allows(Expansion::tbc) && two.allows(Expansion::wotlk)));
+    BOOST_TEST((two.allows_build(6141) && !two.allows_build(8606) && two.allows_build(11723) && two.allows_build(15000)));
+    BOOST_TEST(!two.allows_build(1234));
+    BOOST_TEST(AllowedClients::parse("any").value().any());
+    for (auto const* wrong : {"", " , ", "cata", "tbc,cata", "any,tbc", "any any"})
+        BOOST_TEST(!AllowedClients::parse(wrong).has_value(), wrong);
+    // A word this version does not know: never "any".
+    BOOST_TEST(AllowedClients::stored("").any());
+    BOOST_TEST(!AllowedClients::stored("cata").any());
+    BOOST_TEST(!AllowedClients::stored("cata").allows_build(12340));
+    BOOST_TEST(AllowedClients::stored("tbc cata").allows_build(8606));
+}
+
+// Told after the password only: a wrong one gets the same answer as for any account.
+BOOST_AUTO_TEST_CASE(an_account_limited_to_some_clients)
+{
+    for (std::uint16_t const build : {std::uint16_t{5875}, std::uint16_t{8606}, std::uint16_t{12340}})
+        for (auto const* allowed : {"classic", "tbc", "wotlk", "classic wotlk"})
+            BOOST_TEST_CONTEXT(build << " for " << allowed)
+            {
+                TestWorld world;
+                auto const clients = AllowedClients::stored(allowed);
+                world.account(1).clients = clients;
+                {
+                    LoginSession session{world.services(), test_ip};
+                    TestClient client{build, "player", "wrong"};
+                    BOOST_TEST(failure_of(run_login(session, client).proof) == FailReason::wrong_password);
+                }
+                LoginSession session{world.services(), test_ip};
+                TestClient client{build, "player", "player"};
+                if (clients.allows_build(build))
+                {
+                    login_ok(world, session, client);
+                    continue;
+                }
+                auto const trace = run_login(session, client);
+                BOOST_TEST(failure_of(trace.proof) == FailReason::client_not_allowed);
+                BOOST_TEST(!has_wrong_password(trace.proof));
+                BOOST_TEST(hex(trace.proof.send) == "0109");
+                BOOST_TEST(session.state() == LoginState::refused);
+                BOOST_TEST(!world.session_keys.find("PLAYER", world.clock.unix_now()).has_value());
+            }
+}
+
 BOOST_AUTO_TEST_CASE(strict_version_check_without_fingerprints_lets_clients_in)
 {
     TestWorld world;
@@ -697,6 +751,31 @@ BOOST_AUTO_TEST_CASE(reconnect_checks_bans_and_lock)
         LoginSession session{world.services(), test_ip};
         check_closed(session, reconnect_challenge(session, client), FailReason::store_failure);
     }
+}
+
+// Limited after its login: its key does not bring it back.
+BOOST_AUTO_TEST_CASE(reconnect_checks_the_allowed_clients)
+{
+    for (std::uint16_t const build : {std::uint16_t{5875}, std::uint16_t{8606}, std::uint16_t{12340}})
+        BOOST_TEST_CONTEXT("build " << build)
+        {
+            TestWorld world;
+            auto client = logged_in_client(world, build);
+            for (bool const allowed : {false, true})
+            {
+                auto const* const others = build == 5875 ? "tbc wotlk" : "classic";
+                world.account(1).clients = allowed ? AllowedClients{} : AllowedClients::stored(others);
+                LoginSession session{world.services(), test_ip};
+                auto const challenge = reconnect_challenge(session, client);
+                auto const out = session.receive(client.reconnect_proof(challenge.send).value());
+                BOOST_TEST(has_success(out) == allowed);
+                if (!allowed)
+                {
+                    BOOST_TEST(failure_of(out) == FailReason::client_not_allowed);
+                    BOOST_TEST(hex(out.send) == "0309");
+                }
+            }
+        }
 }
 
 BOOST_AUTO_TEST_CASE(strict_version_check_on_reconnect)

@@ -347,8 +347,11 @@ BOOST_AUTO_TEST_CASE(arguments_are_checked_and_normalised)
         {"account.set", {{"name", "player"}, {"gm", "3"}}},                           // a text, not an integer
         {"account.set", {{"name", "player"}, {"gm", 1.0}}},                           // a real, not an integer
         {"account.set", {{"name", "player"}, {"locked", 1}}},                         // not a boolean
-        {"account.set", {{"name", "player"}, {"expansion", "cata"}}},                 // not a choice
-        {"account.set", {{"name", "player"}, {"expansion", 3}}},                      // number out of range
+        {"account.set", {{"name", "player"}, {"clients", "tbc,cata"}}},               // not a client
+        {"account.set", {{"name", "player"}, {"clients", ""}}},                       // none at all
+        {"account.set", {{"name", "player"}, {"clients", "any,tbc"}}},                // which one?
+        {"realm.set", {{"realm", "Outland"}, {"expansion", "cata"}}},                 // not a choice
+        {"realm.set", {{"realm", "Outland"}, {"expansion", 3}}},                      // number out of range
         {"account.set", {{"name", "player"}, {"flags", 4294967296}}},                 // over 32 bits
         {"ban.account", {{"name", "player"}, {"duration", "soon"}}},                  // not a duration
         {"ban.account", {{"name", "player"}, {"duration", 0}}},                       // zero
@@ -366,8 +369,8 @@ BOOST_AUTO_TEST_CASE(arguments_are_checked_and_normalised)
         }
     }
     // Choices by name (any case) or number, durations as text or seconds: all accepted.
-    BOOST_TEST(api.ok("account.set", {{"name", "player"}, {"expansion", "TBC"}}).at("expansion").as_int64() == 1);
-    BOOST_TEST(api.ok("account.set", {{"name", "player"}, {"expansion", 0}}).at("expansion").as_int64() == 0);
+    BOOST_TEST(api.ok("realm.set", {{"realm", "Outland"}, {"expansion", "TBC"}}).at("expansion").as_int64() == 1);
+    BOOST_TEST(api.ok("realm.set", {{"realm", "Outland"}, {"expansion", 0}}).at("expansion").as_int64() == 0);
     auto const checked = admin::check_args(*admin::find_command(api::login_commands(), "ban.account"),
         json::object{{"name", "x"}, {"duration", "1h"}, {"reason", "r"}});
     BOOST_REQUIRE(checked.has_value());
@@ -403,12 +406,12 @@ BOOST_AUTO_TEST_CASE(create)
 {
     Api api;
     auto const created =
-        api.ok("account.create", {{"name", "NewGuy"}, {"password", "Secret1"}, {"gm", 2}, {"expansion", "tbc"},
+        api.ok("account.create", {{"name", "NewGuy"}, {"password", "Secret1"}, {"gm", 2}, {"clients", "TBC, vanilla"},
                                      {"email", "new@example.org"}});
     BOOST_TEST(field(created, "name") == "NEWGUY");
     BOOST_TEST(created.at("id").as_int64() >= 10); // after the 9 test accounts
     BOOST_TEST(created.at("gm").as_int64() == 2);
-    BOOST_TEST(created.at("expansion").as_int64() == 1);
+    BOOST_TEST(json::serialize(created.at("clients")) == R"(["classic","tbc"])");
     BOOST_TEST(field(created, "email") == "new@example.org");
     BOOST_TEST(created.at("created_at").as_int64() == start_time);
     BOOST_TEST(created.at("banned").as_bool() == false);
@@ -419,10 +422,11 @@ BOOST_AUTO_TEST_CASE(create)
     BOOST_TEST(password_matches(account, "SECRET1"));
     BOOST_TEST(!password_matches(account, "secret2"));
 
-    // Defaults: player, wotlk.
+    // Defaults: player, any client.
     auto const plain = api.ok("account.create", {{"name", "plain"}, {"password", "p"}});
     BOOST_TEST(plain.at("gm").as_int64() == 0);
-    BOOST_TEST(plain.at("expansion").as_int64() == 2);
+    BOOST_TEST(json::serialize(plain.at("clients")) == R"(["any"])");
+    BOOST_TEST(api.account("PLAIN")->clients.any());
 
     BOOST_TEST(api.error("account.create", {{"name", "newguy"}, {"password", "x"}}) == "conflict");
     for (char const* name : {"", "a b", "a:b", "me@home", "a#b", "caf\xc3\xa9"})
@@ -464,13 +468,20 @@ BOOST_AUTO_TEST_CASE(delete_takes_the_history_along)
 BOOST_AUTO_TEST_CASE(set_fields)
 {
     Api api;
-    auto out = api.ok("account.set", {{"name", "player"}, {"gm", 3}, {"expansion", "classic"},
+    auto out = api.ok("account.set", {{"name", "player"}, {"gm", 3}, {"clients", "classic,wotlk"},
                                          {"email", "p@example.org"}, {"flags", 4294967295}});
     BOOST_TEST(out.at("gm").as_int64() == 3);
-    BOOST_TEST(out.at("expansion").as_int64() == 0);
+    BOOST_TEST(json::serialize(out.at("clients")) == R"(["classic","wotlk"])");
     BOOST_TEST(field(out, "email") == "p@example.org");
     BOOST_TEST(out.at("flags").as_int64() == 4294967295);
     BOOST_TEST(api.account("PLAYER")->gm_level == 3); // the login sees it at once
+    BOOST_TEST(!api.account("PLAYER")->clients.allows_build(8606));
+    BOOST_TEST(api.account("PLAYER")->clients.allows_build(5875));
+    out = api.ok("account.set", {{"name", "player"}, {"email", "p@example.org"}});
+    BOOST_TEST(out.at("clients").as_array().size() == 2U); // not named: not changed
+    out = api.ok("account.set", {{"name", "player"}, {"clients", "any"}});
+    BOOST_TEST(json::serialize(out.at("clients")) == R"(["any"])");
+    BOOST_TEST(api.account("PLAYER")->clients.any());
 
     out = api.ok("account.set", {{"name", "player"}, {"mute", "2h"}});
     BOOST_TEST(out.at("mute_until").as_int64() == start_time + 7200);

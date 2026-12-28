@@ -46,7 +46,8 @@ cm log follow all                   what it does, as it does it
 cm log level store debug --for 5m   more details, for a while, without a restart
 cm service restart login            one service; the others are not touched
 cm account create <name>            an account; the password is asked
-cm realm create <name>              a realm; the game clients come to port 3724
+cm account set <name> --clients tbc only this client may use it (any: every client, as at first)
+cm realm create <name>              a realm for 3.3.5a (--expansion tbc or classic: another one), on port 3724
 cm stop                             stops everything in order
 cm help                             the rest
 ```

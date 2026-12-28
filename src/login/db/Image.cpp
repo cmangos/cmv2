@@ -29,7 +29,7 @@ std::uint32_t to_u32(std::int64_t value) noexcept
 
 constexpr std::string_view account_columns =
     "SELECT account_id, username, salt, verifier, security_level, is_locked, locked_ip, totp_secret, failed_logins, "
-    "expansion, muted_until, flags FROM account";
+    "clients, muted_until, flags FROM account";
 
 AccountImage account_of(store::Statement const& row)
 {
@@ -49,7 +49,7 @@ AccountImage account_of(store::Statement const& row)
     account.locked_ip = row.text(6);
     account.totp_secret = row.text(7);
     image.failed_logins = to_u32(row.int64(8));
-    account.expansion = to_byte(row.int64(9));
+    account.clients = AllowedClients::stored(row.text_view(9));
     account.muted_until = row.optional_int64(10);
     account.flags = to_u32(row.int64(11));
     return image;

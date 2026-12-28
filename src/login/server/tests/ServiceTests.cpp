@@ -404,6 +404,24 @@ BOOST_AUTO_TEST_CASE(bans_close_the_door_and_lifts_open_it)
     BOOST_TEST((server.answer("bert", "bert") == AuthResult::suspended));
 }
 
+BOOST_AUTO_TEST_CASE(an_account_limited_to_some_clients)
+{
+    Server server;
+    server.start().account("fred");
+    for (auto const build : clients)
+        BOOST_TEST(server.gets_in(build, "fred", "fred"));
+    server.ok("account.set", {{"name", "fred"}, {"clients", "classic,wotlk"}});
+    BOOST_TEST(server.gets_in(5875, "fred", "fred"));
+    BOOST_TEST((server.answer("fred", "fred", 8606) == AuthResult::version_invalid));
+    BOOST_TEST(server.gets_in(12340, "fred", "fred"));
+    BOOST_TEST(eventually([&] { return server.log().contains("FRED from 127.0.0.1: the account is limited to other clients"); }));
+    server.stop(); // kept
+    server.start();
+    BOOST_TEST((server.answer("fred", "fred", 8606) == AuthResult::version_invalid));
+    server.ok("account.set", {{"name", "fred"}, {"clients", "any"}});
+    BOOST_TEST(server.gets_in(8606, "fred", "fred"));
+}
+
 BOOST_AUTO_TEST_CASE(a_change_is_seen_at_the_next_login)
 {
     Server server;

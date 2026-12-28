@@ -5,6 +5,7 @@
 //   secret          bytes made at the first start: the seed of the fake challenges given to unknown accounts
 //   account         one row per account. username: ASCII, upper case, as the client sends it for SRP6. The password is never
 //                   there: only its salt and its verifier, 32 bytes each, little-endian as on the wire
+//                   clients: the ones it may use ("classic tbc"), empty for any
 //   account_ban     every ban an account ever had. In force: not lifted, not expired; expires_at NULL: for good
 //   ip_ban          the banned addresses, one row each
 //   account_logon   one row per full login

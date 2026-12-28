@@ -6,6 +6,8 @@
 // exception: it is kept in memory only (SessionKeyStore), never on disk.
 #pragma once
 
+#include "login/protocol/Clients.h"
+
 #include <cm/bytes/Expected.h>
 #include <cm/crypto/Srp6.h>
 
@@ -42,8 +44,8 @@ struct AccountRecord
     std::string locked_ip; // the only address allowed when ip_locked
     std::vector<AccountBan> bans; // bans in force; expired ones may be left out (they are ignored anyway)
     std::string totp_secret;      // base32; empty when the account has no second factor
-    // The account's facts for the game side (AccountFacts): the expansion it may play, its mute, its flags.
-    std::uint8_t expansion = 0;
+    AllowedClients clients;       // checked at each login and reconnect
+    // The account's facts for the game side (AccountFacts): its mute, its flags.
     std::optional<std::int64_t> muted_until; // Unix time; nothing: not muted
     std::uint32_t flags = 0;
     bool bot = false; // played by the server, not by a client

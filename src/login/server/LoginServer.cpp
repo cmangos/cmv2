@@ -593,6 +593,8 @@ std::string_view to_string(FailReason reason) noexcept
         return "account suspended";
     case FailReason::unsupported_build:
         return "build not accepted";
+    case FailReason::client_not_allowed:
+        return "the account is limited to other clients";
     case FailReason::wrong_password:
         return "wrong password";
     case FailReason::missing_second_factor:

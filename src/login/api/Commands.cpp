@@ -42,12 +42,10 @@ constexpr ArgSpec password{.name = "password",
     .required = true,
     .max_length = max_password};
 constexpr ArgSpec gm{.name = "gm", .type = ArgType::integer, .help = "GM level, 0 (player) to 3", .min = 0, .max = 3};
-constexpr ArgSpec expansion{.name = "expansion",
-    .type = ArgType::choice,
-    .help = "highest expansion allowed",
-    .min = 0,
-    .max = 2,
-    .choices = expansions};
+constexpr ArgSpec clients{.name = "clients",
+    .type = ArgType::text,
+    .help = "the clients it may use: classic, tbc, wotlk, several with commas, or any (the default)",
+    .max_length = 64};
 constexpr ArgSpec email{.name = "email", .type = ArgType::text, .help = "e-mail address", .max_length = 254};
 constexpr ArgSpec realm_ref{.name = "realm",
     .type = ArgType::text,
@@ -64,17 +62,11 @@ constexpr ArgSpec duration{.name = "duration",
 
 // --- account ------------------------------------------------------------------------------------------------
 
-constexpr std::array account_create_args{account_name, password,
-    ArgSpec{.name = "expansion",
-        .type = ArgType::choice,
-        .help = "highest expansion allowed (default wotlk)",
-        .min = 0,
-        .max = 2,
-        .choices = expansions},
+constexpr std::array account_create_args{account_name, password, clients,
     ArgSpec{.name = "gm", .type = ArgType::integer, .help = "GM level, 0 (default) to 3", .min = 0, .max = 3}, email};
 constexpr std::array account_name_only{account_name};
 constexpr std::array account_password_args{account_name, password};
-constexpr std::array account_set_args{account_name, gm, expansion,
+constexpr std::array account_set_args{account_name, gm, clients,
     ArgSpec{.name = "locked", .type = ArgType::boolean, .help = "allow logins from locked_ip only"},
     ArgSpec{.name = "locked_ip",
         .type = ArgType::text,
@@ -216,7 +208,7 @@ constexpr std::array<CommandSpec, 19> own_commands{{
     {"account.create", "create an account", account_create_args, true},
     {"account.delete", "delete an account and its history", account_name_only, true},
     {"account.password", "change an account's password", account_password_args, true},
-    {"account.set", "change an account's GM level, expansion, lock, e-mail, silence or flags", account_set_args, true},
+    {"account.set", "change an account's GM level, clients, lock, e-mail, silence or flags", account_set_args, true},
     {"account.show", "show an account", account_name_only, false},
     {"account.list", "list accounts", account_list_args, false},
     {"account.totp", "add an authenticator to an account (shows its secret once), or remove it", account_totp_args,

@@ -95,6 +95,7 @@ enum class FailReason : std::uint8_t
     banned,
     suspended,
     unsupported_build,
+    client_not_allowed, // the account is limited to other clients
     wrong_password,
     missing_second_factor,
     wrong_second_factor,

@@ -139,16 +139,16 @@ BOOST_AUTO_TEST_CASE(accounts_bans_and_realms_for_people)
         return cli::render(CommandSpec{command, "", {}, false}, json::parse(reply));
     };
     // Expansions and realm types by name, a number without a name as it is.
-    auto const account = show("account.show", R"({"name":"BOB","expansion":1,"banned":true,
+    auto const account = show("account.show", R"({"name":"BOB","clients":["classic","tbc"],"banned":true,
         "bans":[{"id":3,"expires_at":null,"reason":"spam"}],"mute_until":null})");
-    BOOST_TEST(account.contains("expansion:   tbc\n"), account);
+    BOOST_TEST(account.contains("clients:     classic tbc\n"), account);
     BOOST_TEST(account.contains("bans:\n  id  expires_at  reason\n  3   permanent   spam\n"), account);
     BOOST_TEST(show("realm.set", R"({"expansion":7,"type":12})") == "expansion:  7\ntype:       12\n");
 
-    BOOST_TEST(show("account.list", R"({"total":12,"accounts":[{"id":1,"name":"BOB","gm":0,"expansion":2,"locked":false,"totp":true,
+    BOOST_TEST(show("account.list", R"({"total":12,"accounts":[{"id":1,"name":"BOB","gm":0,"clients":["any"],"locked":false,"totp":true,
         "banned":false,"last_logon_at":null}]})") ==
-               "id  name  gm  expansion  banned  locked  totp  last_logon_at\n"
-               "1   BOB   0   wotlk      no      no      yes   -\n"
+               "id  name  gm  clients  banned  locked  totp  last_logon_at\n"
+               "1   BOB   0   any      no      no      yes   -\n"
                "1 shown, 12 matching\n");
     BOOST_TEST(show("realm.list", R"({"realms":[{"id":1,"name":"Outland","expansion":1,"type":1,"timezone":1,"address":"127.0.0.1",
         "port":8085,"served_builds":[8606],"online":true,"allowed_security":0},{"id":2,"name":"Azeroth","expansion":0,"type":8,
