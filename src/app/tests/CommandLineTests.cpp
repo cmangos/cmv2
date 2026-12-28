@@ -32,14 +32,32 @@ BOOST_AUTO_TEST_CASE(the_version_is_one_line)
     BOOST_TEST(version.exit_code == 0);
 }
 
-BOOST_AUTO_TEST_CASE(help_is_given_when_asked)
+BOOST_AUTO_TEST_CASE(help_is_a_command)
 {
-    for (auto const& help : {ask<Answer>({"--help"}), ask<Answer>({"-h"}), ask<Answer>({"store", "--help"})})
-    {
-        BOOST_TEST(help.text.starts_with("usage: cm"));
-        BOOST_TEST(!help.is_error);
-        BOOST_TEST(help.exit_code == 0);
-    }
+    using Words = std::vector<std::string>;
+    BOOST_TEST(ask<RunCommand>({"--help"}).words == Words{"--help"});
+    BOOST_TEST(ask<RunCommand>({"-h"}).words == Words{"-h"});
+    BOOST_TEST(ask<RunCommand>({"help", "log"}).words == (Words{"help", "log"}));
+    BOOST_TEST(ask<RunCommand>({"store", "--help"}).words == (Words{"store", "--help"}));
+    BOOST_TEST(ask<RunCommand>({"login", "--help"}).words == (Words{"login", "--help"}));
+}
+
+BOOST_AUTO_TEST_CASE(a_command_keeps_its_words_and_gives_its_options)
+{
+    using Words = std::vector<std::string>;
+    auto const restart = ask<RunCommand>({"--data=a", "service", "restart", "store", "--json"});
+    BOOST_TEST(restart.words == (Words{"service", "restart", "store"}));
+    BOOST_TEST(restart.data_dir == std::filesystem::path{"a"});
+    BOOST_TEST(restart.json);
+    BOOST_TEST(!restart.service.has_value());
+    auto const settings = ask<RunCommand>({"setting", "set", "x", "--service", "social", "--", "--json", "--data"});
+    BOOST_TEST((settings.service == cm::admin::Service::social));
+    BOOST_TEST(settings.words == (Words{"setting", "set", "x", "--", "--json", "--data"}));
+    BOOST_TEST(!settings.json);
+    // The store alone is the service; with a word more, a command of its domain.
+    BOOST_TEST(ask<RunCommand>({"store", "leases"}).words == (Words{"store", "leases"}));
+    BOOST_TEST(ask<RunCommand>({"log", "level", "store", "debug", "--for", "5m"}).words.size() == 6U);
+    BOOST_TEST(ask<RunCommand>({"stop"}).words == Words{"stop"});
 }
 
 BOOST_AUTO_TEST_CASE(without_a_role_it_is_the_whole_server)
@@ -70,9 +88,12 @@ BOOST_AUTO_TEST_CASE(what_is_not_understood_is_an_error_that_names_it)
         std::string named;
     };
     for (auto const& [arguments, named] : std::vector<Case>{{{"--fly"}, "'--fly'"}, {{"--version", "now"}, "'--version'"},
-             {{"store", "login"}, "'login'"}, {{"map"}, "'map'"}, {{""}, "''"}, {{"--data"}, "--data needs"}, {{"--data="}, "--data needs"},
+             {{"login", "store"}, "'store'"}, {{"map"}, "'map'"}, {{""}, "''"}, {{"--data"}, "--data needs"}, {{"--data="}, "--data needs"},
              {{"--logs", ""}, "--logs needs"}, {{"--data", "a", "--data", "b"}, "twice"}, {{"--supervised"}, "--supervised"},
-             {{"store", "--logs", "x"}, "--logs"}})
+             {{"store", "--logs", "x"}, "--logs"},
+             {{"status", "--logs", "x"}, "--logs"}, {{"status", "--supervised"}, "--supervised"}, {{"--json"}, "--json"},
+             {{"store", "--json"}, "--json"}, {{"--service", "login"}, "--service"}, {{"status", "--service", "map"}, "'map'"},
+             {{"status", "--service"}, "--service needs"}, {{"--", "status"}, "'--'"}})
     {
         auto const answer = ask<Answer>(arguments);
         BOOST_TEST(answer.text.contains(named), answer.text);

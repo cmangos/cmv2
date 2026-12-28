@@ -1,6 +1,6 @@
 # CMV2
 
-A World of Warcraft server, written from scratch in C++. **Early work: nothing to run yet.**
+A World of Warcraft server, written from scratch in C++. **Early work: its processes start, and wait for something to do.**
 
 The plan:
 
@@ -20,6 +20,20 @@ ctest --preset release
 ```
 
 On Windows: `cmake -B build -G "Visual Studio 17 2022" -A x64`, then `cmake --build build --config Release`.
+
+## Running
+
+```
+cm                                  the whole server; Ctrl-C stops it
+cm status                           is everything running?
+cm log follow all                   what it does, as it does it
+cm log level store debug --for 5m   more details, for a while, without a restart
+cm service restart login            one service; the others are not touched
+cm stop                             stops everything in order
+cm help                             the rest
+```
+
+Its databases, keys and logs are in the folder `data`, beside the program (`--data <dir>` for another one).
 
 ## License
 

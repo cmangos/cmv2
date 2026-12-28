@@ -3,6 +3,8 @@
 
 #include "centre/Run.h"
 #include "centre/Service.h"
+#include "cli/Cli.h"
+#include "cli/Terminal.h"
 
 #include <cm/paths/Paths.h>
 
@@ -28,7 +30,7 @@ int run(std::vector<std::string> const& arguments)
     auto const asked = cm::app::parse(arguments);
     if (auto const* answer = std::get_if<cm::app::Answer>(&asked))
     {
-        static_cast<void>(std::fputs(answer->text.c_str(), answer->is_error ? stderr : stdout));
+        cm::cli::put(answer->is_error ? stderr : stdout, answer->text);
         return answer->exit_code;
     }
     auto const program = cm::paths::executable();
@@ -37,6 +39,8 @@ int run(std::vector<std::string> const& arguments)
     auto const data_dir = [](std::filesystem::path const& given) { return place(given.empty() ? "data" : given); };
     if (auto const* service = std::get_if<cm::app::RunService>(&asked))
         return cm::centre::run_service({service->kind, data_dir(service->data_dir), service->supervised});
+    if (auto const* command = std::get_if<cm::app::RunCommand>(&asked))
+        return cm::cli::run(command->words, {data_dir(command->data_dir), command->service, command->json});
     auto const& centre = std::get<cm::app::RunCentre>(asked);
     return cm::centre::run_centre(
         {data_dir(centre.data_dir), program, centre.log_dir.empty() ? std::filesystem::path{} : place(centre.log_dir)});

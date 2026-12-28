@@ -2,13 +2,16 @@
 // What `cm` is asked on its command line.
 #pragma once
 
+#include <cm/admin/Services.h>
 #include <cm/link/msg/Supervision.h>
 
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 namespace cm::app
 {
@@ -36,7 +39,17 @@ struct RunService
     bool supervised = false;
 };
 
-using Asked = std::variant<Answer, RunCentre, RunService>;
+// `cm status`, `cm service restart store`, `cm help`...: a command (cli/Cli.h).
+struct RunCommand
+{
+    std::vector<std::string> words;
+    std::filesystem::path data_dir;
+    std::optional<admin::Service> service;
+    bool json = false;
+};
+
+// A service's name alone is the service (cm store); with more words, it is a command (cm store leases).
+using Asked = std::variant<Answer, RunCentre, RunService, RunCommand>;
 
 // `arguments`: UTF-8, without the name of the program.
 [[nodiscard]] Asked parse(std::span<std::string const> arguments);

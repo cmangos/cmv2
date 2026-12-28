@@ -3,13 +3,16 @@
 add_library(cm_app STATIC CommandLine.cpp)
 target_include_directories(cm_app PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_definitions(cm_app PRIVATE CM_VERSION="${PROJECT_VERSION}")
-target_link_libraries(cm_app PUBLIC cm::link PRIVATE cm::paths cm_warnings)
+target_link_libraries(cm_app PUBLIC cm::admin cm::link PRIVATE cm::cli cm::paths cm_warnings)
 
 add_executable(cm Main.cpp)
-target_link_libraries(cm PRIVATE cm_app cm::centre cm_warnings)
+target_link_libraries(cm PRIVATE cm_app cm::centre cm::cli cm_warnings)
 
 cm_add_test(cm_app_tests DOMAINS app SOURCES tests/CommandLineTests.cpp LIBS cm_app)
+cm_add_test(cm_command_tests DOMAINS app cli SOURCES tests/CommandTests.cpp TIMEOUT 200
+    LIBS cm::admin cm::centre cm::link_testing cm::paths cm::supervise)
 if(CM_TESTS)
+    add_dependencies(cm_command_tests cm)
     add_test(NAME cm_prints_its_version COMMAND cm --version)
     set_tests_properties(cm_prints_its_version PROPERTIES LABELS app TIMEOUT 10
         PASS_REGULAR_EXPRESSION "^cm ${PROJECT_VERSION}[\r\n]+$")
