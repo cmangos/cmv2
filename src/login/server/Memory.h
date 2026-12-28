@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: MIT
+// What the login reads, held in memory: accounts, their bans, banned addresses, realms.
+// Thread safe: the network thread reads them at each login; the login's own changes, the writer's callbacks and the
+// control thread change them, each under a short lock (never across the disk).
+//
+// The service is the only writer of its database: memory is the truth the login reads, the database the durable truth.
+// Who changes what, and when memory follows:
+//
+//   the login itself (network thread)   wrong-password counter, automatic ban: memory at once (the ban is "pending"),
+//                                       then a job of the writer; when it is durable the ban becomes an ordinary
+//                                       one; if its write fails, the ban is dropped from memory as well (memory =
+//                                       disk). The counter lives in memory; the database keeps a copy (its value).
+//   administration                     the write first, on the writer's connection; once durable, memory takes the
+//                                       new rows of what it touched (db/Image.h, apply()). Callbacks run in commit
+//                                       order, so memory follows the database in the same order.
+//
+// While the writer is degraded, its jobs wait in its queue and are run again: memory is ahead of the disk until it
+// is back; nothing the login decided is lost unless the process stops before (it then restarts from the disk).
+#pragma once
+
+#include "login/db/Image.h"
+#include "login/db/Accounts.h"
+#include "login/protocol/Sources.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace cm::login
+{
+
+class AccountMemory final : public AccountSource
+{
+public:
+    // Replaces everything (at start).
+    void load(std::vector<db::AccountImage> accounts, std::vector<db::IpBanImage> ip_bans);
+
+    [[nodiscard]] cm::expected<std::optional<AccountRecord>, StoreError> find_account(
+        std::string_view name, std::int64_t now) override;
+    [[nodiscard]] cm::expected<bool, StoreError> is_ip_banned(std::string_view ip, std::int64_t now) override;
+
+    // A wrong password: the counter goes up; at the policy's count the address or the account is banned at once
+    // (pending until ban_written) and the counter starts again.
+    struct WrongPassword
+    {
+        std::uint32_t failed_logins = 0; // after this one (0 when it banned)
+        std::uint32_t in_a_row = 0;      // counting this one (before a ban resets it)
+        AppliedEvent::Ban ban = AppliedEvent::Ban::none;
+        std::int64_t expires_at = 0; // of the ban
+        std::uint64_t pending = 0;   // the ban, for ban_written
+    };
+    [[nodiscard]] WrongPassword wrong_password(
+        std::uint32_t account_id, std::string const& ip, std::int64_t now, WrongPassPolicy const& policy);
+    void login_succeeded(std::uint32_t account_id);
+    // The write of a pending ban is over: durable (it stays), or failed (it goes).
+    void ban_written(std::uint64_t pending, bool durable);
+
+    // The new rows of what a durable write touched.
+    void apply(db::ImageChanges const& changes);
+    // Forgets the bans that have expired.
+    void purge(std::int64_t now);
+
+    [[nodiscard]] std::size_t size() const;
+    [[nodiscard]] std::size_t ip_bans() const;
+    [[nodiscard]] std::size_t pending_bans() const;
+    // Roughly what the accounts take, in bytes.
+    [[nodiscard]] std::size_t bytes() const;
+    [[nodiscard]] std::uint32_t failed_logins(std::uint32_t account_id) const;
+
+private:
+    struct PendingBan
+    {
+        std::uint64_t id = 0;
+        AppliedEvent::Ban target = AppliedEvent::Ban::none;
+        std::uint32_t account_id = 0;
+        std::string ip;
+        std::int64_t expires_at = 0;
+    };
+
+    void put(db::AccountImage image); // under the lock
+    void erase(std::uint32_t id);     // under the lock
+    void merge_ip_ban(std::string const& ip, std::optional<std::int64_t> expires_at); // never shortens
+
+    mutable std::mutex m_mutex;
+    std::map<std::string, AccountRecord, std::less<>> m_accounts; // by name (upper case)
+    std::unordered_map<std::uint32_t, std::string> m_names;       // id → name
+    std::unordered_map<std::uint32_t, std::uint32_t> m_failed;    // id → wrong passwords in a row
+    std::map<std::string, std::optional<std::int64_t>, std::less<>> m_ip_bans; // durable; nothing: permanent
+    std::vector<PendingBan> m_pending;
+    std::uint64_t m_next_pending = 1;
+};
+
+class RealmMemory final : public RealmSource
+{
+public:
+    // The realms as stored: at start, and after a write that touched one.
+    void set(std::vector<RealmEntry> realms);
+
+    [[nodiscard]] std::vector<RealmEntry> realms() const override;
+    // The characters are the store's: 0 until it tells their numbers.
+    [[nodiscard]] std::uint8_t character_count(std::uint32_t account_id, std::uint32_t realm_id) const override;
+
+private:
+    mutable std::mutex m_mutex;
+    std::shared_ptr<const std::vector<RealmEntry>> m_realms = std::make_shared<const std::vector<RealmEntry>>();
+};
+
+} // namespace cm::login

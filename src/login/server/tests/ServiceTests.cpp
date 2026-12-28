@@ -1,0 +1,756 @@
+// SPDX-License-Identifier: MIT
+// The login service as it runs, in this process: game clients on its port, an administrator on its socket, its database on a real
+// file. The accounts and the realms are made by the commands, as an administrator makes them.
+#define BOOST_TEST_MODULE cm_login_service
+#include <boost/test/included/unit_test.hpp>
+
+#include "Wire.h"
+#include "login/db/Database.h"
+#include "login/db/Settings.h"
+#include "login/server/LoginService.h"
+
+#include <cm/admin/Client.h>
+#include <cm/crypto/Totp.h>
+#include <cm/link/test/Ports.h>
+#include <cm/log/Log.h>
+#include <cm/store/Database.h>
+#include <cm/store/Vfs.h>
+#include <cm/test/Lazy.h>
+#include <cm/test/TempDir.h>
+
+#include <boost/json/serialize.hpp>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <ctime>
+#include <filesystem>
+#include <format>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace cm::login;
+using namespace cm::login::test;
+namespace fs = std::filesystem;
+namespace json = boost::json;
+namespace vfs = cm::store::vfs;
+
+namespace
+{
+
+constexpr std::array<std::uint16_t, 3> clients{5875, 8606, 12340}; // 1.12.1, 2.4.3, 3.3.5a
+
+bool eventually(std::function<bool()> const& condition, std::chrono::milliseconds timeout = 20s)
+{
+    auto const until = std::chrono::steady_clock::now() + timeout;
+    while (!condition())
+    {
+        if (std::chrono::steady_clock::now() >= until)
+            return false;
+        std::this_thread::sleep_for(10ms);
+    }
+    return true;
+}
+
+class Server
+{
+public:
+    explicit Server(std::map<std::string, std::string> const& settings = {}, std::function<void(LoginServiceOptions&)> const& change = {})
+    {
+        m_log.add_function({.level = cm::log::Level::debug, .call = [this](cm::log::Level, std::string_view line) {
+                                std::lock_guard const lock{m_mutex};
+                                m_lines += line;
+                            }});
+        auto db = db::open_database(place(), "test", 0);
+        BOOST_REQUIRE_MESSAGE(db, (db ? std::string{} : cm::store::describe(db.error())));
+        auto stored = db::load_settings(db->db);
+        BOOST_REQUIRE(stored.has_value());
+        auto all = settings;
+        all.try_emplace("login.address", "127.0.0.1");
+        all.try_emplace("login.port", std::to_string(cm::link::test::pick_port()));
+        for (auto const& [key, value] : all)
+            BOOST_REQUIRE(stored->set(db->db, key, value, 0));
+        m_change = change;
+    }
+    ~Server() { stop(); }
+    Server(Server const&) = delete;
+    Server& operator=(Server const&) = delete;
+
+    [[nodiscard]] std::string open()
+    {
+        LoginServiceOptions options;
+        options.data_dir = m_dir;
+        options.database = place();
+        options.log = &m_log;
+        if (m_change)
+            m_change(options);
+        auto opened = LoginService::open(std::move(options));
+        if (!opened)
+            return opened.error();
+        m_service = std::move(*opened);
+        m_thread = std::thread{[this] { m_service->run(); }};
+        return {};
+    }
+    Server& start()
+    {
+        auto const why = open();
+        BOOST_REQUIRE_MESSAGE(why.empty(), why);
+        return *this;
+    }
+    void stop()
+    {
+        if (!m_service)
+            return;
+        m_service->stop();
+        m_thread.join();
+        m_service.reset();
+    }
+
+    [[nodiscard]] fs::path dir() const { return m_dir.path(); }
+    [[nodiscard]] fs::path place() const { return m_dir / "login.db"; }
+    [[nodiscard]] LoginService& service() { return *m_service; }
+    [[nodiscard]] std::uint16_t port() const { return m_service->endpoint().port(); }
+    [[nodiscard]] std::string log()
+    {
+        std::lock_guard const lock{m_mutex};
+        return m_lines;
+    }
+
+    cm::admin::Result command(std::string const& name, json::object args = {}, std::chrono::milliseconds timeout = 30s) const
+    {
+        auto const answer = cm::admin::ask(m_dir, cm::admin::Service::login, {1, name, std::move(args)}, timeout);
+        if (!answer)
+            return cm::unexpected(cm::admin::ApiError{"no_answer", answer.error()});
+        return answer->reply.result;
+    }
+    json::value ok(std::string const& name, json::object args = {}) const
+    {
+        auto result = command(name, std::move(args));
+        BOOST_REQUIRE_MESSAGE(result, name << ": " << (result ? std::string{} : result.error().message));
+        return std::move(*result);
+    }
+    std::string refused(std::string const& name, json::object args = {}) const
+    {
+        auto const result = command(name, std::move(args));
+        BOOST_REQUIRE_MESSAGE(!result, name << " should have been refused");
+        return result.error().code + ": " + result.error().message;
+    }
+    void account(std::string const& name, json::object more = {}) const
+    {
+        more["name"] = name;
+        more["password"] = name;
+        ok("account.create", std::move(more));
+    }
+    // How far this client gets.
+    TcpLogin login(std::uint16_t build, std::string const& name, std::string const& password, ProofOptions const& options = {}) const
+    {
+        static std::uint64_t seed = 0;
+        Wire wire{port()};
+        TestClient client{build, name, password, ++seed};
+        auto out = tcp_login(wire, client, options);
+        m_in = out.in(client);
+        return out;
+    }
+    [[nodiscard]] bool gets_in(std::uint16_t build, std::string const& name, std::string const& password, ProofOptions const& options = {}) const
+    {
+        (void)login(build, name, password, options);
+        return m_in;
+    }
+    [[nodiscard]] AuthResult answer(std::string const& name, std::string const& password, std::uint16_t build = 12340) const
+    {
+        auto const said = login(build, name, password).answer();
+        BOOST_REQUIRE(said.has_value());
+        return *said;
+    }
+
+    // Read beside the service, which goes on writing.
+    [[nodiscard]] std::int64_t value(std::string_view sql) const
+    {
+        auto db = cm::store::Database::open(place(), {.create = false});
+        BOOST_REQUIRE(db.has_value());
+        return db->scalar_int64(sql).value_or(std::nullopt).value_or(-1);
+    }
+    [[nodiscard]] bool becomes(std::string_view sql, std::int64_t wanted) const
+    {
+        return eventually([&] { return value(sql) == wanted; });
+    }
+
+private:
+    cm::test::TempDir m_dir{"cm_login_service"};
+    std::mutex m_mutex;
+    std::string m_lines;
+    cm::log::Log m_log;
+    std::function<void(LoginServiceOptions&)> m_change;
+    std::unique_ptr<LoginService> m_service; // before the log it writes in
+    std::thread m_thread;
+    mutable bool m_in = false;
+};
+
+ParsedRealm const* find(ParsedRealmList const& list, std::string_view name)
+{
+    auto const at = std::ranges::find(list.realms, name, &ParsedRealm::name);
+    return at == list.realms.end() ? nullptr : &*at;
+}
+
+bool online(ParsedRealm const* realm)
+{
+    return realm != nullptr && (realm->flags & realm_flag::offline) == 0;
+}
+
+std::string code_now(std::string_view secret, std::int64_t steps = 0)
+{
+    auto const key = cm::crypto::base32_decode(secret);
+    BOOST_REQUIRE(key.has_value());
+    auto const code = cm::crypto::totp(*key, static_cast<std::int64_t>(std::time(nullptr)) + steps * 30);
+    BOOST_REQUIRE(code.has_value());
+    return cm::crypto::format_code(*code);
+}
+
+ParsedRealmList realms_of(Server const& server, std::uint16_t build, std::string const& name)
+{
+    Wire wire{server.port()};
+    TestClient client{build, name, name, 77};
+    BOOST_REQUIRE(tcp_login(wire, client).in(client));
+    auto const list = realm_list(wire, client);
+    BOOST_REQUIRE(list.has_value());
+    return *list;
+}
+
+} // namespace
+
+BOOST_AUTO_TEST_SUITE(players)
+
+// A new server, nothing set: one account, one realm for each game version; each client gets in and sees its own realm online.
+BOOST_AUTO_TEST_CASE(each_client_gets_in_and_sees_the_realms)
+{
+    Server server;
+    server.start();
+    server.account("player");
+    server.ok("realm.create", {{"name", "Azeroth"}, {"expansion", "classic"}, {"online", true}, {"port", 8085}});
+    server.ok("realm.create", {{"name", "Outland"}, {"expansion", "tbc"}, {"online", true}, {"port", 8086}});
+    server.ok("realm.create", {{"name", "Northrend"}, {"expansion", "wotlk"}, {"online", true}, {"port", 8087}});
+    server.ok("realm.create", {{"name", "GM Island"}, {"expansion", "wotlk"}, {"online", true}, {"allowed_security", 2}});
+    std::map<std::uint16_t, std::string> const own{{5875, "Azeroth"}, {8606, "Outland"}, {12340, "Northrend"}};
+    for (auto const build : clients)
+        BOOST_TEST_CONTEXT("build " << build)
+        {
+            Wire wire{server.port()};
+            TestClient client{build, "player", "player", build};
+            BOOST_TEST_REQUIRE(tcp_login(wire, client).in(client));
+            for (int again = 0; again < 2; ++again) // the client asks every few seconds
+            {
+                auto const list = realm_list(wire, client);
+                BOOST_REQUIRE(list.has_value());
+                BOOST_TEST(list->count == 3U);
+                BOOST_TEST(find(*list, "GM Island") == nullptr);
+                for (auto const& [other, name] : own)
+                    BOOST_TEST(online(find(*list, name)) == (other == build), name);
+                BOOST_TEST(find(*list, own.at(build))->address.starts_with("127.0.0.1:"));
+            }
+        }
+    BOOST_TEST(server.becomes("SELECT count(*) FROM account_logon", 3));
+    server.ok("account.set", {{"name", "player"}, {"gm", 2}});
+    BOOST_TEST(online(find(realms_of(server, 12340, "player"), "GM Island")));
+}
+
+BOOST_AUTO_TEST_CASE(a_wrong_password_and_an_unknown_account_look_the_same)
+{
+    Server server;
+    server.start().account("player");
+    for (auto const build : clients)
+        BOOST_TEST_CONTEXT("build " << build)
+        {
+            auto const begin = std::chrono::steady_clock::now();
+            auto const wrong = server.login(build, "player", "wrong");
+            BOOST_TEST((std::chrono::steady_clock::now() - begin >= 100ms)); // at once, 3.3.5a may miss the answer
+            auto const unknown = server.login(build, "nobody", "nothing");
+            BOOST_REQUIRE(wrong.proof && unknown.challenge && unknown.proof);
+            BOOST_TEST((wrong.proof->result == AuthResult::unknown_account));
+            BOOST_TEST((unknown.proof->result == AuthResult::unknown_account));
+            BOOST_TEST(unknown.challenge->challenge.has_value());
+        }
+    BOOST_TEST(server.becomes("SELECT failed_logins FROM account", 3));
+    BOOST_TEST(server.gets_in(12340, "PLAYER", "Player")); // case does not matter
+    BOOST_TEST(server.becomes("SELECT failed_logins FROM account", 0));
+}
+
+// Too many wrong passwords: a ban, in memory at once, then on disk; it survives a restart.
+BOOST_AUTO_TEST_CASE(wrong_passwords_end_in_a_ban)
+{
+    Server server{{{"wrong_pass.max_count", "3"}, {"wrong_pass.ban_type", "account"}, {"wrong_pass.ban_time_s", "3600"}}};
+    server.start().account("brute");
+    for (int i = 0; i < 3; ++i)
+        BOOST_TEST((server.answer("brute", "guess") == AuthResult::unknown_account));
+    BOOST_TEST(eventually([&] { return server.answer("brute", "brute") == AuthResult::suspended; }));
+    BOOST_TEST(server.becomes("SELECT count(*) FROM account_ban WHERE expires_at IS NOT NULL", 1));
+    server.stop();
+    server.start();
+    BOOST_TEST((server.answer("brute", "brute") == AuthResult::suspended));
+}
+
+BOOST_AUTO_TEST_CASE(an_authenticator_is_asked_for)
+{
+    Server server;
+    server.start().account("dora");
+    auto const secret = std::string{server.ok("account.totp", {{"name", "dora"}, {"enable", true}}).at("secret").as_string()};
+    for (auto const build : clients) // 1.12.1: its grid of digits
+        BOOST_TEST_CONTEXT("build " << build)
+        {
+            BOOST_TEST(server.gets_in(build, "dora", "dora", {.second_factor = code_now(secret)}));
+            BOOST_TEST(!server.gets_in(build, "dora", "dora", {.second_factor = code_now(secret, 10)}));
+            BOOST_TEST(!server.gets_in(build, "dora", "dora", {.second_factor = {}, .omit_second_factor = true}));
+        }
+    server.ok("account.totp", {{"name", "dora"}, {"enable", false}});
+    BOOST_TEST(server.gets_in(12340, "dora", "dora"));
+}
+
+BOOST_AUTO_TEST_CASE(a_client_comes_back_with_its_key)
+{
+    Server server;
+    server.start().account("player");
+    for (auto const build : clients)
+        BOOST_TEST_CONTEXT("build " << build)
+        {
+            TestClient client{build, "player", "player", build};
+            auto const comes_back = [&] {
+                Wire wire{server.port()};
+                BOOST_REQUIRE(wire.send(client.reconnect_challenge()));
+                auto const challenge = wire.read_until([](auto data) { return data.size() >= 34 || (data.size() >= 2 && data[1] != 0); });
+                if (challenge.size() < 34)
+                    return false;
+                auto const proof = client.reconnect_proof(challenge);
+                BOOST_REQUIRE(proof.has_value());
+                BOOST_REQUIRE(wire.send(*proof));
+                auto const size = [&](auto data) { return answer_size(data, build).value_or(0); }; // as the real client counts
+                auto const answer = wire.read_until([&](auto data) { return size(data) != 0; });
+                if (answer.size() < 2 || answer[1] != 0)
+                    return false;
+                BOOST_TEST(answer.size() == size(answer)); // a byte too many would be read as the next answer
+                BOOST_TEST(realm_list(wire, client).has_value());
+                return true;
+            };
+            {
+                Wire wire{server.port()};
+                BOOST_TEST_REQUIRE(tcp_login(wire, client).in(client));
+            }
+            BOOST_TEST(comes_back());
+            // A new password: the old key is worth nothing any more.
+            server.ok("account.password", {{"name", "player"}, {"password", "player"}});
+            BOOST_TEST(!comes_back());
+        }
+    BOOST_TEST(server.becomes("SELECT count(*) FROM account_logon", 3)); // coming back is not a login
+}
+
+BOOST_AUTO_TEST_CASE(many_at_once_and_garbage)
+{
+    Server server;
+    server.start().account("player");
+    std::vector<Wire> wires;
+    std::vector<TestClient> all;
+    std::vector<ServerChallenge> challenges;
+    for (std::size_t i = 0; i < 24; ++i)
+    {
+        wires.emplace_back(server.port());
+        all.emplace_back(clients[i % clients.size()], "player", "player", 1000 + i);
+        BOOST_REQUIRE(wires.back().send(all.back().logon_challenge()));
+    }
+    Wire garbage{server.port()};
+    std::array<std::uint8_t, 8> const bytes{0x7F, 1, 2, 3, 4, 5, 6, 7};
+    BOOST_REQUIRE(garbage.send(bytes));
+    BOOST_TEST(garbage.wait_closed(5s));
+    for (auto& wire : wires)
+    {
+        auto const answer = read_answer(wire, [](auto data) { return decode_challenge_answer(data); });
+        BOOST_REQUIRE((answer && answer->challenge));
+        challenges.push_back(*answer->challenge);
+    }
+    for (std::size_t i = 0; i < wires.size(); ++i)
+        BOOST_REQUIRE(wires[i].send(all[i].logon_proof(challenges[i]).value()));
+    for (std::size_t i = 0; i < wires.size(); ++i)
+    {
+        auto const answer = read_answer(wires[i], [&](auto data) { return decode_proof_answer(data, all[i].build()); });
+        BOOST_REQUIRE((answer && answer->server_proof));
+        BOOST_TEST(all[i].check_server_proof(*answer->server_proof));
+    }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(administration)
+
+BOOST_AUTO_TEST_CASE(bans_close_the_door_and_lifts_open_it)
+{
+    Server server;
+    server.start().account("bert");
+    server.ok("ban.account", {{"name", "bert"}, {"duration", "1h"}, {"reason", "cheating"}});
+    BOOST_TEST((server.answer("bert", "bert") == AuthResult::suspended));
+    server.ok("ban.lift", {{"kind", "account"}, {"target", "bert"}});
+    BOOST_TEST(server.gets_in(12340, "bert", "bert"));
+    server.ok("ban.account", {{"name", "bert"}, {"duration", "permanent"}});
+    BOOST_TEST((server.answer("bert", "bert") == AuthResult::banned));
+    server.ok("ban.lift", {{"kind", "account"}, {"target", "bert"}});
+
+    server.ok("ban.ip", {{"ip", "127.0.0.1"}, {"duration", "10m"}});
+    BOOST_TEST((server.answer("bert", "bert") == AuthResult::no_access));
+    server.ok("ban.lift", {{"kind", "ip"}, {"target", "127.0.0.1"}});
+    BOOST_TEST(server.gets_in(12340, "bert", "bert"));
+
+    server.ok("account.set", {{"name", "bert"}, {"locked", true}, {"locked_ip", "192.0.2.7"}});
+    BOOST_TEST((server.answer("bert", "bert") == AuthResult::suspended));
+}
+
+BOOST_AUTO_TEST_CASE(a_change_is_seen_at_the_next_login)
+{
+    Server server;
+    server.start().account("carl");
+    server.ok("account.password", {{"name", "carl"}, {"password", "new-one"}});
+    BOOST_TEST(!server.gets_in(12340, "carl", "carl"));
+    BOOST_TEST(server.gets_in(12340, "carl", "new-one"));
+    BOOST_TEST(server.refused("account.create", {{"name", "CARL"}, {"password", "x"}}).starts_with("conflict"));
+    server.ok("account.delete", {{"name", "carl"}});
+    BOOST_TEST((server.answer("carl", "new-one") == AuthResult::unknown_account));
+    BOOST_TEST(server.refused("account.show", {{"name", "carl"}}).starts_with("not_found"));
+
+    server.account("dave");
+    server.ok("realm.create", {{"name", "Here"}, {"expansion", "wotlk"}, {"online", true}});
+    BOOST_TEST(online(find(realms_of(server, 12340, "dave"), "Here")));
+    server.ok("realm.set", {{"realm", "here"}, {"online", false}});
+    auto const offline = realms_of(server, 12340, "dave");
+    BOOST_REQUIRE(find(offline, "Here") != nullptr);
+    BOOST_TEST(!online(find(offline, "Here")));
+    server.ok("setting.set", {{"key", "realm_list.hide_offline"}, {"value", "true"}});
+    BOOST_TEST(find(realms_of(server, 12340, "dave"), "Here") == nullptr);
+    server.ok("realm.delete", {{"realm", "Here"}});
+    server.ok("setting.reset", {{"key", "realm_list.hide_offline"}});
+    BOOST_TEST(realms_of(server, 12340, "dave").realms.empty());
+
+    server.account("erin");
+    server.ok("setting.set", {{"key", "wrong_pass.ban_type"}, {"value", "account"}});
+    server.ok("setting.set", {{"key", "wrong_pass.max_count"}, {"value", "2"}});
+    BOOST_TEST((server.answer("erin", "one") == AuthResult::unknown_account));
+    BOOST_TEST((server.answer("erin", "two") == AuthResult::unknown_account));
+    BOOST_TEST((server.answer("erin", "erin") == AuthResult::suspended));
+
+    // All of it was written, not only remembered.
+    server.stop();
+    server.start();
+    BOOST_TEST(server.gets_in(12340, "dave", "dave"));
+    BOOST_TEST((server.answer("carl", "new-one") == AuthResult::unknown_account));
+}
+
+BOOST_AUTO_TEST_CASE(the_status_and_the_log_say_what_happens_never_a_secret)
+{
+    Server server;
+    server.start().ok("account.create", {{"name", "eve"}, {"password", "hush-hush"}});
+    BOOST_TEST(server.gets_in(8606, "eve", "hush-hush"));
+    BOOST_TEST(!server.gets_in(8606, "eve", "other-one"));
+    BOOST_TEST(eventually([&] { return server.log().contains("wrong password for EVE from 127.0.0.1"); }));
+    auto const log = server.log();
+    BOOST_TEST(log.contains("login EVE from 127.0.0.1 (build 8606"), log);
+    BOOST_TEST(log.contains("account.create eve"), log);
+    BOOST_TEST(!log.contains("hush-hush"), log);
+    BOOST_TEST(!log.contains("other-one"), log);
+
+    auto const status = server.ok("status");
+    BOOST_TEST(status.at("clients").at("port").as_int64() == server.port());
+    BOOST_TEST(status.at("clients").at("counters").at("logins").as_int64() == 1);
+    BOOST_TEST(status.at("clients").at("counters").at("wrong_passwords").as_int64() == 1);
+    BOOST_TEST(status.at("memory").at("accounts").as_int64() == 1);
+    BOOST_TEST(status.at("writer").at("health").as_string() == "healthy");
+    BOOST_TEST(status.at("service").as_string() == "login");
+    auto const all = json::serialize(status) + json::serialize(server.ok("account.show", {{"name", "eve"}}));
+    BOOST_TEST(!all.contains("verifier"), all);
+}
+
+// Written by hand in the database: a client shown this one would lose its whole list.
+BOOST_AUTO_TEST_CASE(a_realm_no_client_can_read_is_named_and_the_others_shown)
+{
+    Server server;
+    server.start().account("player");
+    server.ok("realm.create", {{"name", "Good"}});
+    server.ok("realm.create", {{"name", "Bad"}});
+    server.stop();
+    {
+        auto db = cm::store::Database::open(server.place());
+        BOOST_REQUIRE(db.has_value());
+        BOOST_REQUIRE(db->exec("UPDATE realm SET address = 'a-very-long-name.of-a-host.example.org' WHERE name = 'Bad'").has_value());
+    }
+    server.start();
+    auto const list = realms_of(server, 12340, "player");
+    BOOST_TEST(list.realms.size() == 1U);
+    BOOST_TEST(find(list, "Good") != nullptr);
+    BOOST_TEST(server.log().contains("shown to nobody: its address is too long"), server.log());
+}
+
+// The port of the game clients taken by another program: the service lives, says it, and serves once it can.
+BOOST_AUTO_TEST_CASE(a_port_already_taken_is_tried_again_or_changed)
+{
+    Server first;
+    first.start().account("player");
+    auto const port = first.port();
+    std::mutex mutex;
+    std::vector<std::string> said;
+    auto const says = [&](std::size_t count) {
+        return eventually([&] {
+            std::lock_guard const lock{mutex};
+            return said.size() == count;
+        });
+    };
+    auto const change = [&](LoginServiceOptions& options) {
+        options.port_retry = 100ms;
+        options.on_listening = [&](std::string const& why_not) {
+            std::lock_guard const lock{mutex};
+            said.push_back(why_not);
+        };
+    };
+    Server second{{{"login.port", std::to_string(port)}}, change};
+    second.start().account("other");
+    BOOST_TEST_REQUIRE(says(1));
+    std::this_thread::sleep_for(500ms); // tried again and again, said once
+    BOOST_TEST(said.size() == 1U);
+    BOOST_TEST(said.front().contains(std::to_string(port)), said.front());
+    BOOST_TEST(second.ok("status").at("clients").as_object().contains("not_listening"));
+    BOOST_TEST(second.log().contains("cm setting set login.port"));
+
+    // The other one leaves: the port is ours.
+    first.stop();
+    BOOST_TEST_REQUIRE(says(2));
+    BOOST_TEST(said.back().empty());
+    BOOST_TEST(second.ok("status").at("clients").at("port").as_int64() == port);
+    {
+        Wire wire{port};
+        TestClient client{12340, "other", "other", 1};
+        BOOST_TEST(tcp_login(wire, client).in(client));
+    }
+
+    // Or a command gives another port: no restart, no wait.
+    said.clear();
+    Server third{{{"login.port", std::to_string(port)}}, [&](LoginServiceOptions& options) {
+                     change(options);
+                     options.port_retry = 1h;
+                 }};
+    third.start().account("third");
+    BOOST_TEST_REQUIRE(says(1));
+    auto const free = cm::link::test::pick_port();
+    third.ok("setting.set", {{"key", "login.port"}, {"value", std::to_string(free)}});
+    BOOST_TEST_REQUIRE(says(2));
+    Wire wire{free};
+    TestClient client{5875, "third", "third", 2};
+    BOOST_TEST(tcp_login(wire, client).in(client));
+}
+
+BOOST_AUTO_TEST_CASE(what_prevents_a_start_is_named)
+{
+    Server first;
+    first.start();
+    Server beside{{}, [&](LoginServiceOptions& options) { options.data_dir = first.dir(); }};
+    auto const twice = beside.open();
+    BOOST_TEST(!twice.empty()); // the socket of the commands is the other's
+
+    Server wrong;
+    {
+        auto db = cm::store::Database::open(wrong.place());
+        BOOST_REQUIRE(db.has_value());
+        BOOST_REQUIRE(db->exec("UPDATE setting SET value = 'loud' WHERE setting_key = 'login.port'").has_value());
+    }
+    auto const setting = wrong.open();
+    BOOST_TEST(setting.contains("login.port"), setting);
+
+    Server newer;
+    {
+        auto db = cm::store::Database::open(newer.place());
+        BOOST_REQUIRE(db.has_value());
+        BOOST_REQUIRE(db->exec("UPDATE schema_version SET version = 999").has_value());
+    }
+    BOOST_TEST(newer.open().contains("the database"));
+    BOOST_TEST(newer.value("SELECT version FROM schema_version") == 999); // left as it was
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+// Its disk slow, failing, or stuck: the players never wait for it.
+BOOST_AUTO_TEST_SUITE(disk)
+
+struct Faults // gone with the test, whatever happens
+{
+    explicit Faults(vfs::Faults const& faults, fs::path const& dir) { vfs::set_faults(faults, dir); }
+    ~Faults() { vfs::clear_faults(); }
+    Faults(Faults const&) = delete;
+    Faults& operator=(Faults const&) = delete;
+};
+
+BOOST_AUTO_TEST_CASE(a_slow_disk_slows_no_login)
+{
+    Server server;
+    server.start().account("player");
+    constexpr int logins = 12;
+    {
+        Faults const slow{{.sync_delay = 1500ms}, server.dir()};
+        std::thread command{[&] { (void)server.command("account.set", {{"name", "player"}, {"gm", 1}}); }}; // it waits, alone
+        std::this_thread::sleep_for(100ms);
+        auto const begin = std::chrono::steady_clock::now();
+        for (int i = 0; i < logins; ++i)
+            BOOST_TEST(server.gets_in(8606, "player", "player"));
+        auto const took = std::chrono::steady_clock::now() - begin;
+        // And the commands that need no disk are answered meanwhile.
+        BOOST_TEST(server.command("status", {}, 1s).has_value());
+        command.join();
+        BOOST_TEST((took < logins * 500ms));
+        BOOST_TEST(eventually([&] { return server.service().disk().stats().sync_ms_max >= 1400; }));
+    }
+    server.stop(); // everything is written before the end
+    BOOST_TEST(server.value("SELECT count(*) FROM account_logon") == logins);
+    BOOST_TEST(server.value("SELECT security_level FROM account") == 1);
+}
+
+BOOST_AUTO_TEST_CASE(a_failing_disk_keeps_the_logins_and_refuses_the_commands)
+{
+    Server server{{}, [](LoginServiceOptions& options) { options.disk.writer.retry_interval = 100ms; }};
+    server.start().account("player");
+    {
+        Faults const failing{{.fail_sync = true}, server.dir()};
+        BOOST_TEST(server.gets_in(8606, "player", "player"));
+        BOOST_TEST_REQUIRE(eventually([&] { return server.service().disk().degraded(); }));
+        BOOST_TEST(server.gets_in(8606, "player", "player"));
+        BOOST_TEST(server.refused("account.set", {{"name", "player"}, {"gm", 3}}).starts_with("unavailable"));
+        BOOST_TEST(server.refused("account.list").starts_with("unavailable"));
+        BOOST_TEST(server.ok("status").at("writer").at("health").as_string() == "degraded");
+    }
+    BOOST_TEST_REQUIRE(eventually([&] { return !server.service().disk().degraded(); }));
+    BOOST_TEST(server.becomes("SELECT count(*) FROM account_logon", 2));
+    BOOST_TEST(server.value("SELECT security_level FROM account") == 0);
+    server.ok("account.set", {{"name", "player"}, {"gm", 3}});
+}
+
+BOOST_AUTO_TEST_CASE(a_full_queue_keeps_the_logins)
+{
+    Server server{{}, [](LoginServiceOptions& options) { options.disk.writer.max_queued_jobs = 4; }};
+    server.start().account("player");
+    constexpr int logins = 12;
+    {
+        Faults const slow{{.sync_delay = 2s}, server.dir()};
+        for (int i = 0; i < logins; ++i)
+            BOOST_TEST(server.gets_in(8606, "player", "player"));
+        BOOST_TEST(server.service().disk().stats().refused_jobs > 0U);
+        BOOST_TEST(server.service().disk().stats().waiting_jobs <= 4U);
+    }
+    BOOST_TEST_REQUIRE(eventually([&] { return !server.service().disk().degraded(); }));
+    auto const refused = static_cast<std::int64_t>(server.service().disk().stats().refused_jobs);
+    server.stop();
+    BOOST_TEST(server.value("SELECT count(*) FROM account_logon") == logins - refused);
+    BOOST_TEST(server.log().contains("a login was not recorded"));
+}
+
+BOOST_AUTO_TEST_CASE(the_watchdog_names_a_stuck_writer)
+{
+    cm::supervise::Watchdog watchdog;
+    Server server{{}, [&](LoginServiceOptions& options) {
+                      options.watchdog = &watchdog;
+                      options.limits = {.network = 5s, .control = 5s, .writer = 400ms};
+                  }};
+    server.start();
+    BOOST_TEST(watchdog.size() == 3U);
+    std::this_thread::sleep_for(1s);
+    BOOST_TEST(!watchdog.check().has_value());
+    std::atomic<bool> held{true};
+    cm::store::Job job;
+    job.body = [&held](cm::store::Database&) -> cm::expected<void, cm::store::Error> {
+        while (held)
+            std::this_thread::sleep_for(10ms);
+        return {};
+    };
+    server.service().disk().post(std::move(job));
+    std::optional<cm::supervise::Watchdog::Stuck> stuck;
+    BOOST_TEST(eventually([&] { return (stuck = watchdog.check()).has_value(); }));
+    auto const status = server.command("status", {}, 5s); // what is asked first when something is stuck
+    held = false;
+    BOOST_TEST((status && status->at("writer").at("waiting").to_number<int>() > 0 && status->as_object().contains("totals")));
+    BOOST_REQUIRE(stuck.has_value());
+    BOOST_TEST(stuck->name == "database");
+    BOOST_TEST(eventually([&] { return !watchdog.check().has_value(); }));
+    server.stop();
+    BOOST_TEST(watchdog.size() == 0U);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(memory)
+
+AccountRecord account(std::uint32_t id, std::string name)
+{
+    AccountRecord out;
+    out.id = id;
+    out.name = std::move(name);
+    return out;
+}
+
+BOOST_AUTO_TEST_CASE(memory_follows_the_login_and_durable_writes)
+{
+    AccountMemory memory;
+    memory.load({db::AccountImage{account(1, "ALICE"), 0}, db::AccountImage{account(2, "BOB"), 1}},
+        {db::IpBanImage{"10.0.0.1", std::nullopt}, db::IpBanImage{"10.0.0.2", 500}});
+    BOOST_TEST(memory.size() == 2U);
+    BOOST_TEST(memory.is_ip_banned("10.0.0.1", 1000).value());
+    BOOST_TEST(!memory.is_ip_banned("10.0.0.2", 1000).value()); // expired
+    BOOST_TEST(memory.failed_logins(2) == 1U);
+    BOOST_TEST(memory.ip_bans() == 2U);
+    memory.purge(1000);
+    BOOST_TEST(memory.ip_bans() == 1U);
+
+    WrongPassPolicy const policy{.max_count = 3, .ban_time = std::chrono::seconds{60}, .target = WrongPassPolicy::Target::ip};
+    auto first = memory.wrong_password(2, "10.0.0.9", 1000, policy);
+    BOOST_TEST(first.failed_logins == 2U);
+    BOOST_TEST((first.ban == AppliedEvent::Ban::none));
+    auto banned = memory.wrong_password(2, "10.0.0.9", 1000, policy);
+    BOOST_TEST((banned.ban == AppliedEvent::Ban::ip));
+    BOOST_TEST(banned.failed_logins == 0U);
+    BOOST_TEST(banned.in_a_row == 3U);
+    // Pending: in force at once, before its write.
+    BOOST_TEST(memory.is_ip_banned("10.0.0.9", 1000).value());
+    BOOST_TEST(memory.pending_bans() == 1U);
+    // Its write failed: memory = disk, the ban goes.
+    memory.ban_written(banned.pending, false);
+    BOOST_TEST(!memory.is_ip_banned("10.0.0.9", 1000).value());
+
+    WrongPassPolicy const account_policy{.max_count = 1, .ban_time = std::chrono::seconds{60},
+        .target = WrongPassPolicy::Target::account};
+    auto const on_account = memory.wrong_password(1, "10.0.0.8", 1000, account_policy);
+    BOOST_TEST((on_account.ban == AppliedEvent::Ban::account));
+    // A durable write that touched the account (its row read back without the pending ban) keeps the pending ban...
+    db::ImageChanges changes;
+    auto renamed = account(1, "ALICE");
+    renamed.gm_level = 2;
+    changes.accounts.emplace_back(1, db::AccountImage{renamed, 0});
+    memory.apply(changes);
+    auto found = memory.find_account("ALICE", 1000).value();
+    BOOST_REQUIRE(found.has_value());
+    BOOST_TEST(found->gm_level == 2U);
+    BOOST_TEST(found->bans.size() == 1U);
+    // ...which, once durable, is an ordinary ban; it expires.
+    memory.ban_written(on_account.pending, true);
+    BOOST_TEST(memory.pending_bans() == 0U);
+    BOOST_TEST(memory.find_account("ALICE", 1000).value()->bans.size() == 1U);
+    BOOST_TEST(memory.find_account("ALICE", 1061).value()->bans.empty());
+
+    // Deleted by a durable write: gone, and a later success changes nothing.
+    db::ImageChanges deleted;
+    deleted.accounts.emplace_back(2, std::nullopt);
+    deleted.ip_bans.emplace_back("10.0.0.1", std::nullopt);
+    memory.apply(deleted);
+    BOOST_TEST(!memory.find_account("BOB", 1000).value().has_value());
+    BOOST_TEST(!memory.is_ip_banned("10.0.0.1", 1000).value());
+    memory.login_succeeded(2);
+    BOOST_TEST(memory.size() == 1U);
+    (void)memory.wrong_password(1, "10.0.0.8", 1000, policy);
+    BOOST_TEST(memory.failed_logins(1) == 1U);
+    memory.login_succeeded(1);
+    BOOST_TEST(memory.failed_logins(1) == 0U);
+    BOOST_TEST(memory.bytes() > 0U);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
