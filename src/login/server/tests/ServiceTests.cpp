@@ -231,11 +231,11 @@ BOOST_AUTO_TEST_CASE(each_client_gets_in_and_sees_the_realms)
     Server server;
     server.start();
     server.account("player");
-    server.ok("realm.create", {{"name", "Azeroth"}, {"expansion", "classic"}, {"online", true}, {"port", 8085}});
-    server.ok("realm.create", {{"name", "Outland"}, {"expansion", "tbc"}, {"online", true}, {"port", 8086}});
-    server.ok("realm.create", {{"name", "Northrend"}, {"expansion", "wotlk"}, {"online", true}, {"port", 8087}});
+    server.ok("realm.create", {{"name", "Ashwood"}, {"expansion", "classic"}, {"online", true}, {"port", 8085}});
+    server.ok("realm.create", {{"name", "Orchard"}, {"expansion", "tbc"}, {"online", true}, {"port", 8086}});
+    server.ok("realm.create", {{"name", "Northgate"}, {"expansion", "wotlk"}, {"online", true}, {"port", 8087}});
     server.ok("realm.create", {{"name", "GM Island"}, {"expansion", "wotlk"}, {"online", true}, {"allowed_security", 2}});
-    std::map<std::uint16_t, std::string> const own{{5875, "Azeroth"}, {8606, "Outland"}, {12340, "Northrend"}};
+    std::map<std::uint16_t, std::string> const own{{5875, "Ashwood"}, {8606, "Orchard"}, {12340, "Northgate"}};
     for (auto const build : clients)
         BOOST_TEST_CONTEXT("build " << build)
         {
@@ -473,7 +473,7 @@ BOOST_AUTO_TEST_CASE(the_status_and_the_log_say_what_happens_never_a_secret)
 {
     Server server;
     server.start().ok("account.create", {{"name", "eve"}, {"password", "hush-hush"}});
-    server.ok("realm.create", {{"name", "Outland"}, {"expansion", "tbc"}});
+    server.ok("realm.create", {{"name", "Orchard"}, {"expansion", "tbc"}});
     BOOST_TEST(server.gets_in(8606, "eve", "hush-hush"));
     BOOST_TEST(!server.gets_in(8606, "eve", "other-one"));
     BOOST_TEST(eventually([&] { return server.log().contains("wrong password for EVE from 127.0.0.1"); }));
@@ -496,7 +496,7 @@ BOOST_AUTO_TEST_CASE(the_status_and_the_log_say_what_happens_never_a_secret)
     BOOST_TEST(!brief.at("database").as_object().contains("schema")); // not read
     BOOST_TEST(brief.at("realms").as_array().size() == 1U);
     BOOST_TEST(brief.at("realms").at(0).at("realm").as_int64() == 1);
-    BOOST_TEST(brief.at("realms").at(0).at("name").as_string() == "Outland");
+    BOOST_TEST(brief.at("realms").at(0).at("name").as_string() == "Orchard");
     BOOST_TEST(brief.at("realms").at(0).at("expansion").as_int64() == 1);
     BOOST_TEST(brief.at("realms").at(0).at("open").as_bool());
     BOOST_TEST(brief.at("realms").at(0).at("state").as_string() == "normal");

@@ -198,7 +198,7 @@ BOOST_AUTO_TEST_CASE(version_shown_with_specify_build)
 BOOST_AUTO_TEST_CASE(version_of_a_realm_for_another_client)
 {
     MemoryRealms realms;
-    auto entry = realm(1, "Northrend");
+    auto entry = realm(1, "Northgate");
     entry.flags = realm_flag::specify_build;
     entry.builds = {12340};
     realms.add(entry);
@@ -208,7 +208,7 @@ BOOST_AUTO_TEST_CASE(version_of_a_realm_for_another_client)
     BOOST_TEST(modern.realms.at(0).version.value().major == 3);
     BOOST_TEST(modern.realms.at(0).version.value().build == 12340);
     BOOST_TEST(modern.realms.at(0).flags == (realm_flag::specify_build | realm_flag::offline));
-    BOOST_TEST(list_for(realms, 0, 5875).realms.at(0).name == "Northrend (3,3,5)");
+    BOOST_TEST(list_for(realms, 0, 5875).realms.at(0).name == "Northgate (3,3,5)");
 }
 
 // A client hides a realm of a category it does not know.

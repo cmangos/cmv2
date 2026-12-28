@@ -107,9 +107,9 @@ cm::expected<void, store::Error> fill_accounts_and_realms(store::Database& db)
         auto const realms = db.execute_script(R"sql(
             INSERT INTO realm (realm_id, name, name_key, expansion, realm_type, timezone, flags, allowed_security,
                                address, port, is_online)
-            VALUES (1, 'Outland', 'outland', 1, 1, 1, 0, 0, '127.0.0.1', 8085, 1),
-                   (2, 'Azeroth', 'azeroth', 0, 0, 1, 0, 0, '127.0.0.1', 8086, 1),
-                   (3, 'Northrend', 'northrend', 2, 0, 1, 0, 0, '127.0.0.1', 8087, 0),
+            VALUES (1, 'Orchard', 'orchard', 1, 1, 1, 0, 0, '127.0.0.1', 8085, 1),
+                   (2, 'Ashwood', 'ashwood', 0, 0, 1, 0, 0, '127.0.0.1', 8086, 1),
+                   (3, 'Northgate', 'northgate', 2, 0, 1, 0, 0, '127.0.0.1', 8087, 0),
                    (4, 'GM Island', 'gm island', 1, 0, 1, 0, 2, '127.0.0.1', 8088, 1);
             INSERT INTO realm_build (realm_id, build) VALUES (3, 12340), (4, 8606);
         )sql");

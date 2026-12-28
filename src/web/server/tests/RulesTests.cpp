@@ -217,7 +217,7 @@ struct Round
         says(admin::Service::login, std::format(R"({{"pid":{},"uptime":61,"memory_kb":7000,"store":"{}","password":"never shown",
             "database":{{"engine":"SQLite","path":"/srv/login.db"}},"writer":{{"health":"healthy","waiting":3,"committed":{},"commit_us_p50":900,"commit_us_p99":1500}},
             "clients":{{"address":"0.0.0.0","port":3724,"open_connections":4,"counters":{{"connections":{},"logins":2}},"admission":{{"pending":1,"waiting":0}}}},
-            "realms":[{{"realm":1,"name":"Northrend","expansion":2,"address":"127.0.0.1:8085","open":true,"online":true,"state":"locked","max_players":500,"note":"never shown"}},{{"realm":3,"name":"Azeroth"}}]}})",
+            "realms":[{{"realm":1,"name":"Northgate","expansion":2,"address":"127.0.0.1:8085","open":true,"online":true,"state":"locked","max_players":500,"note":"never shown"}},{{"realm":3,"name":"Ashwood"}}]}})",
             pid, store, committed, connections));
     }
     void store(int committed)
@@ -254,7 +254,7 @@ BOOST_FIXTURE_TEST_CASE(each_box_has_what_is_known, Round)
     auto const common = named(drawn, "databases", "path", "/srv/store.db");
     BOOST_TEST(common.at("realms").as_array().size() == 1U);
     BOOST_TEST(common.at("realms").at(0).at("realm").as_int64() == 1);
-    BOOST_TEST(common.at("realms").at(0).at("name").as_string() == "Northrend"); // login says it
+    BOOST_TEST(common.at("realms").at(0).at("name").as_string() == "Northgate"); // login says it
     auto const two = named(drawn, "databases", "path", "mysql://cm:***@h:3306/two");
     BOOST_TEST(two.at("engine").as_string() == "MySQL");
     BOOST_TEST(two.at("health").as_string() == "closed");
@@ -304,7 +304,7 @@ BOOST_FIXTURE_TEST_CASE(who_does_not_answer_is_said_and_the_others_stay, Round)
     BOOST_TEST(!login_box.contains("uptime"));
     BOOST_TEST(!named(drawn, "databases", "owner", "login").contains("health")); // still drawn, nothing said of it
     BOOST_TEST(!drawn.contains("clients"));
-    BOOST_TEST(named(drawn, "databases", "path", "/srv/store.db").at("realms").at(0).at("name").as_string() == "Northrend"); // the last it said
+    BOOST_TEST(named(drawn, "databases", "path", "/srv/store.db").at("realms").at(0).at("name").as_string() == "Northgate"); // the last it said
     BOOST_TEST(drawn.at("login_store").as_string() == "up"); // the store says so
     seen.at(2).answer = Seen::Answer::away;
     BOOST_TEST(draw().at("login_store").as_string() == "unknown");

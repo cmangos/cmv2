@@ -350,8 +350,8 @@ BOOST_AUTO_TEST_CASE(arguments_are_checked_and_normalised)
         {"account.set", {{"name", "player"}, {"clients", "tbc,cata"}}},               // not a client
         {"account.set", {{"name", "player"}, {"clients", ""}}},                       // none at all
         {"account.set", {{"name", "player"}, {"clients", "any,tbc"}}},                // which one?
-        {"realm.set", {{"realm", "Outland"}, {"expansion", "cata"}}},                 // not a choice
-        {"realm.set", {{"realm", "Outland"}, {"expansion", 3}}},                      // number out of range
+        {"realm.set", {{"realm", "Orchard"}, {"expansion", "cata"}}},                 // not a choice
+        {"realm.set", {{"realm", "Orchard"}, {"expansion", 3}}},                      // number out of range
         {"account.set", {{"name", "player"}, {"flags", 4294967296}}},                 // over 32 bits
         {"ban.account", {{"name", "player"}, {"duration", "soon"}}},                  // not a duration
         {"ban.account", {{"name", "player"}, {"duration", 0}}},                       // zero
@@ -369,8 +369,8 @@ BOOST_AUTO_TEST_CASE(arguments_are_checked_and_normalised)
         }
     }
     // Choices by name (any case) or number, durations as text or seconds: all accepted.
-    BOOST_TEST(api.ok("realm.set", {{"realm", "Outland"}, {"expansion", "TBC"}}).at("expansion").as_int64() == 1);
-    BOOST_TEST(api.ok("realm.set", {{"realm", "Outland"}, {"expansion", 0}}).at("expansion").as_int64() == 0);
+    BOOST_TEST(api.ok("realm.set", {{"realm", "Orchard"}, {"expansion", "TBC"}}).at("expansion").as_int64() == 1);
+    BOOST_TEST(api.ok("realm.set", {{"realm", "Orchard"}, {"expansion", 0}}).at("expansion").as_int64() == 0);
     auto const checked = admin::check_args(*admin::find_command(api::login_commands(), "ban.account"),
         json::object{{"name", "x"}, {"duration", "1h"}, {"reason", "r"}});
     BOOST_REQUIRE(checked.has_value());
@@ -699,7 +699,7 @@ BOOST_AUTO_TEST_CASE(create_set_list_delete)
     set = api.ok("realm.set", {{"realm", "5"}, {"name", "Renamed"}, {"address", "game.example.org"}});
     BOOST_TEST(field(set, "name") == "Renamed");
     BOOST_TEST(realms.realms()[4].address == "game.example.org:8090");
-    BOOST_TEST(api.error("realm.set", {{"realm", "renamed"}, {"name", "outland"}}) == "conflict");
+    BOOST_TEST(api.error("realm.set", {{"realm", "renamed"}, {"name", "orchard"}}) == "conflict");
     BOOST_TEST(api.error("realm.set", {{"realm", "renamed"}}) == "invalid_argument");
     BOOST_TEST(api.error("realm.set", {{"realm", "nowhere"}, {"online", true}}) == "not_found");
     BOOST_TEST(api.error("realm.set", {{"realm", "77"}, {"online", true}}) == "not_found");
@@ -713,7 +713,7 @@ BOOST_AUTO_TEST_CASE(create_set_list_delete)
     BOOST_TEST(api.value("SELECT count(*) FROM realm_setting WHERE realm_id = 5") == 0);
     BOOST_TEST(realms.realms().size() == 6u);
     BOOST_TEST(api.error("realm.delete", {{"realm", "Renamed"}}) == "not_found");
-    BOOST_TEST(api.ok("realm.delete", {{"realm", "outland"}}).at("id").as_int64() == outland_id);
+    BOOST_TEST(api.ok("realm.delete", {{"realm", "orchard"}}).at("id").as_int64() == orchard_id);
 }
 
 // Over 31 characters with its port, the clients drop the whole realm list.
@@ -742,31 +742,31 @@ BOOST_AUTO_TEST_CASE(a_name_the_clients_keep)
     for (char const c : std::string_view{R"("*/:<>?\|)"})
         BOOST_TEST(api.error("realm.create", {{"name", std::string{"A"} + c + "B"}}) == "invalid_argument", c);
     for (char const* name : {"Name.", "Name ", "Name. .", " Name", "...", "a:"})
-        BOOST_TEST(api.error("realm.set", {{"realm", "outland"}, {"name", name}}) == "invalid_argument", name);
-    BOOST_TEST(field(api.ok("realm.set", {{"realm", "outland"}, {"name", "St. John's (PvP) #1"}}), "name") == "St. John's (PvP) #1");
+        BOOST_TEST(api.error("realm.set", {{"realm", "orchard"}, {"name", name}}) == "invalid_argument", name);
+    BOOST_TEST(field(api.ok("realm.set", {{"realm", "orchard"}, {"name", "St. John's (PvP) #1"}}), "name") == "St. John's (PvP) #1");
     BOOST_TEST(api.error("realm.create", {{"name", "ST. JOHN'S (PVP) #1"}}) == "conflict");
 }
 
 BOOST_AUTO_TEST_CASE(game_settings_of_a_realm)
 {
     Api api;
-    auto const set = api.ok("realm.setting.set", {{"realm", "outland"}, {"key", "Rate.XP.Kill"}, {"value", "2.5"}});
+    auto const set = api.ok("realm.setting.set", {{"realm", "orchard"}, {"key", "Rate.XP.Kill"}, {"value", "2.5"}});
     BOOST_TEST(field(set, "applies") == "live_or_next_start");
     api.ok("realm.setting.set", {{"realm", "1"}, {"key", "GameType"}, {"value", "1"}});
     // Keys ignore case: this replaces the first one.
-    api.ok("realm.setting.set", {{"realm", "outland"}, {"key", "rate.xp.kill"}, {"value", "3"}});
+    api.ok("realm.setting.set", {{"realm", "orchard"}, {"key", "rate.xp.kill"}, {"value", "3"}});
     BOOST_TEST(api.value("SELECT count(*) FROM realm_setting WHERE realm_id = 1") == 2);
 
-    auto const got = api.ok("realm.setting.get", {{"realm", "outland"}, {"key", "RATE.XP.KILL"}});
+    auto const got = api.ok("realm.setting.get", {{"realm", "orchard"}, {"key", "RATE.XP.KILL"}});
     BOOST_TEST(field(got, "value") == "3");
-    auto const list = api.ok("realm.setting.list", {{"realm", "outland"}});
+    auto const list = api.ok("realm.setting.list", {{"realm", "orchard"}});
     BOOST_REQUIRE(list.at("settings").as_array().size() == 2u);
     BOOST_TEST(list.at("settings").as_array()[0].at("key").as_string() == "gametype"); // stored in lower case
 
-    api.ok("realm.setting.reset", {{"realm", "outland"}, {"key", "gametype"}});
-    BOOST_TEST(api.error("realm.setting.get", {{"realm", "outland"}, {"key", "GameType"}}) == "not_found");
-    BOOST_TEST(api.error("realm.setting.reset", {{"realm", "outland"}, {"key", "GameType"}}) == "not_found");
-    BOOST_TEST(api.error("realm.setting.set", {{"realm", "outland"}, {"key", "bad key"}, {"value", "1"}}) ==
+    api.ok("realm.setting.reset", {{"realm", "orchard"}, {"key", "gametype"}});
+    BOOST_TEST(api.error("realm.setting.get", {{"realm", "orchard"}, {"key", "GameType"}}) == "not_found");
+    BOOST_TEST(api.error("realm.setting.reset", {{"realm", "orchard"}, {"key", "GameType"}}) == "not_found");
+    BOOST_TEST(api.error("realm.setting.set", {{"realm", "orchard"}, {"key", "bad key"}, {"value", "1"}}) ==
                "invalid_argument");
     BOOST_TEST(api.error("realm.setting.set", {{"realm", "nowhere"}, {"key", "A"}, {"value", "1"}}) == "not_found");
     BOOST_TEST(api.error("realm.setting.list", {{"realm", "nowhere"}}) == "not_found");
@@ -782,7 +782,7 @@ BOOST_AUTO_TEST_CASE(game_settings_fit_in_a_message)
     for (; stored < 200; ++stored)
     {
         auto const result = api.run("realm.setting.set",
-            json::object{{"realm", "outland"}, {"key", std::format("Key.{}", stored)}, {"value", value}});
+            json::object{{"realm", "orchard"}, {"key", std::format("Key.{}", stored)}, {"value", value}});
         if (!result)
         {
             BOOST_TEST(result.error().code == "invalid_argument");
@@ -792,9 +792,9 @@ BOOST_AUTO_TEST_CASE(game_settings_fit_in_a_message)
     }
     BOOST_TEST(stored == 130); // 130 values of 4 kB fit in 512 KiB, not 131
     // Replacing a value does not count it twice; a shorter one still fits.
-    api.ok("realm.setting.set", {{"realm", "outland"}, {"key", "Key.0"}, {"value", value}});
-    api.ok("realm.setting.set", {{"realm", "outland"}, {"key", "Key.0"}, {"value", "1"}});
-    api.ok("realm.setting.set", {{"realm", "outland"}, {"key", "Small"}, {"value", "1"}});
+    api.ok("realm.setting.set", {{"realm", "orchard"}, {"key", "Key.0"}, {"value", value}});
+    api.ok("realm.setting.set", {{"realm", "orchard"}, {"key", "Key.0"}, {"value", "1"}});
+    api.ok("realm.setting.set", {{"realm", "orchard"}, {"key", "Small"}, {"value", "1"}});
 }
 
 BOOST_AUTO_TEST_SUITE_END()

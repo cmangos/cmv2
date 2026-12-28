@@ -257,35 +257,35 @@ BOOST_AUTO_TEST_CASE(realms_come_from_the_table)
 {
     auto const list = realms.realms();
     BOOST_REQUIRE(list.size() == 4u);
-    BOOST_TEST(list[0].id == outland_id); // by id
-    auto const* outland = realm_named(list, "Outland");
-    BOOST_REQUIRE(outland != nullptr);
-    BOOST_TEST(outland->address == "127.0.0.1:8085");
-    BOOST_TEST(outland->icon == 1);
-    BOOST_TEST(outland->timezone == 1);
-    BOOST_TEST(outland->online);
-    BOOST_TEST((outland->builds == std::vector<std::uint16_t>{8606})); // tbc's, none being set
-    auto const* azeroth = realm_named(list, "Azeroth");
-    BOOST_REQUIRE(azeroth != nullptr);
-    BOOST_TEST((azeroth->builds == std::vector<std::uint16_t>{5875, 6005, 6141}));
-    BOOST_TEST(azeroth->address == "127.0.0.1:8086");
-    auto const* northrend = realm_named(list, "Northrend");
-    BOOST_REQUIRE(northrend != nullptr);
-    BOOST_TEST(!northrend->online);
-    BOOST_TEST((northrend->builds == std::vector<std::uint16_t>{12340}));
+    BOOST_TEST(list[0].id == orchard_id); // by id
+    auto const* orchard = realm_named(list, "Orchard");
+    BOOST_REQUIRE(orchard != nullptr);
+    BOOST_TEST(orchard->address == "127.0.0.1:8085");
+    BOOST_TEST(orchard->icon == 1);
+    BOOST_TEST(orchard->timezone == 1);
+    BOOST_TEST(orchard->online);
+    BOOST_TEST((orchard->builds == std::vector<std::uint16_t>{8606})); // tbc's, none being set
+    auto const* ashwood = realm_named(list, "Ashwood");
+    BOOST_REQUIRE(ashwood != nullptr);
+    BOOST_TEST((ashwood->builds == std::vector<std::uint16_t>{5875, 6005, 6141}));
+    BOOST_TEST(ashwood->address == "127.0.0.1:8086");
+    auto const* northgate = realm_named(list, "Northgate");
+    BOOST_REQUIRE(northgate != nullptr);
+    BOOST_TEST(!northgate->online);
+    BOOST_TEST((northgate->builds == std::vector<std::uint16_t>{12340}));
     BOOST_TEST(realm_named(list, "GM Island")->allowed_security == 2);
 
     // None until the store tells them.
-    BOOST_TEST(realms.character_count(player_id, outland_id) == 0);
-    BOOST_TEST(realms.character_count(player_id, azeroth_id) == 0);
-    BOOST_TEST(realms.character_count(gm_id, outland_id) == 0);
+    BOOST_TEST(realms.character_count(player_id, orchard_id) == 0);
+    BOOST_TEST(realms.character_count(player_id, ashwood_id) == 0);
+    BOOST_TEST(realms.character_count(gm_id, orchard_id) == 0);
 
     // Changes made in the table show at the next request.
     BOOST_REQUIRE(db.execute_script("UPDATE realm SET is_online = 1 WHERE realm_id = 3; DELETE FROM realm_build WHERE realm_id = 3; "
                                     "INSERT INTO realm_build VALUES (3, 12340), (3, 13930);").has_value());
     auto const again = realms.realms();
-    BOOST_TEST(realm_named(again, "Northrend")->online);
-    BOOST_TEST((realm_named(again, "Northrend")->builds == std::vector<std::uint16_t>{12340, 13930}));
+    BOOST_TEST(realm_named(again, "Northgate")->online);
+    BOOST_TEST((realm_named(again, "Northgate")->builds == std::vector<std::uint16_t>{12340, 13930}));
     BOOST_TEST(errors.empty());
 }
 
@@ -293,7 +293,7 @@ BOOST_AUTO_TEST_CASE(store_error_gives_no_realm)
 {
     BOOST_REQUIRE(db.execute_script("DROP TABLE realm_setting; DROP TABLE realm_build; DROP TABLE realm").has_value());
     BOOST_TEST(realms.realms().empty());
-    BOOST_TEST(realms.character_count(player_id, outland_id) == 0);
+    BOOST_TEST(realms.character_count(player_id, orchard_id) == 0);
     BOOST_TEST(errors.size() == 1u);
 }
 
@@ -375,10 +375,10 @@ BOOST_AUTO_TEST_CASE(player_logs_in_and_lists_realms)
     auto const list = decode_realm_list(list_out.send, ClientFamily::modern);
     BOOST_REQUIRE(list.has_value());
     BOOST_REQUIRE(list->realms.size() == 3u); // GM Island hidden from players
-    BOOST_TEST(list->realms[0].name == "Outland");
+    BOOST_TEST(list->realms[0].name == "Orchard");
     BOOST_TEST(list->realms[0].characters == 0);
     BOOST_TEST((list->realms[0].flags & realm_flag::offline) == 0);
-    BOOST_TEST((list->realms[1].flags & realm_flag::offline) != 0); // Azeroth does not serve 8606
+    BOOST_TEST((list->realms[1].flags & realm_flag::offline) != 0); // Ashwood does not serve 8606
 }
 
 BOOST_AUTO_TEST_CASE(wrong_password_is_counted)

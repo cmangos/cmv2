@@ -1,1 +1,1 @@
-{"op":"cmd","id":16,"name":"realm.create","args":{"name":"Northrend","expansion":"wotlk","type":"rppvp"}}
+{"op":"cmd","id":16,"name":"realm.create","args":{"name":"Northgate","expansion":"wotlk","type":"rppvp"}}

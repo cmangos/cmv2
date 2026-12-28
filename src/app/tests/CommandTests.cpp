@@ -538,11 +538,11 @@ BOOST_AUTO_TEST_CASE(players_log_in_on_a_new_server)
         std::string expansion;
         std::string realm;
     };
-    std::array<Game, 3> const games{{{5875, "classic", "Azeroth"}, {8606, "tbc", "Outland"}, {12340, "wotlk", "Northrend"}}};
+    std::array<Game, 3> const games{{{5875, "classic", "Ashwood"}, {8606, "tbc", "Orchard"}, {12340, "wotlk", "Northgate"}}};
     for (auto const& game : games)
         (void)server.ok({"realm", "create", game.realm, "--expansion", game.expansion});
     auto const listed = server.ok({"realm", "list"});
-    BOOST_TEST(listed.contains("Northrend"), listed);
+    BOOST_TEST(listed.contains("Northgate"), listed);
 
     for (auto const& game : games)
         BOOST_TEST_CONTEXT("build " << game.build)

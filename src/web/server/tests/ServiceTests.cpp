@@ -580,17 +580,17 @@ BOOST_AUTO_TEST_CASE(an_order_reaches_its_service_and_its_answer_comes_back)
 {
     Server server;
     Played supervisor{admin::Service::supervisor, server.dir, R"({"service":"login","state":"stopping"})"};
-    Played login{admin::Service::login, server.dir, R"({"id":4,"name":"Azeroth"})"};
+    Played login{admin::Service::login, server.dir, R"({"id":4,"name":"Ashwood"})"};
     server.start();
     auto browser = server.logged_in();
     auto const restarted = ask_for(browser, "service.restart", {{"service", "login"}});
     BOOST_TEST_REQUIRE(restarted.status == 200, restarted.body);
     BOOST_TEST(restarted.json().at("data").at("state").as_string() == "stopping");
-    auto const made = ask_for(browser, "realm.create", {{"name", "Azeroth"}, {"max_players", 500}, {"online", true}});
+    auto const made = ask_for(browser, "realm.create", {{"name", "Ashwood"}, {"max_players", 500}, {"online", true}});
     BOOST_TEST_REQUIRE(made.status == 200, made.body);
     BOOST_TEST(made.json().at("data").at("id").as_int64() == 4);
     BOOST_TEST(supervisor.orders() == std::vector<std::string>{R"(service.restart {"service":"login"})"}, boost::test_tools::per_element());
-    BOOST_TEST(login.orders() == std::vector<std::string>{R"(realm.create {"name":"Azeroth","max_players":500,"online":true})"}, boost::test_tools::per_element());
+    BOOST_TEST(login.orders() == std::vector<std::string>{R"(realm.create {"name":"Ashwood","max_players":500,"online":true})"}, boost::test_tools::per_element());
     // Who asked for it is written.
     BOOST_TEST(server.said("admin from 127.0.0.1 asks service.restart service=\"login\""), server.all_said());
 

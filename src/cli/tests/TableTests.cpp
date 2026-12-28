@@ -151,8 +151,8 @@ BOOST_AUTO_TEST_CASE(rest_durations_and_the_end_of_options)
     BOOST_TEST(json::serialize(args_of({"ban", "account", "bob", "permanent", "--", "--odd", "reason"})) ==
                R"({"name":"bob","duration":"permanent","reason":"--odd reason"})");
     BOOST_TEST(json::serialize(args_of({"setting", "set", "log.file", ""})) == R"({"key":"log.file","value":""})");
-    BOOST_TEST(json::serialize(args_of({"realm", "setting", "set", "Outland", "Motd", "Welcome", "home"})) ==
-               R"({"realm":"Outland","key":"Motd","value":"Welcome home"})");
+    BOOST_TEST(json::serialize(args_of({"realm", "setting", "set", "Orchard", "Motd", "Welcome", "home"})) ==
+               R"({"realm":"Orchard","key":"Motd","value":"Welcome home"})");
     BOOST_TEST(json::serialize(args_of({"ban", "lift", "ip", "10.0.0.1"})) == R"({"kind":"ip","target":"10.0.0.1"})");
 }
 

@@ -30,11 +30,11 @@ inline constexpr std::uint32_t locked_id = 7;       // LOCKED, to 10.9.8.7
 inline constexpr std::uint32_t brute_id = 8;        // BRUTE, for the automatic ban
 inline constexpr std::uint32_t reset_id = 9;        // RESET, for a password change
 
-// Realms: 1 Outland (tbc, online, PvP), 2 Azeroth (classic, online, port 8086), 3 Northrend (wotlk, offline),
+// Realms: 1 Orchard (tbc, online, PvP), 2 Ashwood (classic, online, port 8086), 3 Northgate (wotlk, offline),
 // 4 GM Island (tbc, online, GM level 2 and up).
-inline constexpr std::uint32_t outland_id = 1;
-inline constexpr std::uint32_t azeroth_id = 2;
-inline constexpr std::uint32_t northrend_id = 3;
+inline constexpr std::uint32_t orchard_id = 1;
+inline constexpr std::uint32_t ashwood_id = 2;
+inline constexpr std::uint32_t northgate_id = 3;
 inline constexpr std::uint32_t gm_island_id = 4;
 
 struct NewAccount
