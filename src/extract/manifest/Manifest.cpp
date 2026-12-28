@@ -132,11 +132,20 @@ std::string to_text(Manifest const& manifest)
     return out + std::format("end {}\n", manifest.files.size());
 }
 
+std::string command_for(fs::path const& root, link::Expansion version, PartInfo const& part)
+{
+    constexpr std::string_view numbers[] = {"1.12.1", "2.4.3", "3.3.5a"};
+    std::error_code error;
+    auto const whole = fs::absolute(root, error);
+    return std::format(R"(cm_extract --client "<the folder of your {} client>" --out "{}" --only {})",
+                       numbers[static_cast<std::size_t>(version)], cm::paths::to_utf8(error ? root : whole), part.name);
+}
+
 cm::expected<Manifest, std::string> find_part(fs::path const& root, link::Expansion version, PartInfo const& part)
 {
     auto const path = manifest_path(root, version, part);
     auto const place = part.shared ? root / part.place : path.parent_path();
-    auto const again = std::format("run cm_extract --only {} on a {} client", part.name, link::to_string(version));
+    auto const again = "run " + command_for(root, version, part);
     auto const fail = [&](std::string const& what) { return cm::unexpected(cm::paths::to_utf8(place) + ": " + what); };
 
     std::error_code error;

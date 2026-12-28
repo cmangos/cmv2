@@ -70,6 +70,9 @@ struct Manifest
 [[nodiscard]] cm::expected<Manifest, std::string> find_part(std::filesystem::path const& root, link::Expansion version,
                                                             PartInfo const& part);
 
+// What the user types to make a part: cm_extract --client "..." --out "<root>" --only database
+[[nodiscard]] std::string command_for(std::filesystem::path const& root, link::Expansion version, PartInfo const& part);
+
 // The list of a run at work, line by line, which the next one takes up: the same lines under another first one.
 [[nodiscard]] std::string progress_head(std::string_view client);
 [[nodiscard]] std::string file_line(std::string_view path, FileMark const& file);

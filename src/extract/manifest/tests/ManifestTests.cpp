@@ -4,6 +4,7 @@
 
 #include "extract/manifest/Manifest.h"
 
+#include <cm/paths/Paths.h>
 #include <cm/test/TempDir.h>
 
 #include <fstream>
@@ -69,7 +70,9 @@ BOOST_AUTO_TEST_CASE(what_a_reader_is_told)
     auto const told = [&](PartInfo const& part = parts::icons) {
         auto const found = find_part(root, Expansion::tbc, part);
         BOOST_TEST_REQUIRE(!found.has_value());
-        BOOST_TEST(found.error().contains("run cm_extract --only " + std::string{part.name} + " on a tbc client"), found.error());
+        BOOST_TEST(found.error().contains("run cm_extract --client \"<the folder of your 2.4.3 client>\" --out \"" +
+                                          cm::paths::to_utf8(std::filesystem::path{root}) + "\" --only " + std::string{part.name}),
+                   found.error());
         return found.error();
     };
     BOOST_TEST(told().contains("the icons of tbc are not there"));
