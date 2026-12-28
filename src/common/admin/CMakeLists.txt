@@ -13,7 +13,7 @@ add_library(cm::json ALIAS cm_json)
 target_link_libraries(cm_json PUBLIC cm::boost)
 target_compile_features(cm_json PUBLIC cxx_std_23)
 
-add_library(cm_admin STATIC ${system} src/ApiServer.cpp src/Commands.cpp src/Dispatcher.cpp src/Envelope.cpp src/Generic.cpp
+add_library(cm_admin STATIC ${system} src/ApiServer.cpp src/Client.cpp src/Commands.cpp src/Dispatcher.cpp src/Envelope.cpp src/Generic.cpp
     src/Services.cpp src/Socket.cpp)
 add_library(cm::admin ALIAS cm_admin)
 target_include_directories(cm_admin PUBLIC include)
