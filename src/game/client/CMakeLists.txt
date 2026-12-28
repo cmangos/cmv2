@@ -13,8 +13,10 @@ add_library(cm_game_client STATIC
     packets/Addons.cpp
     packets/Auras.cpp
     packets/Auth.cpp
+    packets/Channel.cpp
     packets/CharCreate.cpp
     packets/CharEnum.cpp
+    packets/Chat.cpp
     packets/Compress.cpp
     packets/Frame.cpp
     packets/Gossip.cpp
@@ -23,6 +25,7 @@ add_library(cm_game_client STATIC
     packets/MoveOrders.cpp
     packets/Movement.cpp
     packets/Objects.cpp
+    packets/People.cpp
     packets/Ping.cpp
     packets/Queries.cpp
     packets/Texts.cpp
@@ -41,6 +44,7 @@ cm_add_test(cm_game_client_tests DOMAINS game
     SOURCES
         tests/Main.cpp
         tests/AurasTests.cpp
+        tests/ChatTests.cpp
         tests/CreaturesTests.cpp
         tests/EnterTests.cpp
         tests/FrameTests.cpp
@@ -48,6 +52,7 @@ cm_add_test(cm_game_client_tests DOMAINS game
         tests/ItemsTests.cpp
         tests/MovementTests.cpp
         tests/ObjectsTests.cpp
+        tests/PeopleTests.cpp
         tests/TablesTests.cpp
         tests/TextsTests.cpp
         tests/UpdateTests.cpp
@@ -67,3 +72,4 @@ if(Python3_FOUND)
 endif()
 
 cm_add_fuzzer(cm_game_fuzz_decoder SOURCES fuzz/FuzzDecoder.cpp LIBS cm::game_client)
+cm_add_fuzzer(cm_game_fuzz_packets SOURCES fuzz/FuzzPackets.cpp LIBS cm::game_client)
