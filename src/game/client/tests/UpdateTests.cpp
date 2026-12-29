@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -279,8 +280,8 @@ BOOST_AUTO_TEST_CASE(a_transport_is_known_by_its_guid_in_each_version)
     BOOST_TEST(!is_transport_guid(Expansion::classic, 0xF120'0000'0000'0005U));
     BOOST_TEST(!is_transport_guid(Expansion::tbc, 0x6000'0000'0000'0005U));
     for (auto const version : testing::all_versions)
-        for (std::uint64_t const guid : {std::uint64_t{0x2A}, 0xF110'0000'0500'0001U, 0xF130'0000'4400'0001U,
-                                         0x4000'0000'1794'D262U})
+        for (auto const guid : std::initializer_list<std::uint64_t>{0x2A, 0xF110'0000'0500'0001U, 0xF130'0000'4400'0001U,
+                                                                    0x4000'0000'1794'D262U})
             BOOST_TEST(!is_transport_guid(version, guid), guid);
     std::vector<std::uint8_t> elevator;
     write_values_head<Expansion::classic>(elevator, 0x6000'0000'0000'0005U);
