@@ -1,6 +1,6 @@
 # CMV2
 
-A World of Warcraft server, written from scratch in C++. **Early work: you can walk in an empty world, no more.**
+A World of Warcraft server, written from scratch in C++. **Early work: you can walk in an empty world and talk with the others in it, no more.**
 
 The plan:
 
@@ -22,7 +22,7 @@ The plan:
 | Characters: made, listed, renamed and deleted from the game, with the three clients | done |
 | Characters: kept, and saved while they are played: nothing lost, nothing twice, whatever falls | done |
 | Items, banks and mail: a thing is in one place only, whatever falls | done |
-| Chat, groups | to do |
+| Whispers, friends, `/who`, channels, groups and raids, guilds (no bank yet), whatever falls | done |
 | Entering the world, still empty: walking, seeing each other, talking around, and coming back where one was, whatever falls | done |
 | A new core for the maps, what lives in them, mods in Lua | **next** |
 
