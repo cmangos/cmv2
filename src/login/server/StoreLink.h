@@ -50,6 +50,8 @@ public:
 
     // Asks for the place of a realm; `done` once: nothing when it has it, else why not, for people.
     void place(link::msg::RealmPlace const& wanted, std::function<void(cm::expected<void, std::string>)> done);
+    // Which game sessions there are; done(true) once it knows.
+    void sessions(link::msg::SessionTable const& table, std::function<void(bool)> done);
     [[nodiscard]] bool connected() const;
     [[nodiscard]] std::optional<link::LinkStats> stats() const; // while it is connected
     void stop();

@@ -47,6 +47,7 @@ public:
     [[nodiscard]] cm::expected<std::optional<AccountRecord>, StoreError> find_account(
         std::string_view name, std::int64_t now) override;
     [[nodiscard]] cm::expected<bool, StoreError> is_ip_banned(std::string_view ip, std::int64_t now) override;
+    [[nodiscard]] std::optional<AccountRecord> find_by_id(std::uint32_t id, std::int64_t now);
 
     // A wrong password: the counter goes up; at the policy's count the address or the account is banned at once
     // (pending until ban_written) and the counter starts again.
@@ -111,6 +112,8 @@ public:
 
     // From now on, a realm is shown online only when the store has its data ready: the realms of `ready`, none at first.
     void set_ready(std::set<std::uint8_t> ready);
+    // The same of its door: only those a relay opened.
+    void set_doors(std::set<std::uint8_t> doors);
     // How many are in the game on a realm: its load, and whether it is full.
     void set_players(std::uint8_t realm, std::uint32_t players);
     // How many characters an account has on a realm. `all`: what was told before is forgotten.
@@ -125,6 +128,7 @@ public:
 private:
     mutable std::mutex m_mutex;
     std::optional<std::set<std::uint8_t>> m_ready; // nothing: there is no store to ask
+    std::optional<std::set<std::uint8_t>> m_doors; // nothing: there is no relay to wait for
     std::map<std::uint32_t, std::uint32_t> m_players; // by realm
     std::unordered_map<std::uint64_t, std::uint8_t> m_counts; // by account and realm; none is 0
     std::shared_ptr<const std::vector<RealmEntry>> m_realms = std::make_shared<const std::vector<RealmEntry>>();

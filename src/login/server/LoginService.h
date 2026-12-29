@@ -2,7 +2,7 @@
 // `cm login`: the login service.
 //
 //      the clients (port 3724)                                   `cm account ...`, `cm status` (its local socket)
-//            |                                                                  |
+//            |                                                                  |      the relay (the link): its sessions
 //   network thread: the logins, the realm list.               control thread: the commands, the housekeeping.
 //   Reads memory only, never waits for the disk               Never waits either: their work is posted
 //            |                                                                  |
@@ -12,6 +12,7 @@
 
 #include "centre/Service.h"
 #include "login/server/Disk.h"
+#include "login/server/RelayDoor.h"
 #include "login/server/StoreLink.h"
 
 #include <cm/bytes/Expected.h>
@@ -52,6 +53,7 @@ struct LoginServiceOptions
     std::function<void(std::string const& why_not)> on_listening;
     std::chrono::milliseconds port_retry{5'000};
     std::optional<StoreLinkOptions> store; // where the characters are; nothing: there is none to ask
+    std::optional<RelayDoorOptions> relay; // where the relay comes; nothing: there is none to wait for
     bool first_realms = false; // a new server gets one realm for each version of the game, once the store is there
     DiskOptions disk{};
     WatchLimits limits{};
@@ -72,6 +74,7 @@ public:
 
     // Where the game clients are awaited, when their port could be opened at once.
     [[nodiscard]] boost::asio::ip::tcp::endpoint endpoint() const;
+    [[nodiscard]] std::uint16_t relay_port() const; // 0 without a door for it
     [[nodiscard]] Disk& disk() noexcept;
 
 private:

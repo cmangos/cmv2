@@ -1036,22 +1036,43 @@ private:
         return next;
     }
 
-    static Handler write_realm(std::string name, Args const& args, std::optional<std::int64_t> wanted)
+    // `port`: when none was asked for.
+    static Handler write_realm(std::string name, Args const& args, std::optional<std::int64_t> wanted, std::int64_t port)
     {
-        return [name = std::move(name), args, wanted](store::Database& db) {
+        return [name = std::move(name), args, wanted, port](store::Database& db) {
             return in_transaction(db, [&]() -> Result {
                 auto const id = number_for(db, name, wanted);
                 if (!id)
                     return cm::unexpected(id.error());
-                // The rest is the schema's defaults: wotlk, normal, 127.0.0.1:8085, online.
-                auto const inserted = exec(db, "INSERT INTO realm (realm_id, name, name_key) VALUES (?, ?, ?)", *id, name, db::ascii_lower(name));
+                // The rest is the schema's defaults: wotlk, normal, on 127.0.0.1, online.
+                auto const inserted = exec(db, "INSERT INTO realm (realm_id, name, name_key, port) VALUES (?, ?, ?, ?)", *id, name, db::ascii_lower(name), port);
                 if (!inserted)
                     return cm::unexpected(inserted.error());
                 if (auto const written = write_realm_fields(db, *id, args); !written)
                     return cm::unexpected(written.error());
+                if (!args.has("port"))
+                    if (auto const free = take_a_free_port(db, *id); !free)
+                        return cm::unexpected(free.error());
                 return realm_json(db, *id);
             });
         };
+    }
+
+    // Two realms may share a port, which the relay tells apart by the version of the game: not two of the same version.
+    static cm::expected<void, ApiError> take_a_free_port(store::Database& db, std::int64_t id)
+    {
+        for (;;)
+        {
+            auto const taken = db.scalar_int64("SELECT count(*) FROM realm r JOIN realm mine ON mine.realm_id = ? WHERE r.realm_id <> mine.realm_id "
+                                               "AND r.port = mine.port AND r.expansion = mine.expansion",
+                id);
+            if (!taken)
+                return cm::unexpected(admin::from_store(taken.error()));
+            if (taken->value_or(0) == 0)
+                return {};
+            if (auto const moved = exec(db, "UPDATE realm SET port = port + 1 WHERE realm_id = ?", id); !moved)
+                return cm::unexpected(moved.error());
+        }
     }
 
     // Its number and what it asks are checked, the store finds a place for its characters, then only it is written: a realm that is
@@ -1067,18 +1088,19 @@ private:
         {
             if (args.has("database"))
                 return done(fail(code::unavailable, "there is no store service to keep its characters"));
-            return self->run(spec, write_realm(*name, args, wanted), std::move(done));
+            return self->run(spec, write_realm(*name, args, wanted, self->m_context.settings.integer(setting::game_port)), std::move(done));
         }
         // Tried, then undone: every mistake is known before the store is asked.
         auto const tried = std::make_shared<std::int64_t>(0);
-        auto attempt = [name = *name, args, wanted, tried](store::Database& db) -> Result {
+        auto const port = self->m_context.settings.integer(setting::game_port);
+        auto attempt = [name = *name, args, wanted, tried, port](store::Database& db) -> Result {
             auto id = number_for(db, name, wanted);
             if (!id)
                 return cm::unexpected(id.error());
             *tried = *id;
             std::optional<ApiError> wrong;
             auto const undone = in_transaction(db, [&]() -> Result {
-                auto const written = write_realm(name, args, id.value())(db);
+                auto const written = write_realm(name, args, id.value(), port)(db);
                 if (!written)
                     wrong = written.error();
                 return fail(code::internal, "only a try");
@@ -1086,16 +1108,16 @@ private:
             static_cast<void>(undone);
             return wrong ? Result{cm::unexpected(*wrong)} : Result{json::object{{"id", *id}}};
         };
-        self->run(spec, std::move(attempt), [self, &spec, name = *name, args, tried, done = std::move(done)](Result const& ready) mutable {
+        self->run(spec, std::move(attempt), [self, &spec, name = *name, args, tried, port, done = std::move(done)](Result const& ready) mutable {
             if (!ready)
                 return done(ready);
             auto const id = *tried;
             RealmPlacing const placing{id, args.integer("expansion").value_or(2), true, std::string{args.text("database").value_or("")},
                 std::string{args.text("password").value_or("")}};
-            self->m_context.place_realm(placing, [self, &spec, name, args, id, done = std::move(done)](cm::expected<void, std::string> const& placed) mutable {
+            self->m_context.place_realm(placing, [self, &spec, name, args, id, port, done = std::move(done)](cm::expected<void, std::string> const& placed) mutable {
                 if (!placed)
                     return done(fail(code::conflict, "no place for its characters: " + placed.error()));
-                self->run(spec, write_realm(name, args, id), std::move(done));
+                self->run(spec, write_realm(name, args, id, port), std::move(done));
             });
         });
     }

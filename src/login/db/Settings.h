@@ -150,6 +150,39 @@ inline constexpr SettingDef wrong_pass_ban_type{.key = "wrong_pass.ban_type",
     .description = "What an automatic ban closes: ip or account",
     .choices = ban_targets};
 
+inline constexpr SettingDef game_address{.key = "game.address",
+    .type = SettingType::text,
+    .default_value = "0.0.0.0",
+    .description = "Address the relay waits for the game clients on; its ports are those of the realms (cm realm list)"};
+
+inline constexpr SettingDef game_port{.key = "game.port",
+    .type = SettingType::integer,
+    .default_value = "8085",
+    .description = "Port a new realm gets when none is given, or the next one that no realm of its version has",
+    .min = 1,
+    .max = 65535};
+
+inline constexpr SettingDef game_max_clients{.key = "game.max_clients",
+    .type = SettingType::integer,
+    .default_value = "5000",
+    .description = "Game clients connected to the relay at once, whatever their realm; beyond, refused",
+    .min = 1,
+    .max = 65535};
+
+inline constexpr SettingDef game_max_per_address{.key = "game.max_per_address",
+    .type = SettingType::integer,
+    .default_value = "60",
+    .description = "Game clients at once from one address (an IPv4 address, or an IPv6 /64); beyond, refused (0: no limit)",
+    .min = 0,
+    .max = 65535};
+
+inline constexpr SettingDef game_per_address_per_minute{.key = "game.per_address_per_minute",
+    .type = SettingType::integer,
+    .default_value = "120",
+    .description = "New game connections per minute from one address, after a burst of as many; beyond, refused (0: no limit)",
+    .min = 0,
+    .max = 100000};
+
 inline constexpr SettingDef hide_offline_realms{.key = "realm_list.hide_offline",
     .type = SettingType::boolean,
     .default_value = "false",
@@ -170,7 +203,8 @@ inline constexpr SettingDef log_level{.key = "log.level",
 inline constexpr std::array all{login_address, login_port, login_step_timeout, login_challenge_timeout,
     login_idle_timeout, login_refused_timeout, session_key_lifetime, totp_window, strict_version_check, login_max_pending,
     login_queue_wait, login_max_per_address, login_per_address_per_minute, login_exempt_loopback, hide_offline_realms,
-    wrong_pass_max_count, wrong_pass_ban_time, wrong_pass_ban_type, totp_issuer, first_realms_made, log_level};
+    wrong_pass_max_count, wrong_pass_ban_time, wrong_pass_ban_type, totp_issuer, first_realms_made, game_address, game_port, game_max_clients, game_max_per_address,
+    game_per_address_per_minute, log_level};
 
 // Whether a change applies to the running server at once (true) or at its next start (false: the listening
 // address and port).

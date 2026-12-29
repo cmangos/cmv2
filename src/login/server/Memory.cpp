@@ -83,6 +83,20 @@ cm::expected<std::optional<AccountRecord>, StoreError> AccountMemory::find_accou
     return std::optional<AccountRecord>{std::move(account)};
 }
 
+std::optional<AccountRecord> AccountMemory::find_by_id(std::uint32_t id, std::int64_t now)
+{
+    std::string name;
+    {
+        std::lock_guard const lock{m_mutex};
+        auto const known = m_names.find(id);
+        if (known == m_names.end())
+            return std::nullopt;
+        name = known->second;
+    }
+    auto account = find_account(name, now);
+    return account ? std::move(*account) : std::nullopt;
+}
+
 cm::expected<bool, StoreError> AccountMemory::is_ip_banned(std::string_view ip, std::int64_t now)
 {
     std::lock_guard const lock{m_mutex};
@@ -236,11 +250,13 @@ std::vector<RealmEntry> RealmMemory::realms() const
 {
     std::shared_ptr<const std::vector<RealmEntry>> now;
     std::optional<std::set<std::uint8_t>> ready;
+    std::optional<std::set<std::uint8_t>> doors;
     std::map<std::uint32_t, std::uint32_t> players;
     {
         std::lock_guard const lock{m_mutex};
         now = m_realms;
         ready = m_ready;
+        doors = m_doors;
         players = m_players;
     }
     auto out = *now;
@@ -248,6 +264,8 @@ std::vector<RealmEntry> RealmMemory::realms() const
     {
         if (ready)
             realm.online = realm.online && ready->contains(static_cast<std::uint8_t>(realm.id));
+        if (doors)
+            realm.online = realm.online && doors->contains(static_cast<std::uint8_t>(realm.id));
         if (auto const in_game = players.find(realm.id); in_game != players.end())
             realm.players = in_game->second;
         show_load(realm);
@@ -274,6 +292,12 @@ void RealmMemory::set_ready(std::set<std::uint8_t> ready)
 {
     std::lock_guard const lock{m_mutex};
     m_ready = std::move(ready);
+}
+
+void RealmMemory::set_doors(std::set<std::uint8_t> doors)
+{
+    std::lock_guard const lock{m_mutex};
+    m_doors = std::move(doors);
 }
 
 void RealmMemory::set_players(std::uint8_t realm, std::uint32_t players)

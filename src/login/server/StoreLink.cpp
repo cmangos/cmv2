@@ -104,6 +104,14 @@ void StoreLink::place(msg::RealmPlace const& wanted, std::function<void(cm::expe
         place_limit);
 }
 
+void StoreLink::sessions(msg::SessionTable const& table, std::function<void(bool)> done)
+{
+    auto const connection = m_impl->reconnector->connection();
+    if (!connection)
+        return done(false);
+    connection->request(table, [done = std::move(done)](cm::expected<msg::SessionTableApplied, link::Error> const& answer) { done(answer.has_value()); });
+}
+
 bool StoreLink::connected() const
 {
     return m_impl->reconnector->connection() != nullptr;
