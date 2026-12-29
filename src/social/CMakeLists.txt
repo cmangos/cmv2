@@ -14,3 +14,6 @@ target_link_libraries(cm_social PUBLIC cm::admin cm::centre cm::log cm::social_c
 
 cm_add_test(cm_social_core_tests DOMAINS social LIBS cm::social_core
     SOURCES tests/Main.cpp tests/ChannelTests.cpp tests/ChatTests.cpp tests/DistributorTests.cpp tests/PeopleTests.cpp tests/PresenceTests.cpp)
+# With real login, store, map and relay services, each on its thread, that fall and come back.
+cm_add_test(cm_social_play_tests DOMAINS social map relay SOURCES tests/PlayTests.cpp TIMEOUT 300
+    LIBS cm::social cm::map cm::relay cm::crypto cm::link_testing cm::login_protocol cm::login_server cm::login_testing cm::paths cm::vault_server)

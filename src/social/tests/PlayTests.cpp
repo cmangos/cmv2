@@ -1,0 +1,355 @@
+// SPDX-License-Identifier: MIT
+// Players who talk from afar, with every service there is, in the three versions; and what they notice when one of the services falls.
+#define BOOST_TEST_MODULE social_play
+#include <boost/test/included/unit_test.hpp>
+
+#include "SocialBench.h"
+
+using namespace cm;
+using namespace cm::map::test;
+
+BOOST_TEST_DONT_PRINT_LOG_VALUE(cm::client::FriendResult)
+BOOST_TEST_DONT_PRINT_LOG_VALUE(cm::client::ChannelNotice)
+
+BOOST_AUTO_TEST_SUITE(talking)
+
+BOOST_AUTO_TEST_CASE(two_players_whisper)
+{
+    SocialBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            bool const last = version == versions.back();
+            auto const elsewhere = last ? versions.front() : versions.at(static_cast<std::size_t>(version) + 1);
+            bench.in_world(elsewhere, "Of" + std::string{link::to_string(elsewhere)});
+            auto& anna = bench.in_world(version, "Anna");
+            auto& bella = bench.in_world(version, "Bella");
+            SocialBench::whisper(anna, "bella", "Are you there?");
+            auto const heard = SocialBench::line(bella, ChatType::CHAT_MSG_WHISPER);
+            BOOST_TEST(heard.text == "Are you there?");
+            BOOST_TEST(heard.sender == bench.guid(version, "Anna"));
+            BOOST_TEST(heard.language == client::language_universal);
+            BOOST_TEST(SocialBench::line(anna, ChatType::CHAT_MSG_WHISPER_INFORM).sender == bench.guid(version, "Bella"));
+            // Away: said to who whispers.
+            SocialBench::talk(bella, ChatType::CHAT_MSG_AFK, "Drinking tea");
+            BOOST_REQUIRE(bella.heard());
+            BOOST_REQUIRE(eventually([&] {
+                SocialBench::whisper(anna, "Bella", "And now?");
+                return SocialBench::line(bella, ChatType::CHAT_MSG_WHISPER).text == "And now?";
+            }));
+            BOOST_TEST(SocialBench::line(anna, ChatType::CHAT_MSG_AFK).text == "Drinking tea");
+            // Nobody; and nobody of another realm.
+            for (auto const& name : {std::string{"Nobody"}, "Of" + std::string{link::to_string(elsewhere)}})
+            {
+                SocialBench::whisper(anna, name, "Hello?");
+                auto const told = anna.wait_for(Opcode::SMSG_CHAT_PLAYER_NOT_FOUND);
+                BOOST_REQUIRE(told.has_value());
+                BOOST_TEST(client::read_chat_player_not_found(*told).value() == name);
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(who_is_there)
+{
+    SocialBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& anna = bench.in_world(version, "Anna");
+            bench.in_world(version, "Bella");
+            BOOST_REQUIRE(eventually([&, before = bench.people()] { return bench.people() >= before; }));
+            BOOST_TEST((SocialBench::who(anna) == std::vector<std::string>{"Anna", "Bella"}));
+            // Too soon after the last one: no answer, as on the official servers. What it says else goes on.
+            VersionOf const scope{version};
+            anna.send(Opcode::CMSG_WHO, client::write_who_request({}));
+            BOOST_TEST(anna.heard());
+        }
+    }
+}
+
+// Added, seen to go and to come back, kept for the next time; its name known even when it is away.
+BOOST_AUTO_TEST_CASE(friends)
+{
+    SocialBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& anna = bench.in_world(version, "Anna");
+            BOOST_TEST(SocialBench::friends(anna).empty()); // given unasked
+            auto& bella = bench.in_world(version, "Bella");
+            auto const its = bench.guid(version, "Bella");
+            SocialBench::add_friend(anna, "bella");
+            auto told = SocialBench::friend_status(anna);
+            BOOST_TEST(told.result == FriendResult::added_online);
+            BOOST_TEST(told.guid == its);
+            BOOST_TEST(told.zone == elwynn);
+            SocialBench::add_friend(anna, "Nobody");
+            BOOST_TEST(SocialBench::friend_status(anna).result == FriendResult::not_found);
+            SocialBench::add_friend(anna, "Anna");
+            BOOST_TEST(SocialBench::friend_status(anna).result == FriendResult::self);
+
+            PlayBench::log_out(bella);
+            told = SocialBench::friend_status(anna);
+            BOOST_TEST(told.result == FriendResult::offline);
+            BOOST_TEST(told.guid == its);
+            bench.enter(bella);
+            BOOST_TEST(SocialBench::friend_status(anna).result == FriendResult::online);
+
+            // The next time, on a map that never saw her friend.
+            PlayBench::log_out(bella);
+            PlayBench::log_out(anna);
+            bella.leave();
+        }
+    }
+    bench.kill_map();
+    bench.start_map();
+    bench.wait_for_worlds();
+    bench.wait_until_linked();
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto const its = bench.guid(version, "Bella");
+            auto anna = bench.player(version, PlayBench::account_of(version, "Anna"));
+            BOOST_REQUIRE((anna.enter().code == ResponseCode::AUTH_OK));
+            bench.enter(anna);
+            BOOST_TEST((SocialBench::friends(anna) == std::vector{its}));
+            VersionOf const scope{version};
+            anna.send(Opcode::CMSG_NAME_QUERY, client::write_player_login(its));
+            BOOST_TEST(client::read_name_query_response(anna.wait_for(Opcode::SMSG_NAME_QUERY_RESPONSE).value())->name == "Bella");
+            anna.send(Opcode::CMSG_NAME_QUERY, client::write_player_login(9999));
+            BOOST_TEST(client::read_name_query_response(anna.wait_for(Opcode::SMSG_NAME_QUERY_RESPONSE).value())->name.empty());
+            // Taken out.
+            anna.send(Opcode::CMSG_DEL_FRIEND, client::write_contact_change({.guid = its, .note = {}}, false));
+            BOOST_TEST(SocialBench::friend_status(anna).result == FriendResult::removed);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(who_is_ignored_is_not_heard)
+{
+    SocialBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& anna = bench.in_world(version, "Anna");
+            auto& bella = bench.in_world(version, "Bella");
+            VersionOf const scope{version};
+            bella.send(Opcode::CMSG_ADD_IGNORE, client::write_add_ignore("Anna"));
+            BOOST_TEST(SocialBench::friend_status(bella).result == FriendResult::ignore_added);
+            SocialBench::whisper(anna, "Bella", "Listen!");
+            BOOST_TEST(SocialBench::line(anna, ChatType::CHAT_MSG_IGNORED).sender == bench.guid(version, "Bella"));
+            bella.send(Opcode::CMSG_DEL_IGNORE, client::write_contact_change({.guid = bench.guid(version, "Anna"), .note = {}}, false));
+            BOOST_TEST(SocialBench::friend_status(bella).result == FriendResult::ignore_removed);
+            SocialBench::whisper(anna, "Bella", "And now?");
+            BOOST_TEST(SocialBench::line(bella, ChatType::CHAT_MSG_WHISPER).text == "And now?");
+        }
+    }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(channels)
+
+// 2.4.3 and 3.3.5a are moved from a zone to the next; 1.12.1 leaves and joins by itself. Two languages, one General.
+BOOST_AUTO_TEST_CASE(general_follows_the_zones)
+{
+    SocialBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            bool const by_itself = version == Expansion::classic;
+            auto& anna = bench.in_world(version, "Anna");
+            auto& bella = bench.in_world(version, "Bella");
+            SocialBench::join(anna, 1, "General - Elwynn Forest");
+            auto told = SocialBench::notice(anna);
+            BOOST_TEST(told.notice == ChannelNotice::you_joined);
+            BOOST_TEST(told.channel == "General - Elwynn Forest");
+            SocialBench::join(bella, 1, "Général - Forêt d'Elwynn");
+            BOOST_TEST(SocialBench::notice(bella).channel == "Général - Forêt d'Elwynn");
+            SocialBench::talk(anna, ChatType::CHAT_MSG_CHANNEL, "Anyone?", "General - Elwynn Forest");
+            auto const line = SocialBench::line(bella, ChatType::CHAT_MSG_CHANNEL);
+            BOOST_TEST(line.text == "Anyone?");
+            BOOST_TEST(line.channel == "Général - Forêt d'Elwynn");
+            // Trade, outside the cities: nothing is said.
+            if (!by_itself)
+                SocialBench::join(anna, 2, "Trade - Elwynn Forest");
+
+            auto const move = [&](Player& player, std::uint32_t zone, std::string const& from, std::string const& to) {
+                if (by_itself)
+                {
+                    SocialBench::leave(player, 1, from);
+                    auto const left = SocialBench::notice(player);
+                    BOOST_TEST(left.notice == ChannelNotice::you_left);
+                    BOOST_TEST(left.channel == from);
+                    SocialBench::join(player, 1, to);
+                }
+                SocialBench::walk_to(player, zone);
+                auto const joined = SocialBench::notice(player);
+                BOOST_TEST(joined.notice == ChannelNotice::you_joined);
+                BOOST_TEST(joined.channel == to);
+            };
+            move(bella, westfall, "Général - Forêt d'Elwynn", "Général - Marche de l'Ouest");
+            move(anna, stormwind, "General - Elwynn Forest", "General - Stormwind City");
+            if (by_itself)
+                SocialBench::join(anna, 2, "Trade - City");
+            told = SocialBench::notice(anna);
+            BOOST_TEST(told.notice == ChannelNotice::you_joined);
+            BOOST_TEST(told.channel == "Trade - City");
+            SocialBench::talk(anna, ChatType::CHAT_MSG_CHANNEL, "Alone", "General - Stormwind City");
+            BOOST_TEST(SocialBench::line(anna, ChatType::CHAT_MSG_CHANNEL).text == "Alone");
+            SocialBench::leave(anna, 1, "General - Stormwind City");
+            BOOST_TEST(SocialBench::notice(anna).notice == ChannelNotice::you_left);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(a_channel_of_their_own)
+{
+    SocialBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& anna = bench.in_world(version, "Anna");
+            auto& bella = bench.in_world(version, "Bella");
+            SocialBench::join(anna, 0, "Tea", "milk");
+            BOOST_TEST(SocialBench::notice(anna).notice == ChannelNotice::you_joined);
+            SocialBench::join(bella, 0, "tea", "sugar");
+            auto told = SocialBench::notice(bella);
+            BOOST_TEST(told.notice == ChannelNotice::wrong_password);
+            BOOST_TEST(told.channel == "tea"); // as it was typed: its client looks for this name
+            SocialBench::join(bella, 0, "tea", "milk");
+            BOOST_TEST(SocialBench::notice(bella).notice == ChannelNotice::you_joined);
+            told = SocialBench::notice(anna);
+            BOOST_TEST(told.notice == ChannelNotice::joined);
+            BOOST_TEST(told.player == bench.guid(version, "Bella"));
+            SocialBench::talk(bella, ChatType::CHAT_MSG_CHANNEL, "Two lumps", "tea");
+            BOOST_TEST(SocialBench::line(anna, ChatType::CHAT_MSG_CHANNEL).channel == "Tea");
+            VersionOf const scope{version};
+            anna.send(Opcode::CMSG_CHANNEL_KICK, client::write_channel_request({.channel = "Tea", .argument = "bella"}, true));
+            BOOST_TEST(SocialBench::notice(anna).notice == ChannelNotice::player_kicked);
+            BOOST_TEST(SocialBench::notice(bella).notice == ChannelNotice::player_kicked);
+            BOOST_TEST(SocialBench::notice(bella).notice == ChannelNotice::you_left);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(falling)
+
+// Nobody is put out; who speaks is told to wait. Back, everything is as it was: the friends, the channel, its owner, its password.
+BOOST_AUTO_TEST_CASE(the_social_service)
+{
+    SocialBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& anna = bench.in_world(version, "Anna");
+            auto& bella = bench.in_world(version, "Bella");
+            SocialBench::friends(anna);
+            SocialBench::join(anna, 0, "Tea", "milk");
+            SocialBench::join(anna, 1, "General - Elwynn Forest");
+            BOOST_TEST(SocialBench::notice(anna).channel == "Tea");
+            BOOST_TEST(SocialBench::notice(anna).channel == "General - Elwynn Forest");
+            SocialBench::join(bella, 0, "Tea", "milk");
+            BOOST_TEST(SocialBench::notice(bella).notice == ChannelNotice::you_joined);
+            BOOST_TEST(SocialBench::notice(anna).notice == ChannelNotice::joined);
+
+            bench.kill_social();
+            SocialBench::talk(anna, ChatType::CHAT_MSG_SAY, "Hello around");
+            BOOST_TEST(SocialBench::line(bella, ChatType::CHAT_MSG_SAY).text == "Hello around");
+            SocialBench::whisper(anna, "Bella", "lost");
+            VersionOf const scope{version};
+            BOOST_TEST(anna.wait_for(client::write_chat_refusal(client::ChatRestriction::throttled).opcode).has_value());
+            SocialBench::join(bella, 0, "Other");
+            BOOST_TEST(SocialBench::notice(bella).notice == ChannelNotice::throttled);
+            BOOST_TEST(SocialBench::notice(bella).notice == ChannelNotice::you_left); // its client gives the place back
+            BOOST_TEST(SocialBench::who(anna).empty());
+
+            bench.start_social();
+            SocialBench::friends(anna); // given again
+            BOOST_REQUIRE(eventually([&] { return bench.people() >= 2; }));
+            SocialBench::whisper(anna, "Bella", "Back?");
+            BOOST_TEST(SocialBench::line(bella, ChatType::CHAT_MSG_WHISPER).text == "Back?");
+            SocialBench::talk(bella, ChatType::CHAT_MSG_CHANNEL, "Still here", "Tea");
+            BOOST_TEST(SocialBench::line(anna, ChatType::CHAT_MSG_CHANNEL).text == "Still here");
+            SocialBench::talk(anna, ChatType::CHAT_MSG_CHANNEL, "Here too", "General - Elwynn Forest");
+            BOOST_TEST(SocialBench::line(anna, ChatType::CHAT_MSG_CHANNEL).text == "Here too");
+            // Its owner, and its password.
+            anna.send(Opcode::CMSG_CHANNEL_KICK, client::write_channel_request({.channel = "Tea", .argument = "Bella"}, true));
+            auto const first = SocialBench::notice(bella); // nothing was said of all that came back
+            BOOST_TEST(first.notice == ChannelNotice::player_kicked);
+            BOOST_TEST(SocialBench::notice(bella).notice == ChannelNotice::you_left);
+            SocialBench::join(bella, 0, "Tea");
+            BOOST_TEST(SocialBench::notice(bella).notice == ChannelNotice::wrong_password);
+        }
+    }
+}
+
+// Its players are at their characters, and nobody believes them there; back in, they are heard again.
+BOOST_AUTO_TEST_CASE(the_map)
+{
+    SocialBench bench;
+    auto& anna = bench.in_world(Expansion::wotlk, "Anna");
+    auto& bella = bench.in_world(Expansion::wotlk, "Bella");
+    BOOST_REQUIRE(eventually([&] { return bench.people() == 2; }));
+    bench.kill_map();
+    BOOST_TEST(anna.comes_out());
+    BOOST_TEST(bella.comes_out());
+    BOOST_TEST(eventually([&] { return bench.people() == 0; }, 5s));
+    bench.start_map();
+    bench.wait_for_worlds();
+    bench.enter(anna);
+    bench.enter(bella);
+    SocialBench::whisper(anna, "Bella", "Again");
+    BOOST_TEST(SocialBench::line(bella, ChatType::CHAT_MSG_WHISPER).text == "Again");
+}
+
+BOOST_AUTO_TEST_CASE(the_relay)
+{
+    SocialBench bench;
+    bench.in_world(Expansion::tbc, "Anna");
+    BOOST_REQUIRE(eventually([&] { return bench.people() == 1; }));
+    bench.kill_relay();
+    BOOST_TEST(eventually([&] { return bench.people() == 0; })); // its map lets it go
+    bench.start_relay();
+    bench.wait_for_worlds(); // until then its realm is offline for the players
+    bench.wait_until_linked();
+    auto again = bench.player(Expansion::tbc, PlayBench::account_of(Expansion::tbc, "Anna"));
+    BOOST_REQUIRE((again.enter().code == ResponseCode::AUTH_OK));
+    bench.enter(again);
+    BOOST_TEST((SocialBench::who(again) == std::vector<std::string>{"Anna"}));
+}
+
+// No friend is added while nobody can write it; the players, whom the fall of the store puts out, find theirs again.
+BOOST_AUTO_TEST_CASE(the_store)
+{
+    SocialBench bench;
+    auto& anna = bench.in_world(Expansion::wotlk, "Anna");
+    bench.in_world(Expansion::wotlk, "Bella");
+    SocialBench::add_friend(anna, "Bella");
+    BOOST_TEST(SocialBench::friend_status(anna).result == FriendResult::added_online);
+    bench.stop_store();
+    BOOST_REQUIRE(eventually([&] { return bench.social_status().at("store").as_string() != "connected"; }));
+    bench.start_store();
+    bench.wait_for_worlds();
+    bench.wait_until_linked();
+    BOOST_TEST(anna.comes_out());
+    BOOST_REQUIRE(eventually([&] {
+        auto const list = anna.list();
+        return list && !list->empty();
+    }));
+    bench.enter(anna);
+    BOOST_TEST((SocialBench::friends(anna) == std::vector{bench.guid(Expansion::wotlk, "Bella")}));
+}
+
+BOOST_AUTO_TEST_SUITE_END()
