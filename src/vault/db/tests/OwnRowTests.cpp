@@ -283,6 +283,10 @@ BOOST_AUTO_TEST_CASE(what_cannot_be_is_refused)
     changes = {};
     changes.character_corpse = {gen::OneOp::put, *his.difference.state.character_corpse};
     refused(changes);
+    gen::CharacterChanges none;
+    none.character_corpse.op = gen::OneOp::deleted;
+    put(none);
+    refused(changes); // nor when she has none: MySQL would write hers over his
     changes = {};
     changes.character_equipment_set.replaced = true;
     changes.character_equipment_set.rows = {his.difference.state.character_equipment_set.front()};
@@ -301,6 +305,21 @@ BOOST_AUTO_TEST_CASE(what_cannot_be_is_refused)
     changes = {};
     changes.character_quest.put = {vectors::character_quest_row()};
     refused(changes, "character_quest: the store has no table for it yet");
+}
+
+// Deleted, it can be given back: with all that it had.
+BOOST_AUTO_TEST_CASE(deleted_and_given_back)
+{
+    auto const rows = grown(maria, 100);
+    msg::WriteEntry last_one{maria, m, 1, {}};
+    last_one.difference.full_state = true;
+    last_one.difference.release = true;
+    last_one.difference.state = rows;
+    applied(last_one);
+    BOOST_REQUIRE(delete_character(*db, news, 3, maria, now).has_value());
+    BOOST_REQUIRE(restore_character(*db, 3, maria, rules).has_value());
+    m = taken(maria);
+    same(there(), rows);
 }
 
 // A character of before: its base becomes the one of today and nothing of it is lost. It has no sheet until its map gives it one.
