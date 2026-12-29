@@ -1031,9 +1031,9 @@ BOOST_AUTO_TEST_SUITE(from_outside)
 BOOST_DATA_TEST_CASE(who_is_there_and_where, versions, version)
 {
     Play play{version};
-    auto const seen = [&] {
+    auto const seen = [&world = *play.world] {
         std::string out;
-        play.world->each([&](World::Present const& one) { out += boost::json::serialize(to_brief_json(one)) + "\n"; });
+        world.each([&](World::Present const& one) { out += boost::json::serialize(to_brief_json(one)) + "\n"; });
         return out;
     };
     BOOST_TEST(seen().empty());
