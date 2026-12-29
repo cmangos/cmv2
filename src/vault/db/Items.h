@@ -80,6 +80,11 @@ struct Item
 [[nodiscard]] cm::expected<void, store::Error> add_holder(store::Database& db, Holder const& holder);
 [[nodiscard]] cm::expected<void, store::Error> remove_holder(store::Database& db, Holder const& holder);
 
+// Destroys all that a holder has, with what was written on it.
+[[nodiscard]] cm::expected<void, store::Error> destroy_items(store::Database& db, Holder const& holder);
+// A text that no item and no letter names any more goes; another stays.
+[[nodiscard]] cm::expected<void, store::Error> remove_unused_text(store::Database& db, std::int64_t text);
+
 // To a free place (otherwise an error of the kind `constraint`).
 [[nodiscard]] cm::expected<void, store::Error> move_item(store::Database& db, std::int64_t item, ItemPlace const& to);
 

@@ -124,13 +124,21 @@ cm::expected<void, Error> remove(store::Database& db, Letter const& letter)
         return cm::unexpected(gone.error());
     if (auto const gone = remove_holder(db, letter.holder()); !gone)
         return gone;
-    if (!letter.text)
-        return {};
-    return db
-        .exec("DELETE FROM item_text WHERE text_id = ? AND NOT EXISTS (SELECT 1 FROM item WHERE text_id = ?) AND NOT EXISTS (SELECT 1 FROM "
-              "mail WHERE text_id = ?)",
-            *letter.text, *letter.text, *letter.text)
-        .transform([](int) {});
+    return letter.text ? remove_unused_text(db, *letter.text) : cm::expected<void, Error>{};
+}
+
+// Whoever sent it is still there to take it back, deleted or not: once erased, there is nobody any more.
+cm::expected<bool, Error> sender_is_there(store::Database& db, Letter const& letter)
+{
+    return db.scalar_int64("SELECT 1 FROM character_identity WHERE character_id = ? AND realm_id = ?", letter.sender.value_or(0), letter.realm)
+        .transform([](auto const& one) { return one.has_value(); });
+}
+
+// How long it stays where it goes back to: as long as it had here. One that never was here: a day at least, or it would be gone the
+// next minute.
+std::int64_t stays_there(Letter const& letter)
+{
+    return std::max<std::int64_t>(letter.expire_at - letter.deliver_at, 86'400);
 }
 
 // It arrives at once where it came from, with all that is still in it, and nobody pays for that.
@@ -510,17 +518,19 @@ cm::expected<TooOld, Error> clear_too_old(store::Database& db, std::int64_t real
             auto const items = items_in(db, letter);
             if (!items)
                 return cm::unexpected(items.error());
-            if (letter.can_go_back() && (*items != 0 || letter.money != 0))
+            auto const sender = sender_is_there(db, letter);
+            if (!sender)
+                return cm::unexpected(sender.error());
+            if (letter.can_go_back() && *sender && (*items != 0 || letter.money != 0))
             {
-                // As long there as it was here. One that never was: at least a day, or it would be gone the next minute.
-                auto const sent = send_back(db, letter, now, std::max<std::int64_t>(letter.expire_at - letter.deliver_at, 86'400));
+                auto const sent = send_back(db, letter, now, stays_there(letter));
                 if (!sent)
                     return cm::unexpected(sent.error());
                 told = *sent;
                 return {};
             }
-            if (auto const gone = db.exec("DELETE FROM item WHERE holder_kind = ? AND holder_id = ?", HolderKind::mail, letter.id); !gone)
-                return cm::unexpected(gone.error());
+            if (auto const gone = destroy_items(db, letter.holder()); !gone)
+                return gone;
             return remove(db, letter);
         });
         if (!wrong)
@@ -536,6 +546,48 @@ cm::expected<TooOld, Error> clear_too_old(store::Database& db, std::int64_t real
             ++out.gone;
     }
     return out;
+}
+
+cm::expected<std::vector<Told>, Error> erase_mail(store::Database& db, std::int64_t character, std::int64_t now)
+{
+    std::vector<Told> told;
+    auto const received = letters(db, "receiver_id = ? ORDER BY mail_id", character);
+    if (!received)
+        return cm::unexpected(received.error());
+    for (auto const& letter : *received)
+    {
+        auto const items = items_in(db, letter);
+        if (!items)
+            return cm::unexpected(items.error());
+        auto const sender = sender_is_there(db, letter);
+        if (!sender)
+            return cm::unexpected(sender.error());
+        bool const not_his_yet = letter.price != 0 || letter.deliver_at > now;
+        if (not_his_yet && letter.can_go_back() && *sender && (*items != 0 || letter.money != 0))
+        {
+            auto const back = send_back(db, letter, now, stays_there(letter));
+            if (!back)
+                return cm::unexpected(back.error());
+            told.push_back(*back);
+            continue;
+        }
+        if (auto const gone = destroy_items(db, letter.holder()).and_then([&] { return remove(db, letter); }); !gone)
+            return cm::unexpected(gone.error());
+    }
+    // What is in them is still the sender's until it is paid for. The letter is of who received it.
+    auto const unpaid = letters(db, "sender_character_id = ? AND cod <> 0 ORDER BY mail_id", character);
+    if (!unpaid)
+        return cm::unexpected(unpaid.error());
+    for (auto const& letter : *unpaid)
+    {
+        if (letter.sender_kind != MailSenderKind::player)
+            continue;
+        if (auto const gone = destroy_items(db, letter.holder()); !gone)
+            return cm::unexpected(gone.error());
+        if (auto const free = db.exec("UPDATE mail SET cod = 0 WHERE mail_id = ?", letter.id); !free)
+            return cm::unexpected(free.error());
+    }
+    return told;
 }
 
 } // namespace cm::vault

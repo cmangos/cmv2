@@ -131,17 +131,25 @@ private:
     std::int64_t m_now;
 };
 
-cm::expected<Goods, Refused> goods_of(store::Database& db, Lot const& lot)
+cm::expected<std::optional<Goods>, Error> find_goods(store::Database& db, Lot const& lot)
 {
     std::optional<Goods> out;
     auto const read = store::each_row(
         db.query("SELECT item_id, entry, stack_count FROM item WHERE holder_kind = ? AND holder_id = ?", HolderKind::auction, lot.id),
         [&](store::Statement const& row) { out = Goods{row.int64(0), row.int64(1), row.int64(2)}; });
     if (!read)
-        return broken(read.error());
-    if (!out)
-        return broken({store::ErrorKind::constraint, 0, std::format("auction {} has no item", lot.id)});
-    return *out;
+        return cm::unexpected(read.error());
+    return out;
+}
+
+cm::expected<Goods, Refused> goods_of(store::Database& db, Lot const& lot)
+{
+    auto const found = find_goods(db, lot);
+    if (!found)
+        return broken(found.error());
+    if (auto const& goods = *found)
+        return *goods;
+    return broken({store::ErrorKind::constraint, 0, std::format("auction {} has no item", lot.id)});
 }
 
 // Once it holds nothing.
@@ -190,6 +198,27 @@ cm::expected<void, Refused> end(store::Database& db, Lot const& lot, std::int64_
     if (done)
         told = std::move(letters.told);
     return done;
+}
+
+// Without an error of the database it is no fault of this auction: no number is left for a letter.
+Error error_of(Refused const& refused)
+{
+    return refused.error.value_or(Error{store::ErrorKind::sql, 0, refused.why});
+}
+
+// Its seller is erased: what is sold goes with him, the offer goes back to who made it.
+cm::expected<void, Refused> withdraw(store::Database& db, Lot const& lot, Goods const& goods, std::int64_t now, std::vector<Told>& told)
+{
+    Letters letters{db, lot, goods, now};
+    if (lot.bidder != 0)
+        if (auto const returned = letters.give_the_offer_back("cancelled", lot.bid); !returned)
+            return returned;
+    if (auto const gone = destroy_items(db, lot.holder()); !gone)
+        return broken(gone.error());
+    if (auto const gone = remove(db, lot); !gone)
+        return gone;
+    told = std::move(letters.told);
+    return {};
 }
 
 // As the map shows it, and not over.
@@ -442,8 +471,7 @@ cm::expected<AuctionsOver, Error> end_auctions(store::Database& db, std::int64_t
             auto done = end(db, lot, now, told);
             if (done)
                 return {};
-            // Without an error of the database it is no fault of this auction: no number is left for a letter, and none can end.
-            return cm::unexpected(done.error().error.value_or(Error{store::ErrorKind::sql, 0, done.error().why}));
+            return cm::unexpected(error_of(done.error())); // no number for one: none can end
         });
         if (!wrong)
             return cm::unexpected(wrong.error());
@@ -454,6 +482,34 @@ cm::expected<AuctionsOver, Error> end_auctions(store::Database& db, std::int64_t
         }
         ++(lot.bidder != 0 ? out.sold : out.unsold);
         std::ranges::move(told, std::back_inserter(out.told));
+    }
+    return out;
+}
+
+cm::expected<std::vector<Told>, Error> erase_auctions(store::Database& db, std::int64_t character, std::int64_t now)
+{
+    std::vector<Told> out;
+    auto const its = lots(db, "seller_id = ? OR bidder_id = ? ORDER BY auction_id", character, character);
+    if (!its)
+        return cm::unexpected(its.error());
+    for (auto const& lot : *its)
+    {
+        auto const goods = find_goods(db, lot);
+        if (!goods)
+            return cm::unexpected(goods.error());
+        std::vector<Told> told;
+        cm::expected<void, Refused> done;
+        if (lot.bidder != 0 && lot.expire_at <= now && *goods)
+            done = end(db, lot, now, told); // won already, though the clock has not looked at it yet
+        else if (lot.seller == character)
+            done = withdraw(db, lot, goods->value_or(Goods{}), now, told);
+        else if (auto const freed =
+                     db.exec("UPDATE auction SET current_bid = 0, bidder_id = NULL, row_version = row_version + 1 WHERE auction_id = ?", lot.id);
+                 !freed)
+            return cm::unexpected(freed.error());
+        if (!done)
+            return cm::unexpected(error_of(done.error()));
+        std::ranges::move(told, std::back_inserter(out));
     }
     return out;
 }

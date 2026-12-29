@@ -6,7 +6,8 @@
 //   realm                one row per realm. To create a realm is to write a row, nothing else. Its data are here, unless `place`
 //                        names a database of its own: a file, or one on a server. That one has the same tables, and the row of
 //                        the realm too, its `place` empty
-//   character_identity   who a character is: its realm, its account, its name, its looks. A deleted one stays, marked. `must_rename`:
+//   character_identity   who a character is: its realm, its account, its name, its looks. A deleted one stays, marked, until it is
+//                        erased (Erase.h). `must_rename`:
 //                        its player gives it another name before it can enter the world
 //   character_name       the names in use, one per realm; a deleted character has none here, so that its name is free
 //   reserved_name        the names nobody takes on a realm

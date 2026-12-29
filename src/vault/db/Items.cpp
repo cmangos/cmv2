@@ -464,6 +464,31 @@ cm::expected<void, Error> remove_holder(store::Database& db, Holder const& holde
     return db.exec("DELETE FROM item_holder WHERE holder_kind = ? AND holder_id = ?", holder.kind, holder.id).transform([](int) {});
 }
 
+cm::expected<void, Error> destroy_items(store::Database& db, Holder const& holder)
+{
+    std::set<std::int64_t> texts;
+    auto const read = store::each_row(
+        db.query("SELECT text_id FROM item WHERE holder_kind = ? AND holder_id = ? AND text_id IS NOT NULL", holder.kind, holder.id),
+        [&](store::Statement const& row) { texts.insert(row.int64(0)); });
+    if (!read)
+        return read;
+    if (auto const gone = db.exec("DELETE FROM item WHERE holder_kind = ? AND holder_id = ?", holder.kind, holder.id); !gone)
+        return cm::unexpected(gone.error());
+    for (auto const text : texts)
+        if (auto const gone = remove_unused_text(db, text); !gone)
+            return gone;
+    return {};
+}
+
+cm::expected<void, Error> remove_unused_text(store::Database& db, std::int64_t text)
+{
+    return db
+        .exec("DELETE FROM item_text WHERE text_id = ? AND NOT EXISTS (SELECT 1 FROM item WHERE text_id = ?) AND NOT EXISTS (SELECT 1 FROM "
+              "mail WHERE text_id = ?)",
+            text, text, text)
+        .transform([](int) {});
+}
+
 cm::expected<void, Error> move_item(store::Database& db, std::int64_t item, ItemPlace const& to)
 {
     return db

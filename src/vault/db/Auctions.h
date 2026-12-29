@@ -43,6 +43,10 @@ namespace cm::vault
 [[nodiscard]] cm::expected<Acted, store::Error> auction(
     store::Database& db, MapOf const& map, link::msg::AuctionCancel const& wanted, std::int64_t now);
 
+// A part of erasing a character (Erase.h). What is over ends as it should. What it sells goes with it, and whoever made an offer gets
+// it back; its own offers go with it, and the auction waits for another. Who is told.
+[[nodiscard]] cm::expected<std::vector<Told>, store::Error> erase_auctions(store::Database& db, std::int64_t character, std::int64_t now);
+
 // --- Reads only: those a character sells, those it offers the most for; the oldest first ---
 
 [[nodiscard]] cm::expected<link::msg::AuctionListReply, store::Error> auctions_of(

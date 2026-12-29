@@ -59,6 +59,11 @@ struct HouseLetter
 };
 [[nodiscard]] cm::expected<std::int64_t, Refused> put_letter(store::Database& db, HouseLetter const& wanted);
 
+// A part of erasing a character (Erase.h), once its auctions are over. Its letters go with what is in them, but for what is not its
+// own yet, which goes back to who sent it: what it would have had to pay for, and what has not arrived. What it sent stays with who
+// has it, less what was never paid for. Who is told.
+[[nodiscard]] cm::expected<std::vector<Told>, store::Error> erase_mail(store::Database& db, std::int64_t character, std::int64_t now);
+
 // --- Reads only ---
 
 // What has arrived, the oldest first.

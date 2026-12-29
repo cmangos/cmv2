@@ -235,6 +235,15 @@ std::vector<Operation> auctions()
     return out;
 }
 
+// What erasing a character looks for.
+std::vector<Operation> erasing()
+{
+    std::vector<Operation> out;
+    out.push_back(create_index(index("ix_mail_sender", "mail", {"sender_character_id"})));
+    out.push_back(create_index(index("ix_character_deleted", "character_identity", {"deleted_at"})));
+    return out;
+}
+
 std::vector<Migration> migrations()
 {
     std::vector<Operation> first;
@@ -282,7 +291,7 @@ std::vector<Migration> migrations()
             integer("set_aside_at").nullable(), text("set_aside_why", limits::text).nullable()})));
     second.push_back(add_column("character_identity", integer("must_rename").between(0, 1).default_value(0)));
     return {{1, "realms, characters, names", std::move(first)}, {2, "who holds a character", std::move(second)}, {3, "items", items()}, {4, "mail", mail()},
-        {5, "friends and ignored", contacts()}, {6, "groups", groups()}, {7, "guilds", guilds()}, {8, "auctions", auctions()}};
+        {5, "friends and ignored", contacts()}, {6, "groups", groups()}, {7, "guilds", guilds()}, {8, "auctions", auctions()}, {9, "to erase characters", erasing()}};
 }
 
 } // namespace
