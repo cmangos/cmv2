@@ -3,6 +3,7 @@
 #pragma once
 
 #include "vault/db/Characters.h"
+#include "vault/db/Erase.h"
 
 #include <cm/admin/Commands.h>
 #include <cm/admin/Dispatcher.h>
@@ -20,8 +21,8 @@ namespace cm::vault::api
 // The whole table, the generic commands last.
 [[nodiscard]] std::span<const admin::CommandSpec> store_commands() noexcept;
 
-// A command ready to run where the realm's data are. It holds all it needs, and may run more than once: each time with no news yet.
-using Work = std::function<admin::Result(store::Database&, News&)>;
+// A command ready to run where the realm's data are. It holds all it needs, and may run more than once: each time with an empty echo.
+using Work = std::function<admin::Result(store::Database&, Echo&)>;
 
 // What `command` (one of char.*, guild.*) does on `realm`; an error when its arguments make no sense.
 [[nodiscard]] cm::expected<Work, admin::ApiError> prepare(

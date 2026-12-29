@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "vault/server/Screens.h"
 
+#include <algorithm>
 #include <format>
 #include <optional>
 
@@ -135,6 +136,11 @@ msg::SessionTableApplied Screens::apply(msg::SessionTable const& table)
         accounts.insert_or_assign(one.session, one.account);
     m_impl->version = table.version;
     return {.version = table.version};
+}
+
+bool Screens::plays(std::uint32_t account) const noexcept
+{
+    return std::ranges::any_of(m_impl->accounts, [account](auto const& one) { return one.second == account; });
 }
 
 void Screens::accept(std::shared_ptr<link::Connection> connection)

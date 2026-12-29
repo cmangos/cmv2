@@ -53,6 +53,10 @@ constexpr std::array restore_args{
     ArgSpec{.name = "name", .type = ArgType::text, .help = "another name, when its own was taken meanwhile", .positional = true,
         .max_length = name_length},
     realm};
+constexpr std::array erase_args{
+    ArgSpec{.name = "number", .type = ArgType::integer, .help = "its number (cm char list --deleted)", .required = true, .positional = true,
+        .min = 1, .max = link::limits::max_character},
+    admin::confirmation, realm};
 constexpr std::array name_args{name, realm};
 constexpr std::array realm_args{realm};
 
@@ -69,13 +73,14 @@ constexpr std::array guild_create_args{
         .positional = true, .max_length = name_length},
     realm};
 
-constexpr std::array<CommandSpec, 14> own{{
+constexpr std::array<CommandSpec, 15> own{{
     {"char.list", "list the characters of a realm", list_args, false},
     {"char.show", "show a character", who_args, false},
     {"char.rename", "give a character another name", rename_args, true},
     {"char.ask_name", "its player gives it another name before it enters the world again", who_args, true},
-    {"char.delete", "delete a character (it can be given back)", who_args, true},
+    {"char.delete", "delete a character (it can be given back for characters.trash_days, then it is erased)", who_args, true},
     {"char.restore", "give a deleted character back", restore_args, true},
+    {"char.erase", "erase a deleted character for good, with all it had", erase_args, true},
     {"char.resume", "let a character that was set aside be played again", who_args, true},
     {"char.reserve", "keep a name from being taken", name_args, true},
     {"char.release", "let a reserved name be taken again", name_args, true},
@@ -104,7 +109,7 @@ cm::unexpected<admin::ApiError> fail(Refusal const& refusal)
     case Why::name_taken: return fail(code::conflict, "this name is taken on this realm");
     case Why::name_reserved: return fail(code::conflict, "this name is reserved on this realm");
     case Why::too_many: return fail(code::conflict, "the account has all the characters it may have on this realm");
-    case Why::not_deleted: return fail(code::conflict, "this character is not deleted");
+    case Why::not_deleted: return fail(code::conflict, "this character is not deleted: cm char delete first");
     case Why::in_play: return fail(code::conflict, "this character is in the world: once its player has left it");
     case Why::not_owner: return fail(code::conflict, "this character is of another account");
     case Why::not_asked: return fail(code::conflict, "this character was not asked for another name");
@@ -194,7 +199,7 @@ Work guild_work(std::string_view verb, admin::Args const& args, std::int64_t on,
 {
     auto const guild = std::string{args.text("guild").value_or("")};
     if (verb == "guild.list")
-        return [on, limit = args.integer("limit").value_or(100)](store::Database& db, News&) -> Result {
+        return [on, limit = args.integer("limit").value_or(100)](store::Database& db, Echo&) -> Result {
             auto found = guild_list(db, on, limit + 1);
             if (!found)
                 return cm::unexpected(admin::from_store(found.error()));
@@ -207,23 +212,23 @@ Work guild_work(std::string_view verb, admin::Args const& args, std::int64_t on,
             return json::object{{"guilds", std::move(rows)}, {"more", more}};
         };
     if (verb == "guild.show")
-        return [on, guild](store::Database& db, News&) -> Result {
+        return [on, guild](store::Database& db, Echo&) -> Result {
             return find_guild(db, on, guild).transform([](msg::GuildMirror const& found) { return json::value(to_json(found)); });
         };
     if (verb == "guild.disband")
-        return [on, guild](store::Database& db, News& news) -> Result {
+        return [on, guild](store::Database& db, Echo& echo) -> Result {
             auto const found = find_guild(db, on, guild);
             if (!found)
                 return cm::unexpected(found.error());
-            if (auto const done = end_guild(db, news, on, found->guild); !done)
+            if (auto const done = end_guild(db, echo.news, on, found->guild); !done)
                 return cm::unexpected(admin::from_store(done.error()));
             return json::object{{"id", found->guild}, {"name", found->name}, {"members", found->members.size()}, {"disbanded", true}};
         };
-    return [on, guild, leader = std::string{args.text("leader").value_or("")}, now](store::Database& db, News& news) -> Result {
+    return [on, guild, leader = std::string{args.text("leader").value_or("")}, now](store::Database& db, Echo& echo) -> Result {
         auto const chosen = find(db, on, leader);
         if (!chosen)
             return fail(chosen.error());
-        auto const made = create_guild(db, news, on, guild, chosen->id, now);
+        auto const made = create_guild(db, echo.news, on, guild, chosen->id, now);
         if (!made)
             return cm::unexpected(admin::from_store(made.error()));
         switch (made->result)
@@ -255,7 +260,7 @@ cm::expected<Work, admin::ApiError> prepare(
         return guild_work(verb, args, on, now);
     if (verb == "char.list")
         return Work{[on, begins = text("begins"), account = args.integer("account"), deleted = args.boolean("deleted").value_or(false),
-                        limit = args.integer("limit").value_or(100)](store::Database& db, News&) -> Result {
+                        limit = args.integer("limit").value_or(100)](store::Database& db, Echo&) -> Result {
             // One more than asked tells whether there are others.
             auto found = search_characters(db, on, begins, account, deleted, limit + 1);
             if (!found)
@@ -269,24 +274,24 @@ cm::expected<Work, admin::ApiError> prepare(
             return json::object{{"characters", std::move(rows)}, {"more", more}};
         }};
     if (verb == "char.show")
-        return Work{[on, wanted = text("character")](store::Database& db, News&) -> Result {
+        return Work{[on, wanted = text("character")](store::Database& db, Echo&) -> Result {
             auto const found = find(db, on, wanted);
             if (!found)
                 return fail(found.error());
             return to_json(*found);
         }};
     if (verb == "char.rename")
-        return Work{[on, wanted = text("character"), to = text("name"), naming = rules.naming](store::Database& db, News& news) -> Result {
+        return Work{[on, wanted = text("character"), to = text("name"), naming = rules.naming](store::Database& db, Echo& echo) -> Result {
             auto const found = find(db, on, wanted);
             if (!found)
                 return fail(found.error());
-            auto const done = rename_character(db, news, on, found->id, to, naming);
+            auto const done = rename_character(db, echo.news, on, found->id, to, naming);
             if (!done)
                 return fail(done.error());
             return json::object{{"id", found->id}, {"name", *done}, {"before", found->name}};
         }};
     if (verb == "char.ask_name")
-        return Work{[on, wanted = text("character")](store::Database& db, News&) -> Result {
+        return Work{[on, wanted = text("character")](store::Database& db, Echo&) -> Result {
             auto const found = find(db, on, wanted);
             if (!found)
                 return fail(found.error());
@@ -296,24 +301,35 @@ cm::expected<Work, admin::ApiError> prepare(
             return json::object{{"id", found->id}, {"name", found->name}, {"must_rename", true}, {"already", !*asked}, {"in_world", found->held_by != 0}};
         }};
     if (verb == "char.delete")
-        return Work{[on, wanted = text("character"), now](store::Database& db, News& news) -> Result {
+        return Work{[on, wanted = text("character"), now](store::Database& db, Echo& echo) -> Result {
             auto const found = find(db, on, wanted);
             if (!found)
                 return fail(found.error());
-            if (auto const done = delete_character(db, news, on, found->id, now); !done)
+            if (auto const done = delete_character(db, echo.news, on, found->id, now); !done)
                 return fail(done.error());
             return json::object{{"id", found->id}, {"account", found->account}, {"name", found->name}, {"deleted_at", now},
                 {"to_restore", std::format("cm char restore {} --realm {}", found->id, on)}};
         }};
     if (verb == "char.restore")
-        return Work{[on, id = args.required_integer("number"), to = text("name"), rules](store::Database& db, News&) -> Result {
+        return Work{[on, id = args.required_integer("number"), to = text("name"), rules](store::Database& db, Echo&) -> Result {
             auto const done = restore_character(db, on, id, rules, to.empty() ? std::nullopt : std::optional<std::string_view>{to});
             if (!done)
                 return fail(done.error());
             return to_json(*done);
         }};
+    if (verb == "char.erase")
+    {
+        if (!args.boolean("yes").value_or(false))
+            return fail(code::invalid_argument, admin::not_confirmed);
+        return Work{[on, id = args.required_integer("number"), now](store::Database& db, Echo& echo) -> Result {
+            auto const done = erase_character(db, echo, on, id, now, true);
+            if (!done)
+                return fail(done.error());
+            return json::object{{"id", done->id}, {"account", done->account}, {"name", done->name}, {"erased", true}};
+        }};
+    }
     if (verb == "char.resume")
-        return Work{[on, wanted = text("character")](store::Database& db, News&) -> Result {
+        return Work{[on, wanted = text("character")](store::Database& db, Echo&) -> Result {
             auto const found = find(db, on, wanted);
             if (!found)
                 return fail(found.error());
@@ -323,14 +339,14 @@ cm::expected<Work, admin::ApiError> prepare(
             return json::object{{"id", found->id}, {"name", found->name}, {"was_set_aside", done->set_aside.value_or("")}};
         }};
     if (verb == "char.reserve")
-        return Work{[on, wanted = text("name"), now](store::Database& db, News&) -> Result {
+        return Work{[on, wanted = text("name"), now](store::Database& db, Echo&) -> Result {
             auto const done = reserve_name(db, on, wanted, now);
             if (!done)
                 return fail(done.error());
             return json::object{{"name", wanted}, {"reserved", true}, {"already", !*done}};
         }};
     if (verb == "char.release")
-        return Work{[on, wanted = text("name")](store::Database& db, News&) -> Result {
+        return Work{[on, wanted = text("name")](store::Database& db, Echo&) -> Result {
             auto const done = release_name(db, on, wanted);
             if (!done)
                 return cm::unexpected(admin::from_store(done.error()));
@@ -339,7 +355,7 @@ cm::expected<Work, admin::ApiError> prepare(
             return json::object{{"name", wanted}, {"reserved", false}};
         }};
     if (verb == "char.reserved")
-        return Work{[on](store::Database& db, News&) -> Result {
+        return Work{[on](store::Database& db, Echo&) -> Result {
             auto const found = reserved_names(db, on);
             if (!found)
                 return cm::unexpected(admin::from_store(found.error()));

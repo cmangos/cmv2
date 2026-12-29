@@ -62,6 +62,7 @@ struct Door::Impl : std::enable_shared_from_this<Impl>
             auto const map = authority->process(wanted.holder);
             to.on_grant(wanted, map && map->role == link::PeerRole::map ? std::optional<std::int64_t>{map->realm} : std::nullopt, std::move(say));
         });
+        serve<msg::AccountErase>([](Handlers const& to, msg::AccountErase const& wanted, auto say) { to.on_erase(wanted, std::move(say)); });
         login->on<msg::HolderOf>([weak](msg::HolderOf const& wanted, link::Responder<msg::HolderOf> const& answer) {
             if (auto const self = weak.lock(); self && !self->stopped)
                 return self->handlers.on_find(wanted, [answer](std::optional<msg::Holder> const& holder) {

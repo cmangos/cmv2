@@ -52,6 +52,7 @@ public:
     // Each is told that the store stops, sends its last writes and says so; `limit` at most. Then their links are closed.
     void drain(std::chrono::milliseconds limit, std::function<void()> done);
     void tick() { m_goods.tick(); } // about once a second
+    void tell(std::int64_t realm, Told const& told) { m_goods.tell(realm, told); }
     // Nothing is sent again any more.
     void stop();
     [[nodiscard]] std::size_t connected() const noexcept { return m_links.size(); }

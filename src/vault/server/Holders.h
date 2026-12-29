@@ -75,6 +75,9 @@ public:
     [[nodiscard]] std::optional<Now> held_now(std::int64_t realm, std::uint32_t character) const;
     // Nothing: it cannot be known now.
     void find(link::msg::HolderOf const& wanted, std::function<void(std::optional<link::msg::Holder>)> done);
+    // The account is about to be erased, and enters no world any more. True: no map has a character of it. False: they were asked to
+    // leave, or are being taken from a map that is gone: ask again.
+    void send_away(std::uint32_t account, std::function<void(bool)> const& done);
     // The map is gone for good. False: not written yet, to ask again.
     void dead(ProcessId process, std::function<void(bool)> const& done);
 
@@ -146,6 +149,13 @@ private:
     [[nodiscard]] bool lives(ProcessId process) const;
     [[nodiscard]] Held* held_by(ProcessId process, Key const& key, Epoch epoch); // on disk, and not being changed
     void ask_back(Key const& key, Held& held);
+    // The characters of the account that a map has: asked to leave when it lives.
+    struct InTheWay
+    {
+        bool busy = false;
+        std::vector<Key> left_behind; // of maps that are gone: to take from them
+    };
+    [[nodiscard]] InTheWay make_way(std::uint32_t account, std::optional<Key> const& itself);
     void decide(link::msg::LeaseReserve const& wanted, Candidate const& found, std::function<void(link::msg::Reserved)> const& done);
     // Those that are held and not being changed already; true once it is on disk (at once when there is none).
     void free(std::vector<Key> const& keys, Left left, std::function<void(bool)> const& done);

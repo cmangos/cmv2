@@ -42,6 +42,8 @@ public:
 
     // What the login service says of the sessions.
     [[nodiscard]] link::msg::SessionTableApplied apply(link::msg::SessionTable const& table);
+    // Whether a session of this account is open.
+    [[nodiscard]] bool plays(std::uint32_t account) const noexcept;
     // The relay is there. Only the last one that came is answered.
     void accept(std::shared_ptr<link::Connection> connection);
     [[nodiscard]] bool connected() const noexcept;

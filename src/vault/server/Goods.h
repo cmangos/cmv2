@@ -63,6 +63,8 @@ public:
     // It is gone, and holds nothing any more.
     void forget(ProcessId process);
     void tick(); // about once a second
+    // Whoever this is for hears it, if a map has him.
+    void tell(std::int64_t realm, Told const& told);
     void stop();
 
 private:
@@ -86,7 +88,6 @@ private:
     template <class T>
     void read(std::shared_ptr<link::Connection> const& connection, MapOf const& from, Work<T> work);
 
-    void tell(std::int64_t realm, Told const& told);
     // What the clock ends in one realm, a few at a time, from the oldest to the last.
     struct Pass
     {

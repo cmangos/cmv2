@@ -151,6 +151,40 @@ void Holders::reserve(msg::LeaseReserve const& wanted, std::function<void(msg::R
         });
 }
 
+Holders::InTheWay Holders::make_way(std::uint32_t account, std::optional<Key> const& itself)
+{
+    InTheWay out;
+    for (auto& [other, held] : m_held)
+    {
+        bool const is_it = other == itself;
+        if (!is_it && held.account != account)
+            continue;
+        if (!held.changing && !lives(held.process))
+        {
+            out.left_behind.push_back(other);
+            continue;
+        }
+        out.busy = true;
+        if (held.changing)
+            continue;
+        if (!is_it && !held.kept_waiting)
+            held.kept_waiting = Clock::now();
+        // Another one leaves by itself, its player gone; not at once if no map loaded it.
+        if (is_it || !held.loaded || Clock::now() - *held.kept_waiting >= m_times.other_leaves)
+            ask_back(other, held);
+    }
+    return out;
+}
+
+void Holders::send_away(std::uint32_t account, std::function<void(bool)> const& done)
+{
+    if (m_closed)
+        return done(false);
+    std::erase_if(m_reserved, [account](auto const& one) { return one.second.account == account; });
+    auto const [busy, left_behind] = make_way(account, std::nullopt);
+    free(left_behind, Left::where_it_comes_back, [busy, done](bool freed) { done(freed && !busy); });
+}
+
 void Holders::decide(msg::LeaseReserve const& wanted, Candidate const& found, std::function<void(msg::Reserved)> const& done)
 {
     if (!found.character)
@@ -171,27 +205,7 @@ void Holders::decide(msg::LeaseReserve const& wanted, Candidate const& found, st
 
     // Itself, or another of the account: in the world of a living map, it leaves first. Of one that is gone, it is taken from it.
     Key const key{wanted.realm, wanted.character};
-    std::vector<Key> left_behind;
-    bool busy = false;
-    for (auto& [other, held] : m_held)
-    {
-        bool const itself = other == key;
-        if (!itself && held.account != wanted.account)
-            continue;
-        if (!held.changing && !lives(held.process))
-        {
-            left_behind.push_back(other);
-            continue;
-        }
-        busy = true;
-        if (held.changing)
-            continue;
-        if (!itself && !held.kept_waiting)
-            held.kept_waiting = Clock::now();
-        // Another one leaves by itself, its player gone; not at once if no map loaded it.
-        if (itself || !held.loaded || Clock::now() - *held.kept_waiting >= m_times.other_leaves)
-            ask_back(other, held);
-    }
+    auto const [busy, left_behind] = make_way(wanted.account, key);
     if (busy)
         return say(msg::ReserveResult::busy);
     if (!left_behind.empty())

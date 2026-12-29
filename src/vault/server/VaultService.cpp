@@ -3,6 +3,7 @@
 
 #include "vault/api/Commands.h"
 #include "vault/db/Database.h"
+#include "vault/server/Eraser.h"
 #include "vault/server/Maps.h"
 #include "vault/server/Screens.h"
 #include "vault/server/Social.h"
@@ -60,7 +61,9 @@ constexpr SettingDef drain{.key = "store.drain_seconds", .type = SettingType::in
     .description = "When it stops: how long the maps have to send their last saves", .min = 0, .max = 600};
 constexpr SettingDef degraded_fall{.key = "store.degraded_fall_s", .type = SettingType::integer, .default_value = "60",
     .description = "Its database refuses every write for this long: it stops, and the server starts again (0: never)", .min = 0, .max = 86400};
-constexpr std::array all{log_level, readers, per_realm, drain, degraded_fall};
+constexpr SettingDef trash_days{.key = "characters.trash_days", .type = SettingType::integer, .default_value = "30",
+    .description = "How long a deleted character can be given back, in days; then it is erased for good, with all it had", .min = 1, .max = 3650};
+constexpr std::array all{log_level, readers, per_realm, trash_days, drain, degraded_fall};
 } // namespace setting
 
 std::int64_t number(auto value)
@@ -100,6 +103,7 @@ struct VaultService::Impl
     std::unique_ptr<Maps> maps;
     std::unique_ptr<Screens> screens;
     std::unique_ptr<Social> social;
+    std::unique_ptr<Eraser> eraser;
     std::unique_ptr<Door> door;
     std::vector<std::uint8_t> told_ready; // what the login service knows
     std::set<std::uint8_t> counted;       // the realms whose numbers of characters it was given
@@ -122,6 +126,8 @@ struct VaultService::Impl
     void place(link::msg::RealmPlace const& wanted, std::function<void(link::msg::RealmPlaced)> const& answer);
     void tell_login(bool everything);
     void tell_all_counts(std::uint8_t realm);
+    void tell_echo(std::int64_t realm, Echo const& echo);
+    void tell_count(std::int64_t realm, std::int64_t account, std::int64_t count);
     void beat();
     void look_at_the_disk(store::WriterState const& state);
     void do_stop(std::optional<std::chrono::milliseconds> within);
@@ -170,15 +176,22 @@ cm::expected<void, std::string> VaultService::Impl::open()
     screens = std::make_unique<Screens>(*bases, log,
         Screens::Handlers{.rules = [this] { return rules(); },
             .now = unix_now,
-            .on_count = [this](std::int64_t realm, std::int64_t account, std::int64_t count) {
-                if (door)
-                    door->tell_counts(message_of(realm, {{account, count}}));
-            },
+            .on_count = [this](std::int64_t realm, std::int64_t account, std::int64_t count) { tell_count(realm, account, count); },
             .on_news = [this](News const& news) { social->tell(news); }});
+    eraser = std::make_unique<Eraser>(*bases, log, options.old_mail_every,
+        Eraser::Handlers{.now = unix_now,
+            .days = [this] { return settings->integer(setting::trash_days); },
+            .plays = [this](std::uint32_t account) { return screens->plays(account); },
+            .send_away = [this](std::uint32_t account, std::function<void(bool)> const& done) { holders->send_away(account, done); },
+            .on_echo = [this](std::int64_t realm, Echo const& echo) { tell_echo(realm, echo); },
+            .on_count = [this](std::int64_t realm, std::int64_t account, std::int64_t count) { tell_count(realm, account, count); }});
     if (options.door)
     {
         Door::Handlers handlers;
         handlers.on_place = [this](link::msg::RealmPlace const& realm, Door::Say<link::msg::RealmPlaced> const& say) { place(realm, say); };
+        handlers.on_erase = [this](link::msg::AccountErase const& one, Door::Say<link::msg::AccountErased> say) {
+            eraser->account(one.account, std::move(say));
+        };
         handlers.on_login = [this] { tell_login(true); };
         handlers.on_sessions = [this](link::msg::SessionTable const& table) { return screens->apply(table); };
         handlers.on_relay = [this](std::shared_ptr<link::Connection> connection) { screens->accept(std::move(connection)); };
@@ -254,7 +267,9 @@ void VaultService::Impl::add_commands()
                                  admin::Result const& result) {
         // Only the character, the guild or the name it is about.
         auto const about = args.text("guild").value_or(args.text("character").value_or(args.text("name").value_or(std::string_view{})));
-        log.print(command.writes ? Level::info : Level::debug, "command of {}: {}{}{}{}", caller.name, command.name, about.empty() ? "" : " ", about,
+        auto const number = args.integer("number");
+        log.print(command.writes ? Level::info : Level::debug, "command of {}: {}{}{}{}", caller.name, command.name, about.empty() && !number ? "" : " ",
+            about.empty() && number ? std::to_string(*number) : std::string{about},
             result ? std::string{} : std::format(": refused ({}: {})", result.error().code, result.error().message));
     });
     api_server = std::make_unique<admin::ApiServer>(io, *dispatcher, log);
@@ -300,14 +315,14 @@ void VaultService::Impl::run_command(admin::CommandSpec const& command, admin::A
     // the changes.
     using Counts = std::vector<std::pair<std::int64_t, std::int64_t>>;
     auto const counts = std::make_shared<Counts>();
-    auto const news = std::make_shared<News>();
-    auto body = [later, result, counts, news, realm = *realm, writes = command.writes, work = std::move(*work)](store::Database& on) -> Bases::Status {
+    auto const echo = std::make_shared<Echo>();
+    auto body = [later, result, counts, echo, realm = *realm, writes = command.writes, work = std::move(*work)](store::Database& on) -> Bases::Status {
         if (later->given_up())
             return cm::unexpected(store::Error{store::ErrorKind::busy, 0, "too late"});
-        *news = {};
-        result->emplace(work(on, *news));
+        *echo = {};
+        result->emplace(work(on, *echo));
         if (!**result)
-            *news = {}; // undone
+            *echo = {}; // undone
         counts->clear();
         auto const* const about = **result ? (**result)->if_object() : nullptr;
         auto const* const account = about != nullptr ? about->if_contains("account") : nullptr;
@@ -320,9 +335,9 @@ void VaultService::Impl::run_command(admin::CommandSpec const& command, admin::A
         }
         return {};
     };
-    auto finished = [this, later, result, counts, news, realm = *realm](Bases::Status const& status) {
+    auto finished = [this, later, result, counts, echo, realm = *realm](Bases::Status const& status) {
         if (status)
-            social->tell(*news);
+            tell_echo(realm, *echo);
         if (status && door && !counts->empty())
             door->tell_counts(message_of(realm, *counts));
         if (!status)
@@ -405,6 +420,19 @@ void VaultService::Impl::tell_all_counts(std::uint8_t realm)
         });
 }
 
+void VaultService::Impl::tell_echo(std::int64_t realm, Echo const& echo)
+{
+    social->tell(echo.news);
+    for (auto const& one : echo.told)
+        maps->tell(realm, one);
+}
+
+void VaultService::Impl::tell_count(std::int64_t realm, std::int64_t account, std::int64_t count)
+{
+    if (door)
+        door->tell_counts(message_of(realm, {{account, count}}));
+}
+
 // The program, the realms, the databases. It answers even when a disk does not (brief: none is read).
 void VaultService::Impl::status(bool brief, admin::Dispatcher::Done done)
 {
@@ -482,6 +510,7 @@ void VaultService::Impl::beat()
     look_at_the_disk(stats.state);
     holders->tick();
     maps->tick();
+    eraser->tick();
     tell_login(false); // a database that fell, or came back
     beat_timer.expires_after(std::min({longest_beat, options.limits.control / 4, options.limits.writer / 4}));
     beat_timer.async_wait([this](boost::system::error_code const& error) {
@@ -516,6 +545,8 @@ void VaultService::Impl::do_stop(std::optional<std::chrono::milliseconds> within
         screens->stop();
     if (social)
         social->stop();
+    if (eraser)
+        eraser->stop();
     beat_timer.cancel();
     control_watch = {};
     writer_watch = {};

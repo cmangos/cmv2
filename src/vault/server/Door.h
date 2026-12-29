@@ -2,7 +2,7 @@
 // Where the others come to the store service, and what each may ask.
 //
 //   the login service   brings its realms, reserves and gives the characters, says which maps are gone; it is told which realms can
-//                       be used and how many characters each account has
+//                       be used and how many characters each account has; has an account's characters erased (Eraser.h)
 //   a map               what it holds (Maps.h): the login service said its key, and the realm it serves (PeerRegistry)
 //   the relay           the character screens of the sessions that are open (Screens.h); it holds no character and writes none
 //   the social service  the friends and the ignored of the characters (Social.h), by one link for every realm; it is told who is gone
@@ -50,6 +50,7 @@ public:
     struct Handlers
     {
         std::function<void(link::msg::RealmPlace, Say<link::msg::RealmPlaced>)> on_place;
+        std::function<void(link::msg::AccountErase const&, Say<link::msg::AccountErased>)> on_erase;
         std::function<void()> on_login; // it is there: tell it everything (tell_ready, tell_counts)
         std::function<link::msg::SessionTableApplied(link::msg::SessionTable const&)> on_sessions;
         std::function<void(std::shared_ptr<link::Connection>)> on_relay;
