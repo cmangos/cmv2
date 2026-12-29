@@ -79,7 +79,8 @@ public:
                         world->remove(guid);
                     },
                 .flooded = [this](Guid guid, std::string_view) { flooded.push_back(guid); },
-                .changed = [this](Guid guid) { changed.push_back(guid); }},
+                .changed = [this](Guid guid) { changed.push_back(guid); },
+                .who_is = [this](Guid guid) { asked.push_back(guid); }},
             rules);
     }
 
@@ -120,6 +121,16 @@ public:
     {
         auto const elsewhere = other();
         return world->state(guid, now);
+    }
+    [[nodiscard]] std::optional<link::msg::GameFacts> facts(Guid guid) const
+    {
+        auto const elsewhere = other();
+        return world->facts(guid);
+    }
+    void named(client::NameAnswer const& who)
+    {
+        auto const elsewhere = other();
+        world->named(who);
     }
     void remove(Guid guid)
     {
@@ -229,6 +240,7 @@ public:
     std::vector<Told> told;
     std::vector<Guid> logged_out;
     std::vector<Guid> changed;
+    std::vector<Guid> asked; // the names nobody knows here
     std::vector<Guid> flooded;
     std::optional<Character> last;
 };
@@ -320,7 +332,7 @@ BOOST_DATA_TEST_CASE(what_its_client_asks_is_answered, boost::unit_test::data::m
     BOOST_TEST(name.name == "Playerh");
     BOOST_TEST(name.race == 1);
     play.say(7, Opcode::CMSG_NAME_QUERY, client::write_player_login(9));
-    BOOST_TEST(play.heard(7, Opcode::SMSG_NAME_QUERY_RESPONSE).size() == 1U); // nobody knows whether it exists
+    BOOST_TEST(play.heard(7, Opcode::SMSG_NAME_QUERY_RESPONSE).size() == 1U); // nobody here knows whether it exists
     play.say(7, Opcode::CMSG_ZONEUPDATE, {40, 0, 0, 0});
     BOOST_TEST(play.state(7)->place.zone_id == 40);
 }
@@ -783,11 +795,42 @@ BOOST_DATA_TEST_CASE(it_sits_and_gets_up_when_it_goes, boost::unit_test::data::m
     BOOST_TEST(update.values.at(client::slot(Field::UNIT_FIELD_BYTES_1)->position) == 0U);
 }
 
+// A client waits for every name of a list before it shows the list, and takes out of it the one that has none.
+BOOST_DATA_TEST_CASE(the_name_of_one_that_never_came_in, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    for (Guid const guid : {1U, 2U, 3U})
+    {
+        play.enter(guid);
+        play.say(guid, Opcode::CMSG_NAME_QUERY, client::write_player_login(50));
+    }
+    play.say(1, Opcode::CMSG_NAME_QUERY, client::write_player_login(51));
+    play.say(1, Opcode::CMSG_NAME_QUERY, client::write_player_login(0));
+    BOOST_TEST((play.asked == std::vector<Guid>{50, 51})); // once each
+    play.wait(60s);
+    BOOST_TEST(play.heard(1, Opcode::SMSG_NAME_QUERY_RESPONSE).empty()); // it is not said to be nobody before that is known
+    play.remove(3);
+    play.named({.guid = 50, .name = "Zoe", .race = 1, .gender = 1, .class_id = 8, .declined_names = {}});
+    for (Guid const guid : {1U, 2U})
+    {
+        auto const told = client::read_name_query_response(play.heard(guid, Opcode::SMSG_NAME_QUERY_RESPONSE).at(0)).value();
+        BOOST_TEST(told.guid == 50U);
+        BOOST_TEST(told.name == "Zoe");
+        BOOST_TEST(told.class_id == 8);
+    }
+    BOOST_TEST(play.heard(3, Opcode::SMSG_NAME_QUERY_RESPONSE).empty());
+    play.named({.guid = 51, .name = {}, .race = 0, .gender = 0, .class_id = 0, .declined_names = {}});
+    auto const nobody = play.heard(1, Opcode::SMSG_NAME_QUERY_RESPONSE).at(1);
+    BOOST_TEST(client::read_name_query_response(nobody).value().name.empty());
+    // As each client reads it: a number, then no name; 3.3.5a: a packed one, then "it failed", and nothing more.
+    BOOST_TEST((version == Expansion::wotlk ? nobody == Bytes{1, 51, 1} : nobody.at(0) == 51 && nobody.at(8) == 0));
+}
+
 BOOST_DATA_TEST_CASE(what_is_known_of_it_from_afar, boost::unit_test::data::make(versions), version)
 {
     Play play{version};
     play.enter(Play::character(1, home_x, home_y, 2), {.account = 9, .security = 0, .expansion = version, .mute_remaining_s = 0, .flags = 0});
-    auto const first = play.world->facts(1).value();
+    auto const first = play.facts(1).value();
     BOOST_TEST(first.name == "Playerb");
     BOOST_TEST(first.race == 2);
     BOOST_TEST(first.zone == 12U);
@@ -795,23 +838,23 @@ BOOST_DATA_TEST_CASE(what_is_known_of_it_from_afar, boost::unit_test::data::make
     BOOST_TEST((first.languages == std::vector<std::uint32_t>{client::language_orcish}));
     BOOST_TEST(!first.afk);
     BOOST_TEST(play.world->account(1) == 9U);
-    BOOST_TEST(!play.world->facts(2).has_value());
+    BOOST_TEST(!play.facts(2).has_value());
     BOOST_TEST(play.changed.empty());
 
     play.say(1, Opcode::CMSG_ZONEUPDATE, {40, 0, 0, 0});
     play.talk(1, ChatType::CHAT_MSG_AFK, client::language_common, "tea");
     play.talk(1, ChatType::CHAT_MSG_AFK, client::language_common, "more tea"); // still away
     BOOST_TEST(play.changed.size() == 3U);
-    auto now = play.world->facts(1).value();
+    auto now = play.facts(1).value();
     BOOST_TEST(now.zone == 40U);
     BOOST_TEST(now.afk);
     BOOST_TEST(now.away_message == "more tea");
     play.talk(1, ChatType::CHAT_MSG_DND, client::language_common, "a fight");
-    now = play.world->facts(1).value();
+    now = play.facts(1).value();
     BOOST_TEST(!now.afk);
     BOOST_TEST(now.dnd);
     play.talk(1, ChatType::CHAT_MSG_DND, client::language_common, "");
-    now = play.world->facts(1).value();
+    now = play.facts(1).value();
     BOOST_TEST(!now.dnd);
     BOOST_TEST(now.away_message.empty());
 }

@@ -14,6 +14,7 @@
 #pragma once
 
 #include "game/client/Handlers.h"
+#include "game/client/packets/World.h"
 #include "map/Arrival.h"
 #include "map/Tables.h"
 
@@ -60,6 +61,7 @@ public:
         std::function<void(Guid)> logged_out;               // its time is over: remove() it
         std::function<void(Guid, std::string_view)> flooded; // the same, its client cut
         std::function<void(Guid)> changed{}; // its facts()
+        std::function<void(Guid)> who_is{};  // a client asks for the name of one that never came in: named(), when it is known
     };
 
     World(link::Expansion version, std::shared_ptr<Tables const> tables, cm::log::Log& log, Handlers handlers, WorldRules rules = {});
@@ -76,6 +78,8 @@ public:
     // Its rows as they are now: where it stands on the ground, the time it played.
     [[nodiscard]] std::optional<Character> state(Guid guid, Clock::time_point now) const;
     [[nodiscard]] std::uint32_t account(Guid guid) const;
+    // Its name, empty when there is no such character: a client takes it out of its lists then. Never say so without knowing.
+    void named(client::NameAnswer const& who);
     // What the others know of it from afar.
     [[nodiscard]] std::optional<link::msg::GameFacts> facts(Guid guid) const;
     [[nodiscard]] std::size_t size() const noexcept { return m_players.size(); }
@@ -209,6 +213,7 @@ private:
     std::map<Guid, Player> m_players;
     std::map<std::uint64_t, std::set<Guid>> m_cells;
     std::map<Guid, link::msg::CharacterIdentity> m_names; // of all who ever came in: a client may ask late
+    std::map<Guid, std::set<Guid>> m_questions;           // names asked, and by whom
 };
 
 } // namespace cm::map

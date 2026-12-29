@@ -24,6 +24,7 @@ namespace
 
 constexpr float cell_size = 64;
 constexpr std::size_t creations_per_update = 64;
+constexpr std::size_t max_questions = 10'000; // of names, not answered
 constexpr std::uint8_t game_master = 2; // of the security of an account
 constexpr std::uint32_t frozen = 0x00040000;   // UNIT_FIELD_FLAGS, while it logs out
 constexpr std::uint32_t logging_out = 0x04;    // PLAYER_FIELD_BYTES, likewise, since 2.4.3
@@ -391,14 +392,35 @@ void World::on_name(Player& player, std::span<const std::uint8_t> body)
     auto const guid = client::read_name_query(body);
     if (!guid || *guid > link::limits::max_character)
         return;
-    // One that never came in: no answer, for nobody can tell whether it exists. None is shown to a client.
     auto const known = m_names.find(static_cast<Guid>(*guid));
     if (known == m_names.end())
+    {
+        // A friend that is not there, a member of its guild. Its client waits for the name, and the whole list with it.
+        if (*guid == 0 || !m_handlers.who_is || (m_questions.size() >= max_questions && !m_questions.contains(static_cast<Guid>(*guid))))
+            return;
+        if (auto& askers = m_questions[static_cast<Guid>(*guid)]; askers.insert(player.character.identity.guid).second && askers.size() == 1)
+            m_handlers.who_is(static_cast<Guid>(*guid));
         return;
+    }
     auto const& who = known->second;
     if (auto const answer = client::write_name_query_response(
             {.guid = *guid, .name = who.name, .race = who.race, .gender = who.gender, .class_id = who.class_id, .declined_names = who.declined_names}))
         send(player, Opcode::SMSG_NAME_QUERY_RESPONSE, *answer);
+}
+
+void World::named(client::NameAnswer const& who)
+{
+    auto const at = m_questions.find(static_cast<Guid>(who.guid));
+    if (at == m_questions.end())
+        return;
+    VersionOf const scope{m_version};
+    std::vector<std::uint64_t> to;
+    for (auto const asker : at->second)
+        if (auto const player = m_players.find(asker); player != m_players.end())
+            to.push_back(player->second.session);
+    m_questions.erase(at);
+    if (auto const answer = client::write_name_query_response(who))
+        send(to, Opcode::SMSG_NAME_QUERY_RESPONSE, *answer);
 }
 
 void World::on_played(Player& player, std::span<const std::uint8_t> body)

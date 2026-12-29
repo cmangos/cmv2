@@ -317,6 +317,33 @@ void Keeper::turn(std::chrono::steady_clock::time_point now)
             take_state(guid, held);
             write(guid, held, false, false);
         }
+    ask_names(now);
+}
+
+void Keeper::ask_names(std::chrono::steady_clock::time_point now)
+{
+    auto const to = m_ready ? m_link->connection() : nullptr;
+    if (!to || now < m_names_next)
+        return;
+    while (!m_unnamed.empty())
+    {
+        msg::NameQuery query;
+        while (!m_unnamed.empty() && query.characters.size() < msg::max_name_query)
+            query.characters.push_back(m_unnamed.extract(m_unnamed.begin()).value());
+        to->request(query, [weak = weak_from_this(), asked = query.characters](cm::expected<msg::NameList, link::Error> const& answer) {
+            auto const self = weak.lock();
+            if (!self || self->m_stopped)
+                return;
+            if (!answer) // it is away, or has too much to do: again
+            {
+                self->m_unnamed.insert(asked.begin(), asked.end());
+                self->m_names_next = std::chrono::steady_clock::now() + self->m_options.again;
+                return;
+            }
+            for (auto const& one : answer->names)
+                self->m_handlers.named(one);
+        });
+    }
 }
 
 void Keeper::acknowledged(msg::DurableAck const& ack)

@@ -17,6 +17,7 @@
 #include <cm/link/Keys.h>
 #include <cm/link/Reconnector.h>
 #include <cm/link/msg/StoreMap.h>
+#include <cm/link/msg/StoreName.h>
 #include <cm/link/msg/World.h>
 #include <cm/log/Log.h>
 
@@ -27,6 +28,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 
 namespace cm::map
@@ -54,6 +56,7 @@ public:
         std::function<void(Guid, link::msg::WorldLeftReason)> wanted; // give it back, with leave()
         std::function<void(Guid, link::msg::WorldLeftReason)> left;
         std::function<void()> on_ready; // or not any more
+        std::function<void(link::msg::CharacterName const&)> named{};
     };
     using Loaded = std::function<void(cm::expected<Character, link::msg::WorldEnterResult>)>;
 
@@ -70,7 +73,9 @@ public:
     void load(Guid guid, Epoch epoch, Loaded done);
     // Its last write, with what it is now: take it out of the world after this. `left` says when it is on the disk, and `why`.
     void leave(Guid guid, link::msg::WorldLeftReason why);
-    void turn(std::chrono::steady_clock::time_point now); // the saves that are due
+    // Who has this number? The answer comes by `named`, however long the store is away: one that did not answer never says `unknown`.
+    void who_is(Guid guid) { m_unnamed.insert(guid); }
+    void turn(std::chrono::steady_clock::time_point now); // the saves that are due, the names asked
     void stop();
 
 private:
@@ -96,6 +101,7 @@ private:
     void acknowledged(link::msg::DurableAck const& ack);
     void lose(Guid guid);
     void set_ready(bool ready);
+    void ask_names(std::chrono::steady_clock::time_point now);
 
     boost::asio::io_context& m_io;
     cm::log::Log& m_log;
@@ -106,6 +112,8 @@ private:
     std::shared_ptr<link::DurableOutbox> m_outbox;
     std::shared_ptr<link::Reconnector> m_link;
     std::map<Guid, Held> m_held;
+    std::set<Guid> m_unnamed; // to be asked
+    std::chrono::steady_clock::time_point m_names_next;
     std::uint64_t m_era = 0;
     std::string m_last_error;
     bool m_ready = false;

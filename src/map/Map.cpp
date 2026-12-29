@@ -289,6 +289,13 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
                     [weak] {
                         if (auto const self = weak.lock())
                             self->tell_worlds();
+                    },
+                .named =
+                    [weak, id](msg::CharacterName const& who) {
+                        auto const self = weak.lock();
+                        if (auto const at = self ? self->realms.find(id) : std::map<RealmId, Realm>::iterator{}; self && at != self->realms.end())
+                            at->second.world->named({.guid = who.character, .name = who.name, .race = who.race, .gender = who.gender,
+                                .class_id = who.class_id, .declined_names = who.declined_names});
                     }});
         if (!keeper)
             return log.error("no world for {}: {}", about.name, keeper.error());
@@ -306,7 +313,8 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
                                 self->out(id, guid, WorldLeftReason::returned);
                         });
                     },
-                .changed = [this, id](Guid guid) { changed(id, guid); }},
+                .changed = [this, id](Guid guid) { changed(id, guid); },
+                .who_is = [keeper = realm.keeper.get()](Guid guid) { keeper->who_is(guid); }},
             options.rules);
         log.info("a world for {} ({})", about.name, link::to_string(about.expansion));
         if (auto const to_whom = social ? social->connection() : nullptr)

@@ -64,7 +64,8 @@ public:
                         here.reset();
                     },
                 .left = [this](Guid, WorldLeftReason why) { left.push_back(why); },
-                .on_ready = [] {}})
+                .on_ready = [] {},
+                .named = [this](msg::CharacterName const& who) { names.push_back(who); }})
                      .value();
         authority->pin_centre(keeper->key(), link::PeerRole::map, 101, "map");
         run([this] { return keeper->ready(); });
@@ -131,6 +132,16 @@ public:
                     if (acknowledges)
                         confirm();
                 });
+                connection->on<msg::NameQuery>([this](msg::NameQuery const& query, link::Responder<msg::NameQuery> const& answer) {
+                    ++name_queries;
+                    if (busy)
+                        return answer.fail(link::Errc::unavailable, "too much to do");
+                    msg::NameList out;
+                    for (auto const guid : query.characters)
+                        out.names.push_back(guid == 8 ? msg::CharacterName{.character = 8, .state = msg::NameState::known, .name = "Bob", .declined_names = {}, .race = 1, .class_id = 1, .gender = 0}
+                                                      : msg::CharacterName{.character = guid, .state = msg::NameState::unknown, .name = {}, .declined_names = {}, .race = 0, .class_id = 0, .gender = 0});
+                    (void)answer.reply(out);
+                });
                 connection->on<msg::CommandAck>([this](msg::CommandAck const& ack) { acks.push_back(ack.result); });
             })
                        .value();
@@ -144,6 +155,9 @@ public:
         run([this] { return keeper->ready(); });
     }
 
+    std::vector<msg::CharacterName> names;
+    int name_queries = 0;
+    bool busy = false;
     boost::asio::io_context io{1};
     cm::log::Log log;
     link::KeyPair centre = link::KeyPair::generate().value();
@@ -297,6 +311,32 @@ BOOST_AUTO_TEST_CASE(what_is_not_held_any_more_is_not_written)
         BOOST_TEST(stage.writes[0].epoch == 6U);
         BOOST_TEST(stage.writes[0].seq == 1U);
     }
+}
+
+// The store away, or that has too much to do, is no answer: a client told that its friend is nobody would forget him.
+BOOST_AUTO_TEST_CASE(names_are_asked_until_the_store_knows)
+{
+    Stage stage;
+    stage.connection->abort();
+    stage.connection.reset();
+    stage.run([&] { return !stage.keeper->ready(); });
+    stage.keeper->who_is(8);
+    stage.keeper->who_is(9);
+    stage.busy = true;
+    stage.run([&] { return stage.name_queries >= 3; });
+    BOOST_TEST(stage.names.empty());
+    stage.busy = false;
+    stage.run([&] { return !stage.names.empty(); });
+    BOOST_REQUIRE(stage.names.size() == 2U);
+    BOOST_TEST(stage.names[0].name == "Bob");
+    BOOST_TEST(stage.names[1].character == 9U);
+    BOOST_TEST(stage.names[1].name.empty());
+    auto const before = stage.name_queries;
+    // More than one question holds.
+    for (Guid guid = 100; guid < 700; ++guid)
+        stage.keeper->who_is(guid);
+    stage.run([&] { return stage.names.size() == 602; });
+    BOOST_TEST(stage.name_queries == before + 3);
 }
 
 BOOST_AUTO_TEST_CASE(it_is_asked_back)
