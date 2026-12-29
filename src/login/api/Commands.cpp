@@ -26,6 +26,7 @@ constexpr std::int64_t max_u32 = 4294967295;
 constexpr std::array<Choice, 4> expansions{{{"classic", 0}, {"vanilla", 0}, {"tbc", 1}, {"wotlk", 2}}};
 constexpr std::array<Choice, 4> realm_types{{{"normal", 0}, {"pvp", 1}, {"rp", 6}, {"rppvp", 8}}};
 constexpr std::array<Choice, 2> ban_kinds{{{"account", 1}, {"ip", 2}}};
+constexpr std::array<Choice, 3> account_list_kinds{{{"all", 0}, {"gm", 1}, {"banned", 2}}};
 constexpr std::array<Choice, 3> ban_list_kinds{{{"all", 0}, {"account", 1}, {"ip", 2}}};
 
 // --- Arguments shared by several commands ---------------------------------------------------------------------
@@ -90,7 +91,13 @@ constexpr std::array account_list_args{
         .positional = true,
         .max_length = 64},
     ArgSpec{.name = "limit", .type = ArgType::integer, .help = "at most this many (default 100)", .min = 1, .max = 10000},
-    ArgSpec{.name = "offset", .type = ArgType::integer, .help = "skip this many first", .min = 0, .max = max_u32}};
+    ArgSpec{.name = "offset", .type = ArgType::integer, .help = "skip this many first", .min = 0, .max = max_u32},
+    ArgSpec{.name = "only",
+        .type = ArgType::choice,
+        .help = "all (default), gm: those with a GM level, banned: those under a ban now",
+        .min = 0,
+        .max = 2,
+        .choices = account_list_kinds}};
 constexpr std::array account_totp_args{account_name,
     ArgSpec{.name = "enable",
         .type = ArgType::boolean,

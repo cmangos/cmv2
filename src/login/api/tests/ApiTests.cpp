@@ -554,6 +554,30 @@ BOOST_AUTO_TEST_CASE(show_and_list)
     BOOST_REQUIRE(list.at("accounts").as_array().size() == 2u);
     BOOST_TEST(list.at("accounts").as_array()[0].at("id").as_int64() == 4);
     BOOST_TEST(list.at("accounts").as_array()[1].at("banned").as_bool()); // BANNED
+
+    // Some of them only: as many as the whole list shows.
+    (void)api.ok("account.set", {{"name", "brute"}, {"gm", 2}, {"mute", "2h"}});
+    list = api.ok("account.list");
+    std::size_t gms = 0;
+    std::size_t bans = 0;
+    for (auto const& one : list.at("accounts").as_array())
+    {
+        gms += one.at("gm").as_int64() > 0 ? 1U : 0U;
+        bans += one.at("banned").as_bool() ? 1U : 0U;
+        BOOST_TEST(one.at("muted").as_bool() == (one.at("name").as_string() == "BRUTE" || api.ok("account.show", {{"name", one.at("name")}}).at("muted").as_bool()));
+    }
+    BOOST_TEST_REQUIRE(gms > 0U);
+    BOOST_TEST_REQUIRE(bans > 0U);
+    BOOST_TEST_REQUIRE(bans < 9U);
+    for (auto const& [only, count, key] : {std::tuple{"gm", gms, "gm"}, std::tuple{"banned", bans, "banned"}})
+    {
+        list = api.ok("account.list", {{"only", only}});
+        BOOST_TEST(list.at("total").to_number<std::size_t>() == count);
+        BOOST_TEST_REQUIRE(list.at("accounts").as_array().size() == count);
+        for (auto const& one : list.at("accounts").as_array())
+            BOOST_TEST((one.at(key) != false && one.at(key) != 0), key);
+    }
+    BOOST_TEST(api.ok("account.list", {{"only", "gm"}, {"pattern", "brute"}}).at("total").as_int64() == 1);
 }
 
 BOOST_AUTO_TEST_CASE(authenticator)

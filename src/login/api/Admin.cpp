@@ -781,25 +781,30 @@ private:
                 like.push_back(c);
             }
         }
-        return [like, limit = args.integer("limit").value_or(default_list_limit),
+        // ? is the time, in the three: the same arguments whichever is asked for.
+        static constexpr std::string_view banned = "EXISTS (SELECT 1 FROM account_ban b WHERE b.account_id = account.account_id AND "
+                                                   "b.lifted_at IS NULL AND (b.expires_at IS NULL OR b.expires_at > ?))";
+        auto const only = args.integer("only").value_or(0);
+        auto const where = std::format("username LIKE ? ESCAPE '!' AND {}",
+            only == 2 ? std::string{banned} : std::string{only == 1 ? "security_level > 0 AND ? >= 0" : "? >= 0"});
+        return [like, where, limit = args.integer("limit").value_or(default_list_limit),
                    offset = args.integer("offset").value_or(0), now = now()](store::Database& db) -> Result {
-            auto const total = scalar(db, "SELECT count(*) FROM account WHERE username LIKE ? ESCAPE '!'", like);
+            auto const total = scalar(db, "SELECT count(*) FROM account WHERE " + where, like, now);
             if (!total)
                 return cm::unexpected(total.error());
             json::array accounts;
             auto const read = for_rows(
-                db.query("SELECT account_id, username, security_level, clients, is_locked, "
-                         "CASE WHEN totp_secret <> '' THEN 1 ELSE 0 END, "
-                         "CASE WHEN EXISTS (SELECT 1 FROM account_ban b WHERE b.account_id = account.account_id AND "
-                         "b.lifted_at IS NULL AND (b.expires_at IS NULL OR b.expires_at > ?)) THEN 1 ELSE 0 END, "
-                         "(SELECT max(logged_at) FROM account_logon l WHERE l.account_id = account.account_id) "
-                         "FROM account WHERE username LIKE ? ESCAPE '!' ORDER BY account_id LIMIT ? OFFSET ?",
-                    now, like, limit, offset),
+                db.query(std::format("SELECT account_id, username, security_level, clients, is_locked, "
+                                     "CASE WHEN totp_secret <> '' THEN 1 ELSE 0 END, CASE WHEN {} THEN 1 ELSE 0 END, "
+                                     "(SELECT max(logged_at) FROM account_logon l WHERE l.account_id = account.account_id), muted_until "
+                                     "FROM account WHERE {} ORDER BY account_id LIMIT ? OFFSET ?",
+                             banned, where),
+                    now, like, now, limit, offset),
                 [&](store::Statement const& row) {
                     accounts.push_back(json::object{{"id", row.int64(0)}, {"name", row.text_view(1)},
                         {"gm", row.int64(2)}, {"clients", clients_json(row.text_view(3))}, {"locked", row.int64(4) != 0},
                         {"totp", row.int64(5) != 0}, {"banned", row.int64(6) != 0},
-                        {"last_logon_at", column_or_null(row, 7)}});
+                        {"last_logon_at", column_or_null(row, 7)}, {"muted", row.optional_int64(8).value_or(0) > now}});
                 });
             if (!read)
                 return cm::unexpected(read.error());
