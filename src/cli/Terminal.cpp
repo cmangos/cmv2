@@ -76,6 +76,20 @@ bool put(std::FILE* out, std::string_view text)
 }
 #endif
 
+cm::expected<void, std::string> read_yes(std::string_view question)
+{
+    if (!cm::log::input_is_typed())
+        return cm::unexpected(std::string{"this cannot be undone: add --yes to do it without being asked"});
+    put(stderr, question); // seen even when the answer goes to a file
+    std::string line;
+    for (int c = std::fgetc(stdin); c != '\n' && c != EOF; c = std::fgetc(stdin))
+        if (c != '\r' && line.size() < 16)
+            line.push_back(static_cast<char>(c));
+    if (line != "yes")
+        return cm::unexpected(std::string{"nothing was done"});
+    return {};
+}
+
 cm::expected<std::string, std::string> read_password(std::string_view prompt, bool confirm)
 {
     if (!cm::log::input_is_typed())

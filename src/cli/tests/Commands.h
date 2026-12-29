@@ -38,6 +38,7 @@ inline constexpr ArgSpec value{
 
 inline constexpr std::array create_args{name, password, expansion, gm, email};
 inline constexpr std::array name_only{name};
+inline constexpr std::array erase_args{name, admin::confirmation};
 inline constexpr std::array set_args{name, gm, expansion,
     ArgSpec{.name = "locked", .type = ArgType::boolean, .help = "locked"},
     ArgSpec{.name = "locked_ip", .type = ArgType::text, .help = "address"},
@@ -62,10 +63,11 @@ inline constexpr std::array place_args{name,
     ArgSpec{.name = "location", .type = ArgType::text, .help = "where", .positional = true},
     ArgSpec{.name = "secret", .type = ArgType::password, .help = "of the server"}};
 
-inline constexpr std::array<CommandSpec, 12> own{{
+inline constexpr std::array<CommandSpec, 13> own{{
     {"service.database", "where it keeps its data", place_args, true},
     {"account.create", "create an account", create_args, true},
     {"account.show", "show an account", name_only, false},
+    {"account.erase", "erase an account", erase_args, true},
     {"account.set", "change an account", set_args, true},
     {"account.totp", "an authenticator", totp_args, true},
     {"ban.account", "ban an account", ban_account_args, true},

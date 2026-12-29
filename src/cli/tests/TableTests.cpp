@@ -123,6 +123,22 @@ BOOST_AUTO_TEST_CASE(commands_are_found_by_their_words)
     BOOST_TEST(found({"nothing", "here"}) == "-");
 }
 
+// Not given, it is not an error: it is asked for.
+BOOST_AUTO_TEST_CASE(what_cannot_be_undone_is_confirmed)
+{
+    auto const parsed = [](std::initializer_list<char const*> list) {
+        auto const all = words(list);
+        auto out = cli::parse_invocation(read_back().commands(), all);
+        BOOST_REQUIRE(out.has_value());
+        return std::pair{json::serialize(out->args), out->confirmation != nullptr};
+    };
+    BOOST_TEST((parsed({"account", "erase", "Bob"}) == std::pair{std::string{R"({"name":"Bob"})"}, true}));
+    BOOST_TEST((parsed({"account", "erase", "Bob", "--yes"}) == std::pair{std::string{R"({"name":"Bob","yes":true})"}, false}));
+    BOOST_TEST((parsed({"account", "erase", "--yes", "Bob"}) == std::pair{std::string{R"({"yes":true,"name":"Bob"})"}, false}));
+    BOOST_TEST((parsed({"account", "erase", "Bob", "--yes=no"}) == std::pair{std::string{R"({"name":"Bob","yes":false})"}, false}));
+    BOOST_TEST(!parsed({"account", "show", "Bob"}).second);
+}
+
 BOOST_AUTO_TEST_CASE(positional_and_named_arguments)
 {
     auto const all = words({"account", "create", "Bob", "--gm", "3", "--expansion=tbc", "--email", "b@x.org"});

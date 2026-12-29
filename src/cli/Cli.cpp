@@ -5,6 +5,7 @@
 
 #include <cm/admin/Client.h>
 #include <cm/admin/Socket.h>
+#include <cm/link/Text.h>
 #include <cm/paths/Paths.h>
 #include <cm/supervise/Platform.h>
 
@@ -81,7 +82,7 @@ std::string command_help(CommandSpec const& command)
     {
         bool const password = arg.type == ArgType::password;
         auto const name = arg.positional ? std::format("<{}>", arg.name) : std::format("--{}", option_name(arg.name));
-        std::string_view const note = password ? (arg.required ? " (asked when it is not given)" : " (optional; alone: asked)") : arg.required ? "" : " (optional)";
+        std::string_view const note = password ? (arg.required ? " (asked when it is not given)" : " (optional; alone: asked)") : admin::is_confirmation(arg) ? " (asked when it is not given)" : arg.required ? "" : " (optional)";
         out += std::format("  {:<20} {}{}\n", name, arg.help, note);
     }
     return out;
@@ -380,6 +381,19 @@ int run_on_service(Route const& where, std::span<const std::string> words, Optio
     }
     auto const& command = *invocation->command;
 
+    if (invocation->confirmation != nullptr)
+    {
+        std::string subject;
+        for (auto const& spec : command.args)
+            if (auto const* const given = spec.positional ? invocation->args.if_contains(spec.name) : nullptr)
+                subject += " " + (given->is_string() ? link::printable_text(std::string_view{given->get_string()}) : json::serialize(*given));
+        if (auto const agreed = read_yes(std::format("{}{}\n{}.\nThis cannot be undone. Type yes to do it: ", command_words(command), subject, command.summary)); !agreed)
+        {
+            say(stderr, "cm: {}", agreed.error());
+            return exit_usage;
+        }
+        invocation->args[invocation->confirmation->name] = true;
+    }
     for (auto const* spec : invocation->passwords)
     {
         auto const password = read_password(std::format("{}: ", spec->name), command.writes);
@@ -434,6 +448,8 @@ std::string usage_line(CommandSpec const& command)
     {
         if (arg.type == ArgType::password)
             out += std::format(" [--{} [{}]]", option_name(arg.name), arg.name);
+        else if (admin::is_confirmation(arg))
+            out += std::format(" [--{}]", arg.name);
         else if (!arg.positional)
             out += std::format(" [--{} <{}>]", option_name(arg.name), placeholder(arg));
     }

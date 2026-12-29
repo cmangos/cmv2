@@ -387,6 +387,8 @@ cm::expected<Invocation, std::string> parse_invocation(
             if (std::ranges::find(out.passwords, &spec) == out.passwords.end())
                 out.passwords.push_back(&spec);
         }
+        else if (admin::is_confirmation(spec))
+            out.confirmation = &spec;
         else
             return cm::unexpected(std::format("{}: {} is missing", command_words(command),
                 spec.positional ? std::format("<{}>", spec.name) : std::format("--{}", option_name(spec.name))));

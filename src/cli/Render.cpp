@@ -210,7 +210,8 @@ std::string render(admin::CommandSpec const& command, json::value const& data)
         {
             constexpr std::array<std::string_view, 8> columns{
                 "id", "name", "gm", "clients", "banned", "locked", "totp", "last_logon_at"};
-            auto out = table(*rows, columns, "");
+            constexpr std::array<std::string_view, 6> of_trash{"id", "name", "characters", "deleted_at", "erase_at", "erasing"};
+            auto out = object->contains("to_empty") ? table(*rows, of_trash, "") : table(*rows, columns, "");
             if (auto const* total = object->if_contains("total"))
                 out += std::format("{} shown, {} matching\n", rows->size(), scalar("", *total));
             return out;

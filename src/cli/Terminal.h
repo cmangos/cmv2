@@ -29,4 +29,7 @@ inline constexpr std::size_t max_password_line = 1024; // far above any password
 // A password: asked in the terminal, without showing it (twice when `confirm`); else one line of stdin.
 [[nodiscard]] cm::expected<std::string, std::string> read_password(std::string_view prompt, bool confirm);
 
+// Asks for a "yes" in the terminal, written in full. An error when nobody types: a script says so with its arguments.
+[[nodiscard]] cm::expected<void, std::string> read_yes(std::string_view question);
+
 } // namespace cm::cli

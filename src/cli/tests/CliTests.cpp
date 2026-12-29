@@ -93,6 +93,7 @@ BOOST_AUTO_TEST_SUITE_END()
 BOOST_AUTO_TEST_CASE(usage_lines)
 {
     BOOST_TEST(cli::usage_line(command("service.database")) == "cm service database <name> [location] [--secret [secret]]");
+    BOOST_TEST(cli::usage_line(command("account.erase")) == "cm account erase <name> [--yes]");
     BOOST_TEST(cli::usage_line(command("ban.lift")) == "cm ban lift <kind> <target>");
     BOOST_TEST(cli::usage_line(command("ban.account")) == "cm ban account <name> <duration> [reason...]");
     BOOST_TEST(cli::usage_line(command("account.create")).find("[--expansion <classic|vanilla|tbc|wotlk>]") !=

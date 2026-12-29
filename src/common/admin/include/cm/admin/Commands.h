@@ -69,6 +69,10 @@ struct ArgSpec
 // What a command that cannot be undone takes: without it, or without `true`, nothing is done. The command line asks who types it, and
 // takes --yes from a script.
 inline constexpr ArgSpec confirmation{.name = "yes", .type = ArgType::boolean, .help = "go on without being asked: this cannot be undone", .required = true};
+[[nodiscard]] constexpr bool is_confirmation(ArgSpec const& spec) noexcept
+{
+    return spec.name == confirmation.name && spec.type == confirmation.type && spec.required;
+}
 inline constexpr char const* not_confirmed = "yes: this cannot be undone, it must be true";
 
 struct CommandSpec
