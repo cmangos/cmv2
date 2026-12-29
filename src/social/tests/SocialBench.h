@@ -159,7 +159,8 @@ public:
         }
         auto const body = player.wait_for(Opcode::SMSG_CONTACT_LIST);
         BOOST_REQUIRE(body.has_value());
-        for (auto const& one : client::read_contact_list(*body).value().lines)
+        auto const list = client::read_contact_list(*body).value();
+        for (auto const& one : list.lines)
             if ((one.lists & client::contact_lists::friends) != 0)
                 out.push_back(one.guid);
         return out;
@@ -201,7 +202,8 @@ public:
         auto const body = player.wait_for(Opcode::SMSG_WHO);
         BOOST_REQUIRE(body.has_value());
         std::vector<std::string> out;
-        for (auto const& one : client::read_who(*body).value().lines)
+        auto const list = client::read_who(*body).value();
+        for (auto const& one : list.lines)
             out.push_back(one.name);
         return out;
     }

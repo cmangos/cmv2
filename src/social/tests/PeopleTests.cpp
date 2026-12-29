@@ -470,10 +470,10 @@ BOOST_FIXTURE_TEST_CASE(announcements_reach_their_scope_once_per_relay, Fixture)
     enter(inside);
     set_account(13, 2);
 
-    msg::Announce realm;
-    realm.text_id = 11;
-    realm.arguments = {"5"};
-    people.announce(realm);
+    msg::Announce whole;
+    whole.text_id = 11;
+    whole.arguments = {"5"};
+    people.announce(whole);
     BOOST_REQUIRE(a->all<msg::AnnounceEvent>().size() == 1u);
     BOOST_TEST(a->all<msg::AnnounceEvent>()[0].sessions.size() == 2u);
     BOOST_TEST(b->all<msg::AnnounceEvent>()[0].sessions.size() == 2u);
