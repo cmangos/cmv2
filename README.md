@@ -63,6 +63,8 @@ cm log level store debug --for 5m   more details, for a while, without a restart
 cm service restart login            one service; the others are not touched
 cm account create <name>            an account; the password is asked
 cm account set <name> --clients tbc only this client may use it (any: every client, as at first)
+cm account delete <name>            to the trash: for 30 days (account.trash_days) cm account restore <name> gives it back, then it is
+                                    erased with its characters. cm account erase <name>, cm account empty_trash: at once
 cm realm list                       a new server has three: CM Vanilla, CM TBC and CM WoTLK, for players on the same PC
 cm realm set "CM TBC" --address <ip>  as players reach it, from other PCs
 cm realm set "CM TBC" --max_players 500  full from 500 on: game masters, and who was just there, still come in (0: no limit)
@@ -70,6 +72,7 @@ cm realm create <name>              one more, for 3.3.5a (--expansion tbc or cla
                                     --database test.db, or mysql://user@host/name --password <it>: its characters there
                                      or --port <port>: two realms of one version cannot share a port, those of different ones can
 cm char list                        the characters of a realm; show, rename, delete, restore
+cm char erase <number>              a deleted one, for good; it goes by itself after 30 days (characters.trash_days)
 cm char ask_name <name>             its player gives it another name before it enters the world again
 cm char resume <name>               it was set aside, its map having written what it cannot hold: it can be played again
 cm guild create <guild> <leader>    a guild, without a charter; list, show, disband
@@ -109,7 +112,7 @@ cm_extract --client /games/wotlk --locale frFR                         for a cli
 
 `cm` serves it on http://127.0.0.1:8090/: every service, its database, the links between them, as they live. From there, one
 starts, restarts and stops the services, makes, changes, locks and closes the realms, makes, changes and bans the accounts of the
-players; who asked what is in the log of `cm web`. The last lines of every log are there to read, and the data of the game (spells,
+players, puts them in the trash, takes them back or erases them; who asked what is in the log of `cm web`. The last lines of every log are there to read, and the data of the game (spells,
 items, zones, talents...) once `cm_extract` has taken them from your client. The first account is `admin`, password `cmangos`.
 It serves to choose another one, and for nothing else; until then (there, or `cm web account password admin`), the page opens on the
 machine of the server only.

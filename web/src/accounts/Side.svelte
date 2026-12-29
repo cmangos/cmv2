@@ -1,13 +1,14 @@
 <script lang="ts">
   // One account: what is known of it, and what can be done with it.
-  import { ago, day, when, none } from '../lib/format.ts';
+  import { ago, count, day, when, none } from '../lib/format.ts';
   import Icon from '../lib/Icon.svelte';
   import { t } from '../lib/i18n.svelte.ts';
   import State from '../map/State.svelte';
   import type { What } from './AccountDialog.svelte';
-  import { clientsOf, howIs, roleOf, type Account } from './model.ts';
+  import { clientsOf, howIs, roleOf, timeLeft, type Account } from './model.ts';
 
-  let { account, can, onask, onlift, onauthenticator }: { account: Account; can: boolean; onask: (what: What) => void; onlift: () => void; onauthenticator: () => void } = $props();
+  let { account, can, onask, onlift, onauthenticator, ondelete, onrestore, onerase }:
+    { account: Account; can: boolean; onask: (what: What) => void; onlift: () => void; onauthenticator: () => void; ondelete: () => void; onrestore: () => void; onerase: () => void } = $props();
   const how = $derived(howIs(account));
 </script>
 
@@ -17,6 +18,8 @@
     <div><h2>{account.name}</h2><span>{roleOf(account.gm)}</span></div>
     <State tone={how.tone} state={how.state} />
   </header>
+  {#if account.erasing}<p class="note bad"><b>{t('trash.erasing')}</b>{account.still_there ? t('trash.waits', { why: account.still_there }) : t('trash.erasing.text')}</p>
+  {:else if account.deleted_at}<p class="note warn"><b>{t('trash.left', { time: timeLeft(account) })}</b>{t('trash.since', { time: when(account.deleted_at) })}</p>{/if}
   {#each account.bans as ban (ban.id)}
     <p class="note bad"><b>{ban.expires_at === null ? t('player.banned.for_good') : t('player.banned.until', { time: when(ban.expires_at) })}</b>
       {ban.reason ? t('player.why', { reason: ban.reason, author: ban.author }) : t('player.by', { author: ban.author })}</p>
@@ -30,15 +33,26 @@
     <dt>{t('player.authenticator')}</dt><dd>{t(account.totp ? 'player.yes' : 'player.no')}</dd>
     <dt>{t('player.wrong')}</dt><dd>{account.failed_logins}</dd>
     <dt>{t('player.email')}</dt><dd>{account.email || none}</dd>
+    <dt>{t('trash.characters')}</dt><dd>{count(account.characters ?? undefined)}</dd>
     <dt>{t('player.made')}</dt><dd>{day(account.created_at)}</dd>
   </dl>
+  {#if account.deleted_at}
+    {#if !account.erasing}
+      <div class="acts">
+        <button class="primary" disabled={!can} onclick={onrestore}><Icon of="restore" size={17} />{t('do.restore')}</button>
+        <button class="red" disabled={!can} onclick={onerase}><Icon of="trash" size={17} />{t('do.erase')}</button>
+      </div>
+    {/if}
+  {:else}
   <div class="acts">
     {#if account.banned}<button class="primary" disabled={!can} onclick={onlift}>{t('do.lift')}</button>
     {:else}<button class="red" disabled={!can} onclick={() => onask('ban')}><Icon of="ban" size={17} />{t('do.ban')}</button>{/if}
     <button disabled={!can} onclick={() => onask('edit')}><Icon of="edit" size={17} />{t('do.edit')}</button>
     <button disabled={!can} onclick={() => onask('password')}><Icon of="password" size={17} />{t('login.password')}</button>
     {#if account.totp}<button disabled={!can} onclick={onauthenticator}><Icon of="authenticator" size={17} />{t('do.authenticator')}</button>{/if}
+    <button disabled={!can} onclick={ondelete}><Icon of="trash" size={17} />{t('do.delete')}</button>
   </div>
+  {/if}
 </aside>
 
 <style>

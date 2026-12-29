@@ -848,6 +848,8 @@ private:
             out->insert_or_assign("characters", more.count(account->id));
             if (account->deleted_at)
                 more.add(*out, *account);
+            else
+                out->insert_or_assign("trash_days", more.kept / db::seconds_a_day); // how long it would stay there
             return std::move(*out);
         };
     }

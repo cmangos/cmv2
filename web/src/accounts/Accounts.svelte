@@ -2,15 +2,15 @@
   // The accounts of the players: found, looked at, changed; and the addresses that may not come in.
   import { api } from '../lib/api.ts';
   import Confirm from '../lib/Confirm.svelte';
-  import { ago, count, when } from '../lib/format.ts';
+  import { ago, count, day, when } from '../lib/format.ts';
   import Icon from '../lib/Icon.svelte';
   import { t, type Key } from '../lib/i18n.svelte.ts';
-  import { order, whyNot } from '../lib/orders.svelte.ts';
+  import { order, whyNot, type Args } from '../lib/orders.svelte.ts';
   import Pick from '../lib/Pick.svelte';
   import State from '../map/State.svelte';
   import type { ServerMap } from '../map/types.ts';
   import AccountDialog, { type What } from './AccountDialog.svelte';
-  import { ban_times, clientsOf, filters, howIs, roleOf, timeName, type Account, type AddressBan, type Filter, type Row } from './model.ts';
+  import { ban_times, charactersOf, clientsOf, filters, howIs, roleOf, timeLeft, timeName, type Account, type AddressBan, type Filter, type Row, type TrashRow } from './model.ts';
   import Side from './Side.svelte';
 
   let { map, live, making = $bindable() }: { map: ServerMap; live: boolean; making: boolean } = $props();
@@ -27,6 +27,9 @@
   let chosen = $state('');
   let what = $state<What | null>(null);
   let removing = $state(false); // the authenticator
+  let to_empty = $state<{ accounts: number; characters: number | null }>({ accounts: 0, characters: 0 });
+  let asked = $state<'delete' | 'erase' | 'empty' | null>(null);
+  const trashed = $derived(filter === 'trash' ? (rows as TrashRow[] | null) : null);
   let turn = 0; // the answer of an older question is not looked at
 
   async function look(more = false) {
@@ -36,27 +39,48 @@
         const got = await api.order<{ ips: AddressBan[] }>('ban.list', { kind: 'ip' });
         if (mine === turn) ips = got.ips;
       } else {
-        const got = await api.order<{ total: number; accounts: Row[] }>('account.list', {
+        const got = await api.order<{ total: number; accounts: Row[]; to_empty?: typeof to_empty }>('account.list', {
           limit: page, offset: more ? (rows?.length ?? 0) : 0, only: filter, ...(text.trim() ? { pattern: text.trim() } : {}),
         });
         if (mine !== turn) return;
         const known = new Set(more ? rows?.map((one) => one.id) : []);
         rows = [...(more ? (rows ?? []) : []), ...got.accounts.filter((one) => !known.has(one.id))];
         total = got.total;
+        if (got.to_empty) to_empty = got.to_empty;
       }
       error = '';
     } catch (failure) {
       if (mine === turn) error = whyNot(failure);
     }
   }
-  async function show(name: string) {
+  async function show(name: string, quiet = false) {
     chosen = name;
     try {
       const got = await api.order<Account>('account.show', { name });
       if (chosen === name) account = got;
     } catch (failure) {
-      if (chosen === name) error = whyNot(failure);
+      if (chosen === name && quiet) away(); // gone meanwhile
+      else if (chosen === name) error = whyNot(failure);
     }
+  }
+  // One that leaves takes a moment, or waits for a database: looked at again until it is gone.
+  $effect(() => {
+    if (!can || !trashed?.some((one) => one.erasing)) return;
+    const timer = setTimeout(() => {
+      void look();
+      const its = trashed?.find((one) => one.name === chosen);
+      if (its?.erasing) void show(chosen, true);
+    }, 2000);
+    return () => clearTimeout(timer);
+  });
+  function away() {
+    chosen = '';
+    account = null;
+  }
+  async function change(name: string, args: Args, done: Parameters<typeof order>[2]) {
+    if (!(await order(name, args, done, { name: chosen }))) return void look();
+    away();
+    void look();
   }
   function again() {
     void look();
@@ -92,6 +116,7 @@
     <label class="search"><Icon of="search" size={19} /><input type="search" bind:value={text} placeholder={t('player.search')} aria-label={t('player.search')} maxlength="64" spellcheck="false" autocomplete="off" disabled={filter === 'ips'} /></label>
     <Pick label={t('player.show')} values={filters} name={(one) => t(`player.filter.${one}` as Key)} bind:value={filter} />
     {#if filter !== 'ips' && rows}<span class="muted">{total === 1 ? t('player.one') : t('player.many', { count: count(total) })}</span>{/if}
+    {#if filter === 'trash'}<button class="red empty" disabled={!can || to_empty.accounts === 0} onclick={() => (asked = 'empty')}><Icon of="trash" size={17} />{t('do.empty')}</button>{/if}
   </div>
   {#if error}<div class="banner bad" role="alert"><p>{error}</p><button disabled={!can} onclick={again}>{t('do.again')}</button></div>
   {:else if !can}<div class="banner warn" role="status"><p>{t('player.no_login')}</p></div>{/if}
@@ -110,6 +135,21 @@
             </tbody>
           </table>
         {:else}<p class="splash">{t(ips ? 'player.no_ip' : 'player.wait')}</p>{/if}
+      {:else if trashed?.length}
+        <table>
+          <thead><tr><th>{t('login.name')}</th><th>{t('trash.time')}</th><th>{t('trash.characters')}</th><th class="far">{t('trash.deleted')}</th></tr></thead>
+          <tbody>
+            {#each trashed as one (one.id)}
+              <tr class={{ on: one.name === chosen }} onclick={() => show(one.name)}>
+                <td><button class="name" aria-pressed={one.name === chosen}>{one.name}</button></td>
+                <td title={when(one.erase_at)}>{#if one.erasing}<State tone="bad" state="trash.erasing" />{:else}{timeLeft(one)}{/if}</td>
+                <td>{count(one.characters ?? undefined)}</td>
+                <td class="far" title={when(one.deleted_at)}>{day(one.deleted_at)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        {#if trashed.length < total}<button class="more" disabled={!can} onclick={() => look(true)}>{t('do.more')}</button>{/if}
       {:else if rows?.length}
         <table>
           <thead><tr><th>{t('login.name')}</th><th>{t('player.state')}</th><th class="far">{t('player.clients')}</th><th class="far">{t('player.role')}</th><th>{t('player.seen')}</th></tr></thead>
@@ -127,7 +167,7 @@
           </tbody>
         </table>
         {#if rows.length < total}<button class="more" disabled={!can} onclick={() => look(true)}>{t('do.more')}</button>{/if}
-      {:else}<p class="splash">{t(rows === null ? 'player.wait' : text.trim() || filter !== 'all' ? 'player.none' : 'player.empty')}</p>{/if}
+      {:else}<p class="splash">{t(rows === null ? 'player.wait' : filter === 'trash' && !text.trim() ? 'trash.empty' : text.trim() || filter !== 'all' ? 'player.none' : 'player.empty')}</p>{/if}
     </div>
 
     {#if filter === 'ips'}
@@ -139,7 +179,8 @@
         <div class="acts"><button class="red" disabled={!can}><Icon of="ban" size={17} />{t('do.ban')}</button></div>
       </form>
     {:else if account && account.name === chosen}
-      <Side {account} {can} onask={(one) => (what = one)} onlift={() => lift('account', chosen)} onauthenticator={() => (removing = true)} />
+      <Side {account} {can} onask={(one) => (what = one)} onlift={() => lift('account', chosen)} onauthenticator={() => (removing = true)}
+        ondelete={() => (asked = 'delete')} onrestore={() => change('account.restore', { name: chosen }, 'order.player.restored')} onerase={() => (asked = 'erase')} />
     {:else}<p class="panel muted hint">{t('player.choose')}</p>{/if}
   </div>
 </div>
@@ -151,6 +192,26 @@
       making = false;
       what = null;
       if (name) again();
+    }} />
+{/if}
+{#if asked === 'delete'}
+  <Confirm title={t('ask.delete', { name: chosen })} text={t('ask.delete.text', { days: String(account?.trash_days ?? 30) })} action={t('do.delete')} red
+    onanswer={(yes) => {
+      asked = null;
+      if (yes) void change('account.delete', { name: chosen }, 'order.player.deleted');
+    }} />
+{:else if asked === 'erase'}
+  <Confirm title={t('ask.erase', { name: chosen })} text={t('ask.erase.text', { characters: charactersOf(account?.characters ?? null) })} action={t('do.erase')} red word={chosen}
+    onanswer={(yes) => {
+      asked = null;
+      if (yes) void change('account.erase', { name: chosen, yes: true }, 'order.player.erasing');
+    }} />
+{:else if asked === 'empty'}
+  <Confirm title={t('ask.empty')} action={t('do.empty')} red word={t('ask.empty.word')}
+    text={t('ask.empty.text', { accounts: to_empty.accounts === 1 ? t('player.one') : t('player.many', { count: count(to_empty.accounts) }), characters: charactersOf(to_empty.characters) })}
+    onanswer={(yes) => {
+      asked = null;
+      if (yes) void change('account.empty_trash', { yes: true, count: to_empty.accounts }, 'order.trash.emptied');
     }} />
 {/if}
 {#if removing}
@@ -168,6 +229,7 @@
   .list { padding: 4px 0; overflow: hidden; }
   .more { display: block; margin: 12px auto; }
   .hint { margin: 0; }
+  .empty { margin-left: auto; }
   .shield { color: var(--tone); vertical-align: -4px; margin-left: 6px; }
   tbody tr { cursor: pointer; }
   .last { text-align: right; }

@@ -55,7 +55,9 @@ constexpr std::array<std::string_view, 2> of_bans{"kind", "limit"};
 constexpr std::array<std::string_view, 3> of_account_ban{"name", "duration", "reason"};
 constexpr std::array<std::string_view, 3> of_address_ban{"ip", "duration", "reason"};
 constexpr std::array<std::string_view, 2> of_lift{"kind", "target"};
-constexpr std::array<Allowed, 17> allowed{{
+constexpr std::array<std::string_view, 2> of_erasing{"name", "yes"};
+constexpr std::array<std::string_view, 2> of_emptying{"yes", "count"};
+constexpr std::array<Allowed, 21> allowed{{
     {"service.start", admin::Service::supervisor, of_service},
     {"service.stop", admin::Service::supervisor, of_service},
     {"service.restart", admin::Service::supervisor, of_service},
@@ -68,6 +70,10 @@ constexpr std::array<Allowed, 17> allowed{{
     {"account.create", admin::Service::login, of_new_account},
     {"account.password", admin::Service::login, of_password},
     {"account.set", admin::Service::login, of_account_change},
+    {"account.delete", admin::Service::login, of_account},
+    {"account.restore", admin::Service::login, of_account},
+    {"account.erase", admin::Service::login, of_erasing},
+    {"account.empty_trash", admin::Service::login, of_emptying},
     {"account.totp", admin::Service::login, of_authenticator},
     {"ban.list", admin::Service::login, of_bans, true},
     {"ban.account", admin::Service::login, of_account_ban},

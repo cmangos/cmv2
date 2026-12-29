@@ -2,7 +2,9 @@
 // What the page may ask of the services: the orders named here, with the arguments named here, and nothing else, whatever the page
 // sends. The service decides, as for the command line: its answer is the page's.
 //
-// Left to the command line, on purpose: what cannot be undone (delete a realm, an account), what would let a page choose a file or
+// What cannot be undone goes with `yes`, which the page sends once the one who asks has typed what it is about.
+//
+// Left to the command line, on purpose: what the page has no screen for (delete a realm, a character), what would let a page choose a file or
 // a server to connect to (where a database is), and what answers a secret (a new authenticator).
 #pragma once
 

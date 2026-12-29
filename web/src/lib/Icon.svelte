@@ -40,6 +40,8 @@
   import Pause from '@lucide/svelte/icons/pause';
   import Search from '@lucide/svelte/icons/search';
   import UserRound from '@lucide/svelte/icons/user-round';
+  import Trash2 from '@lucide/svelte/icons/trash-2';
+  import Undo2 from '@lucide/svelte/icons/undo-2';
   import Users from '@lucide/svelte/icons/users';
 
   let { of, size = 22 }: { of: string; size?: number } = $props();
@@ -49,7 +51,7 @@
     overview: LayoutDashboard, realms: Castle, accounts: Users, logs: ScrollText, arrivals: Activity, memory: MemoryStick, logout: LogOut, password: KeyRound,
     reduce: PanelLeftClose, widen: PanelLeftOpen,
     start: Play, restart: RefreshCw, stop: Square, power: Power, add: Plus, edit: Pencil, lock: Lock, unlock: LockOpen,
-    search: Search, ban: Ban, account: UserRound, pause: Pause, authenticator: ShieldCheck,
+    search: Search, ban: Ban, account: UserRound, pause: Pause, trash: Trash2, restore: Undo2, authenticator: ShieldCheck,
     data: Globe, spells: Sparkles, items: Gem, creatures: PawPrint, zones: MapPicture, factions: Flag, talents: GitFork, skill: Layers, copy: Copy, flight: Bird, graveyard: Cross,
   };
   const Picture = $derived(icons[of as keyof typeof icons] ?? Server);
