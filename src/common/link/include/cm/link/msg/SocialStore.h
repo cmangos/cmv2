@@ -350,7 +350,7 @@ enum class GroupChange : std::uint8_t
     leader,    // `character` leads now
     member,    // `character`'s subgroup and flags are now `subgroup` and `flags`
     raid,      // the group is a raid now (`raid`), or a party again
-    disbanded, // the group is no more
+    disbanded, // the group is no more: `character` left it when it had two (0: its leader, or the store, ended it), put out by `actor`
     loot,      // the loot rules are `loot_method`, `loot_threshold`, and the master looter `character` (0: none)
     difficulty, // the difficulties are `dungeon_difficulty` and `raid_difficulty`
     renamed,    // `character` is called `name` now
@@ -368,7 +368,7 @@ struct GroupChanged
     std::uint32_t group = 1;
     std::uint64_t version = 1;
     GroupChange change = GroupChange::joined;
-    std::uint32_t character = 0; // joined, left, leader, member, loot, renamed
+    std::uint32_t character = 0; // joined, left, disbanded, leader, member, loot, renamed
     std::uint8_t subgroup = 0;   // joined, member
     std::uint8_t flags = 0;      // joined, member: group_member bits
     bool raid = false;           // raid
@@ -376,7 +376,7 @@ struct GroupChanged
     std::uint8_t loot_threshold = min_loot_threshold;
     std::uint8_t dungeon_difficulty = 0;        // difficulty
     std::uint8_t raid_difficulty = 0;
-    std::uint32_t actor = 0;     // left: who removed the character (0: it left, or the store itself)
+    std::uint32_t actor = 0;     // left, disbanded: who removed the character (0: it left, or the store itself)
     std::string name{};          // joined, renamed: the character's name
 
     static void fields(auto& self, auto& io)

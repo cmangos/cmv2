@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "vault/db/Saves.h"
 
+#include "vault/db/Groups.h"
 #include "vault/db/Items.h"
 #include "vault/db/Mail.h"
 #include "vault/db/Rows.h"
@@ -13,6 +14,7 @@
 #include <array>
 #include <cstdlib>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -224,7 +226,7 @@ cm::unexpected<Undone> undone(std::size_t culprit, std::string why)
         .answer = {.verdict = Verdict::invalid, .why = std::move(why)}});
 }
 
-cm::expected<std::vector<Answer>, Undone> save_all(store::Database& db, MapOf const& map, std::span<msg::WriteEntry const> writes,
+cm::expected<std::vector<Answer>, Undone> save_all(store::Database& db, News& news, MapOf const& map, std::span<msg::WriteEntry const> writes,
     std::span<msg::ItemUnits const> consumed, std::int64_t now)
 {
     std::vector<Answer> answers;
@@ -281,6 +283,9 @@ cm::expected<std::vector<Answer>, Undone> save_all(store::Database& db, MapOf co
             return undone(i, store::describe(put.error()));
         if (!put)
             return undone(put.error());
+        if (write.difference.logout && write.difference.quit && msg::who_quits_leaves_its_party(map.expansion))
+            if (auto left = group_member_quit(db, news, write.character); !left)
+                return undone(left.error());
     }
     if (auto items = write_items(db, map, writes); !items)
     {
@@ -337,13 +342,17 @@ cm::expected<void, Error> ask_for_the_whole(store::Database& db, MapOf const& ma
         .transform([](int) {});
 }
 
-cm::expected<std::vector<Answer>, Error> save(store::Database& db, MapOf const& map, std::span<msg::WriteEntry const> writes,
+cm::expected<std::vector<Answer>, Error> save(store::Database& db, News& news, MapOf const& map, std::span<msg::WriteEntry const> writes,
     std::span<msg::ItemUnits const> consumed, std::int64_t now)
 {
-    auto kept = store::atomically(db, [&] { return save_all(db, map, writes, consumed, now); },
+    News what_changed; // said only if it is kept
+    auto kept = store::atomically(db, [&] { return save_all(db, what_changed, map, writes, consumed, now); },
         [](Error const& error) { return Undone{.error = error, .culprit = 0, .answer = {}}; });
     if (kept)
+    {
+        std::ranges::move(what_changed.groups, std::back_inserter(news.groups));
         return std::move(*kept);
+    }
     auto& why = kept.error();
     if (why.error)
         return cm::unexpected(std::move(*why.error));

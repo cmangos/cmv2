@@ -61,6 +61,8 @@ public:
     using AskBack = std::function<void(ProcessId, std::uint32_t character, Epoch, link::msg::ReturnReason)>;
 
     Holders(Bases& bases, cm::log::Log& log, HolderTimes times, std::function<std::int64_t()> unix_now, AskBack ask_back);
+    // What the writes of the maps changed for others than their characters; before the map hears that it is written.
+    void set_on_news(std::function<void(News const&)> on_news) { m_on_news = std::move(on_news); }
 
     // --- The login service ---
     void reserve(link::msg::LeaseReserve const& wanted, std::function<void(link::msg::Reserved)> done);
@@ -165,6 +167,7 @@ private:
     HolderTimes const m_times;
     std::function<std::int64_t()> m_unix_now;
     AskBack m_ask_back;
+    std::function<void(News const&)> m_on_news;
     std::map<Key, Held> m_held;
     std::map<Key, Reservation> m_reserved;
     std::map<ProcessId, Map> m_maps;

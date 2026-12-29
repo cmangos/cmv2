@@ -288,7 +288,8 @@ struct CharacterImage
 struct Difference
 {
     bool full_state = false; // `state` holds the whole character, `changes` is empty
-    bool logout = false;
+    bool logout = false;     // it is out of the world, whatever the reason
+    bool quit = false;       // with logout: its player left the game, and was told so. Never one who was cut, called elsewhere or put out
     bool release = false;    // the map gives the character back: the lease becomes free
     bool converted = false;  // with full_state: the answer to an image to convert (its convert_from is cleared)
     gen::CharacterRows state;
@@ -299,6 +300,7 @@ struct Difference
     {
         io.boolean(self.full_state);
         io.boolean(self.logout);
+        io.boolean(self.quit);
         io.boolean(self.release);
         io.boolean(self.converted);
         io.object(self.state);

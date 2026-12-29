@@ -111,12 +111,13 @@ public:
         change.dungeon_difficulty = dungeon;
         change.raid_difficulty = raid;
     }
-    void disband() { add(GroupChange::disbanded, 0); }
+    // `character`: the one who leaves the other alone; `by`: who put it out. Nobody: it is ended as a whole.
+    void disband(std::uint32_t character = 0, std::uint32_t by = 0) { add(GroupChange::disbanded, character).actor = by; }
     // `by`: who put it out; `next`: who leads then, if the leader goes and this one can.
     void leave(std::uint32_t character, std::uint32_t by, std::uint32_t next)
     {
         if (m_group.members.size() <= 2)
-            return disband();
+            return disband(character, by);
         std::erase_if(m_group.members, [&](msg::GroupMember const& one) { return one.character == character; });
         add(GroupChange::left, character).actor = by;
         if (character == m_group.leader)
@@ -206,6 +207,41 @@ private:
     std::vector<msg::GroupChanged> m_changes;
 };
 
+// Who leads when `leaving` does no more: among those that a map has, an assistant of a raid first, then the first who joined. 0: nobody
+// else plays.
+cm::expected<std::uint32_t, Error> next_who_plays(store::Database& db, msg::GroupMirror const& group, std::uint32_t leaving)
+{
+    std::uint32_t out = 0;
+    auto const read = store::each_row(
+        db.query("SELECT m.character_id, m.is_assistant FROM party_member m JOIN character_lease l ON l.character_id = m.character_id WHERE "
+                 "m.party_id = ? AND l.process_id IS NOT NULL AND m.character_id <> ? ORDER BY m.join_order",
+            std::int64_t{group.group}, std::int64_t{leaving}),
+        [&, assists = false](store::Statement const& row) mutable {
+            bool const assistant = group.raid && row.int64(1) != 0;
+            if (out != 0 && (assists || !assistant))
+                return;
+            out = static_cast<std::uint32_t>(row.int64(0));
+            assists = assistant;
+        });
+    if (!read)
+        return cm::unexpected(read.error());
+    return out;
+}
+
+// `next`: whom the social service proposes to lead then.
+Done leave(store::Database& db, Changing& group, std::uint32_t character, std::uint32_t by = 0, std::uint32_t next = 0)
+{
+    if (character == group.group().leader && group.member(next) == nullptr)
+    {
+        auto const found = next_who_plays(db, group.group(), character);
+        if (!found)
+            return cm::unexpected(found.error());
+        next = *found;
+    }
+    group.leave(character, by, next);
+    return {};
+}
+
 using Decision = cm::expected<GroupResult, Error>;
 
 // What the leader, or an assistant, does to one of the group, or to all of it. `system`: the social service itself asks.
@@ -222,14 +258,14 @@ public:
     [[nodiscard]] Decision operator()()
     {
         // The social service itself does no more than this.
-        bool const may_be_system = m_asked.op == GroupOp::remove || m_asked.op == GroupOp::set_leader || m_asked.op == GroupOp::disband;
+        bool const may_be_system = m_asked.op == GroupOp::join || m_asked.op == GroupOp::remove || m_asked.op == GroupOp::set_leader || m_asked.op == GroupOp::disband;
         if (m_actor == nullptr && !(m_system && may_be_system))
             return GroupResult::not_in_group;
         switch (m_asked.op)
         {
         case GroupOp::create:
         case GroupOp::join: return join();
-        case GroupOp::leave: m_group.leave(m_asked.actor, 0, m_asked.target); return GroupResult::ok;
+        case GroupOp::leave: return leave(m_db, m_group, m_asked.actor, 0, m_asked.target).transform([] { return GroupResult::ok; });
         case GroupOp::remove: return remove();
         case GroupOp::set_leader: return set_leader();
         case GroupOp::loot: return loot();
@@ -283,8 +319,7 @@ private:
             return GroupResult::invalid;
         if (m_asked.target == m_group.group().leader && !m_system)
             return GroupResult::not_leader;
-        m_group.leave(m_asked.target, m_asked.actor, 0);
-        return GroupResult::ok;
+        return leave(m_db, m_group, m_asked.target, m_asked.actor).transform([] { return GroupResult::ok; });
     }
     [[nodiscard]] Decision set_leader()
     {
@@ -549,6 +584,19 @@ cm::expected<msg::GroupEditResult, Error> edit_group(store::Database& db, News& 
     });
 }
 
+Done group_member_quit(store::Database& db, News& news, std::int64_t character)
+{
+    auto found = group_with(db, character);
+    if (!found)
+        return cm::unexpected(found.error());
+    auto& group = *found;
+    if (!group || group->group().raid)
+        return {};
+    if (auto const left = leave(db, *group, static_cast<std::uint32_t>(character)); !left)
+        return left;
+    return std::move(*group).write(db, news);
+}
+
 Done group_member_deleted(store::Database& db, News& news, std::int64_t character)
 {
     auto found = group_with(db, character);
@@ -557,7 +605,8 @@ Done group_member_deleted(store::Database& db, News& news, std::int64_t characte
     auto& group = *found;
     if (!group)
         return {};
-    group->leave(static_cast<std::uint32_t>(character), 0, 0);
+    if (auto const left = leave(db, *group, static_cast<std::uint32_t>(character)); !left)
+        return left;
     return std::move(*group).write(db, news);
 }
 

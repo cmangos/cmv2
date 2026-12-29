@@ -339,6 +339,28 @@ BOOST_AUTO_TEST_CASE(names_are_asked_until_the_store_knows)
     BOOST_TEST(stage.name_queries == before + 3);
 }
 
+// Its last write says whether its player quit the game, sent again as a whole too; and what comes after that is not listened to.
+BOOST_AUTO_TEST_CASE(who_quits_says_so_and_nobody_else)
+{
+    for (auto const why : {WorldLeftReason::logout, WorldLeftReason::returned, WorldLeftReason::lost, WorldLeftReason::stopping})
+    {
+        Stage stage;
+        stage.enter();
+        stage.acknowledges = false;
+        stage.keeper->leave(7, why);
+        stage.here.reset();
+        stage.keeper->leave(7, why == WorldLeftReason::logout ? WorldLeftReason::returned : WorldLeftReason::logout); // its client is cut meanwhile
+        stage.run([&] { return !stage.writes.empty() && stage.writes.back().difference.release; });
+        BOOST_TEST(stage.writes.back().difference.logout);
+        BOOST_TEST(stage.writes.back().difference.quit == (why == WorldLeftReason::logout));
+        for (auto const& before : stage.writes)
+            BOOST_TEST((before.difference.release || !before.difference.quit));
+        stage.confirm();
+        stage.run([&] { return stage.left.size() == 1; });
+        BOOST_TEST((stage.left[0] == why));
+    }
+}
+
 BOOST_AUTO_TEST_CASE(it_is_asked_back)
 {
     Stage stage;

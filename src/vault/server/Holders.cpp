@@ -424,6 +424,7 @@ void Holders::write(MapOf const& map, std::vector<msg::WriteEntry> writes, std::
         std::vector<msg::WriteEntry> writes;
         std::vector<msg::ItemUnits> consumed;
         std::vector<Answer> answers;
+        News news;
     };
     auto const work = std::make_shared<Work>(std::move(writes), std::move(consumed));
     std::size_t bytes = 0;
@@ -432,7 +433,8 @@ void Holders::write(MapOf const& map, std::vector<msg::WriteEntry> writes, std::
     m_bases.save(
         map.realm, bytes,
         [work, map, now = m_unix_now()](store::Database& db) -> Bases::Status {
-            auto answers = save(db, map, work->writes, work->consumed, now);
+            work->news = {};
+            auto answers = save(db, work->news, map, work->writes, work->consumed, now);
             if (!answers)
                 return cm::unexpected(answers.error());
             work->answers = std::move(*answers);
@@ -445,6 +447,8 @@ void Holders::write(MapOf const& map, std::vector<msg::WriteEntry> writes, std::
                     store::describe(status.error()));
                 return done({});
             }
+            if (m_on_news && !work->news.groups.empty())
+                m_on_news(work->news);
             for (std::size_t i = 0; i < work->answers.size(); ++i)
             {
                 auto const& write = work->writes[i];

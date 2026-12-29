@@ -58,7 +58,7 @@ struct Play : Game
         std::vector<msg::ItemUnits> const& consumed = {})
     {
         // As the writer does: one transaction, a part of it for each job.
-        auto const done = db->transaction([&] { return save(*db, map, writes, consumed, now + 60); });
+        auto const done = db->transaction([&] { return save(*db, news, map, writes, consumed, now + 60); });
         BOOST_REQUIRE_MESSAGE(done, (done ? std::string{} : store::describe(done.error())));
         BOOST_REQUIRE(done->size() == writes.size());
         return *done;

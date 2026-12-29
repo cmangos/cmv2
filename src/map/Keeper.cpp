@@ -282,6 +282,7 @@ void Keeper::write(Guid guid, Held& held, bool leaves, bool whole)
             out.difference.full_state = whole;
             out.difference.release = leaves;
             out.difference.logout = leaves;
+            out.difference.quit = leaves && held.why == WorldLeftReason::logout;
             put(out.difference, held);
             return out;
         },

@@ -4,7 +4,9 @@
 #include "Game.h"
 
 #include "vault/db/Groups.h"
+#include "vault/db/Leases.h"
 #include "vault/db/Mirrors.h"
+#include "vault/db/Saves.h"
 
 #include <algorithm>
 #include <array>
@@ -63,6 +65,18 @@ struct Groups : Game
     {
         auto const now_ = as_it_is(group).value();
         return std::ranges::find(now_.members, character, &msg::GroupMember::character)->flags;
+    }
+
+    // As a map does: it has the character, then writes it for the last time.
+    static constexpr ProcessId process = 2001;
+    Epoch plays(std::uint32_t character) { return take(*db, 3, character, process, now).value().value(); }
+    Verdict goes(std::uint32_t character, Epoch epoch, link::Expansion version, bool quit, Seq seq = 1)
+    {
+        msg::WriteEntry last{character, epoch, seq, {}};
+        last.difference.logout = last.difference.release = true;
+        last.difference.quit = quit;
+        news = {};
+        return db->transaction([&] { return save(*db, news, {.process = process, .realm = 3, .expansion = version}, {&last, 1}, {}, now); })->front().verdict;
     }
 
 private:
@@ -397,6 +411,113 @@ BOOST_AUTO_TEST_CASE(a_character_deleted_or_given_another_name)
     BOOST_REQUIRE(rename_character(*db, news, 3, ana, "Anna", rules.naming).has_value());
     BOOST_REQUIRE(delete_character(*db, news, 3, ana, now).has_value());
     BOOST_TEST(news.groups.empty());
+}
+
+// Who quits the game leaves its party with its last write, until 2.4.3. One that is cut stays, and everyone in a raid, or in 3.3.5a.
+BOOST_AUTO_TEST_CASE(who_quits_leaves_its_party)
+{
+    int n = 0;
+    for (auto const version : {link::Expansion::classic, link::Expansion::tbc, link::Expansion::wotlk})
+        for (bool const raid : {false, true})
+            for (bool const quits : {true, false})
+                BOOST_TEST_CONTEXT(link::to_string(version) << (raid ? ", a raid" : ", a party") << (quits ? ", quits" : ", is cut"))
+                {
+                    auto const letter = static_cast<char>('a' + n++);
+                    auto const ana = one(std::string{"Ana"} + letter);
+                    auto const bob = one(std::string{"Bob"} + letter);
+                    auto const cid = one(std::string{"Cid"} + letter);
+                    auto const group = group_of(ana, bob);
+                    BOOST_REQUIRE((run(group, GroupOp::join, ana, cid).result == GroupResult::ok));
+                    if (raid)
+                        BOOST_REQUIRE((run(group, GroupOp::raid, ana).result == GroupResult::ok));
+                    auto const epoch = plays(cid);
+                    bool const out = quits && !raid && version != link::Expansion::wotlk;
+                    BOOST_REQUIRE((goes(cid, epoch, version, quits) == Verdict::applied));
+                    BOOST_TEST(whose(cid) == (out ? 0U : group));
+                    BOOST_TEST(news.groups.size() == (out ? 1U : 0U));
+                    if (!out)
+                        continue;
+                    BOOST_TEST((news.groups[0].change == GroupChange::left));
+                    BOOST_TEST(news.groups[0].character == cid);
+                    BOOST_TEST(news.groups[0].actor == 0U);
+                    // Sent again by a map that heard nothing: it may have another group by then.
+                    BOOST_REQUIRE((run(group, GroupOp::join, ana, cid).result == GroupResult::ok));
+                    BOOST_REQUIRE((goes(cid, epoch, version, quits) == Verdict::applied));
+                    BOOST_TEST(news.groups.empty());
+                    BOOST_TEST(whose(cid) == group);
+                }
+}
+
+// Of two: the other is alone, and the news say who went. A write that is refused changes nothing of its group.
+BOOST_AUTO_TEST_CASE(who_quits_a_party_of_two_ends_it)
+{
+    auto const ana = one("Ana");
+    auto const bob = one("Bob");
+    auto const group = group_of(ana, bob);
+    auto const epoch = plays(bob);
+    BOOST_TEST((goes(bob, epoch, link::Expansion::tbc, true, 3) == Verdict::gap));
+    BOOST_TEST(news.groups.empty());
+    BOOST_TEST(whose(bob) == group);
+    BOOST_TEST((goes(bob, epoch - 1, link::Expansion::tbc, true) != Verdict::applied));
+    BOOST_TEST(whose(bob) == group);
+    auto const again = plays(bob);
+    BOOST_REQUIRE((goes(bob, again, link::Expansion::tbc, true) == Verdict::applied));
+    BOOST_REQUIRE(news.groups.size() == 1U);
+    BOOST_TEST((news.groups[0].change == GroupChange::disbanded));
+    BOOST_TEST(news.groups[0].character == bob);
+    BOOST_TEST(news.groups[0].actor == 0U);
+    BOOST_TEST(count("party_member") == 0);
+    // Put out by the other.
+    auto const second = group_of(ana, bob);
+    BOOST_REQUIRE((run(second, GroupOp::remove, ana, bob).result == GroupResult::ok));
+    BOOST_TEST(news.groups.back().character == bob);
+    BOOST_TEST(news.groups.back().actor == ana);
+    // By nobody: all of it.
+    auto const third = group_of(ana, bob);
+    BOOST_REQUIRE((run(third, GroupOp::disband, ana).result == GroupResult::ok));
+    BOOST_TEST(news.groups.back().character == 0U);
+    // Without a group, nothing.
+    BOOST_REQUIRE((goes(bob, plays(bob), link::Expansion::tbc, true) == Verdict::applied));
+    BOOST_TEST(news.groups.empty());
+}
+
+// A leader that quits, or is deleted: the lead goes to one who plays, an assistant of a raid first; to anyone when nobody does.
+BOOST_AUTO_TEST_CASE(the_next_leader_plays)
+{
+    auto const ana = one("Ana");
+    auto const bob = one("Bob");
+    auto const cid = one("Cid");
+    auto const dan = one("Dan");
+    auto const group = group_of(ana, bob);
+    for (auto const other : {cid, dan})
+        BOOST_REQUIRE((run(group, GroupOp::join, ana, other).result == GroupResult::ok));
+    auto const epoch = plays(ana);
+    (void)plays(cid);
+    (void)plays(dan);
+    BOOST_REQUIRE((goes(ana, epoch, link::Expansion::classic, true) == Verdict::applied));
+    BOOST_TEST(as_it_is(group)->leader == cid); // Bob joined before, but is away
+    BOOST_REQUIRE((run(group, GroupOp::join, cid, ana).result == GroupResult::ok));
+    BOOST_REQUIRE((run(group, GroupOp::raid, cid).result == GroupResult::ok));
+    BOOST_REQUIRE((run(group, GroupOp::assistant, cid, bob).result == GroupResult::ok));
+    BOOST_REQUIRE((run(group, GroupOp::assistant, cid, ana).result == GroupResult::ok));
+    (void)plays(ana);
+    BOOST_REQUIRE((run(group, GroupOp::leave, cid).result == GroupResult::ok));
+    BOOST_TEST(as_it_is(group)->leader == ana); // before Dan, who assists nobody, and Bob, who is away
+    BOOST_REQUIRE((run(group, GroupOp::leave, ana).result == GroupResult::ok));
+    BOOST_TEST(as_it_is(group)->leader == dan);
+}
+
+// By the social service: invited by one who could then.
+BOOST_AUTO_TEST_CASE(an_invitation_stands_without_who_made_it)
+{
+    auto const ana = one("Ana");
+    auto const bob = one("Bob");
+    auto const cid = one("Cid");
+    auto const group = group_of(ana, bob);
+    auto join = command(group, GroupOp::join, 0, cid);
+    join.version = 0;
+    BOOST_TEST((edit(join).result == GroupResult::ok));
+    BOOST_TEST(whose(cid) == group);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

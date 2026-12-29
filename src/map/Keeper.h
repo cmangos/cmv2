@@ -4,7 +4,8 @@
 //
 //   a write      the values as they are, and a number: 1, 2, 3 under the epoch it was given at. Kept until the store has it on its
 //                disk, sent again when nothing answers; written twice, it is the same
-//   it leaves    its last write gives it back with it: it is out only once that is on the disk
+//   it leaves    its last write gives it back with it: it is out only once that is on the disk. It says whether its player quit the
+//                game: the first reason counts, for a client that is cut once its time was over did quit
 //   lost         the store started again, or gave it to another: nothing more is written, and its player is out
 //
 // One thread. What it says comes later, never from within a call.

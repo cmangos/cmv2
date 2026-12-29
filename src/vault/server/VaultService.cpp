@@ -173,6 +173,7 @@ cm::expected<void, std::string> VaultService::Impl::open()
     auto const era = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     maps = std::make_unique<Maps>(io, log, *bases, *holders, static_cast<std::uint64_t>(era), unix_now, options.old_mail_every);
     social = std::make_unique<Social>(*bases, log, unix_now);
+    holders->set_on_news([this](News const& news) { social->tell(news); });
     screens = std::make_unique<Screens>(*bases, log,
         Screens::Handlers{.rules = [this] { return rules(); },
             .now = unix_now,

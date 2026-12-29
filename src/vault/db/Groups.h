@@ -9,8 +9,9 @@
 //   sizes             5 in a party; 40 in a raid, 5 in each of its subgroups
 //   one group each    a character that has one joins no other
 //   two at least      a group of two that loses one is no more
-//   the leader goes   the lead goes to the member the social service proposes (it knows who is in the world), otherwise to the first who
-//                     joined; to an assistant before the others, in a raid
+//   the leader goes   the lead goes to the member the social service proposes, otherwise to the first who joined among those that a map
+//                     has; to an assistant before the others, in a raid. Nobody plays: likewise, among all of them
+//   who quits         the game leaves its party with it, in the versions where it does (who_quits_leaves_its_party); never a raid
 //
 // A group stays when nobody of it plays. Its version goes up by one with each change, and each change is told (News.h).
 //
@@ -40,6 +41,8 @@ namespace cm::vault
     store::Database& db, std::int64_t realm, std::span<std::uint32_t const> groups);
 
 // Parts of what is done to a character (Characters.h), in the same transaction.
+// (Of the last write of one who left the game: Saves.h.)
+[[nodiscard]] cm::expected<void, store::Error> group_member_quit(store::Database& db, News& news, std::int64_t character);
 [[nodiscard]] cm::expected<void, store::Error> group_member_deleted(store::Database& db, News& news, std::int64_t character);
 [[nodiscard]] cm::expected<void, store::Error> group_member_renamed(
     store::Database& db, News& news, std::int64_t character, std::string const& name);

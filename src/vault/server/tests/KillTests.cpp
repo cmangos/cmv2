@@ -153,7 +153,7 @@ struct Bench : Game
                     .item_id = static_cast<std::int64_t>(numbers.first + j), .entry = treasure, .creator_id = {}, .gift_creator_id = {}, .text_id = {},
                     .duration_s = {}, .played_time_s = {}});
             made.difference.release = true;
-            BOOST_REQUIRE((save(*db, maker, {&made, 1}, {}, now).value().front().verdict == Verdict::applied));
+            BOOST_REQUIRE((save(*db, news, maker, {&made, 1}, {}, now).value().front().verdict == Verdict::applied));
         }
         for (auto const& [character, there] : disk())
             made_as[character] = there.state;

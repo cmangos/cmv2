@@ -59,14 +59,22 @@ inline constexpr std::uint8_t max_raid_difficulty = 3;
     return expansion != Expansion::classic;
 }
 
+// Who leaves the game is out of its party: 1.12.1 and 2.4.3. In 3.3.5a it stays, shown offline. In a raid everybody stays, in the three;
+// and so does, everywhere, one who did not leave but was cut (Difference::quit). The store does it, with the last write of the character:
+// so it is right whoever else is away, or falls, at that moment.
+[[nodiscard]] constexpr bool who_quits_leaves_its_party(Expansion expansion) noexcept
+{
+    return expansion != Expansion::wotlk;
+}
+
 // --- the social service → the store: the durable changes --------------------------------------------------------------
 
-// What GroupEdit does. `actor` is the member who asks (0: the social service itself, for a leader offline too long), `target`
-// the member it is about.
+// What GroupEdit does. `actor` is the member who asks (0: the social service itself, for a leader offline too long, or an invitation
+// made by one who could), `target` the member it is about.
 enum class GroupOp : std::uint8_t
 {
     create,     // `actor` (in no group) leads a new party with `target` (in no group): it accepted the invitation
-    join,       // `target` (in no group) joins, invited by `actor` (the leader, or an assistant of a raid)
+    join,       // `target` (in no group) joins, invited by `actor` (the leader, or an assistant of a raid; 0: one who was, then)
     leave,      // `actor` leaves (`target`: the new leader the social service proposes when the leader leaves; 0: the store's)
     remove,     // `actor` (the leader, or an assistant of a raid) removes `target` (not the leader)
     set_leader, // `actor` (the leader; 0: the social service) hands the lead to `target`

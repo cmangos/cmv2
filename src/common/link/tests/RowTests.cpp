@@ -343,7 +343,7 @@ BOOST_AUTO_TEST_CASE(an_image_and_a_difference_of_each_version)
             round_trip(trade);
 
             // An empty difference is one byte per container.
-            BOOST_TEST(encoded_size(msg::Difference{}) == 4U + 1U + 1U + 2U);
+            BOOST_TEST(encoded_size(msg::Difference{}) == 5U + 1U + 1U + 2U);
             every_prefix_is_truncated(write);
         }
     }
