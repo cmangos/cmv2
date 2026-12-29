@@ -1,0 +1,301 @@
+// SPDX-License-Identifier: MIT
+#include "map/Arrival.h"
+
+#include "game/client/Languages.h"
+#include "game/client/packets/AccountData.h"
+#include "game/client/packets/People.h"
+#include "game/client/packets/World.h"
+#include "game/client/packets/WorldInfo.h"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <utility>
+
+namespace cm::map
+{
+
+namespace
+{
+
+using client::Field;
+using client::Opcode;
+using link::Expansion;
+
+constexpr std::uint32_t object_unit_player = 0x01 | 0x08 | 0x10; // OBJECT_FIELD_TYPE
+constexpr std::uint32_t controlled_by_a_player = 0x08;           // UNIT_FIELD_FLAGS
+constexpr std::uint32_t power_comes_back = 0x800;                // UNIT_FIELD_FLAGS_2
+constexpr std::uint32_t debuffs_of_a_player = 0x2800;            // UNIT_FIELD_BYTES_2 in 2.4.3: 40
+constexpr std::uint32_t swing_ms = 2000;                         // bare hands
+constexpr std::uint32_t language_skill = 300;                    // all of it: else its lines are garbled
+constexpr std::uint32_t no_faction = 0xFFFFFFFF;
+constexpr std::uint32_t not_rested = 2; // without a state it knows, the bar of the experience of 1.12.1's client is an error
+constexpr std::uint8_t death_knight = 6;
+
+// A language a race is born with.
+struct Speaks
+{
+    std::uint32_t races = 0; // a bit each: 1 << race
+    std::uint16_t skill = 0;
+    std::uint32_t spell = 0;
+};
+constexpr std::uint32_t of(std::initializer_list<unsigned> races)
+{
+    std::uint32_t out = 0;
+    for (auto const race : races)
+        out |= 1U << race;
+    return out;
+}
+constexpr std::array spoken{
+    Speaks{of({1, 3, 4, 7, 11}), 98, 668},   // Common
+    Speaks{of({2, 5, 6, 8, 10}), 109, 669},  // Orcish
+    Speaks{of({3}), 111, 672},               // Dwarven
+    Speaks{of({4}), 113, 671},               // Darnassian
+    Speaks{of({6}), 115, 670},               // Taurahe
+    Speaks{of({5}), 673, 17737},             // Gutterspeak
+    Speaks{of({7}), 313, 7340},              // Gnomish
+    Speaks{of({8}), 315, 7341},              // Troll
+    Speaks{of({10}), 137, 813},              // Thalassian
+    Speaks{of({11}), 759, 29932},            // Draenei
+};
+
+template <class F>
+void each_language(std::uint8_t race, F const& f)
+{
+    for (auto const& one : spoken)
+        if (race < 32 && (one.races >> race & 1U) != 0)
+            f(one);
+}
+
+enum class Power : std::uint8_t
+{
+    mana = 0,
+    rage = 1,
+    energy = 3,
+    runic = 6,
+};
+
+Power power_of(std::uint8_t class_id) noexcept
+{
+    switch (class_id)
+    {
+    case 1: return Power::rage;   // warrior
+    case 4: return Power::energy; // rogue
+    case death_knight: return Power::runic;
+    default: return Power::mana;
+    }
+}
+
+std::uint32_t clamped(std::int64_t value)
+{
+    return static_cast<std::uint32_t>(std::clamp<std::int64_t>(value, 0, 0x7FFFFFFF));
+}
+
+std::uint32_t last_level()
+{
+    return client::since(Expansion::wotlk) ? 80 : client::since(Expansion::tbc) ? 70 : 60;
+}
+
+} // namespace
+
+// --- Fields ---
+
+void Fields::set(Field field, std::uint32_t value, std::uint16_t offset)
+{
+    auto const slot = client::slot(field);
+    if (!slot || offset >= std::max<std::uint16_t>(slot->size, 1))
+        return;
+    auto const at = static_cast<std::uint16_t>(slot->position + offset);
+    auto& one = m_values.try_emplace(at, Value{0, client::shown(field)}).first->second;
+    if (std::exchange(one.value, value) == value)
+        return;
+    m_changed.insert(at);
+}
+
+void Fields::set_float(Field field, float value)
+{
+    set(field, std::bit_cast<std::uint32_t>(value));
+}
+
+void Fields::set_guid(Field field, std::uint64_t guid)
+{
+    set(field, static_cast<std::uint32_t>(guid));
+    set(field, static_cast<std::uint32_t>(guid >> 32U), 1);
+}
+
+std::uint32_t Fields::get(Field field) const
+{
+    auto const slot = client::slot(field);
+    if (!slot)
+        return 0;
+    auto const at = m_values.find(slot->position);
+    return at == m_values.end() ? 0 : at->second.value;
+}
+
+bool Fields::changed_for_others() const
+{
+    return std::ranges::any_of(m_changed, [this](auto const at) { return m_values.at(at).shown; });
+}
+
+std::vector<client::IndexedValue> Fields::all(bool mine) const
+{
+    std::vector<client::IndexedValue> out;
+    for (auto const& [at, one] : m_values)
+        if (one.value != 0 && (mine || one.shown))
+            out.push_back({at, one.value});
+    return out;
+}
+
+std::vector<client::IndexedValue> Fields::changes(bool mine) const
+{
+    std::vector<client::IndexedValue> out;
+    for (auto const at : m_changed)
+        if (auto const& one = m_values.at(at); mine || one.shown)
+            out.push_back({at, one.value});
+    return out;
+}
+
+// --- A player ---
+
+std::uint32_t languages_of(std::uint8_t race)
+{
+    std::uint32_t out = 0;
+    each_language(race, [&](Speaks const& one) { out |= client::languages_of_skill(client::detail::process_expansion(), one.skill); });
+    return out;
+}
+
+Fields make_fields(Character const& character, Race const& race, std::optional<gamedata::StartStat> const& stats)
+{
+    auto const& who = character.identity;
+    auto const& progress = character.progress;
+    Fields f;
+    f.set_guid(Field::OBJECT_FIELD_GUID, who.guid);
+    f.set(Field::OBJECT_FIELD_TYPE, object_unit_player);
+    f.set_float(Field::OBJECT_FIELD_SCALE_X, 1.0F);
+
+    auto const known = stats.value_or(gamedata::StartStat{.health = 100, .mana = 100});
+    auto const power = power_of(who.class_id);
+    f.set(Field::UNIT_FIELD_HEALTH, known.health);
+    f.set(Field::UNIT_FIELD_MAXHEALTH, known.health);
+    f.set(Field::UNIT_FIELD_BASE_HEALTH, known.health);
+    switch (power)
+    {
+    case Power::mana:
+        f.set(Field::UNIT_FIELD_POWER1, known.mana);
+        f.set(Field::UNIT_FIELD_MAXPOWER1, known.mana);
+        f.set(Field::UNIT_FIELD_BASE_MANA, known.mana);
+        break;
+    case Power::rage: f.set(Field::UNIT_FIELD_MAXPOWER2, 1000); break; // by tenths
+    case Power::energy:
+        f.set(Field::UNIT_FIELD_POWER4, 100);
+        f.set(Field::UNIT_FIELD_MAXPOWER4, 100);
+        break;
+    case Power::runic: f.set(Field::UNIT_FIELD_MAXPOWER7, 1000); break; // by tenths too
+    }
+    f.set(Field::UNIT_FIELD_LEVEL, static_cast<std::uint32_t>(progress.level));
+    f.set(Field::UNIT_FIELD_FACTIONTEMPLATE, race.faction);
+    f.set(Field::UNIT_FIELD_BYTES_0, std::uint32_t{who.race} | std::uint32_t{who.class_id} << 8U | std::uint32_t{who.gender} << 16U |
+                                         std::uint32_t{static_cast<std::uint8_t>(power)} << 24U);
+    f.set(Field::UNIT_FIELD_FLAGS, controlled_by_a_player);
+    if (client::since(Expansion::tbc) && client::before(Expansion::wotlk))
+        f.set(Field::UNIT_FIELD_BYTES_2, debuffs_of_a_player);
+    if (client::since(Expansion::wotlk))
+    {
+        f.set(Field::UNIT_FIELD_FLAGS_2, power_comes_back);
+        f.set_float(Field::UNIT_FIELD_HOVERHEIGHT, 1.0F);
+    }
+    f.set(Field::UNIT_FIELD_BASEATTACKTIME, swing_ms);
+    f.set(Field::UNIT_FIELD_BASEATTACKTIME, swing_ms, 1);
+    f.set(Field::UNIT_FIELD_RANGEDATTACKTIME, swing_ms);
+    f.set_float(Field::UNIT_FIELD_BOUNDINGRADIUS, 0.389F);
+    f.set_float(Field::UNIT_FIELD_COMBATREACH, 1.5F);
+    auto const display = race.display.at(who.gender == 0 ? 0 : 1);
+    f.set(Field::UNIT_FIELD_DISPLAYID, display);
+    f.set(Field::UNIT_FIELD_NATIVEDISPLAYID, display);
+    f.set_float(Field::UNIT_MOD_CAST_SPEED, 1.0F);
+
+    auto const& looks = who.appearance;
+    f.set(Field::PLAYER_BYTES, std::uint32_t{looks.skin} | std::uint32_t{looks.face} << 8U | std::uint32_t{looks.hair_style} << 16U |
+                                   std::uint32_t{looks.hair_colour} << 24U);
+    f.set(Field::PLAYER_BYTES_2, looks.facial_hair | not_rested << 24U);
+    f.set(Field::PLAYER_BYTES_3, who.gender);
+    f.set(Field::PLAYER_XP, clamped(progress.xp));
+    f.set(Field::PLAYER_NEXT_LEVEL_XP, known.next_level);
+    f.set(Field::PLAYER_FIELD_COINAGE, clamped(progress.money));
+    f.set(Field::PLAYER_FIELD_WATCHED_FACTION_INDEX, no_faction);
+    f.set(Field::PLAYER_FIELD_MAX_LEVEL, last_level());
+    std::uint16_t place = 0;
+    each_language(who.race, [&](Speaks const& one) {
+        f.set(Field::PLAYER_SKILL_INFO_1_1, one.skill, place);
+        f.set(Field::PLAYER_SKILL_INFO_1_1, language_skill | language_skill << 16U, static_cast<std::uint16_t>(place + 1));
+        place += 3;
+    });
+    return f;
+}
+
+// --- What its client is told ---
+
+void tell_zone(std::uint32_t map, std::uint32_t zone, Tell const& tell)
+{
+    tell(Opcode::SMSG_INIT_WORLD_STATES, client::write_init_world_states(map, zone, zone));
+    tell(Opcode::SMSG_WEATHER, client::write_weather_fine());
+}
+
+void tell_before(Character const& character, std::chrono::system_clock::time_point now, Tell const& tell)
+{
+    auto const& at = character.place;
+    client::WorldPosition const place{static_cast<std::uint32_t>(at.map_id), static_cast<float>(at.pos_x), static_cast<float>(at.pos_y),
+        static_cast<float>(at.pos_z), static_cast<float>(at.orientation)};
+    auto const zone = static_cast<std::uint32_t>(at.zone_id);
+    // What cannot be written is a mistake in here: said once by the tests, not to the player.
+    auto const tell_if = [&tell](Opcode opcode, cm::expected<Bytes, std::string> const& body) {
+        if (body)
+            tell(opcode, *body);
+    };
+    bool const tbc = client::since(Expansion::tbc);
+    bool const wotlk = client::since(Expansion::wotlk);
+    if (wotlk) // the account's settings, then its own, below
+        tell_if(Opcode::SMSG_ACCOUNT_DATA_TIMES,
+            client::write_account_data_times(client::AccountDataTimes{
+                .now = static_cast<std::uint32_t>(std::chrono::system_clock::to_time_t(now)), .slots = client::account_slots_mask}));
+    if (tbc)
+        tell(Opcode::MSG_SET_DUNGEON_DIFFICULTY, client::write_set_dungeon_difficulty(0, false));
+    tell(Opcode::SMSG_LOGIN_VERIFY_WORLD, client::write_login_verify_world(place));
+    tell_if(Opcode::SMSG_ACCOUNT_DATA_TIMES, client::write_account_data_times());
+    if (tbc)
+    {
+        tell(Opcode::SMSG_FEATURE_SYSTEM_STATUS, client::write_feature_system_status());
+        tell(Opcode::SMSG_CONTACT_LIST, client::write_contact_list({.lists = client::contact_lists::all, .lines = {}}));
+    }
+    else
+    {
+        tell(Opcode::SMSG_FRIEND_LIST, client::write_friend_list({}));
+        tell(Opcode::SMSG_IGNORE_LIST, client::write_ignore_list({}));
+    }
+    if (wotlk)
+        tell_if(Opcode::SMSG_TALENT_UPDATE, client::write_talents(0, 0, std::array<client::TalentSpec, 1>{}));
+    tell(Opcode::SMSG_SET_REST_START, client::write_set_rest_start());
+    tell(Opcode::SMSG_BINDPOINTUPDATE, client::write_bind_point(place.x, place.y, place.z, place.map, zone)); // no inn keeps one yet
+    // All seen: nobody keeps which ones yet, and they would come back at each entry.
+    tell(Opcode::SMSG_TUTORIAL_FLAGS, client::write_tutorial_flags(std::vector<std::uint8_t>(32, 0xFF)));
+    if (tbc)
+        tell(Opcode::SMSG_INSTANCE_DIFFICULTY, client::write_instance_difficulty(0));
+    std::vector<std::uint32_t> spells;
+    each_language(character.identity.race, [&](Speaks const& one) { spells.push_back(one.spell); });
+    tell_if(Opcode::SMSG_INITIAL_SPELLS, client::write_initial_spells(spells));
+    if (tbc)
+        tell(Opcode::SMSG_SEND_UNLEARN_SPELLS, client::write_send_unlearn_spells());
+    tell_if(Opcode::SMSG_ACTION_BUTTONS, client::write_empty_action_buttons());
+    tell(Opcode::SMSG_INITIALIZE_FACTIONS, client::write_initialize_factions({}));
+    if (wotlk)
+        tell_if(Opcode::SMSG_ALL_ACHIEVEMENT_DATA, client::write_no_achievements());
+    tell(Opcode::SMSG_INIT_WORLD_STATES, client::write_init_world_states(place.map, zone, zone));
+    tell(Opcode::SMSG_LOGIN_SETTIMESPEED, client::write_login_set_time_speed(client::packed_time(now), 1.0F / 60.0F)); // as the time here
+}
+
+void tell_after(Character const& /*character*/, Tell const& tell)
+{
+    tell(Opcode::SMSG_WEATHER, client::write_weather_fine());
+}
+
+} // namespace cm::map

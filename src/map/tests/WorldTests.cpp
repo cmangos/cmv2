@@ -1,0 +1,888 @@
+// SPDX-License-Identifier: MIT
+// A world without network: what its clients say goes in, what they are told is read back as they read it. In the three versions.
+#define BOOST_TEST_MODULE map_world
+#include <boost/test/included/unit_test.hpp>
+
+#include <boost/test/data/monomorphic.hpp>
+#include <boost/test/data/test_case.hpp>
+
+#include "map/World.h"
+
+#include "game/client/Languages.h"
+#include "game/client/packets/AccountData.h"
+#include "game/client/packets/Chat.h"
+#include "game/client/packets/MoveOrders.h"
+#include "game/client/packets/World.h"
+#include "game/client/packets/WorldInfo.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+
+using namespace cm;
+using namespace cm::map;
+using namespace std::chrono_literals;
+using client::ChatType;
+using client::Field;
+using client::MovementInfo;
+using client::Opcode;
+using client::VersionOf;
+using link::Expansion;
+namespace f = client::move_flag;
+
+namespace cm::link
+{
+
+static std::ostream& boost_test_print_type(std::ostream& to, Expansion version)
+{
+    return to << to_string(version);
+}
+
+} // namespace cm::link
+
+namespace
+{
+
+constexpr std::array versions{Expansion::classic, Expansion::tbc, Expansion::wotlk};
+constexpr float home_x = -8949.95F;
+constexpr float home_y = -132.493F;
+constexpr float home_z = 83.5312F;
+
+struct Told
+{
+    std::uint64_t session = 0;
+    Opcode opcode{};
+    Bytes body;
+};
+
+// The characters 1, 2... with the sessions 101, 102...; the clock goes when it is told to.
+class Play
+{
+public:
+    explicit Play(Expansion given, WorldRules rules = {}) : version(given), scope(given)
+    {
+        auto tables = std::make_shared<Tables>(gamedata::StartStats::parse("* * 1 60 0 400\n* * * 50 120 400").value());
+        tables->set_emote(version, 101, {.emote = 3, .lasts = false}); // /wave
+        tables->set_emote(version, 34, {.emote = 10, .lasts = true});  // /dance
+        tables->set_emote(version, 86, {.emote = 13, .lasts = false}); // /sit
+        world = std::make_unique<World>(version, tables, log,
+            World::Handlers{.send =
+                                [this](std::span<const std::uint64_t> to, Opcode opcode, Bytes const& body) {
+                                    for (auto const session : to)
+                                        told.push_back({session, opcode, body});
+                                },
+                .logged_out =
+                    [this](Guid guid) {
+                        logged_out.push_back(guid);
+                        last = world->state(guid, now);
+                        world->remove(guid);
+                    },
+                .flooded = [this](Guid guid, std::string_view) { flooded.push_back(guid); }},
+            rules);
+    }
+
+    static Character character(Guid guid, float x = home_x, float y = home_y, std::uint8_t race = 1, std::uint8_t class_id = 1)
+    {
+        Character out;
+        out.identity.guid = guid;
+        out.identity.name = "Player" + std::string(1, static_cast<char>('a' + guid % 26));
+        out.identity.race = race;
+        out.identity.class_id = class_id;
+        out.identity.appearance = {1, 2, 3, 4, 5};
+        out.place.map_id = 0;
+        out.place.zone_id = 12;
+        out.place.pos_x = x;
+        out.place.pos_y = y;
+        out.place.pos_z = home_z;
+        out.place.orientation = 1.5;
+        out.progress.played_total = 100;
+        out.progress.played_level = 40;
+        return out;
+    }
+    void enter(Character who, link::msg::AccountFact account = {})
+    {
+        auto const guid = who.identity.guid;
+        auto const elsewhere = other();
+        BOOST_REQUIRE(world->enter(100 + guid, std::move(who), account, now));
+    }
+    void enter(Guid guid, float x = home_x) { enter(character(guid, x)); }
+    // The world is asked by who works for another version, or for none.
+    [[nodiscard]] VersionOf other() const { return VersionOf{version == Expansion::tbc ? Expansion::classic : Expansion::tbc}; }
+    void say(Guid guid, Opcode opcode, Bytes const& body = {})
+    {
+        auto const number = client::wire(opcode).value();
+        auto const elsewhere = other();
+        world->packet(guid, number, body, now);
+    }
+    [[nodiscard]] std::optional<Character> state(Guid guid) const
+    {
+        auto const elsewhere = other();
+        return world->state(guid, now);
+    }
+    void remove(Guid guid)
+    {
+        auto const elsewhere = other();
+        world->remove(guid);
+    }
+    void wait(std::chrono::milliseconds time)
+    {
+        for (auto const end = now + time; now < end;)
+            turn();
+    }
+    void turn()
+    {
+        auto const elsewhere = other();
+        world->turn(now += 100ms);
+    }
+
+    // It moves; `ms`: its client's clock.
+    void move(Guid guid, Opcode opcode, float x, std::uint32_t ms, std::uint32_t flags = 0, float y = home_y)
+    {
+        MovementInfo info;
+        info.flags = flags;
+        info.time = ms;
+        info.x = x;
+        info.y = y;
+        info.z = home_z;
+        info.orientation = 1.5F;
+        say(guid, opcode, client::write_movement(info, guid));
+    }
+    // Everything it was told of this kind since the last clear().
+    [[nodiscard]] std::vector<Bytes> heard(Guid guid, Opcode opcode) const
+    {
+        std::vector<Bytes> out;
+        for (auto const& one : told)
+            if (one.session == 100 + guid && one.opcode == opcode)
+                out.push_back(one.body);
+        return out;
+    }
+    [[nodiscard]] std::vector<MovementInfo> moves(Guid guid, Opcode opcode) const
+    {
+        std::vector<MovementInfo> out;
+        for (auto const& body : heard(guid, opcode))
+            out.push_back(client::read_moved(body).value().movement);
+        return out;
+    }
+    [[nodiscard]] std::vector<client::ChatRead> lines(Guid guid) const
+    {
+        std::vector<client::ChatRead> out;
+        for (auto const& body : heard(guid, Opcode::SMSG_MESSAGECHAT))
+            out.push_back(client::read_chat_line(Opcode::SMSG_MESSAGECHAT, body).value());
+        return out;
+    }
+    // The players it knows, as its client would, from everything it was told.
+    struct Known
+    {
+        std::map<std::uint64_t, client::CreatedObject> there;
+        std::map<std::uint64_t, std::map<std::size_t, std::uint32_t>> values;
+        std::uint32_t value(std::uint64_t guid, Field field) const
+        {
+            auto const at = client::slot(field).value().position;
+            auto const own = values.at(guid).find(at);
+            return own == values.at(guid).end() ? 0 : own->second;
+        }
+    };
+    [[nodiscard]] Known known(Guid guid) const
+    {
+        Known out;
+        auto const note = [&](std::uint64_t whom, std::vector<std::uint32_t> const& values, std::vector<bool> const& set) {
+            for (std::size_t i = 0; i < values.size(); ++i)
+                if (set[i])
+                    out.values[whom][i] = values[i];
+        };
+        for (auto const& body : heard(guid, Opcode::SMSG_UPDATE_OBJECT))
+        {
+            if (auto const changes = client::read_values_update(body))
+            {
+                BOOST_TEST(out.there.contains(changes->guid)); // a client knows whom it is told of
+                note(changes->guid, changes->values, changes->set);
+                continue;
+            }
+            auto const blocks = client::read_update_blocks(body);
+            BOOST_REQUIRE_MESSAGE(blocks, (blocks ? "" : blocks.error()));
+            for (auto const gone : blocks->out_of_range)
+            {
+                BOOST_TEST(out.there.erase(gone) == 1U);
+                out.values.erase(gone);
+            }
+            for (auto const& one : blocks->created)
+            {
+                BOOST_TEST(!out.there.contains(one.guid)); // never twice
+                out.there[one.guid] = one;
+                note(one.guid, one.values, one.set);
+            }
+        }
+        return out;
+    }
+    void talk(Guid guid, ChatType type, std::uint32_t language, std::string const& text)
+    {
+        say(guid, Opcode::CMSG_MESSAGECHAT, client::write_chat_request({.type = type, .language = language, .target = {}, .text = text}).value());
+    }
+
+    Expansion version;
+    VersionOf scope;
+    cm::log::Log log;
+    std::unique_ptr<World> world;
+    Clock::time_point now{1000h};
+    std::vector<Told> told;
+    std::vector<Guid> logged_out;
+    std::vector<Guid> flooded;
+    std::optional<Character> last;
+};
+
+// Its place in the list of what it was told; the first one.
+std::size_t at(std::vector<Told> const& told, Opcode opcode)
+{
+    auto const one = std::ranges::find(told, opcode, &Told::opcode);
+    BOOST_REQUIRE_MESSAGE(one != told.end(), std::string{client::to_string(opcode)} + " was not told");
+    return static_cast<std::size_t>(one - told.begin());
+}
+
+} // namespace
+
+BOOST_AUTO_TEST_SUITE(coming_in)
+
+BOOST_DATA_TEST_CASE(its_client_is_told_what_it_waits_for_in_order, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(7);
+    auto const& told = play.told;
+    auto const made = at(told, Opcode::SMSG_UPDATE_OBJECT);
+    // Kept until the player is made: after it, they are not read.
+    for (auto const before : {Opcode::SMSG_LOGIN_VERIFY_WORLD, Opcode::SMSG_ACCOUNT_DATA_TIMES, Opcode::SMSG_BINDPOINTUPDATE, Opcode::SMSG_INITIAL_SPELLS,
+             Opcode::SMSG_ACTION_BUTTONS, Opcode::SMSG_INITIALIZE_FACTIONS, Opcode::SMSG_LOGIN_SETTIMESPEED, Opcode::SMSG_TUTORIAL_FLAGS})
+        BOOST_TEST(at(told, before) < made, client::to_string(before));
+    BOOST_TEST(at(told, Opcode::SMSG_INITIAL_SPELLS) < at(told, Opcode::SMSG_ACTION_BUTTONS));
+    if (version == Expansion::classic)
+    {
+        BOOST_TEST(play.heard(7, Opcode::SMSG_FRIEND_LIST).size() == 1U);
+        BOOST_TEST(play.heard(7, Opcode::SMSG_TIME_SYNC_REQ).empty());
+    }
+    else
+    {
+        BOOST_TEST(at(told, Opcode::SMSG_CONTACT_LIST) < made);
+        BOOST_TEST(at(told, Opcode::SMSG_SEND_UNLEARN_SPELLS) < made);
+        BOOST_TEST(at(told, Opcode::SMSG_TIME_SYNC_REQ) > made); // dropped before
+    }
+    if (version == Expansion::wotlk)
+    {
+        BOOST_TEST(at(told, Opcode::SMSG_TALENT_UPDATE) < made);
+        auto const times = play.heard(7, Opcode::SMSG_ACCOUNT_DATA_TIMES); // the account's, then its own
+        BOOST_REQUIRE(times.size() == 2U);
+        BOOST_TEST(client::read_account_data_slot_times(times[0])->slots == client::account_slots_mask);
+        BOOST_TEST(client::read_account_data_slot_times(times[1])->slots == client::character_slots_told);
+        BOOST_TEST(at(told, Opcode::SMSG_ALL_ACHIEVEMENT_DATA) < made);
+    }
+    auto const place = client::read_login_verify_world(play.heard(7, Opcode::SMSG_LOGIN_VERIFY_WORLD).at(0)).value();
+    BOOST_TEST(place.map == 0U);
+    BOOST_TEST(place.x == home_x);
+
+    auto const self = client::read_create_active_player(told[made].body);
+    BOOST_REQUIRE_MESSAGE(self, (self ? "" : self.error()));
+    BOOST_TEST(self->guid == 7U);
+    BOOST_TEST((self->flags & 1) == 1); // itself
+    BOOST_TEST(self->movement.x == home_x);
+    BOOST_TEST(self->movement.z == home_z);
+    auto const known = play.known(7);
+    BOOST_TEST(known.value(7, Field::UNIT_FIELD_HEALTH) == 60U);
+    BOOST_TEST(known.value(7, Field::UNIT_FIELD_MAXHEALTH) == 60U);
+    BOOST_TEST(known.value(7, Field::UNIT_FIELD_MAXPOWER2) == 1000U); // a warrior
+    BOOST_TEST(known.value(7, Field::UNIT_FIELD_LEVEL) == 1U);
+    BOOST_TEST(known.value(7, Field::UNIT_FIELD_BYTES_0) == 0x01000101U);
+    BOOST_TEST(known.value(7, Field::UNIT_FIELD_DISPLAYID) == 49U);
+    BOOST_TEST(known.value(7, Field::UNIT_FIELD_FACTIONTEMPLATE) == 1U);
+    BOOST_TEST(known.value(7, Field::PLAYER_BYTES) == 0x04030201U);
+    BOOST_TEST(known.value(7, Field::PLAYER_BYTES_2) == 0x02000005U); // its beard; not rested
+    BOOST_TEST(known.value(7, Field::PLAYER_NEXT_LEVEL_XP) == 400U);
+    BOOST_TEST(known.value(7, Field::PLAYER_SKILL_INFO_1_1) == 98U); // Common: it reads what the others say
+}
+
+BOOST_DATA_TEST_CASE(what_its_client_asks_is_answered, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(7);
+    play.wait(5s);
+    play.told.clear();
+    play.say(7, Opcode::CMSG_PLAYED_TIME, version == Expansion::wotlk ? Bytes{1} : Bytes{});
+    auto const played = play.heard(7, Opcode::SMSG_PLAYED_TIME).at(0);
+    BOOST_TEST((played.at(0) == 105 && played.at(4) == 45)); // what it had, and 5 s
+    play.say(7, Opcode::CMSG_QUERY_TIME);
+    BOOST_TEST(play.heard(7, Opcode::SMSG_QUERY_TIME_RESPONSE).size() == 1U);
+    play.say(7, Opcode::CMSG_REQUEST_RAID_INFO);
+    BOOST_TEST(play.heard(7, Opcode::SMSG_RAID_INSTANCE_INFO).size() == 1U);
+    play.say(7, Opcode::CMSG_GMTICKET_GETTICKET);
+    BOOST_TEST(play.heard(7, Opcode::SMSG_GMTICKET_GETTICKET).size() == 1U);
+    play.say(7, Opcode::CMSG_NAME_QUERY, client::write_player_login(7));
+    auto const name = client::read_name_query_response(play.heard(7, Opcode::SMSG_NAME_QUERY_RESPONSE).at(0)).value();
+    BOOST_TEST(name.name == "Playerh");
+    BOOST_TEST(name.race == 1);
+    play.say(7, Opcode::CMSG_NAME_QUERY, client::write_player_login(9));
+    BOOST_TEST(play.heard(7, Opcode::SMSG_NAME_QUERY_RESPONSE).size() == 1U); // nobody knows whether it exists
+    play.say(7, Opcode::CMSG_ZONEUPDATE, {40, 0, 0, 0});
+    BOOST_TEST(play.state(7)->place.zone_id == 40);
+}
+
+// Without the client's data, the races of the game are known; with them, they are the client's.
+BOOST_AUTO_TEST_CASE(the_tables_with_and_without_the_clients_data)
+{
+    auto const ours = std::filesystem::path{CM_TABLES};
+    auto const without = Tables::read("no-such-folder", ours / "start_stats.txt");
+    auto const* const real = std::getenv("CM_REAL_CLIENT_DATA");
+    auto const with = real != nullptr ? Tables::read(real, ours / "start_stats.txt") : without;
+    for (auto const version : versions)
+    {
+        BOOST_TEST(without->why_not(version).contains("cm_extract"), without->why_not(version));
+        BOOST_TEST(without->emote(version, 101).emote == 0U);
+        for (std::uint8_t race = 1; race <= 11; ++race)
+        {
+            auto const one = without->race(version, race);
+            BOOST_TEST(one.has_value() == (race != 9));
+            if (!one || (version == Expansion::classic && race > 9))
+                continue;
+            auto const same = with->race(version, race).value();
+            BOOST_TEST((same.display == one->display));
+            BOOST_TEST(same.faction == one->faction);
+            BOOST_TEST((same.side == one->side));
+        }
+        if (real != nullptr)
+        {
+            BOOST_TEST(with->why_not(version) == "");
+            BOOST_TEST(with->emote(version, 101).emote == 3U); // /wave
+            BOOST_TEST(with->emote(version, 34).lasts);        // /dance
+        }
+    }
+    // Every character a player may make has its line.
+    for (auto const& [race, classes] : std::map<int, std::vector<int>>{{1, {1, 2, 4, 5, 8, 9}}, {2, {1, 3, 4, 7, 9}}, {3, {1, 2, 3, 4, 5}}, {4, {1, 3, 4, 5, 11}},
+             {5, {1, 4, 5, 8, 9}}, {6, {1, 3, 7, 11}}, {7, {1, 4, 8, 9}}, {8, {1, 3, 4, 5, 7, 8}}, {10, {2, 3, 4, 5, 8, 9}}, {11, {1, 2, 3, 5, 7, 8}}})
+        for (auto const class_id : classes)
+        {
+            auto const stat = without->stats().of(Expansion::wotlk, static_cast<std::uint8_t>(race), static_cast<std::uint8_t>(class_id));
+            BOOST_TEST_REQUIRE(stat.has_value(), "race " << race << ", class " << class_id);
+            BOOST_TEST((stat->mana == 0) == (class_id == 1 || class_id == 4));
+            BOOST_TEST(without->stats().of(Expansion::wotlk, static_cast<std::uint8_t>(race), 6)->health > 3000U);
+        }
+}
+
+BOOST_AUTO_TEST_CASE(one_whose_race_is_unknown_does_not_come_in)
+{
+    Play play{Expansion::wotlk};
+    BOOST_TEST(!play.world->enter(107, Play::character(7, home_x, home_y, 9), {}, play.now));
+    BOOST_TEST(play.world->size() == 0U);
+}
+
+BOOST_AUTO_TEST_CASE(what_it_says_that_makes_no_sense_is_ignored)
+{
+    for (auto const version : versions)
+    {
+        Play play{version};
+        play.enter(7);
+        for (std::uint32_t number = 0; number < 0x600; ++number)
+            for (auto const& body : {Bytes{}, Bytes{1}, Bytes(7, 0xFF), Bytes(60, 0x7F)})
+                play.world->packet(7, static_cast<std::uint16_t>(number), body, play.now);
+        play.turn();
+        BOOST_TEST(play.world->size() == 1U);
+        BOOST_TEST(play.state(7)->place.pos_x == home_x);
+    }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(walking)
+
+BOOST_DATA_TEST_CASE(a_movement_is_kept_and_told_at_once_to_those_who_see_it, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.enter(2, home_x + 10);
+    play.turn();
+    play.told.clear();
+    play.move(1, Opcode::MSG_MOVE_START_FORWARD, home_x, 5000, f::forward);
+    play.now += 500ms;
+    play.move(1, Opcode::MSG_MOVE_HEARTBEAT, home_x + 3.5F, 5500, f::forward);
+    play.now += 137ms; // it comes late: its own time is what counts
+    play.move(1, Opcode::MSG_MOVE_STOP, home_x + 4, 5570);
+    auto const start = play.moves(2, Opcode::MSG_MOVE_START_FORWARD);
+    auto const beat = play.moves(2, Opcode::MSG_MOVE_HEARTBEAT);
+    auto const stop = play.moves(2, Opcode::MSG_MOVE_STOP);
+    BOOST_REQUIRE((start.size() == 1 && beat.size() == 1 && stop.size() == 1)); // without waiting for a turn
+    BOOST_TEST(start[0].flags == f::forward);
+    BOOST_TEST(beat[0].x == home_x + 3.5F);
+    BOOST_TEST(beat[0].time - start[0].time == 500U);
+    BOOST_TEST(stop[0].time - beat[0].time == 70U);
+    BOOST_TEST(play.heard(1, Opcode::MSG_MOVE_HEARTBEAT).empty()); // never its own
+    // Two in one instant: the clients do nothing with the second one, if it is not later.
+    play.move(1, Opcode::MSG_MOVE_START_BACKWARD, home_x + 4, 6000, f::backward);
+    play.move(1, Opcode::MSG_MOVE_START_TURN_LEFT, home_x + 4, 6000, f::backward | f::turn_left);
+    BOOST_TEST(play.moves(2, Opcode::MSG_MOVE_START_TURN_LEFT).at(0).time == play.moves(2, Opcode::MSG_MOVE_START_BACKWARD).at(0).time + 1);
+    auto const state = play.state(1).value();
+    BOOST_TEST(state.place.pos_x == home_x + 4);
+    BOOST_TEST(state.place.orientation == 1.5);
+    BOOST_TEST(state.place.zone_id == 12);
+    BOOST_TEST(state.progress.health == 60);
+}
+
+BOOST_DATA_TEST_CASE(a_movement_that_cannot_be_is_ignored, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.move(1, Opcode::MSG_MOVE_HEARTBEAT, home_x + 1, 5000);
+    play.move(1, Opcode::MSG_MOVE_HEARTBEAT, home_x + 2, 4999); // back in time
+    BOOST_TEST(play.state(1)->place.pos_x == home_x + 1);
+    play.move(1, Opcode::MSG_MOVE_HEARTBEAT, 20000, 5001); // out of the map
+    play.move(1, Opcode::MSG_MOVE_HEARTBEAT, std::nanf(""), 5002);
+    BOOST_TEST(play.state(1)->place.pos_x == home_x + 1);
+    if (version == Expansion::wotlk)
+    {
+        play.enter(2);
+        MovementInfo info;
+        info.time = 6000;
+        play.say(1, Opcode::MSG_MOVE_HEARTBEAT, client::write_movement(info, 2)); // another's
+        BOOST_TEST(play.state(2)->place.pos_x == home_x);
+        BOOST_TEST(play.state(1)->place.pos_x == home_x + 1);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(a_flood_of_movements_puts_its_player_out)
+{
+    Play play{Expansion::tbc};
+    play.enter(1);
+    for (std::uint32_t i = 0; i < 1000; ++i)
+        play.move(1, Opcode::MSG_MOVE_HEARTBEAT, home_x + 1, 5000 + i);
+    BOOST_TEST(play.flooded.size() == 1U); // said once
+}
+
+BOOST_DATA_TEST_CASE(in_the_air_it_is_saved_where_it_last_stood, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.move(1, Opcode::MSG_MOVE_HEARTBEAT, home_x + 1, 5000, f::forward);
+    play.move(1, Opcode::MSG_MOVE_JUMP, home_x + 2, 5100, f::forward | f::falling);
+    BOOST_TEST(play.state(1)->place.pos_x == home_x + 1);
+    play.move(1, Opcode::MSG_MOVE_FALL_LAND, home_x + 3, 5900, f::forward);
+    BOOST_TEST(play.state(1)->place.pos_x == home_x + 3);
+}
+
+// Its clock is measured again only when it stands: changed on the way, the others would see it jump.
+BOOST_AUTO_TEST_CASE(the_two_clocks)
+{
+    Play play{Expansion::tbc};
+    play.enter(1);
+    play.enter(2);
+    play.turn();
+    play.told.clear();
+    play.move(1, Opcode::MSG_MOVE_START_FORWARD, home_x, 5000, f::forward);
+    // The question of its entry: its client says 5 200 now, a tenth of a second after we asked.
+    play.say(1, Opcode::CMSG_TIME_SYNC_RESP, client::write_time_sync_response({0, 5200}));
+    play.move(1, Opcode::MSG_MOVE_HEARTBEAT, home_x + 1, 5100, f::forward);
+    play.move(1, Opcode::MSG_MOVE_STOP, home_x + 2, 5200);
+    auto const start = play.moves(2, Opcode::MSG_MOVE_START_FORWARD).at(0).time;
+    BOOST_TEST(play.moves(2, Opcode::MSG_MOVE_HEARTBEAT).at(0).time - start == 100U);
+    BOOST_TEST(play.moves(2, Opcode::MSG_MOVE_STOP).at(0).time - start == 200U);
+    play.now += 1s;
+    play.told.clear();
+    play.move(1, Opcode::MSG_MOVE_START_FORWARD, home_x + 2, 6250, f::forward);
+    // We asked at -100 ms, it came back at 0: it was 5 200 at -50.
+    auto const ours = static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(play.now.time_since_epoch()).count());
+    BOOST_TEST(play.moves(2, Opcode::MSG_MOVE_START_FORWARD).at(0).time == ours);
+    // One whose clock runs is not believed.
+    play.told.clear();
+    play.move(1, Opcode::MSG_MOVE_HEARTBEAT, home_x + 3, 9250, f::forward);
+    BOOST_TEST(play.moves(2, Opcode::MSG_MOVE_HEARTBEAT).at(0).time <= ours + 1);
+}
+
+// Every 49 days, the clock of the clients and ours begin again.
+BOOST_AUTO_TEST_CASE(the_clocks_turn_over)
+{
+    Play play{Expansion::tbc};
+    play.now = Clock::time_point{std::chrono::milliseconds{(std::int64_t{1} << 32) - 250}};
+    play.enter(1);
+    play.enter(2);
+    play.turn(); // 150 ms before
+    play.move(1, Opcode::MSG_MOVE_START_FORWARD, home_x, 0xFFFFFFF0, f::forward);
+    play.now += 400ms;
+    play.move(1, Opcode::MSG_MOVE_HEARTBEAT, home_x + 3, 0xFFFFFFF0U + 400U, f::forward);
+    auto const start = play.moves(2, Opcode::MSG_MOVE_START_FORWARD).at(0).time;
+    BOOST_TEST(start > 0xFFFFFF00U);
+    BOOST_TEST(play.moves(2, Opcode::MSG_MOVE_HEARTBEAT).at(0).time == start + 400U);
+    BOOST_TEST(play.state(1)->place.pos_x == home_x + 3);
+}
+
+BOOST_DATA_TEST_CASE(its_clock_is_asked_again_and_again, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.wait(26s); // at once, after 5 s, then every 10
+    std::vector<Bytes> wanted;
+    if (version != Expansion::classic)
+        for (std::uint32_t counter = 0; counter < 4; ++counter)
+            wanted.push_back(client::write_time_sync_request(counter));
+    BOOST_TEST((play.heard(1, Opcode::SMSG_TIME_SYNC_REQ) == wanted));
+}
+
+BOOST_DATA_TEST_CASE(a_time_that_was_skipped_is_told_and_no_more_than_went_by, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.enter(2);
+    play.turn();
+    play.move(1, Opcode::MSG_MOVE_START_FORWARD, home_x, 5000, f::forward);
+    play.now += 1s;
+    play.say(1, Opcode::CMSG_MOVE_TIME_SKIPPED, client::write_time_skipped({1, 400}));
+    play.say(1, Opcode::CMSG_MOVE_TIME_SKIPPED, client::write_time_skipped({1, 100'000}));
+    auto const told = play.heard(2, Opcode::MSG_MOVE_TIME_SKIPPED);
+    BOOST_REQUIRE(told.size() == 2U);
+    BOOST_TEST(client::read_time_skipped_told(told[0])->ms == 400U);
+    BOOST_TEST(client::read_time_skipped_told(told[1])->ms <= 1100U);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(seeing)
+
+BOOST_DATA_TEST_CASE(two_players_see_each_other_come_and_go, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.enter(Play::character(2, home_x + 300, home_y, 3, 8)); // a dwarf, a mage
+    play.turn();
+    BOOST_TEST(play.known(1).there.size() == 1U); // itself
+    std::uint32_t ms = 1000;
+    for (float x = 290; x >= 90; x -= 10)
+    {
+        play.move(2, Opcode::MSG_MOVE_HEARTBEAT, home_x + x, ms += 500, f::forward);
+        play.turn();
+    }
+    auto const known = play.known(1);
+    BOOST_REQUIRE(known.there.contains(2));
+    auto const& it = known.there.at(2);
+    BOOST_TEST((it.flags & 1) == 0); // another
+    BOOST_TEST(it.motion.flags == f::forward); // as it goes
+    BOOST_TEST(std::abs(it.movement.x - (home_x + 100)) < 1);
+    BOOST_TEST(known.value(2, Field::UNIT_FIELD_DISPLAYID) == 53U);
+    BOOST_TEST(known.value(2, Field::UNIT_FIELD_HEALTH) > 0U);
+    BOOST_TEST(known.value(2, Field::PLAYER_FIELD_COINAGE) == 0U);
+    BOOST_TEST(!known.values.at(2).contains(client::slot(Field::PLAYER_NEXT_LEVEL_XP)->position)); // not its business
+    BOOST_TEST(play.known(2).there.contains(1));
+    // Seen until 125 yards.
+    for (float x = 100; x <= 120; x += 10)
+    {
+        play.move(2, Opcode::MSG_MOVE_HEARTBEAT, home_x + x, ms += 500, f::forward);
+        play.turn();
+    }
+    BOOST_TEST(play.known(1).there.contains(2));
+    for (float x = 130; x <= 140; x += 10)
+    {
+        play.move(2, Opcode::MSG_MOVE_HEARTBEAT, home_x + x, ms += 500, f::forward);
+        play.turn();
+    }
+    BOOST_TEST(!play.known(1).there.contains(2));
+    BOOST_TEST(!play.known(2).there.contains(1));
+    play.told.clear();
+    play.move(2, Opcode::MSG_MOVE_HEARTBEAT, home_x + 141, ms += 500, f::forward);
+    BOOST_TEST(play.heard(1, Opcode::MSG_MOVE_HEARTBEAT).empty());
+}
+
+// Who walks is looked for where it is now, not where it came in.
+BOOST_AUTO_TEST_CASE(a_newcomer_sees_who_came_from_far)
+{
+    Play play{Expansion::wotlk};
+    play.enter(1);
+    std::uint32_t ms = 1000;
+    for (float x = 10; x <= 1000; x += 10)
+        play.move(1, Opcode::MSG_MOVE_HEARTBEAT, home_x + x, ms += 500, f::forward);
+    play.turn(); // it has looked around, and does not look again
+    play.enter(2, home_x + 1010);
+    play.enter(3);
+    play.turn();
+    BOOST_TEST(play.known(2).there.contains(1));
+    BOOST_TEST(!play.known(3).there.contains(1));
+}
+
+BOOST_DATA_TEST_CASE(one_that_leaves_is_seen_no_more_and_may_come_back, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.enter(2);
+    play.turn();
+    BOOST_TEST(play.known(1).there.contains(2));
+    play.remove(2);
+    play.turn();
+    BOOST_TEST(!play.known(1).there.contains(2));
+    play.enter(2);
+    play.remove(2); // before anyone was told
+    play.turn();
+    BOOST_TEST(!play.known(1).there.contains(2));
+    play.enter(2);
+    play.turn();
+    BOOST_TEST(play.known(1).there.contains(2));
+}
+
+// Its creation is on the clock of its movements: later, they would come too late.
+BOOST_DATA_TEST_CASE(a_newcomer_learns_how_it_moves_now, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.move(1, Opcode::MSG_MOVE_START_FORWARD, home_x, 5000, f::forward);
+    play.now += 300ms;
+    play.enter(2);
+    play.turn();
+    auto const seen = play.known(2).there.at(1);
+    BOOST_TEST(seen.motion.flags == f::forward);
+    play.told.clear();
+    play.now += 100ms;
+    play.move(1, Opcode::MSG_MOVE_HEARTBEAT, home_x + 3, 5500, f::forward);
+    auto const next = play.moves(2, Opcode::MSG_MOVE_HEARTBEAT).at(0);
+    BOOST_TEST(next.time - seen.motion.time == 100U);
+}
+
+BOOST_AUTO_TEST_CASE(a_crowd_is_told_in_several_updates)
+{
+    Play play{Expansion::wotlk};
+    for (Guid guid = 2; guid <= 151; ++guid)
+        play.enter(guid);
+    play.turn();
+    play.told.clear();
+    play.enter(1);
+    play.turn();
+    BOOST_TEST(play.known(1).there.size() == 151U);
+    BOOST_TEST(play.heard(1, Opcode::SMSG_UPDATE_OBJECT).size() == 4U); // itself, 64, 64, 22
+}
+
+BOOST_AUTO_TEST_CASE(two_maps_do_not_see_each_other)
+{
+    Play play{Expansion::wotlk};
+    play.enter(1);
+    auto other = Play::character(2);
+    other.place.map_id = 1;
+    play.enter(other);
+    play.turn();
+    BOOST_TEST(play.known(1).there.size() == 1U);
+    play.talk(1, ChatType::CHAT_MSG_SAY, client::language_common, "anybody?");
+    BOOST_TEST(play.lines(2).empty());
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(talking)
+
+BOOST_DATA_TEST_CASE(a_line_is_heard_around, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.enter(2, home_x + 20);
+    play.enter(3, home_x + 200);
+    play.enter(4, home_x + 400);
+    play.turn();
+    play.talk(1, ChatType::CHAT_MSG_SAY, client::language_common, "Hello, here!");
+    BOOST_REQUIRE(play.lines(1).size() == 1U); // its own client waits for it
+    BOOST_REQUIRE(play.lines(2).size() == 1U);
+    auto const line = play.lines(2)[0];
+    BOOST_TEST(line.text == "Hello, here!");
+    BOOST_TEST(line.sender == 1U);
+    BOOST_TEST(line.language == client::language_common);
+    BOOST_TEST((line.type == ChatType::CHAT_MSG_SAY));
+    BOOST_TEST(play.lines(3).empty());
+    play.talk(1, ChatType::CHAT_MSG_YELL, client::language_common, "Hello, there!");
+    BOOST_TEST(play.lines(3).size() == 1U);
+    BOOST_TEST(play.lines(4).empty());
+}
+
+BOOST_DATA_TEST_CASE(a_language_it_does_not_know_is_refused, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.enter(Play::character(2, home_x, home_y, 2)); // an orc
+    play.talk(1, ChatType::CHAT_MSG_SAY, client::language_orcish, "Lok'tar!");
+    play.talk(1, ChatType::CHAT_MSG_SAY, 99, "?");
+    BOOST_TEST(play.lines(2).empty());
+    BOOST_TEST(play.heard(1, Opcode::SMSG_NOTIFICATION).size() == 2U);
+    play.talk(2, ChatType::CHAT_MSG_SAY, client::language_orcish, "Lok'tar!");
+    BOOST_TEST(play.lines(1).size() == 1U); // and its client makes nothing of it
+    // What one does is for its side.
+    play.talk(2, ChatType::CHAT_MSG_EMOTE, client::language_orcish, "growls.");
+    BOOST_TEST(play.lines(1).size() == 1U);
+    BOOST_TEST(play.lines(2).size() == 2U);
+}
+
+BOOST_AUTO_TEST_CASE(what_is_not_said_around)
+{
+    Play play{Expansion::wotlk};
+    play.enter(1);
+    play.enter(2);
+    play.talk(1, ChatType::CHAT_MSG_GUILD, client::language_common, "guild?");
+    play.talk(1, ChatType::CHAT_MSG_SAY, client::language_common, ".teleport");
+    BOOST_TEST(play.lines(2).empty());
+    BOOST_REQUIRE(play.lines(1).size() == 2U); // told why
+    BOOST_TEST((play.lines(1)[0].type == ChatType::CHAT_MSG_SYSTEM));
+    play.talk(1, ChatType::CHAT_MSG_SAY, client::language_common, std::string(300, 'x'));
+    BOOST_TEST(play.lines(2).at(0).text.size() == 255U);
+}
+
+BOOST_AUTO_TEST_CASE(one_that_is_muted_says_nothing_until_then)
+{
+    Play play{Expansion::wotlk};
+    play.enter(Play::character(1), {.account = 1, .security = 0, .expansion = Expansion::wotlk, .mute_remaining_s = 60, .flags = 0});
+    play.enter(2);
+    play.talk(1, ChatType::CHAT_MSG_SAY, client::language_common, "hey");
+    play.say(1, Opcode::CMSG_TEXT_EMOTE, client::write_text_emote_request({101, 0, 0}));
+    BOOST_TEST(play.lines(2).empty());
+    BOOST_TEST(play.heard(2, Opcode::SMSG_TEXT_EMOTE).empty());
+    BOOST_TEST(play.heard(1, Opcode::SMSG_CHAT_RESTRICTED).size() == 2U);
+    play.now += 60s;
+    play.talk(1, ChatType::CHAT_MSG_SAY, client::language_common, "hey");
+    BOOST_TEST(play.lines(2).size() == 1U);
+}
+
+BOOST_DATA_TEST_CASE(an_emote_is_played_and_named, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.enter(2);
+    play.turn();
+    play.say(1, Opcode::CMSG_TEXT_EMOTE, client::write_text_emote_request({101, 0, 2}));
+    auto const line = client::read_text_emote_line(play.heard(2, Opcode::SMSG_TEXT_EMOTE).at(0)).value();
+    BOOST_TEST(line.target_name == "Playerc");
+    BOOST_TEST(line.text_emote == 101U);
+    BOOST_TEST(client::read_emote_played(play.heard(2, Opcode::SMSG_EMOTE).at(0))->emote == 3U);
+    // A dance lasts, until it goes.
+    play.say(1, Opcode::CMSG_TEXT_EMOTE, client::write_text_emote_request({34, 0, 0}));
+    play.turn();
+    BOOST_TEST(play.known(2).value(1, Field::UNIT_NPC_EMOTESTATE) == 10U);
+    play.move(1, Opcode::MSG_MOVE_SET_FACING, home_x, 1000);
+    play.turn();
+    BOOST_TEST(play.known(2).value(1, Field::UNIT_NPC_EMOTESTATE) == 10U);
+    play.move(1, Opcode::MSG_MOVE_START_FORWARD, home_x, 1100, f::forward);
+    play.turn();
+    BOOST_TEST(play.known(2).value(1, Field::UNIT_NPC_EMOTESTATE) == 0U);
+}
+
+BOOST_DATA_TEST_CASE(it_sits_and_gets_up_when_it_goes, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.enter(2);
+    play.turn();
+    play.say(1, Opcode::CMSG_STANDSTATECHANGE, client::write_stand_state_request(1));
+    play.turn();
+    BOOST_TEST(play.known(2).value(1, Field::UNIT_FIELD_BYTES_1) == 1U);
+    play.told.clear();
+    play.say(1, Opcode::CMSG_STANDSTATECHANGE, client::write_stand_state_request(7)); // dead: not for it to say
+    BOOST_TEST(play.told.size() == 1U); // refused, aloud
+    play.turn();
+    BOOST_TEST(play.heard(2, Opcode::SMSG_UPDATE_OBJECT).empty());
+    play.move(1, Opcode::MSG_MOVE_START_FORWARD, home_x, 1100, f::forward);
+    BOOST_TEST((play.state(1).has_value()));
+    play.turn();
+    auto const update = client::read_values_update(play.heard(2, Opcode::SMSG_UPDATE_OBJECT).at(0)).value();
+    BOOST_TEST(update.guid == 1U);
+    BOOST_TEST(update.set.at(client::slot(Field::UNIT_FIELD_BYTES_1)->position));
+    BOOST_TEST(update.values.at(client::slot(Field::UNIT_FIELD_BYTES_1)->position) == 0U);
+}
+
+BOOST_DATA_TEST_CASE(away_shows_with_its_lines, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.enter(2);
+    play.turn();
+    play.talk(1, ChatType::CHAT_MSG_AFK, client::language_common, "tea");
+    play.talk(1, ChatType::CHAT_MSG_SAY, client::language_common, "back soon");
+    play.turn();
+    BOOST_TEST(play.lines(2).at(0).tag == client::chat_tag::afk);
+    BOOST_TEST((play.known(2).value(1, Field::PLAYER_FLAGS) & 2) == 2U);
+    play.talk(1, ChatType::CHAT_MSG_AFK, client::language_common, "");
+    play.turn();
+    BOOST_TEST((play.known(2).value(1, Field::PLAYER_FLAGS) & 2) == 0U);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(leaving)
+
+BOOST_DATA_TEST_CASE(a_logout_takes_20_seconds_seated, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.enter(2);
+    play.turn();
+    play.told.clear();
+    play.say(1, Opcode::CMSG_LOGOUT_REQUEST);
+    BOOST_TEST((play.heard(1, Opcode::SMSG_LOGOUT_RESPONSE).at(0) == client::write_logout_response(0, false)));
+    auto const order = client::read_move_order(play.heard(1, Opcode::SMSG_FORCE_MOVE_ROOT).at(0)).value();
+    MovementInfo here;
+    here.flags = f::root;
+    here.time = 5000;
+    here.x = home_x;
+    here.y = home_y;
+    here.z = home_z;
+    play.say(1, Opcode::CMSG_FORCE_MOVE_ROOT_ACK, client::write_move_order_ack({1, order.counter, here}));
+    BOOST_TEST((play.moves(2, Opcode::MSG_MOVE_ROOT).at(0).flags & f::root) == f::root);
+    play.wait(19s);
+    BOOST_TEST(play.logged_out.empty());
+    BOOST_TEST(play.state(1).has_value());
+    // It said it stands: it does not walk any more.
+    play.move(1, Opcode::MSG_MOVE_HEARTBEAT, home_x + 5, 9000, f::forward);
+    BOOST_TEST(play.state(1)->place.pos_x == home_x);
+    play.wait(1s);
+    BOOST_REQUIRE(play.logged_out.size() == 1U);
+    BOOST_TEST(play.last->place.pos_x == home_x);
+    BOOST_TEST(play.last->progress.played_total == 120);
+    BOOST_TEST(play.last->progress.played_level == 60);
+}
+
+BOOST_DATA_TEST_CASE(a_logout_is_given_up, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.enter(2);
+    play.turn();
+    play.say(1, Opcode::CMSG_LOGOUT_REQUEST);
+    play.turn();
+    BOOST_TEST((play.known(2).value(1, Field::UNIT_FIELD_BYTES_1) & 0xFF) == 1U); // seated
+    BOOST_TEST((play.known(2).value(1, Field::UNIT_FIELD_FLAGS) & 0x40000) != 0U);
+    play.say(1, Opcode::CMSG_LOGOUT_CANCEL);
+    BOOST_TEST(play.heard(1, Opcode::SMSG_LOGOUT_CANCEL_ACK).size() == 1U);
+    BOOST_TEST(play.heard(1, Opcode::SMSG_FORCE_MOVE_UNROOT).size() == 1U);
+    play.wait(25s);
+    BOOST_TEST(play.logged_out.empty());
+    BOOST_TEST((play.known(2).value(1, Field::UNIT_FIELD_BYTES_1) & 0xFF) == 0U);
+    BOOST_TEST((play.known(2).value(1, Field::UNIT_FIELD_FLAGS) & 0x40000) == 0U);
+    play.move(1, Opcode::MSG_MOVE_HEARTBEAT, home_x + 5, 9000, f::forward);
+    BOOST_TEST(play.state(1)->place.pos_x == home_x + 5);
+}
+
+BOOST_AUTO_TEST_CASE(not_in_the_air_and_at_once_for_a_game_master)
+{
+    Play play{Expansion::wotlk};
+    play.enter(1);
+    play.move(1, Opcode::MSG_MOVE_JUMP, home_x, 1000, f::falling);
+    play.say(1, Opcode::CMSG_LOGOUT_REQUEST);
+    BOOST_TEST((play.heard(1, Opcode::SMSG_LOGOUT_RESPONSE).at(0) == client::write_logout_response(1, false)));
+    play.wait(25s);
+    BOOST_TEST(play.logged_out.empty());
+    play.enter(Play::character(2), {.account = 1, .security = 2, .expansion = Expansion::wotlk, .mute_remaining_s = 0, .flags = 0});
+    play.say(2, Opcode::CMSG_LOGOUT_REQUEST);
+    BOOST_TEST((play.heard(2, Opcode::SMSG_LOGOUT_RESPONSE).at(0) == client::write_logout_response(0, true)));
+    play.turn();
+    BOOST_TEST(play.logged_out.size() == 1U);
+}
+
+// Those who see it would see it run for ever.
+BOOST_AUTO_TEST_CASE(a_client_that_does_not_say_it_stopped_is_stopped)
+{
+    Play play{Expansion::tbc};
+    play.enter(1);
+    play.enter(2);
+    play.turn();
+    play.move(1, Opcode::MSG_MOVE_START_FORWARD, home_x, 1000, f::forward);
+    play.say(1, Opcode::CMSG_LOGOUT_REQUEST);
+    play.wait(2900ms);
+    BOOST_TEST(play.moves(2, Opcode::MSG_MOVE_ROOT).empty());
+    play.wait(200ms);
+    auto const told = play.moves(2, Opcode::MSG_MOVE_ROOT);
+    BOOST_REQUIRE(told.size() == 1U);
+    BOOST_TEST((told[0].flags & f::in_motion) == 0U);
+}
+
+BOOST_AUTO_TEST_SUITE_END()

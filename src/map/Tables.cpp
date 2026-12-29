@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: MIT
+#include "map/Tables.h"
+
+#include "gamedata/Characters.h"
+#include "gamedata/ClientData.h"
+
+namespace cm::map
+{
+
+namespace
+{
+
+using link::Expansion;
+using link::Faction;
+
+// A client's table of the emotes said with a word: /wave.
+struct EmotesText
+{
+    std::uint32_t id = 0;
+    std::uint32_t emote = 0;
+
+    static constexpr auto table() { return gamedata::describe("dbc_emotes_text", gamedata::column<&EmotesText::emote>("EmoteID")); }
+};
+
+struct Emotes
+{
+    static constexpr std::uint32_t a_state = 2; // of kind: it lasts
+
+    std::uint32_t id = 0;
+    std::uint32_t kind = 0;
+
+    static constexpr auto table() { return gamedata::describe("dbc_emotes", gamedata::column<&Emotes::kind>("EmoteSpecProc")); }
+};
+
+constexpr std::uint32_t horde_language = 1; // ChrRace::base_language
+
+// The players' races, the same in the three versions.
+struct Known
+{
+    std::uint8_t id;
+    Race race;
+};
+constexpr std::array known_races{
+    Known{1, {{49, 50}, 1, Faction::alliance}},           // human
+    Known{2, {{51, 52}, 2, Faction::horde}},              // orc
+    Known{3, {{53, 54}, 3, Faction::alliance}},           // dwarf
+    Known{4, {{55, 56}, 4, Faction::alliance}},           // night elf
+    Known{5, {{57, 58}, 5, Faction::horde}},              // undead
+    Known{6, {{59, 60}, 6, Faction::horde}},              // tauren
+    Known{7, {{1563, 1564}, 115, Faction::alliance}},     // gnome
+    Known{8, {{1478, 1479}, 116, Faction::horde}},        // troll
+    Known{10, {{15476, 15475}, 1610, Faction::horde}},    // blood elf
+    Known{11, {{16125, 16126}, 1629, Faction::alliance}}, // draenei
+};
+
+} // namespace
+
+Tables::Tables(gamedata::StartStats stats) : m_stats(std::move(stats))
+{
+    for (auto const& known : known_races)
+        for (auto& game : m_games)
+            game.races[known.id] = known.race;
+}
+
+std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_data, std::filesystem::path const& start_stats)
+{
+    auto stats = gamedata::StartStats::read(start_stats);
+    auto const lacks = stats ? std::string{} : "the health of the new characters: " + stats.error();
+    auto out = std::make_shared<Tables>(stats ? std::move(*stats) : gamedata::StartStats{});
+    for (auto const version : {Expansion::classic, Expansion::tbc, Expansion::wotlk})
+    {
+        auto& game = out->game(version);
+        game.why_not = lacks;
+        auto const say = [&game](std::string const& why) { game.why_not += (game.why_not.empty() ? "" : "; ") + why; };
+        auto client = gamedata::ClientData::open(client_data, version);
+        if (!client)
+        {
+            say(client.error());
+            continue;
+        }
+        auto const races = client->read<gamedata::ChrRace>();
+        auto const texts = client->read<EmotesText>();
+        auto const emotes = client->read<Emotes>();
+        if (!races || !texts || !emotes)
+        {
+            say(!races ? races.error() : !texts ? texts.error() : emotes.error());
+            continue;
+        }
+        for (auto const& row : races->rows())
+            if ((row.flags & gamedata::ChrRace::not_a_players) == 0)
+                game.races[row.id] = {{row.male_display, row.female_display}, row.faction,
+                    row.base_language == horde_language ? Faction::horde : Faction::alliance};
+        for (auto const& row : texts->rows())
+        {
+            auto const* const kind = emotes->find(row.emote);
+            game.emotes[row.id] = {row.emote, kind != nullptr && kind->kind == Emotes::a_state};
+        }
+    }
+    return out;
+}
+
+std::optional<Race> Tables::race(Expansion version, std::uint8_t race) const
+{
+    auto const& races = m_games.at(static_cast<std::size_t>(version)).races;
+    auto const at = races.find(race);
+    return at == races.end() ? std::nullopt : std::optional{at->second};
+}
+
+TextEmote Tables::emote(Expansion version, std::uint32_t text_emote) const
+{
+    auto const& emotes = m_games.at(static_cast<std::size_t>(version)).emotes;
+    auto const at = emotes.find(text_emote);
+    return at == emotes.end() ? TextEmote{} : at->second;
+}
+
+bool Tables::may_be_an_emote(Expansion version, std::uint32_t text_emote) const
+{
+    auto const& emotes = m_games.at(static_cast<std::size_t>(version)).emotes;
+    return emotes.empty() || emotes.contains(text_emote);
+}
+
+void Tables::set_emote(Expansion version, std::uint32_t text_emote, TextEmote emote)
+{
+    game(version).emotes[text_emote] = emote;
+}
+
+std::string const& Tables::why_not(Expansion version) const noexcept
+{
+    return m_games.at(static_cast<std::size_t>(version)).why_not;
+}
+
+} // namespace cm::map

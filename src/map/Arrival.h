@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: MIT
+// A player as its client and the others know it: the values it is made of, and what its client is told before and after it is made.
+// The order is that of the official servers: the spells and the bar before the player, the clock after it.
+#pragma once
+
+#include "game/client/packets/Movement.h"
+#include "game/client/packets/Update.h"
+#include "game/client/tables/gen/Tables.h"
+#include "map/Tables.h"
+
+#include <cm/link/msg/StoreData.h>
+
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <set>
+#include <span>
+#include <vector>
+
+namespace cm::map
+{
+
+using Bytes = std::vector<std::uint8_t>;
+
+// The values of a player, by their place in its client's version.
+class Fields
+{
+public:
+    // A field its version does not have is not kept.
+    void set(client::Field field, std::uint32_t value, std::uint16_t offset = 0);
+    void set_float(client::Field field, float value);
+    void set_guid(client::Field field, std::uint64_t guid);
+    [[nodiscard]] std::uint32_t get(client::Field field) const;
+
+    [[nodiscard]] bool changed() const noexcept { return !m_changed.empty(); }
+    [[nodiscard]] bool changed_for_others() const;
+    void told() { m_changed.clear(); }
+    // What goes in a block; `mine`: its own client's, else only what others see.
+    [[nodiscard]] std::vector<client::IndexedValue> all(bool mine) const;
+    [[nodiscard]] std::vector<client::IndexedValue> changes(bool mine) const;
+
+private:
+    struct Value
+    {
+        std::uint32_t value = 0;
+        bool shown = false; // to the others
+    };
+    std::map<std::uint16_t, Value> m_values;
+    std::set<std::uint16_t> m_changed;
+};
+
+// Its rows as the store gave them, and who it is.
+struct Character
+{
+    link::msg::CharacterIdentity identity;
+    link::msg::gen::CharacterPlaceRow place;
+    link::msg::gen::CharacterProgressRow progress;
+};
+
+[[nodiscard]] Fields make_fields(Character const& character, Race const& race, std::optional<gamedata::StartStat> const& stats);
+
+using Tell = std::function<void(client::Opcode, Bytes const&)>;
+void tell_before(Character const& character, std::chrono::system_clock::time_point now, Tell const& tell);
+void tell_after(Character const& character, Tell const& tell);
+void tell_zone(std::uint32_t map, std::uint32_t zone, Tell const& tell);
+
+// The languages a race speaks, as bits (client::languages).
+[[nodiscard]] std::uint32_t languages_of(std::uint8_t race);
+
+} // namespace cm::map
