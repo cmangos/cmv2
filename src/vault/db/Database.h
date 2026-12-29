@@ -13,9 +13,14 @@
 //   character_place      where it is, and where it comes back if its map falls (the entrance of the instance it is in)
 //   character_progress   its level, its money, its time played
 //   character_lease      which map holds it, under which epoch, up to which numbered write (Leases.h, Saves.h); no row: none ever did
+//   item_holder          what can have items: a character, a mail (Items.h)
+//   item                 one row for each item there is, wherever it is; item_enchantment, item_spell_charge, item_gift (what it was
+//                        before it was wrapped) and item_loot (what is left in it) go with it
+//   high_mark            the next number of what has one: items, mails, texts (Ids.h)
+//   id_reserve           the numbers given to a map for the items it will make
 //
-// Each table has one writer: the map that holds the character writes its place and its progress (schema/character/ describes what
-// travels: a column there and here), the store the rest.
+// Each table has one writer: the map that holds the character writes its place, its progress and its items (schema/character/
+// describes what travels: a column there and here), the store the rest.
 //
 // A table comes with what uses it, by a migration. Dates are Unix seconds (UTC). The number of a character is never given twice;
 // everywhere else, a character is named by its realm and its number.

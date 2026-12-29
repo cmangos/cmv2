@@ -10,11 +10,12 @@
 //   not the holder         refused for good: the map drops the character
 //   what it cannot hold    refused for good, and the character is set aside: its last good state is kept
 //
-// Several characters written together (a trade) are one transaction: all of it, or nothing. If one of them is known to have been
+// Several characters written together (a trade) are one transaction: all of it, or nothing. The money and the items they have
+// together stay the same, but for the items the map says were used up. If one of them is known to have been
 // applied, all were, though another may be elsewhere since.
 //
 // To keep one more table: describe it (schema/character/), create it (Database.cpp), write and read it here, in put_changes(),
-// put_all() and read_rows(). Until then a write that carries it is refused: nothing is dropped without a word.
+// put_all() and read_rows() (Items.h has those of the items). Until then a write that carries it is refused: nothing is dropped without a word.
 #pragma once
 
 #include "vault/db/Leases.h"

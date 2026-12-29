@@ -10,6 +10,7 @@
 #include <cm/link/DurableOutbox.h>
 #include <cm/link/Reconnector.h>
 #include <cm/link/Tls.h>
+#include <cm/link/msg/RowOps.h>
 #include <cm/link/msg/StoreCentre.h>
 #include <cm/link/msg/StoreMap.h>
 
@@ -17,15 +18,18 @@
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/post.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <format>
 #include <functional>
 #include <future>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -252,8 +256,21 @@ private:
     std::uint64_t m_session = 1000;
 };
 
-// A map: its players play in memory, their characters are saved through its outbox. `money` only goes from one to another, `xp`
-// goes up by one at each change: what is on the disk can be told from what was lost, or written twice.
+// What a character has, in a word for each item: "7:0/23=25x1" is the item 7, in the slot 23 of its own, one of the entry 25.
+inline std::string words_of(std::vector<gen::ItemRow> items)
+{
+    std::ranges::sort(items, {}, &gen::ItemRow::item_id);
+    std::string out;
+    for (auto const& one : items)
+        out += std::format("{}{}:{}/{}={}x{}", out.empty() ? "" : ",", one.item_id, one.container, one.slot, one.entry, one.stack_count);
+    return out.empty() ? "-" : out;
+}
+
+// Things that only go from one to another: there are always as many. The others are made and destroyed.
+inline constexpr std::int32_t treasure = 1000;
+
+// A map: its players play in memory, their characters are saved through its outbox. `money` and the treasures only go from one to
+// another, `xp` goes up by one at each change: what is on the disk can be told from what was lost, or written twice.
 class World
 {
 public:
@@ -261,21 +278,35 @@ public:
     {
         std::int64_t xp = 0;
         std::int64_t money = 0;
+        std::string items = "-"; // words_of()
         bool operator==(State const&) const = default;
     };
     struct Trade
     {
         Seq seq = 0;
         std::int64_t given = 0;
+        std::optional<gen::ItemRow> item{}; // as it was with who gave it
     };
     struct Player
     {
         Epoch epoch = 0;
         gen::CharacterRows rows;
+        gen::CharacterRows sent = rows;   // as its last write says
+        gen::CharacterRows before = rows; // as the one before
         std::map<Seq, State> written; // not confirmed yet
         std::vector<Trade> trades;    // likewise
         std::optional<Seq> last;      // it leaves with this one
-        [[nodiscard]] State state() const { return {rows.character_progress->xp, rows.character_progress->money}; }
+        [[nodiscard]] State state() const
+        {
+            return {rows.character_progress->xp, rows.character_progress->money, words_of(rows.item)};
+        }
+        [[nodiscard]] std::int16_t free_slot() const
+        {
+            std::int16_t slot = 23;
+            while (std::ranges::contains(rows.item, slot, &gen::ItemRow::slot))
+                ++slot;
+            return slot;
+        }
     };
     struct Events // on the loop
     {
@@ -308,7 +339,7 @@ public:
             if (loaded)
             {
                 if (loaded->result == msg::LoadResult::ok)
-                    peer.loop.call([&] { players[character] = {epoch, std::move(loaded->image.rows), {}, {}, {}}; });
+                    peer.loop.call([&] { players[character] = {.epoch = epoch, .rows = std::move(loaded->image.rows), .written = {}, .trades = {}, .last = {}}; });
                 return loaded->result;
             }
             if (std::chrono::steady_clock::now() >= end)
@@ -346,7 +377,50 @@ public:
         ++at->second.rows.character_progress->xp;
         write(character, at->second, false);
     }
-    void trade(std::uint32_t from, std::uint32_t to, std::int64_t amount)
+    // Something of a character's things changes: one is found, moved to another place, thrown away. `any`: which.
+    void rummage(std::uint32_t character, std::uint32_t any)
+    {
+        auto const at = players.find(character);
+        if (at == players.end() || at->second.last)
+            return;
+        auto& items = at->second.rows.item;
+        if (items.empty() || (items.size() < 8 && any % 3 == 0))
+        {
+            if (numbers.empty())
+                return ask_numbers();
+            gen::ItemRow found;
+            found.item_id = numbers.back();
+            numbers.pop_back();
+            found.slot = at->second.free_slot();
+            found.entry = 25;
+            found.stack_count = 1 + static_cast<std::int32_t>(any % 20);
+            items.push_back(found);
+        }
+        else if (auto const chosen = items.begin() + static_cast<std::ptrdiff_t>(any % items.size()); any % 3 == 1 && chosen->entry != treasure)
+            items.erase(chosen);
+        else
+            chosen->slot = at->second.free_slot();
+        msg::rows::sort(at->second.rows);
+        change(character);
+    }
+    // The numbers of the items it will make.
+    void ask_numbers()
+    {
+        auto const connection = peer.reconnector->connection();
+        if (!connection || asking)
+            return;
+        asking = true;
+        connection->request(msg::IdReserve{number_key, msg::ReserveKind::item, 20}, [this](cm::expected<msg::IdRange, link::Error> const& given) {
+            asking = false;
+            if (!given)
+                return; // asked again with the same key
+            ++number_key;
+            for (auto id = given->first; given->result == msg::IdResult::ok && id <= given->last; ++id)
+                numbers.push_back(static_cast<std::int64_t>(id));
+        });
+    }
+    // Money, and one of its treasures if it has one and `with_item`.
+    void trade(std::uint32_t from, std::uint32_t to, std::int64_t amount, bool with_item = false)
     {
         auto const a = players.find(from);
         auto const b = players.find(to);
@@ -354,9 +428,23 @@ public:
             return;
         a->second.rows.character_progress->money -= amount;
         b->second.rows.character_progress->money += amount;
-        auto const part = [](std::uint32_t character, Player const& player, Seq seq) {
+        auto& hers = a->second.rows;
+        std::optional<gen::ItemRow> item;
+        if (auto const one = std::ranges::find(hers.item, treasure, &gen::ItemRow::entry); with_item && one != hers.item.end())
+        {
+            item = *one;
+            hers.item.erase(one);
+            auto given = *item;
+            given.slot = b->second.free_slot();
+            b->second.rows.item.push_back(given);
+            msg::rows::sort(b->second.rows);
+        }
+        auto const part = [&item](std::uint32_t character, Player& player, Seq seq) {
             msg::WriteEntry out{character, player.epoch, seq, {}};
-            out.difference.changes.character_progress = {gen::OneOp::put, *player.rows.character_progress};
+            out.difference.changes = msg::rows::difference(player.sent, player.rows);
+            if (item) // it is not destroyed: the other has it
+                std::erase_if(out.difference.changes.item.deleted, [&](auto const& key) { return key.item_id == item->item_id; });
+            player.sent = player.rows;
             return out;
         };
         auto const seqs = outbox->write_group<msg::CharacterWrites>({{from, a->second.epoch}, {to, b->second.epoch}},
@@ -367,8 +455,8 @@ public:
             });
         if (!seqs)
             throw std::runtime_error{"a trade is not written: " + seqs.error().message};
-        a->second.trades.push_back({seqs->at(0), amount});
-        b->second.trades.push_back({seqs->at(1), -amount});
+        a->second.trades.push_back({seqs->at(0), amount, item});
+        b->second.trades.push_back({seqs->at(1), -amount, item});
         a->second.written[seqs->at(0)] = a->second.state();
         b->second.written[seqs->at(1)] = b->second.state();
     }
@@ -385,6 +473,9 @@ public:
     std::map<std::uint32_t, Player> players;
     std::vector<std::tuple<std::uint32_t, link::WriteRefusal, std::string>> refused;
     std::vector<msg::ReturnCharacter> asked_back;
+    std::vector<std::int64_t> numbers; // for the items it will make
+    std::uint64_t number_key = 1;
+    bool asking = false;
     bool obeys = true; // gives back what it is asked for
     std::uint64_t era = 0;
     std::size_t eras = 0;  // it was told of another one
@@ -395,13 +486,6 @@ public:
     Peer peer;
 
 private:
-    static void put(msg::Difference& to, gen::CharacterProgressRow const& row)
-    {
-        if (to.full_state)
-            to.state.character_progress = row;
-        else
-            to.changes.character_progress = {gen::OneOp::put, row};
-    }
     void note(std::uint32_t character, Player const& player, Seq seq) const
     {
         if (events.writes)
@@ -409,12 +493,12 @@ private:
     }
     Seq write(std::uint32_t character, Player& player, bool leaves, bool whole = false)
     {
-        auto const& row = *player.rows.character_progress;
         std::function<void(msg::CharacterWrite&)> fold;
         if (!leaves && !whole)
-            fold = [this, character, &player, row](msg::CharacterWrite& unsent) {
+            fold = [this, character, &player](msg::CharacterWrite& unsent) {
                 note(character, player, unsent.seq);
-                put(unsent.difference, row);
+                unsent.difference.changes = msg::rows::difference(player.before, player.rows);
+                player.sent = player.rows;
             };
         auto const seq = outbox->write<msg::CharacterWrite>(
             character, player.epoch,
@@ -426,7 +510,9 @@ private:
                 out.difference.logout = leaves;
                 if (whole)
                     out.difference.state = player.rows;
-                put(out.difference, row);
+                else
+                    out.difference.changes = msg::rows::difference(player.sent, player.rows);
+                player.before = std::exchange(player.sent, player.rows);
                 return out;
             },
             std::move(fold));
@@ -443,9 +529,20 @@ private:
             return;
         ++whole_states;
         auto& player = at->second;
-        for (auto const& trade : player.trades)
-            if (trade.seq >= from)
-                player.rows.character_progress->money += trade.given;
+        for (auto const& trade : player.trades | std::views::reverse)
+        {
+            if (trade.seq < from)
+                break;
+            player.rows.character_progress->money += trade.given;
+            if (trade.item && trade.given >= 0) // it gave it
+            {
+                player.rows.item.push_back(*trade.item);
+                player.rows.item.back().slot = static_cast<std::int16_t>(300 + trade.item->item_id % 1000); // its place may be taken
+            }
+            else if (trade.item)
+                std::erase_if(player.rows.item, [&](auto const& row) { return row.item_id == trade.item->item_id; });
+        }
+        msg::rows::sort(player.rows);
         std::erase_if(player.trades, [from](Trade const& one) { return one.seq >= from; });
         player.written.erase(player.written.lower_bound(from), player.written.end());
         auto const seq = write(character, player, player.last.has_value(), true);

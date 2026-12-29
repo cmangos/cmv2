@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: MIT
 #include "vault/db/Saves.h"
 
+#include "vault/db/Items.h"
+#include "vault/db/Rows.h"
+
 #include <cm/link/DurableInbox.h>
 #include <cm/link/msg/RowOps.h>
 #include <cm/store/Units.h>
 
 #include <algorithm>
+#include <array>
+#include <cstdlib>
 #include <format>
 #include <optional>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 
 namespace cm::vault
@@ -17,63 +21,32 @@ namespace cm::vault
 
 namespace msg = link::msg;
 namespace gen = link::msg::gen;
+using rows::Done;
 using store::Error;
-using Done = cm::expected<void, Error>;
 
 namespace
 {
 
 // --- Rows ---
 
-std::string columns_of(gen::RowDomain const& domain)
-{
-    std::string out;
-    for (auto const& column : domain.columns)
-        out += std::format("{}{}", out.empty() ? "" : ", ", column.name);
-    return out;
-}
-
 // The one row a character has in a table, written whole. The columns the store keeps there stay as they are.
 template <class Row>
 Done put_row(store::Database& db, gen::RowDomain const& domain, std::int64_t character, Row const& row)
 {
-    auto statement = db.query(store::Database::upsert_sql(db.engine(), domain.name, "character_id", columns_of(domain)), character);
+    auto statement = db.query(store::Database::upsert_sql(db.engine(), domain.name, "character_id", rows::columns_of(domain)), character);
     if (!statement)
         return cm::unexpected(std::move(statement).error());
-    Done bound;
-    row.visit([&](std::uint16_t column, auto const& value) {
-        if (bound)
-            bound = statement->bind_value(column + 2, value);
-    });
-    if (!bound)
+    if (auto const bound = rows::bind(*statement, 2, row); !bound)
         return bound;
     return statement->run().transform([](int) {});
-}
-
-template <class T>
-void read_value(store::Statement const& row, int column, T& out)
-{
-    if constexpr (gen::wire::is_optional<T>)
-    {
-        if (row.is_null(column))
-            out.reset();
-        else
-            read_value(row, column, out.emplace());
-    }
-    else if constexpr (std::is_same_v<T, double>)
-        out = row.real(column);
-    else
-        out = static_cast<T>(row.int64(column));
 }
 
 template <class Row>
 Done read_row(store::Database& db, gen::RowDomain const& domain, std::int64_t character, std::optional<Row>& out)
 {
     return store::each_row(
-        db.query(std::format("SELECT {} FROM {} WHERE character_id = ?", columns_of(domain), domain.name), character),
-        [&](store::Statement const& row) {
-            out.emplace().visit([&](std::uint16_t column, auto& value) { read_value(row, column, value); });
-        });
+        db.query(std::format("SELECT {} FROM {} WHERE character_id = ?", rows::columns_of(domain), domain.name), character),
+        [&](store::Statement const& row) { rows::read(row, out.emplace()); });
 }
 
 template <class Row>
@@ -90,7 +63,7 @@ Done put_changes(store::Database& db, std::int64_t character, gen::CharacterChan
     return put_change(db, gen::character_progress_domain, character, changes.character_progress);
 }
 
-// What it does not list is gone: nothing yet, every character has these two.
+// Every character has these two. Its items are written after, with those of the others (write_items).
 Done put_all(store::Database& db, std::int64_t character, gen::CharacterRows const& rows)
 {
     if (rows.character_place)
@@ -99,16 +72,26 @@ Done put_all(store::Database& db, std::int64_t character, gen::CharacterRows con
     return rows.character_progress ? put_row(db, gen::character_progress_domain, character, *rows.character_progress) : Done{};
 }
 
-Done read_rows(store::Database& db, std::int64_t character, gen::CharacterRows& rows)
+Done read_rows(store::Database& db, Holder const& character, gen::CharacterRows& out)
 {
-    if (auto const place = read_row(db, gen::character_place_domain, character, rows.character_place); !place)
+    if (auto const place = read_row(db, gen::character_place_domain, character.id, out.character_place); !place)
         return place;
-    return read_row(db, gen::character_progress_domain, character, rows.character_progress);
+    if (auto const progress = read_row(db, gen::character_progress_domain, character.id, out.character_progress); !progress)
+        return progress;
+    auto items = read_items(db, character);
+    if (!items)
+        return cm::unexpected(items.error());
+#define CM_VAULT_GIVE(table) out.table = std::move(items->table);
+    CM_LINK_ITEM_DOMAINS(CM_VAULT_GIVE)
+#undef CM_VAULT_GIVE
+    return {};
 }
 
 constexpr bool is_kept(std::uint8_t domain)
 {
-    return domain == gen::domain::character_place || domain == gen::domain::character_progress;
+    constexpr std::array kept{gen::domain::character_place, gen::domain::character_progress, gen::domain::item,
+        gen::domain::item_enchantment, gen::domain::item_spell_charge, gen::domain::item_gift, gen::domain::item_loot};
+    return std::ranges::find(kept, domain) != kept.end();
 }
 
 // --- What a write may carry ---
@@ -286,15 +269,23 @@ cm::expected<std::vector<Answer>, Undone> save_all(store::Database& db, MapOf co
         return cm::unexpected(Undone{.error = {}, .culprit = *first_fresh,
             .answer = {.verdict = Verdict::gap, .last_applied = writes[*first_fresh].seq - 1}});
 
-    if (!consumed.empty())
-        return undone(0, "items consumed: the store has no table for them yet");
+    // What goes from one to the other is neither made nor lost.
+    bool const together = writes.size() > 1 || !consumed.empty();
     std::int64_t before = 0;
-    if (writes.size() > 1)
+    Units units;
+    if (together)
     {
+        for (std::size_t i = 1; i < writes.size(); ++i)
+            if (std::ranges::contains(writes.first(i), writes[i].character, &msg::WriteEntry::character))
+                return undone(i, "twice in the same writes");
         auto const money = money_of(db, writes);
         if (!money)
             return undone(money.error());
         before = *money;
+        auto had = units_of(db, writes);
+        if (!had)
+            return undone(had.error());
+        units = std::move(*had);
     }
     for (std::size_t i = 0; i < writes.size(); ++i)
     {
@@ -310,13 +301,28 @@ cm::expected<std::vector<Answer>, Undone> save_all(store::Database& db, MapOf co
         if (!put)
             return undone(put.error());
     }
-    if (writes.size() > 1)
+    if (auto items = write_items(db, map, writes); !items)
+    {
+        auto& fault = items.error();
+        return fault.error ? undone(std::move(*fault.error)) : undone(fault.culprit, std::move(fault.why));
+    }
+    if (together)
     {
         auto const after = money_of(db, writes);
         if (!after)
             return undone(after.error());
         if (*after != before)
             return undone(0, std::format("the money they have together went from {} to {}", before, *after));
+        auto const have = units_of(db, writes);
+        if (!have)
+            return undone(have.error());
+        for (auto const& [entry, count] : *have)
+            units[entry] -= count;
+        for (auto const& one : consumed)
+            units[one.entry] -= one.count;
+        for (auto const& [entry, lost] : units)
+            if (lost != 0)
+                return undone(0, std::format("of the items {} they have together, {} are {}", entry, std::abs(lost), lost > 0 ? "lost" : "made"));
     }
     return answers;
 }
@@ -419,7 +425,7 @@ cm::expected<msg::CharacterImageReply, Error> load(store::Database& db, MapOf co
         return answer(msg::LoadResult::stale_epoch);
     if (lease->process != map.process || epoch != lease->epoch)
         return answer(msg::LoadResult::not_holder);
-    if (auto const rows = read_rows(db, character, out.image.rows); !rows)
+    if (auto const rows = read_rows(db, {HolderKind::character, character, map.realm}, out.image.rows); !rows)
         return cm::unexpected(rows.error());
     out.image.epoch = epoch;
     out.image.next_seq = lease->last_seq + 1;

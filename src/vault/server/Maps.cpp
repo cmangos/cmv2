@@ -34,8 +34,8 @@ std::string_view reason_of(msg::RefusalReason reason)
 
 } // namespace
 
-Maps::Maps(asio::io_context& io, cm::log::Log& log, Bases const& bases, Holders& holders, std::uint64_t era)
-    : m_io(io), m_log(log), m_bases(bases), m_holders(holders), m_era(era),
+Maps::Maps(asio::io_context& io, cm::log::Log& log, Bases& bases, Holders& holders, std::uint64_t era, std::function<std::int64_t()> unix_now)
+    : m_io(io), m_log(log), m_bases(bases), m_holders(holders), m_goods(bases, std::move(unix_now)), m_era(era),
       m_acks(
           [this](std::uint64_t process, msg::DurableAck const& ack) {
               // One that does not leave: the map sends its writes again, and is told again.
@@ -114,6 +114,7 @@ void Maps::accept(std::shared_ptr<link::Connection> const& connection, link::Reg
                     (void)answer.reply(*reply);
                 });
         });
+    m_goods.accept(connection, id, realm);
     // By its last link only: what comes late by another is older than what was said of it since.
     auto const is_last = [this, still, id, which = std::weak_ptr{connection}] {
         if (still.expired())
@@ -215,6 +216,11 @@ void Maps::ask_back(ProcessId process, std::uint32_t character, Epoch epoch, msg
 void Maps::dead(ProcessId process)
 {
     m_commands->dead(process);
+}
+
+void Maps::forget(ProcessId process)
+{
+    m_goods.forget(process);
 }
 
 void Maps::drain(std::chrono::milliseconds limit, std::function<void()> done)

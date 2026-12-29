@@ -163,7 +163,7 @@ cm::expected<void, std::string> VaultService::Impl::open()
             maps->ask_back(process, character, epoch, reason);
         });
     auto const era = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-    maps = std::make_unique<Maps>(io, log, *bases, *holders, static_cast<std::uint64_t>(era));
+    maps = std::make_unique<Maps>(io, log, *bases, *holders, static_cast<std::uint64_t>(era), unix_now);
     screens = std::make_unique<Screens>(*bases, log,
         Screens::Handlers{.rules = [this] { return rules(); },
             .now = unix_now,
@@ -189,7 +189,11 @@ cm::expected<void, std::string> VaultService::Impl::open()
         };
         handlers.on_dead = [this](ProcessId process, Door::Say<bool> const& say) {
             maps->dead(process);
-            holders->dead(process, say);
+            holders->dead(process, [this, process, say](bool written) {
+                if (written)
+                    maps->forget(process);
+                say(written);
+            });
         };
         handlers.on_map = [this](std::shared_ptr<link::Connection> const& connection, link::RegisteredProcess const& process) {
             maps->accept(connection, process);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "vault/db/Characters.h"
 
+#include "vault/db/Items.h"
 #include "vault/db/Leases.h"
 
 #include <cm/store/Units.h>
@@ -210,6 +211,8 @@ cm::expected<Character, Refusal> create_character(
         if (auto const done = db.exec("INSERT INTO character_name (realm_id, name_key, character_id) VALUES (?, ?, ?)", wanted.realm,
                 name->key, id);
             !done)
+            return refuse(done.error());
+        if (auto const done = add_holder(db, {HolderKind::character, id, wanted.realm}); !done)
             return refuse(done.error());
         auto const& at = wanted.place.at;
         auto const& back = wanted.place.comes_back;

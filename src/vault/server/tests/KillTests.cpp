@@ -4,7 +4,8 @@
 //
 //   nothing lost      what a map was told to be on the disk is there
 //   nothing invented  each character is as a map wrote it, under the number that the disk says
-//   nothing twice     the money of all of them together never changes, though it goes from one to another all the time
+//   nothing twice     the money of all of them together never changes, nor what they have of treasures, though it goes from one to
+//                     another all the time
 //   one name          an administrator renames them meanwhile: each has the last name that was confirmed, or the one that was asked,
 //                     and never one that another has too
 //
@@ -15,6 +16,8 @@
 #include "Play.h"
 
 #include "../../db/tests/Game.h"
+#include "vault/db/Ids.h"
+#include "vault/db/Items.h"
 
 #include <cm/admin/Client.h>
 #include <cm/link/test/Ports.h>
@@ -45,6 +48,8 @@ namespace
 
 constexpr std::uint32_t actors = 10;
 constexpr std::int64_t money_of_each = 1000;
+constexpr std::uint32_t treasures_of_each = 3;
+std::string const treasure_word = std::format("={}x", treasure);
 
 int runs()
 {
@@ -198,7 +203,19 @@ struct Bench : Game
             wanted_one.money = money_of_each;
             wanted_one.looks.race = 1;
             all.push_back(static_cast<std::uint32_t>(create_character(*db, wanted_one, rules, now).value().id));
+            // As a map would.
+            constexpr MapOf maker{.process = 1, .realm = 1, .expansion = link::Expansion::classic};
+            auto const numbers = reserve_ids(*db, maker.process, msg::ReserveKind::item, treasures_of_each, now).value();
+            msg::WriteEntry made{all.back(), take(*db, 1, all.back(), maker.process, now).value().value(), 1, {}};
+            for (std::uint32_t j = 0; j < treasures_of_each; ++j)
+                made.difference.changes.item.put.push_back({.slot = static_cast<std::int16_t>(23 + j),
+                    .item_id = static_cast<std::int64_t>(numbers.first + j), .entry = treasure, .creator_id = {}, .gift_creator_id = {}, .text_id = {},
+                    .duration_s = {}, .played_time_s = {}});
+            made.difference.release = true;
+            BOOST_REQUIRE((save(*db, maker, {&made, 1}, {}, now).value().front().verdict == Verdict::applied));
         }
+        for (auto const& [character, there] : disk())
+            made_as[character] = there.state;
         start_store();
         login.emplace(loop, login_key, Address{port, store_key.fingerprint(), link::Transport::automatic});
         for (auto& map : maps)
@@ -262,7 +279,7 @@ struct Bench : Game
             std::string const text{std::istreambuf_iterator<char>{in}, {}};
             std::istringstream lines{text.substr(0, text.rfind('\n') + 1)};
             Line one;
-            while (lines >> one.what >> one.character >> one.epoch >> one.seq >> one.state.xp >> one.state.money)
+            while (lines >> one.what >> one.character >> one.epoch >> one.seq >> one.state.xp >> one.state.money >> one.state.items)
                 out.push_back(one);
         }
         return out;
@@ -276,7 +293,7 @@ struct Bench : Game
         for (auto const one : all)
         {
             auto const read = find_character(*db, 1, one).value();
-            out[one] = {find_lease(*db, one).value(), {read.xp, read.money}};
+            out[one] = {find_lease(*db, one).value(), {read.xp, read.money, words_of(read_items(*db, {HolderKind::character, one, 1})->item)}};
         }
         return out;
     }
@@ -293,8 +310,8 @@ struct Bench : Game
             {
                 money += now_there.state.money;
                 // Nothing since it was given: as an earlier map left it, or as it was made.
-                bool const fresh = now_there.lease.last_seq == 0;
-                bool written = fresh && now_there.state == World::State{0, money_of_each};
+                bool const fresh = now_there.lease.last_seq == 0 || now_there.lease.epoch == 1;
+                bool written = fresh && now_there.state == made_as.at(character);
                 BOOST_TEST(!now_there.lease.set_aside);
                 for (auto const& line : lines)
                 {
@@ -302,11 +319,13 @@ struct Bench : Game
                                                 : line.epoch == now_there.lease.epoch && line.seq == now_there.lease.last_seq;
                     written = written || (line.what == 'W' && line.character == character && this_one && line.state == now_there.state);
                 }
-                BOOST_TEST(written, std::format("{} is as nobody wrote it: epoch {}, write {}, xp {}, money {}", character,
-                                        now_there.lease.epoch, now_there.lease.last_seq, now_there.state.xp, now_there.state.money));
+                BOOST_TEST(written, std::format("{} is as nobody wrote it: epoch {}, write {}, xp {}, money {}, items {}", character,
+                                        now_there.lease.epoch, now_there.lease.last_seq, now_there.state.xp, now_there.state.money, now_there.state.items));
             }
         }
         BOOST_TEST(money == money_of_each * actors, after << ": " << money);
+        auto const treasures = db->scalar_int64("SELECT count(*) FROM item WHERE entry = ? AND item_id <= ?", treasure, treasures_of_each * actors);
+        BOOST_TEST(treasures.value().value_or(0) == treasures_of_each * actors, after);
     }
     // What was confirmed before, which `heard` holds, is on the disk.
     void nothing_lost(std::vector<Line> const& heard, std::string const& after)
@@ -345,6 +364,7 @@ struct Bench : Game
     link::KeyPair store_key = new_key();
     link::KeyPair login_key = new_key();
     std::vector<std::uint32_t> all;
+    std::map<std::uint32_t, World::State> made_as;
     Loop loop;
     std::unique_ptr<Process> store;
     std::optional<Login> login;
@@ -412,5 +432,13 @@ BOOST_FIXTURE_TEST_CASE(nothing_lost_nothing_twice, Bench)
         std::ranges::count(lines, 'W', &Line::what), std::ranges::count(lines, 'C', &Line::what), clerk->given.load()));
     BOOST_TEST(given >= static_cast<std::size_t>(runs()));
     BOOST_TEST(clerk->given > 0);
+    BOOST_TEST(std::ranges::any_of(lines, [](Line const& one) { return one.state.items.contains("=25x"); })); // things were found
+    BOOST_TEST(std::ranges::any_of(lines, [](Line const& one) { // and treasures given
+        // More of them than it was made with.
+        std::size_t treasures = 0;
+        for (auto at = one.state.items.find(treasure_word); at != std::string::npos; at = one.state.items.find(treasure_word, at + 1))
+            ++treasures;
+        return treasures > treasures_of_each;
+    }));
     BOOST_TEST(std::ranges::count(lines, 'C', &Line::what) > runs());
 }

@@ -101,6 +101,12 @@ struct Server
         BOOST_REQUIRE(db.has_value());
         return find_character(*db, realm, character).value();
     }
+    std::int64_t count(std::string const& table) const
+    {
+        auto db = store::Database::open(dir / "store.db", {.create = false, .read_only = true});
+        BOOST_REQUIRE(db.has_value());
+        return db->scalar_int64("SELECT count(*) FROM " + table).value().value_or(0);
+    }
     json::value ok(std::string const& name, json::object args = {}) const
     {
         auto const answer = admin::ask(dir, admin::Service::store, {1, name, std::move(args)}, 20s);
@@ -740,6 +746,41 @@ BOOST_AUTO_TEST_CASE(a_trade_whose_answer_was_lost)
     BOOST_REQUIRE(d.settled());
     BOOST_TEST((d.state(maria) == World::State{1, 700}));
     BOOST_TEST(p.server.disk(maria).money + p.server.disk(bob).money == 2000);
+}
+
+// The numbers of the items that a map will make: its own, the same ones when it asks again, still its own after the store started
+// again, and nobody's once it is gone.
+BOOST_AUTO_TEST_CASE(numbers_for_the_items_of_a_map)
+{
+    Play p;
+    auto const maria = p.server.make("Maria", 12);
+    msg::IdReserve const wanted{7, msg::ReserveKind::item, 10};
+    auto const given = p.a.peer.ask(wanted).value();
+    BOOST_REQUIRE((given == msg::IdRange{msg::IdResult::ok, 1, 10}));
+    BOOST_TEST((p.a.peer.ask(wanted).value() == given));
+    BOOST_TEST((p.b.peer.ask(wanted).value() == msg::IdRange{msg::IdResult::ok, 11, 20})); // the same key, of another
+    BOOST_TEST((p.a.peer.ask(msg::IdReserve{8, msg::ReserveKind::item, 10}).value().first == 21U));
+    {
+        Faults const refuses{{.fail_write = true}, p.server.dir.path()};
+        auto const not_now = p.a.peer.ask(msg::IdReserve{9, msg::ReserveKind::item, 10});
+        BOOST_REQUIRE(!not_now);
+        BOOST_TEST(link::is_temporary(not_now.error().code));
+    }
+    p.server.stop();
+    p.server.start();
+    BOOST_REQUIRE(p.loop.until([&] { return p.a.eras == 1; }));
+    p.enter(maria, 12, p.a, map_a);
+    p.loop.call([&] {
+        p.a.numbers = {5};
+        p.a.rummage(maria, 0);
+    });
+    BOOST_REQUIRE(p.a.settled());
+    BOOST_TEST(p.server.count("item") == 1);
+    BOOST_TEST(p.server.count("id_reserve") >= 3);
+    BOOST_REQUIRE(p.login.dead(map_a));
+    for (int i = 0; i < 2000 && p.server.count("id_reserve") != 1; ++i)
+        std::this_thread::sleep_for(10ms);
+    BOOST_TEST(p.server.count("id_reserve") == 1); // those of the other map
 }
 
 BOOST_AUTO_TEST_CASE(a_start_of_the_store_is_a_new_era)

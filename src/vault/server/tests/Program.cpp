@@ -93,7 +93,7 @@ int run_map(fs::path const& dir, std::string const& id)
     std::ofstream journal{dir / ("map-" + id + ".journal"), std::ios::binary};
     auto const note = [&](char what, std::uint32_t character, Epoch epoch, Seq seq, World::State const& state) {
         std::ostringstream line;
-        line << what << ' ' << character << ' ' << epoch << ' ' << seq << ' ' << state.xp << ' ' << state.money << '\n';
+        line << what << ' ' << character << ' ' << epoch << ' ' << seq << ' ' << state.xp << ' ' << state.money << ' ' << state.items << '\n';
         journal << line.str() << std::flush;
     };
     Loop loop;
@@ -116,11 +116,13 @@ int run_map(fs::path const& dir, std::string const& id)
         {
             auto const any = [&] { return std::next(world.players.begin(), static_cast<std::ptrdiff_t>(random() % world.players.size()))->first; };
             auto const what = random() % 100;
-            if (what < 60)
+            if (what < 25)
                 world.change(any());
+            else if (what < 60)
+                world.rummage(any(), static_cast<std::uint32_t>(random()));
             else if (what < 98)
-                world.trade(any(), any(), 1 + static_cast<std::int64_t>(random() % 50));
-            else
+                world.trade(any(), any(), 1 + static_cast<std::int64_t>(random() % 50), random() % 2 == 0);
+            else if (world.players.size() > 2) // on a slow disk they come one by one: alone, none would ever trade
                 world.last_write(any());
         }
         turn.expires_after(1ms);

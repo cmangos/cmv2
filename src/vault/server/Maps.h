@@ -5,11 +5,13 @@
 //        LoadCharacter ---------------> the character, once its last write is on disk
 //        CharacterWrite(s) -----------> DurableAck once on disk, one for all those of a commit; or WriteRefused; or nothing, when it
 //                                       cannot be written now: the map sends it again
+//        numbers for its items -------> Goods.h
 //   store: ReturnCharacter -----------> its last write, and that it heard
 //
 // On the control thread of the store service.
 #pragma once
 
+#include "vault/server/Goods.h"
 #include "vault/server/Holders.h"
 
 #include <cm/link/Command.h>
@@ -34,7 +36,7 @@ class Maps
 {
 public:
     // `era`: of this run of the store, never the one of another.
-    Maps(boost::asio::io_context& io, cm::log::Log& log, Bases const& bases, Holders& holders, std::uint64_t era);
+    Maps(boost::asio::io_context& io, cm::log::Log& log, Bases& bases, Holders& holders, std::uint64_t era, std::function<std::int64_t()> unix_now);
     Maps(Maps const&) = delete;
     Maps& operator=(Maps const&) = delete;
     ~Maps();
@@ -43,6 +45,7 @@ public:
     void accept(std::shared_ptr<link::Connection> const& connection, link::RegisteredProcess const& process);
     void ask_back(ProcessId process, std::uint32_t character, Epoch epoch, link::msg::ReturnReason reason);
     void dead(ProcessId process); // nothing is asked of it any more
+    void forget(ProcessId process); // nor does it hold anything: what was kept for it goes
 
     // Each is told that the store stops, sends its last writes and says so; `limit` at most. Then their links are closed.
     void drain(std::chrono::milliseconds limit, std::function<void()> done);
@@ -60,6 +63,7 @@ private:
     cm::log::Log& m_log;
     Bases const& m_bases;
     Holders& m_holders;
+    Goods m_goods;
     std::uint64_t const m_era;
     std::map<ProcessId, std::shared_ptr<link::Connection>> m_links;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // what comes back afterwards is dropped

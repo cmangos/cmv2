@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: MIT
 # The store service: the databases of the realms, and what is asked of them.
-add_library(cm_vault_server STATIC Bases.cpp Door.cpp Holders.cpp Maps.cpp Screens.cpp VaultService.cpp)
+add_library(cm_vault_server STATIC Bases.cpp Door.cpp Goods.cpp Holders.cpp Maps.cpp Screens.cpp VaultService.cpp)
 add_library(cm::vault_server ALIAS cm_vault_server)
 target_include_directories(cm_vault_server PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(cm_vault_server PUBLIC cm::admin cm::centre cm::link cm::log cm::store cm::supervise cm::vault_api cm::vault_db PRIVATE cm::paths cm_warnings)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU") # GCC 14 sees a false overflow where a small answer is encoded into an empty vector
+    set_source_files_properties(Goods.cpp PROPERTIES COMPILE_OPTIONS -Wno-stringop-overflow)
+endif()
 
 cm_add_test(cm_vault_bases_tests DOMAINS vault SOURCES tests/BasesTests.cpp TIMEOUT 200 LIBS cm::vault_server)
 cm_add_test(cm_vault_service_tests DOMAINS vault SOURCES tests/ServiceTests.cpp TIMEOUT 200 LIBS cm::vault_server cm::link_testing)

@@ -4,6 +4,7 @@
 #include <cm/link/Expansion.h>
 #include <cm/link/Limits.h>
 #include <cm/link/msg/Realm.h>
+#include <cm/link/msg/StoreData.h>
 #include <cm/store/Tables.h>
 
 #include <filesystem>
@@ -44,6 +45,57 @@ Column character_ref()
     auto column = integer("character_id");
     column.primary_key().references("character_identity", "character_id", OnDelete::cascade);
     return column;
+}
+
+// What belongs to an item goes with it.
+Column item_ref()
+{
+    auto column = integer("item_id");
+    column.references("item", "item_id", OnDelete::cascade);
+    return column;
+}
+
+std::vector<Operation> items()
+{
+    std::vector<Operation> out;
+    out.push_back(create_table(table("high_mark", {integer("kind").primary_key(), integer("next_value").at_least(1)})));
+    auto reserve = table("id_reserve",
+        {integer("process_id"), integer("kind"), integer("first_id").at_least(1), integer("last_id").at_least(1), integer("given_at")});
+    reserve.primary_key({"process_id", "kind", "first_id"}).check("last_id >= first_id");
+    out.push_back(create_table(std::move(reserve)));
+
+    auto holder = table("item_holder", {integer("holder_kind").between(1, 4), integer("holder_id"), realm_ref()});
+    holder.primary_key({"holder_kind", "holder_id"});
+    out.push_back(create_table(std::move(holder)));
+    out.push_back(create_index(unique_index("uq_item_holder_realm", "item_holder", {"holder_kind", "holder_id", "realm_id"})));
+    out.push_back(sql("INSERT INTO item_holder (holder_kind, holder_id, realm_id) SELECT 1, character_id, realm_id FROM character_identity"));
+
+    auto number = integer("item_id");
+    number.unique().between(1, static_cast<std::int64_t>(link::msg::max_item_id));
+    auto item = table("item",
+        {integer("holder_kind"), integer("holder_id"), integer("realm_id"), integer("container"), integer("slot"), number, integer("entry"),
+            integer("stack_count").at_least(1), integer("flags").default_value(0), integer("durability").default_value(0),
+            integer("random_property").default_value(0), integer("suffix_factor").default_value(0), integer("creator_id").nullable(),
+            integer("gift_creator_id").nullable(), integer("text_id").nullable(), integer("duration_s").nullable(),
+            integer("played_time_s").nullable()});
+    item.primary_key({"holder_kind", "holder_id", "realm_id", "container", "slot"})
+        .references({"holder_kind", "holder_id", "realm_id"}, "item_holder", {"holder_kind", "holder_id", "realm_id"});
+    out.push_back(create_table(std::move(item)));
+
+    auto enchantment = table("item_enchantment", {item_ref(), integer("enchant_slot").at_least(0), integer("enchantment_id"),
+                                                     integer("duration_ms").default_value(0), integer("charges").default_value(0)});
+    enchantment.primary_key({"item_id", "enchant_slot"});
+    out.push_back(create_table(std::move(enchantment)));
+    auto charge = table("item_spell_charge", {item_ref(), integer("spell_index").at_least(0), integer("charges")});
+    charge.primary_key({"item_id", "spell_index"});
+    out.push_back(create_table(std::move(charge)));
+    out.push_back(create_table(
+        table("item_gift", {item_ref().primary_key(), integer("original_entry"), integer("original_flags")})));
+    auto loot = table("item_loot", {item_ref(), integer("loot_index"), integer("entry"), integer("stack_count"),
+                                       integer("random_property").default_value(0), integer("suffix_factor").default_value(0)});
+    loot.primary_key({"item_id", "loot_index"});
+    out.push_back(create_table(std::move(loot)));
+    return out;
 }
 
 std::vector<Migration> migrations()
@@ -92,7 +144,7 @@ std::vector<Migration> migrations()
             integer("needs_full").between(0, 1).default_value(0), integer("process_id").nullable(), integer("granted_at").nullable(),
             integer("set_aside_at").nullable(), text("set_aside_why", limits::text).nullable()})));
     second.push_back(add_column("character_identity", integer("must_rename").between(0, 1).default_value(0)));
-    return {{1, "realms, characters, names", std::move(first)}, {2, "who holds a character", std::move(second)}};
+    return {{1, "realms, characters, names", std::move(first)}, {2, "who holds a character", std::move(second)}, {3, "items", items()}};
 }
 
 } // namespace
