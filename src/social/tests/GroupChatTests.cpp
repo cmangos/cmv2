@@ -534,13 +534,13 @@ BOOST_FIXTURE_TEST_CASE(a_muted_member_is_told_and_an_addon_message_goes_to_the_
     BOOST_REQUIRE(a->all<msg::SystemEvent>().size() == 1u);
     BOOST_TEST((a->all<msg::SystemEvent>()[0].kind == msg::SystemKind::muted));
     // Addons: neither mute nor language; the same receivers.
-    chat().on_addon(relay_a, msg::AddonSend{3, 100 + bob, bob, msg::ChatType::guild, {}, "DBM", "pull"}, now);
+    chat().on_addon(relay_a, msg::AddonSend{3, 100 + bob, bob, msg::ChatType::guild, {}, raw("DBM\t\xFFpull")}, now);
     auto const addons = b->all<msg::AddonEvent>();
     BOOST_REQUIRE(addons.size() == 1u);
     auto sessions = addons[0].sessions;
     std::ranges::sort(sessions);
     BOOST_TEST(sessions == (Sessions{2, 4}));
-    BOOST_TEST(addons[0].prefix == "DBM");
+    BOOST_TEST((addons[0].text == raw("DBM\t\xFFpull")));
     BOOST_TEST(chat().counters().addon_groups == 1u);
 }
 

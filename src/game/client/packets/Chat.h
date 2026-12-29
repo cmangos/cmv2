@@ -35,7 +35,7 @@
 //   - The sender of a player's line is a player: with a creature's GUID the line is lost.
 //   - 3.3.5a's leader of a party speaks as CHAT_MSG_PARTY_LEADER, not CHAT_MSG_PARTY: read as the party's, once he is known
 //     to be its leader, and told as such.
-//   - An add-on's message is told whole, never cut as a line is.
+//   - An add-on's message is told as it was sent, bytes that are no text with it.
 //   - Lines told before the player is in the world are kept and shown then; in 1.12.1 and 2.4.3 the text emotes are lost.
 #pragma once
 

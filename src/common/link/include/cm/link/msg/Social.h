@@ -46,8 +46,8 @@ inline constexpr std::size_t max_chat_target = 128;
 inline constexpr std::size_t max_channel_password = 128;
 // The members listed in one ChannelEvent.
 inline constexpr std::size_t max_channel_members = 0xFFFF;
-// An addon message's prefix (the client allows 16 characters).
-inline constexpr std::size_t max_addon_prefix = 64;
+// An add-on's message, its prefix with it, in bytes: the official servers never passed on a longer one.
+inline constexpr std::size_t max_addon_text = 255;
 // The sessions of one relay that receive one event.
 inline constexpr std::size_t max_recipients = 0xFFFF;
 // The longest text of a chat message, in characters (code points): longer texts are cut.
@@ -205,7 +205,8 @@ struct ChatSend
     friend bool operator==(ChatSend const&, ChatSend const&) = default;
 };
 
-// Relay → the social service (stream): an addon message. Neither muted nor flood-controlled, never answered with an inform
+// Relay → the social service (stream): an addon message, "prefix TAB message" in the bytes its client sent: add-ons put in it what they want,
+// not always a text. Neither muted nor flood-controlled, never answered with an inform
 // nor an away message; the first dropped under pressure.
 struct AddonSend
 {
@@ -218,8 +219,7 @@ struct AddonSend
     std::uint32_t character = limits::min_character;
     ChatType type = ChatType::whisper;
     std::string target;
-    std::string prefix;
-    std::string text;
+    std::vector<std::uint8_t> text;
 
     static void fields(auto& self, auto& io)
     {
@@ -228,8 +228,7 @@ struct AddonSend
         io.u32(self.character, limits::min_character, limits::max_character);
         io.enumeration(self.type, ChatType::channel);
         io.string(self.target, max_chat_target);
-        io.string(self.prefix, max_addon_prefix);
-        io.string(self.text, max_chat_text);
+        io.blob(self.text, max_addon_text);
     }
     friend bool operator==(AddonSend const&, AddonSend const&) = default;
 };
@@ -269,16 +268,14 @@ struct AddonEvent
     std::vector<std::uint64_t> sessions;
     ChatType type = ChatType::whisper;
     Speaker sender;
-    std::string prefix;
-    std::string text;
+    std::vector<std::uint8_t> text; // as it was sent
 
     static void fields(auto& self, auto& io)
     {
         io.list(self.sessions, max_recipients);
         io.enumeration(self.type, ChatType::channel);
         io.object(self.sender);
-        io.string(self.prefix, max_addon_prefix);
-        io.string(self.text, max_chat_text);
+        io.blob(self.text, max_addon_text);
     }
     friend bool operator==(AddonEvent const&, AddonEvent const&) = default;
 };

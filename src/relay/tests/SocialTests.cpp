@@ -14,6 +14,7 @@
 #include "game/client/packets/Chat.h"
 #include "game/client/packets/People.h"
 
+#include <cm/link/Codec.h>
 #include <cm/link/Text.h>
 
 using namespace cm;
@@ -96,13 +97,33 @@ BOOST_AUTO_TEST_CASE(a_text_is_made_fit_for_the_link)
     BOOST_TEST(link::is_valid_text(fit));
     BOOST_TEST(fit.size() == 255U + 1U); // a, é (2 bytes), 253 '?'
     BOOST_TEST(fit.starts_with("a\xC3\xA9?"));
-    // A target and a prefix: within their bounds, valid.
+    // A target: within its bound, valid.
     auto const target = chat_target(std::string(200, '\xFF'));
     BOOST_TEST(target.size() == msg::max_chat_target);
     BOOST_TEST(link::is_valid_text(target));
-    auto const prefix = addon_prefix(std::string(100, 'P') + '\0');
-    BOOST_TEST(prefix.size() == msg::max_addon_prefix);
-    BOOST_TEST(link::is_valid_text(prefix));
+}
+
+// Threat meters, maps of a guild: numbers, not texts.
+BOOST_AUTO_TEST_CASE(an_add_on_is_given_the_bytes_that_another_sent)
+{
+    std::string every = "LGP\t";
+    for (int byte = 1; byte < 256; ++byte)
+        every += static_cast<char>(byte);
+    auto const kept = addon_text(every);
+    BOOST_REQUIRE(kept.size() == 255U);
+    BOOST_TEST((std::string{kept.begin(), kept.end()} == every.substr(0, 255)));
+    for (auto const version : {Expansion::classic, Expansion::tbc, Expansion::wotlk})
+    {
+        VersionOf const scope{version};
+        auto const sent = link::encode(msg::AddonEvent{{1}, msg::ChatType::party, {4211, "Ana"}, kept});
+        BOOST_REQUIRE(sent.has_value());
+        auto const packet = render(link::decode<msg::AddonEvent>(*sent).value()).value().value();
+        auto const line = client::read_chat_line(packet.opcode, packet.body).value();
+        BOOST_TEST((line.text == every.substr(0, 255)));
+        BOOST_TEST(line.language == client::language_addon);
+    }
+    // Without a TAB: as it is too.
+    BOOST_TEST((addon_text("ping") == std::vector<std::uint8_t>{'p', 'i', 'n', 'g'}));
 }
 
 BOOST_AUTO_TEST_CASE(each_type_has_its_route)
@@ -209,7 +230,7 @@ BOOST_AUTO_TEST_CASE(the_services_events_as_the_client_shows_them)
     BOOST_TEST_REQUIRE(channel.has_value());
     BOOST_TEST(!channel->has_value());
     // An add-on's: language −1, "prefix TAB text", never the game master's packet.
-    auto addon = render(msg::AddonEvent{{1}, msg::ChatType::whisper, momo, "DBM", "pull 10"});
+    auto addon = render(msg::AddonEvent{{1}, msg::ChatType::whisper, momo, addon_text("DBM\tpull 10")});
     BOOST_TEST(((**addon).opcode == Opcode::SMSG_MESSAGECHAT));
     line = client::read_chat_line((**addon).opcode, (**addon).body);
     BOOST_TEST_REQUIRE(line.has_value());

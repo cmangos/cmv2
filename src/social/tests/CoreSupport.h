@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace cm::social::test
@@ -46,6 +47,12 @@ public:
         return out;
     }
 };
+
+// What an add-on sends.
+inline std::vector<std::uint8_t> raw(std::string_view text)
+{
+    return {text.begin(), text.end()};
+}
 
 inline msg::PlayerPresence player(std::uint32_t guid, std::uint32_t account, std::string name, msg::Route route,
                                   std::uint64_t epoch = 1)

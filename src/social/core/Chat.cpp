@@ -412,9 +412,7 @@ void Chat::addon_whisper(Player const& sender, msg::AddonSend const& message)
         return;
     }
     m_distributor.deliver(Level::addon,
-                          msg::AddonEvent{{}, msg::ChatType::whisper, speaker(sender, false), message.prefix,
-                                          clip_characters(message.text, msg::chat_characters)},
-                          to->route);
+                          msg::AddonEvent{{}, msg::ChatType::whisper, speaker(sender, false), message.text}, to->route);
     ++m_counters.addon_whispers;
 }
 
@@ -454,7 +452,7 @@ void Chat::addon_to_group(Player const& sender, msg::AddonSend const& message)
     if (to.empty())
         return;
     m_distributor.deliver(Level::addon,
-        msg::AddonEvent{{}, message.type, speaker(sender, false), message.prefix, clip_characters(message.text, msg::chat_characters)}, to);
+        msg::AddonEvent{{}, message.type, speaker(sender, false), message.text}, to);
     ++m_counters.addon_groups;
     m_counters.group_deliveries += to.size();
 }

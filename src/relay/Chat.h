@@ -3,7 +3,7 @@
 //
 //   where      whispers, groups, guilds and channels: the social service. Say, yell, emotes, away: the map. A game master's command (`.x`,
 //              `!x`) of a type that reads them: the map too, and nobody hears it. A player's line that begins so is said
-//   the text   made fit for the link: UTF-8, 255 characters
+//   the text   made fit for the link: UTF-8, 255 characters. An add-on's goes as it is, 255 bytes
 //   too much   the 11th message within a second is said, and its author is silent for 10 s, its text emotes too. Away, and what the
 //              add-ons say, do not count; the game masters are free of it
 #pragma once
@@ -67,11 +67,12 @@ private:
 
 
 // A client's free text made fit for the link : UTF-8 without NUL (link::sanitize_text: a byte
-// that does not start a character becomes '?'), then its first 255 characters. A whisper's target, an add-on's prefix:
-// within their bounds (link::msg::max_chat_target, max_addon_prefix).
+// that does not start a character becomes '?'), then its first 255 characters. A whisper's target:
+// within its bound (link::msg::max_chat_target).
 [[nodiscard]] std::string chat_text(std::string_view text);
 [[nodiscard]] std::string chat_target(std::string_view target);
-[[nodiscard]] std::string addon_prefix(std::string_view prefix);
+// What an add-on sends, "prefix TAB message": no text to mend, but bytes that another add-on reads. Its first 255.
+[[nodiscard]] std::vector<std::uint8_t> addon_text(std::string_view text);
 
 using client::ChatPacket;
 

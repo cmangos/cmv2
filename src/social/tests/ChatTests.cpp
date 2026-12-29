@@ -105,7 +105,7 @@ BOOST_FIXTURE_TEST_CASE(a_muted_sender_and_a_language_it_does_not_speak, Fixture
     BOOST_TEST((notices[0].kind == msg::SystemKind::muted));
     BOOST_TEST(notices[0].remaining_ms == 60'000u);
     // Addons are not muted.
-    chat.on_addon(relay_a, msg::AddonSend{77, 12, 4211, msg::ChatType::whisper, "Bob", "DBM", "sync"}, now + 30s);
+    chat.on_addon(relay_a, msg::AddonSend{77, 12, 4211, msg::ChatType::whisper, "Bob", raw("DBM\tsync")}, now + 30s);
     BOOST_TEST(b->all<msg::AddonEvent>().size() == 1u);
     // The mute ends.
     chat.on_chat(relay_a, whisper(77, 12, 4211, "Bob", "hi"), now + 91s);
@@ -159,9 +159,9 @@ BOOST_FIXTURE_TEST_CASE(tags_and_away_messages, Fixture)
     BOOST_TEST(to_maria[1].sender.guid == 4212u);
     // An addon whisper gets neither inform nor away message.
     a->sent.clear();
-    chat.on_addon(relay_a, msg::AddonSend{77, 12, 4211, msg::ChatType::whisper, "Bob", "DBM", "v1"}, now);
+    chat.on_addon(relay_a, msg::AddonSend{77, 12, 4211, msg::ChatType::whisper, "Bob", raw("DBM\t\xEB\xC7\xFF")}, now);
     BOOST_TEST(a->sent.empty());
-    BOOST_TEST(b->all<msg::AddonEvent>().at(0).prefix == "DBM");
+    BOOST_TEST((b->all<msg::AddonEvent>().at(0).text == raw("DBM\t\xEB\xC7\xFF"))); // not a byte is another
 }
 
 BOOST_FIXTURE_TEST_CASE(texts_are_cut_and_empty_ones_dropped, Fixture)

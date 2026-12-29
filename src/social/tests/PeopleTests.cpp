@@ -353,7 +353,7 @@ BOOST_FIXTURE_TEST_CASE(ignores_apply_to_whispers_and_a_game_master_is_never_ign
     BOOST_TEST(std::holds_alternative<msg::ChatEvent>(a->sent[0]));
     // An add-on that whispers to who ignores it is told nothing.
     a->sent.clear();
-    chat.on_addon(relay_a, msg::AddonSend{77, 12, 4211, msg::ChatType::whisper, "bob", "DBM", "v1"}, now);
+    chat.on_addon(relay_a, msg::AddonSend{77, 12, 4211, msg::ChatType::whisper, "bob", raw("DBM\tv1")}, now);
     BOOST_TEST(a->sent.empty());
     // Bob still whispers Maria (she does not ignore him).
     chat.on_chat(relay_b, whisper(12, 13, 4212, "maria", "hi"), now);

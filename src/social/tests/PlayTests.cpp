@@ -53,6 +53,27 @@ BOOST_AUTO_TEST_CASE(two_players_whisper)
     }
 }
 
+// From one to the other, byte for byte. 1.12.1's add-ons do not whisper.
+BOOST_AUTO_TEST_CASE(two_add_ons_talk)
+{
+    SocialBench bench;
+    for (auto const version : {Expansion::tbc, Expansion::wotlk})
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& anna = bench.in_world(version, "Anna");
+            auto& bella = bench.in_world(version, "Bella");
+            VersionOf const scope{version};
+            std::string const text = "Threat-1.0\t\xEB\xC7\xFF\x01 end";
+            anna.send(Opcode::CMSG_MESSAGECHAT,
+                client::write_chat_request({.type = ChatType::CHAT_MSG_WHISPER, .language = client::language_addon, .target = "Bella", .text = text}).value());
+            auto const heard = SocialBench::line(bella, ChatType::CHAT_MSG_WHISPER);
+            BOOST_TEST((heard.text == text));
+            BOOST_TEST(heard.language == client::language_addon);
+        }
+    }
+}
+
 // Around it, by the map, and from afar: while it plays, after the map fell, and until it is let speak again.
 BOOST_AUTO_TEST_CASE(who_is_silenced)
 {

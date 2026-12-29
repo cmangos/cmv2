@@ -569,13 +569,12 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
             send(id, chat_unavailable());
     }
 
-    // "prefix TAB message". Never answered.
+    // Never answered.
     void say_addon(std::uint64_t id, Session const& session, client::ChatRequest const& said) const
     {
         auto const type = social_type(said.type);
-        if (!type || !addon_type(said.type))
+        if (!type || !addon_type(said.type) || said.text.empty())
             return;
-        auto const tab = said.text.find('\t');
         msg::AddonSend out;
         out.session = id;
         out.account = session.account.fact.account;
@@ -583,9 +582,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         out.type = *type;
         if (*type == msg::ChatType::whisper)
             out.target = chat_target(said.target);
-        out.prefix = addon_prefix(said.text.substr(0, tab));
-        if (tab != std::string_view::npos)
-            out.text = chat_text(said.text.substr(tab + 1));
+        out.text = addon_text(said.text);
         (void)give(out);
     }
 

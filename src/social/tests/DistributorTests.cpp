@@ -19,10 +19,9 @@ msg::ChatEvent chat(std::string text)
                           std::move(text), {}};
 }
 
-msg::AddonEvent addon(std::string text)
+msg::AddonEvent addon(std::string const& text)
 {
-    return msg::AddonEvent{{}, msg::ChatType::guild, msg::Speaker{4211, "Maria", false, false, false}, "DBM",
-                           std::move(text)};
+    return msg::AddonEvent{{}, msg::ChatType::guild, msg::Speaker{4211, "Maria", false, false, false}, raw(text)};
 }
 
 msg::SystemEvent notice()
@@ -35,7 +34,7 @@ std::string text_of(Event const& event)
     if (auto const* c = std::get_if<msg::ChatEvent>(&event))
         return c->text;
     if (auto const* a = std::get_if<msg::AddonEvent>(&event))
-        return a->text;
+        return {a->text.begin(), a->text.end()};
     return "notice";
 }
 

@@ -93,9 +93,10 @@ std::string chat_target(std::string_view target)
     return link::sanitize_text(target, lm::max_chat_target);
 }
 
-std::string addon_prefix(std::string_view prefix)
+std::vector<std::uint8_t> addon_text(std::string_view text)
 {
-    return link::sanitize_text(prefix, lm::max_addon_prefix);
+    auto const kept = text.substr(0, lm::max_addon_text);
+    return {kept.begin(), kept.end()};
 }
 
 std::optional<std::chrono::seconds> FloodGuard::silent(Clock::time_point now) const noexcept
@@ -209,8 +210,8 @@ cm::expected<std::optional<ChatPacket>, std::string> render(lm::AddonEvent const
     auto const type = client_type(event.type);
     if (!type || *type == ChatType::CHAT_MSG_CHANNEL)
         return std::optional<ChatPacket>{};
-    // "prefix TAB message", as the client split it; never the game master's packet.
-    auto const text = event.prefix + '\t' + event.text;
+    // As it was sent; never the game master's packet.
+    std::string const text{event.text.begin(), event.text.end()};
     return line(*type, client::language_addon, event.sender, text, tag_of(event.sender), false);
 }
 
