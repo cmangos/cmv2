@@ -294,10 +294,10 @@ BOOST_AUTO_TEST_CASE(places_that_are_held_are_taken_back)
     auto const greeted = [](Wire& one) { return one.read_until([](auto const came) { return came.size() >= 44; }, 5s).size() == 44; };
     std::vector<Wire> held;
     for (std::size_t i = 0; i < max_unproven_per_address; ++i)
-        BOOST_TEST(greeted(held.emplace_back(bench.game_port(), "127.0.0.2")));
+        BOOST_TEST(greeted(held.emplace_back(bench.game_port())));
     BOOST_TEST(bench.relay_status().at("clients").at("open").as_int64() == std::int64_t{max_unproven_per_address});
     // More from there: the first goes, the new one is served.
-    BOOST_TEST(greeted(held.emplace_back(bench.game_port(), "127.0.0.2")));
+    BOOST_TEST(greeted(held.emplace_back(bench.game_port())));
     BOOST_TEST(held.front().wait_closed(5s));
     BOOST_TEST(bench.relay_status().at("clients").at("open").as_int64() == std::int64_t{max_unproven_per_address});
 }
