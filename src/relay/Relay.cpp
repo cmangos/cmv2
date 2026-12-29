@@ -1281,6 +1281,8 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                 return;
             auto const c = at->second;
             self->log.info("{} leaves the world: {}", c->session.account, link::to_string(left.reason));
+            if (left.reason == msg::WorldLeftReason::kicked)
+                return self->drop(c);
             self->back_to_its_characters(c);
         });
     }
@@ -1378,7 +1380,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         if (!world)
             return again();
         c->epoch = epoch;
-        world->request(msg::WorldEnter{.session = c->id, .realm = c->realm.realm, .character = c->character, .epoch = epoch, .account = c->account.now()},
+        world->request(msg::WorldEnter{.session = c->id, .realm = c->realm.realm, .character = c->character, .epoch = epoch, .account = c->account.now(), .account_name = c->session.account},
             [weak = weak_from_this(), c, its = c->entries, again](cm::expected<msg::WorldEntered, link::Error> const& entered) {
                 auto const self = weak.lock();
                 if (!self || self->stopped || c->state != State::entering || c->entries != its)

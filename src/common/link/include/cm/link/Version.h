@@ -16,7 +16,7 @@
 namespace cm::link
 {
 
-inline constexpr std::uint16_t protocol_version = 18;
+inline constexpr std::uint16_t protocol_version = 19;
 
 inline constexpr std::uint16_t default_port = 3725;
 

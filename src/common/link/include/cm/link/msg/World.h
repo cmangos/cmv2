@@ -118,6 +118,7 @@ struct WorldEnter
     std::uint32_t character = limits::min_character;
     std::uint64_t epoch = 1;
     AccountFact account;
+    std::string account_name; // for those who look at the players
 
     static void fields(auto& self, auto& io)
     {
@@ -126,6 +127,7 @@ struct WorldEnter
         io.u32(self.character, limits::min_character, limits::max_character);
         io.u64(self.epoch, limits::min_key, limits::max_key);
         io.object(self.account);
+        io.string(self.account_name, limits::account_name);
     }
     friend bool operator==(WorldEnter const&, WorldEnter const&) = default;
 };
@@ -200,6 +202,7 @@ enum class WorldLeftReason : std::uint8_t
     returned, // called elsewhere, or by an administrator
     lost,     // the store does not know it as this world's any more: what was not written is lost
     stopping, // the map stops
+    kicked,   // by an administrator: its client is cut, and logs in again
 };
 
 struct WorldLeft
@@ -213,7 +216,7 @@ struct WorldLeft
     static void fields(auto& self, auto& io)
     {
         io.u64(self.session, limits::min_key, limits::max_key);
-        io.enumeration(self.reason, WorldLeftReason::stopping);
+        io.enumeration(self.reason, WorldLeftReason::kicked);
     }
     friend bool operator==(WorldLeft const&, WorldLeft const&) = default;
 };
@@ -231,6 +234,7 @@ using WorldFamily = TypeList<WorldRealm, WorldRealms, HostedWorld, WorldsHosted,
     case msg::WorldLeftReason::returned: return "called elsewhere";
     case msg::WorldLeftReason::lost: return "not held here any more";
     case msg::WorldLeftReason::stopping: return "the map stops";
+    case msg::WorldLeftReason::kicked: return "disconnected by an administrator";
     }
     return "unknown";
 }
