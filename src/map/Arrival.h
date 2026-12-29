@@ -56,6 +56,9 @@ struct Character
     link::msg::CharacterIdentity identity;
     link::msg::gen::CharacterPlaceRow place;
     link::msg::gen::CharacterProgressRow progress;
+    // Everything else that is kept of it: its sheet (always there), its spells, its items... Keep it with the character, whole: what
+    // is missing here when it is saved is gone from the disk. Its place and its progress are the ones above, not those in here.
+    link::msg::gen::CharacterRows rows{};
 };
 
 [[nodiscard]] Fields make_fields(Character const& character, Race const& race, std::optional<gamedata::StartStat> const& stats);
