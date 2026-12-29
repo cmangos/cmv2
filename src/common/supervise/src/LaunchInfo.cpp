@@ -98,7 +98,8 @@ std::optional<std::string> check_identities(const LaunchInfo& info)
     for (std::size_t i = 0; i < info.identities.size(); ++i)
     {
         auto const kind = info.identities[i].kind;
-        (link::is_game_kind(kind) ? game : centre) = true;
+        bool const of_the_centre = !link::is_game_kind(kind) || (link::is_centre_kind(kind) && info.identities.size() == 1 && info.realm == 0);
+        (of_the_centre ? centre : game) = true;
         for (std::size_t j = 0; j < i; ++j)
             if (info.identities[j].kind == kind)
                 return "identity: " + std::string{link::to_string(kind)} + " given twice";

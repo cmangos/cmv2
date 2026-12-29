@@ -38,7 +38,7 @@ cm::link::Fingerprint fingerprint(const fs::path& data, CentreKey key)
 // The block the supervisor would write for `kind`, its supervisor on a port nobody listens on.
 LaunchInfo block_for(const fs::path& data, ProcessKind kind)
 {
-    for (auto const key : {CentreKey::centre, CentreKey::login, CentreKey::store, CentreKey::social, CentreKey::web})
+    for (auto const key : {CentreKey::centre, CentreKey::login, CentreKey::store, CentreKey::social, CentreKey::web, CentreKey::relay})
         BOOST_REQUIRE(load_key(key_path(data, key), true));
     LaunchInfo info;
     info.process_id = static_cast<std::uint64_t>(kind) + 1;
@@ -56,6 +56,7 @@ LaunchInfo block_for(const fs::path& data, ProcessKind kind)
     info.extra.emplace_back("store_key", fingerprint(data, CentreKey::store).to_string());
     info.extra.emplace_back("social_key", fingerprint(data, CentreKey::social).to_string());
     info.extra.emplace_back("web_key", fingerprint(data, CentreKey::web).to_string());
+    info.extra.emplace_back("relay_key", fingerprint(data, CentreKey::relay).to_string());
     return info;
 }
 
@@ -260,7 +261,7 @@ BOOST_AUTO_TEST_CASE(supervised_it_refuses_what_does_not_match)
     BOOST_TEST(!ServiceRuntime::open(options_for(dir.path(), ProcessKind::store, wrong_own)).has_value());
 
     auto missing = good;
-    missing.extra.pop_back(); // no web_key
+    missing.extra.pop_back(); // no relay_key
     BOOST_TEST(!ServiceRuntime::open(options_for(dir.path(), ProcessKind::store, missing)).has_value());
 
     // A block for the store given to the login service.

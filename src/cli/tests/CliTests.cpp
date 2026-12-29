@@ -192,6 +192,11 @@ BOOST_AUTO_TEST_CASE(status_of_every_service_in_one_view)
     BOOST_TEST(text.contains("  social      not running (no socket /d/social.sock); held stopped: cm service start social\n"), text);
     BOOST_TEST(!text.contains("HALTED"), text);
 
+    BOOST_TEST(!text.contains("No character"), text);
+    states[1].status["no_creation"] = json::parse(R"([{"version":"tbc","why_not":"nothing there. Run: cm_extract --client X"}])");
+    auto const lacks = cli::render_status("/d", states);
+    BOOST_TEST(lacks.contains("No character can be created on the realms of tbc: nothing there. Run: cm_extract --client X\n"), lacks);
+
     states[0].status["reset"] = json::object{{"waits_for_administrator", true}};
     BOOST_TEST(cli::render_status("/d", states).contains("HALTED"));
 

@@ -34,7 +34,7 @@ constexpr std::string_view usage_text = R"(usage: cm log level <target> <level> 
          the lines as they are logged, each with its process, until Ctrl-C. --level: the least important ones shown (info by
          default); what the processes write elsewhere does not change. Lines a slow console lost are counted, and said
 
-Targets: supervisor, login, store, social, web; all (the default of log status)
+Targets: supervisor, login, store, social, web, relay; all (the default of log status)
 Levels: error, warning, info, basic, detail, debug; configured: back to the configured level now
 Exit codes: 0 every process answered; 1 some did not (they are listed); 2 bad usage; 3 the supervisor does not answer.
 )";
@@ -96,7 +96,7 @@ cm::expected<json::object, std::string> parse_log_target(std::string_view word)
         return json::object{};
     if (auto const service = admin::parse_service(word))
         return json::object{{"process", admin::to_string(*service)}};
-    return cm::unexpected(std::format("unknown target '{}': supervisor, login, store, social, web or all", word));
+    return cm::unexpected(std::format("unknown target '{}': supervisor, login, store, social, web, relay or all", word));
 }
 
 int run_log(std::span<const std::string> words, Options const& options)

@@ -68,6 +68,16 @@ std::string known_of(json::object const& supervisor, std::string_view service)
     return {};
 }
 
+// The server runs without the data of a client, and players see their characters: it must be said that no more is possible.
+std::string what_lacks(json::array const& lacks)
+{
+    std::string out;
+    for (auto const& one : lacks)
+        if (auto const* entry = one.if_object())
+            out += std::format("No character can be created on the realms of {}: {}\n", text_in(*entry, "version"), text_in(*entry, "why_not"));
+    return out;
+}
+
 } // namespace
 
 std::string_view to_string(State state) noexcept
@@ -180,6 +190,9 @@ std::string render_status(std::filesystem::path const& data_dir, std::span<const
         auto const known = known_of(supervisor, name);
         out += std::format("  {:<10}  {}{}\n", name, summary(state), known.empty() ? "" : "; " + known);
     }
+    for (auto const& state : states)
+        if (auto const* lacks = state.status.if_contains("no_creation"); lacks != nullptr && lacks->is_array())
+            out += what_lacks(lacks->get_array());
     auto const* reset = supervisor.if_contains("reset");
     if (flag_in(supervisor, "stopping"))
         out += "It is stopping.\n";

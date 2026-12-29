@@ -53,7 +53,10 @@ std::vector<store::Migration> migrations()
     web.push_back(Step{[](Database& db) -> cm::expected<void, Error> {
         return db.exec("INSERT INTO service_database (service, place, updated_at) VALUES ('web', 'web.db', 0)").transform([](int) {});
     }});
-    return {{1, "the supervisor's tables", std::move(first)}, {2, "the web page is a service", std::move(web)}};
+    auto service_or_relay = text("service", 16);
+    service_or_relay.one_of({"login", "store", "social", "web", "relay"}).primary_key();
+    return {{1, "the supervisor's tables", std::move(first)}, {2, "the web page is a service", std::move(web)},
+        {3, "the relay is a service", {change_column("service_hold", std::move(service_or_relay))}}};
 }
 
 } // namespace

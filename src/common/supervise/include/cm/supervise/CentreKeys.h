@@ -3,7 +3,7 @@
 //
 //   centre.key      the centre's server key: the login service, the store and the social service listen with it; the game side
 //                   pins its one fingerprint
-//   login.key, store.key, social.key, web.key   the client key of each, for the links it opens to the others and to the supervisor
+//   login.key, store.key, social.key, web.key, relay.key   the client key of each, for the links it opens to the others and to the supervisor
 //   supervisor.key  the supervisor's, on its supervision link (loopback): its services pin it from their launch block, so it
 //                   must survive a restart of the supervisor (the services reconnect to the new one)
 //
@@ -35,6 +35,7 @@ enum class CentreKey : std::uint8_t
     store,
     social,
     web,
+    relay,
 };
 
 // "centre.key", "supervisor.key", "login.key"...
@@ -43,7 +44,7 @@ enum class CentreKey : std::uint8_t
 [[nodiscard]] std::filesystem::path keys_dir(std::filesystem::path const& data_dir);
 // <data_dir>/keys/<file>
 [[nodiscard]] std::filesystem::path key_path(std::filesystem::path const& data_dir, CentreKey key);
-// The client key of a service of the centre (login, store, social, web); nothing for a game kind.
+// The client key of a service of the centre (login, store, social, web, relay); nothing for a map.
 [[nodiscard]] std::optional<CentreKey> client_key_of(link::ProcessKind kind) noexcept;
 
 // Creates <data_dir>/keys, private, if it is missing.

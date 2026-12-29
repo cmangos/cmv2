@@ -33,7 +33,7 @@ cm::expected<Profile, std::string> make_profile(std::string_view name, link::Pro
     {
         if (!expansion)
             expansion = parse_expansion(name);
-        if (!expansion)
+        if (!expansion && !link::is_centre_kind(kind))
             return cm::unexpected("which expansion does profile \"" + std::string{name} +
                                   "\" run? give --expansion classic|tbc|wotlk");
     }

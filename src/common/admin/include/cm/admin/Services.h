@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
-// Who answers what: the five roles of the centre, the socket of each in the data directory, and the one that answers each
+// Who answers what: the six roles of the centre, the socket of each in the data directory, and the one that answers each
 // domain of commands. They are all the same program, so the command line never asks anyone.
 //
 //     cm account create bob      account.* -> login      -> <data>/login.sock
 //     cm char show Maria         char.*    -> store      -> <data>/store.sock
 //     cm channel list            channel.* -> social     -> <data>/social.sock
+//     cm status --service relay  -> relay      -> <data>/relay.sock
 //     cm web account list        web.*     -> web        -> <data>/web.sock
 //     cm service restart store   service.* -> supervisor -> <data>/supervisor.sock
 //     cm log level store debug   log.*     -> supervisor (its services); a game process: process.log.* -> login
@@ -30,10 +31,11 @@ enum class Service : std::uint8_t
     store,      // characters and their economy
     social,     // chat channels, presence, queues
     web,        // the administration page
+    relay,      // the door of the game: the clients, from the choice of a realm on
 };
 
-inline constexpr std::array<Service, 5> all_services{
-    Service::supervisor, Service::login, Service::store, Service::social, Service::web};
+inline constexpr std::array<Service, 6> all_services{
+    Service::supervisor, Service::login, Service::store, Service::social, Service::web, Service::relay};
 
 // "login": the word the command line takes (`--service login`, `service restart login`), and that a log shows.
 [[nodiscard]] constexpr std::string_view to_string(Service service) noexcept
@@ -50,6 +52,8 @@ inline constexpr std::array<Service, 5> all_services{
         return "social";
     case Service::web:
         return "web";
+    case Service::relay:
+        return "relay";
     }
     return "?";
 }

@@ -20,16 +20,17 @@ namespace
 {
 
 // The choice's value is the service's ProcessKind.
-constexpr std::array<admin::Choice, 4> service_choices{{
+constexpr std::array<admin::Choice, 5> service_choices{{
     {"login", static_cast<std::int64_t>(link::ProcessKind::login)},
     {"store", static_cast<std::int64_t>(link::ProcessKind::store)},
     {"social", static_cast<std::int64_t>(link::ProcessKind::social)},
     {"web", static_cast<std::int64_t>(link::ProcessKind::web)},
+    {"relay", static_cast<std::int64_t>(link::ProcessKind::relay)},
 }};
 
 constexpr ArgSpec service_arg{.name = "service",
                               .type = ArgType::choice,
-                              .help = "the service: login, store, social or web",
+                              .help = "the service: login, store, social, web or relay",
                               .required = true,
                               .positional = true,
                               .choices = service_choices};
@@ -55,17 +56,18 @@ constexpr std::array<admin::Choice, 7> level_choices{{
     {"debug", static_cast<std::int64_t>(link::LogLevel::debug)},
 }};
 // Which of the centre's processes: the choice's value is admin::Service's.
-constexpr std::array<admin::Choice, 5> process_choices{{
+constexpr std::array<admin::Choice, 6> process_choices{{
     {"supervisor", static_cast<std::int64_t>(admin::Service::supervisor)},
     {"login", static_cast<std::int64_t>(admin::Service::login)},
     {"store", static_cast<std::int64_t>(admin::Service::store)},
     {"social", static_cast<std::int64_t>(admin::Service::social)},
     {"web", static_cast<std::int64_t>(admin::Service::web)},
+    {"relay", static_cast<std::int64_t>(admin::Service::relay)},
 }};
 constexpr ArgSpec process_arg{.name = "process",
                               .type = ArgType::choice,
-                              .help = "supervisor, login, store, social or web (none: all of them)",
-                              .max = 4,
+                              .help = "supervisor, login, store, social, web or relay (none: all of them)",
+                              .max = 5,
                               .choices = process_choices};
 constexpr std::array log_level_args{
     ArgSpec{.name = "level",
@@ -107,7 +109,7 @@ constexpr std::array<CommandSpec, 11> own{{
     {"service.stop", "stop a service (it drains, then ends); it stays stopped until service start", service_args,
      true},
     {"service.restart", "stop a service, then start it again; the others are not touched", service_args, true},
-    {"service.shutdown", "stop every service in order (social, login, store, web), then the supervisor (cm stop)", {}, true},
+    {"service.shutdown", "stop every service in order (relay, social, login, store, web), then the supervisor (cm stop)", {}, true},
     {"service.resume", "after the store fell too often (the centre halted): start the whole centre again", {}, true},
     {"service.storage", "where each service keeps its database, and the directory of the logs (log.dir)", {}, false},
     {"service.database", "where a service keeps its database, from its next start (the file is moved by hand)",

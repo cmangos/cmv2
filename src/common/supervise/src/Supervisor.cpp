@@ -173,7 +173,7 @@ Supervisor::~Supervisor()
 
 bool Supervisor::may_start(link::ProcessKind kind) const noexcept
 {
-    return m_options.role == link::PeerRole::supervisor ? !link::is_game_kind(kind) : link::is_game_kind(kind);
+    return m_options.role == link::PeerRole::supervisor ? link::is_centre_kind(kind) : link::is_game_kind(kind);
 }
 
 // ---- Start, re-adoption ----
@@ -462,8 +462,9 @@ cm::expected<std::uint32_t, OrderError> Supervisor::start_child(const ChildSpec&
         return cm::unexpected(refusal(Code::not_allowed, std::format("profile \"{}\" starts a {}: not for a {}",
                                                                      spec.profile, link::to_string(kind),
                                                                      link::to_string(m_options.role))));
-    if (link::is_game_kind(kind) != (spec.realm != 0) || spec.realm > link::limits::max_realm_id)
-        return cm::unexpected(refusal(Code::conflict, link::is_game_kind(kind)
+    bool const one_realm = m_options.role != link::PeerRole::supervisor;
+    if (one_realm != (spec.realm != 0) || spec.realm > link::limits::max_realm_id)
+        return cm::unexpected(refusal(Code::conflict, one_realm
                                                           ? "a game process serves one realm (1 to 255)"
                                                           : "a centre service has no realm"));
 

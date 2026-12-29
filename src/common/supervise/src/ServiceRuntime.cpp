@@ -32,7 +32,8 @@ using link::ProcessState;
 namespace
 {
 
-constexpr std::array<ProcessKind, 4> centre_kinds{ProcessKind::login, ProcessKind::store, ProcessKind::social, ProcessKind::web};
+constexpr std::array<ProcessKind, 5> centre_kinds{
+    ProcessKind::login, ProcessKind::store, ProcessKind::social, ProcessKind::web, ProcessKind::relay};
 
 // Standard input to its end, at most max_launch_block bytes (one more tells it is too long).
 cm::expected<std::string, std::string> read_stdin()
@@ -80,7 +81,7 @@ std::string_view key_line(ProcessKind kind) noexcept
     case ProcessKind::store: return centre_lines::store_key;
     case ProcessKind::social: return centre_lines::social_key;
     case ProcessKind::web: return centre_lines::web_key;
-    case ProcessKind::relay:
+    case ProcessKind::relay: return centre_lines::relay_key;
     case ProcessKind::map: return {};
     }
     return {};
@@ -191,7 +192,7 @@ ServiceRuntime::ServiceRuntime(Options options)
 
 cm::expected<std::unique_ptr<ServiceRuntime>, std::string> ServiceRuntime::open(Options options)
 {
-    if (link::is_game_kind(options.kind))
+    if (!link::is_centre_kind(options.kind))
         return cm::unexpected(std::format("a {} is not a service of the centre", link::to_string(options.kind)));
     if (options.data_dir.empty())
         return cm::unexpected(std::string{"no data directory"});

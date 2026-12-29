@@ -173,7 +173,8 @@ int main(int argc, char** argv)
         return play(ProcessKind::login, data, supervised);
     if (role == "store")
         return play(ProcessKind::store, data, supervised);
-    if (role == "social" || role == "web")
-        return cm::centre::run_service({role == "web" ? ProcessKind::web : ProcessKind::social, data, supervised});
+    for (auto const kind : {ProcessKind::social, ProcessKind::web, ProcessKind::relay})
+        if (role == cm::link::to_string(kind))
+            return cm::centre::run_service({kind, data, supervised});
     return cm::centre::run_centre({data, cm::paths::executable(), logs});
 }

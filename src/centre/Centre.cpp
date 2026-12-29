@@ -31,7 +31,7 @@ constexpr auto tick = 250ms;
 // After the grace, cm::supervise kills: a little longer to see the end before the next service is told.
 constexpr auto kill_margin = 5s;
 
-constexpr std::array<ProcessKind, 4> stop_order{ProcessKind::social, ProcessKind::login, ProcessKind::store, ProcessKind::web};
+constexpr std::array<ProcessKind, 5> stop_order{ProcessKind::relay, ProcessKind::social, ProcessKind::login, ProcessKind::store, ProcessKind::web};
 // In start_order, the first one the store does not take with it.
 constexpr std::size_t first_beside_the_game = 3;
 static_assert(!is_reset_with_the_store(start_order[first_beside_the_game]) && is_reset_with_the_store(start_order[first_beside_the_game - 1]));
@@ -39,6 +39,12 @@ static_assert(!is_reset_with_the_store(start_order[first_beside_the_game]) && is
 std::string_view name_of(ProcessKind kind) noexcept
 {
     return link::to_string(kind);
+}
+
+// The relay writes nothing.
+bool has_a_database(ProcessKind kind) noexcept
+{
+    return kind != ProcessKind::relay;
 }
 
 std::int64_t to_unix(std::chrono::system_clock::time_point at)
@@ -56,7 +62,7 @@ admin::Service service_of(ProcessKind kind) noexcept
     case ProcessKind::store: return admin::Service::store;
     case ProcessKind::social: return admin::Service::social;
     case ProcessKind::web: return admin::Service::web;
-    case ProcessKind::relay:
+    case ProcessKind::relay: return admin::Service::relay;
     case ProcessKind::map: break;
     }
     return admin::Service::supervisor;
@@ -232,7 +238,7 @@ cm::expected<void, std::string> Centre::start()
     if (m_halted)
     {
         m_start_next = first_beside_the_game;
-        m_log.error("the centre is halted: the store fell {} times within {} s (era {}); every service but the web page stays "
+        m_log.error("the centre is halted: the store fell {} times within {} s (era {}); every service but the relay and the web page stays "
                     "stopped until `cm service resume`",
                     max_store_falls, store_fall_window.count(), m_era);
     }
@@ -268,18 +274,20 @@ cm::expected<void, std::string> Centre::start()
 cm::expected<void, std::string> Centre::prepare_launch(const supervise::ChildRecord& child,
                                                        supervise::LaunchInfo& block)
 {
-    if (link::is_game_kind(child.kind))
+    if (!link::is_centre_kind(child.kind))
         return cm::unexpected(std::string{"not a service of the centre"});
     // The centre's own lines: the client keys of its services.
     for (auto const kind : start_order)
         block.extra.emplace_back(std::string{supervise::key_line(kind)}, m_client_keys[index_of(kind)].to_string());
     if (child.kind == ProcessKind::login && m_login_reset)
         block.extra.emplace_back(std::string{supervise::centre_lines::reset}, std::to_string(*m_login_reset));
-    auto const storage = storage_of_service(child.kind);
+    auto const storage = has_a_database(child.kind) ? storage_of_service(child.kind)
+                                                    : cm::expected<supervise::Storage, std::string>{supervise::Storage{.database = {}, .log_dir = log_dir()}};
     if (!storage)
         return cm::unexpected(storage.error());
     for (auto& line : supervise::storage_lines(*storage, m_options.data_dir))
-        block.extra.push_back(std::move(line));
+        if (has_a_database(child.kind) || line.first == supervise::centre_lines::log_dir)
+            block.extra.push_back(std::move(line));
     return {};
 }
 
@@ -480,10 +488,10 @@ json::object Centre::shutdown(std::function<void()> done)
     m_shutdown->done = std::move(done);
     m_reset.reset(); // a reset in progress ends here
     m_start_next = start_order.size(); // nothing more is started
-    m_log.info("ordered stop: social, login, store, web, each with {} s to drain and end; then the supervisor",
+    m_log.info("ordered stop: relay, social, login, store, web, each with {} s to drain and end; then the supervisor",
                m_stop_grace.count());
     if (m_options.notify != nullptr)
-        m_options.notify->stopping("stopping the services: social, login, store, web");
+        m_options.notify->stopping("stopping the services: relay, social, login, store, web");
     std::weak_ptr<Centre> weak = weak_from_this();
     asio::post(m_executor, [weak] {
         if (auto self = weak.lock())
@@ -781,6 +789,8 @@ admin::Result Centre::storage() const
     json::array services;
     for (auto const kind : start_order)
     {
+        if (!has_a_database(kind))
+            continue;
         auto const storage = storage_of_service(kind);
         if (!storage)
             return cm::unexpected(admin::make_error(admin::code::internal, storage.error()));
@@ -798,6 +808,8 @@ admin::Result Centre::set_database(ProcessKind kind, std::optional<std::string_v
     auto const invalid = [](std::string why) {
         return cm::unexpected(admin::make_error(admin::code::invalid_argument, std::move(why)));
     };
+    if (!has_a_database(kind))
+        return invalid(std::format("the {} service has no database", name));
     std::string text;
     if (location)
         text = std::string{*location};
@@ -981,7 +993,7 @@ void Centre::halt(std::uint64_t era)
             if (auto stopped = m_supervisor->stop_child(service_id(kind), link::StopMode::graceful, reset_grace);
                 !stopped)
                 m_log.warning("{}: {}", name_of(kind), stopped.error().detail);
-    m_log.error("HALT: the store fell {} times within {} s (era {}): every service but the web page is stopped and stays stopped; the "
+    m_log.error("HALT: the store fell {} times within {} s (era {}): every service but the relay and the web page is stopped and stays stopped; the "
                 "realms are offline. Find the cause, then `cm service resume`",
                 m_falls.size(), store_fall_window.count(), era);
     tell_manager();

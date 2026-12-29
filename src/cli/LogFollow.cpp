@@ -34,7 +34,7 @@ namespace
 {
 
 constexpr std::string_view usage_text =
-    "usage: cm log follow supervisor|login|store|social|web|all [--level error|warning|info|basic|detail|debug]";
+    "usage: cm log follow supervisor|login|store|social|web|relay|all [--level error|warning|info|basic|detail|debug]";
 
 constexpr std::array<std::string_view, 6> levels{"error", "warning", "info", "basic", "detail", "debug"};
 
