@@ -577,6 +577,22 @@ BOOST_FIXTURE_TEST_CASE(a_service_that_pauses_after_the_supervisor_was_held_is_w
     BOOST_TEST(next->pid == ready->pid);
 }
 
+// Told to stop just before the supervisor is held: the time it has to end begins when it can be heard.
+BOOST_FIXTURE_TEST_CASE(a_stop_keeps_its_time_when_the_supervisor_is_held, World)
+{
+    auto const dir = data_dir();
+    allow("store", ProcessKind::store, dir);
+    start_supervisor(link::PeerRole::supervisor);
+    auto const from = mark();
+    BOOST_REQUIRE(start(1, "store", 0, Restart::on_failure).has_value());
+    BOOST_REQUIRE(wait_status(1, from, state_is(ProcessState::ready)).has_value());
+    BOOST_REQUIRE(supervisor->stop_child(1, link::StopMode::graceful, 400ms).has_value());
+    std::this_thread::sleep_for(480ms); // less than what makes the service leave
+    auto const stopped = wait_status(1, from, state_is(ProcessState::stopped));
+    BOOST_REQUIRE(stopped.has_value());
+    BOOST_TEST(stopped->exit_code == 0, stopped->detail); // by itself, not killed
+}
+
 // A supervisor that is always late still sees a freeze.
 BOOST_FIXTURE_TEST_CASE(a_late_supervisor_still_kills_what_is_frozen, World)
 {

@@ -568,6 +568,24 @@ BOOST_AUTO_TEST_CASE(passwords_are_tried_a_few_times_only)
     BOOST_TEST(browser.login("admin", "a better one", {{"X-Forwarded-For", "10.1.2.3"}}).status == 429);
 }
 
+// Who waits for an answer that is being made keeps their place.
+BOOST_AUTO_TEST_CASE(an_answer_under_way_keeps_its_place)
+{
+    Server server{[](WebServiceOptions& options) {
+        options.cost = {.log_n = 16, .r = 8, .p = 8}; // half a second
+        options.limits.connections = 2;
+    }};
+    server.start();
+    auto login = std::async(std::launch::async, [&] { return server.browser().login("admin", "cmangos").status; });
+    std::this_thread::sleep_for(100ms);
+    std::vector<std::unique_ptr<Wire>> silent;
+    for (int i = 0; i < 4; ++i)
+        silent.push_back(std::make_unique<Wire>(server.port));
+    BOOST_TEST(silent.front()->is_open());
+    BOOST_TEST(!silent.front()->more(10s));
+    BOOST_TEST(login.get() == 200);
+}
+
 // Behind a proxy that is known, one visitor's wrong passwords and connections are not those of the others.
 BOOST_AUTO_TEST_CASE(a_visitor_behind_the_proxy_does_not_keep_the_others_out)
 {

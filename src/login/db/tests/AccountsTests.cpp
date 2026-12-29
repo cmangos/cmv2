@@ -203,6 +203,16 @@ BOOST_AUTO_TEST_CASE(wrong_passwords_ban_the_ip)
     BOOST_TEST(account("BRUTE").bans.empty());
 }
 
+// Whoever writes it, a ban of an IPv6 address is kept as its whole range.
+BOOST_AUTO_TEST_CASE(an_automatic_ban_of_an_ipv6_address_closes_its_range)
+{
+    WrongPassPolicy const policy{1, 600s, WrongPassPolicy::Target::ip};
+    BOOST_REQUIRE(accounts.apply(wrong(brute_id, "BRUTE", "2001:db8:5:6::7"), now, policy).has_value());
+    BOOST_TEST(count("SELECT count(*) FROM ip_ban WHERE ip = '2001:db8:5:6::/64'") == 1);
+    BOOST_TEST(accounts.is_ip_banned("2001:db8:5:6:1::1", now).value_or(false));
+    BOOST_TEST(!accounts.is_ip_banned("2001:db8:5:7::7", now).value_or(true));
+}
+
 BOOST_AUTO_TEST_CASE(automatic_ban_never_shortens_a_ban)
 {
     BOOST_REQUIRE(db.execute_script(R"sql(
