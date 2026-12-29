@@ -10,6 +10,7 @@
 #include "game/client/packets/Chat.h"
 #include "game/client/packets/Compress.h"
 #include "game/client/packets/Gossip.h"
+#include "game/client/packets/Group.h"
 #include "game/client/packets/Inventory.h"
 #include "game/client/packets/Items.h"
 #include "game/client/packets/MoveOrders.h"
@@ -60,7 +61,18 @@ std::size_t again(Body body, ReadIt read, WriteIt write)
     return 1;
 }
 
-constexpr std::array<Reader, 90> readers{
+constexpr std::array<Reader, 101> readers{
+    &only<read_group_list>,
+    &only<read_group_name>,
+    &only<read_group_guid>,
+    &only<read_loot_rules>,
+    &only<read_subgroup_change>,
+    &only<read_subgroup_swap>,
+    &only<read_assistant_change>,
+    &only<read_party_assignment>,
+    &only<read_raid_icon>,
+    &only<read_ready_check>,
+    &only<read_roll>,
     &only<read_auth_challenge>,
     [](Body b) { return again(b, read_auth_session, [](AuthSession const& s) { return write(s); }); },
     &only<read_auth_response>,

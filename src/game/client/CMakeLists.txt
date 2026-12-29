@@ -20,6 +20,7 @@ add_library(cm_game_client STATIC
     packets/Compress.cpp
     packets/Frame.cpp
     packets/Gossip.cpp
+    packets/Group.cpp
     packets/Inventory.cpp
     packets/Items.cpp
     packets/MoveOrders.cpp
@@ -48,6 +49,7 @@ cm_add_test(cm_game_client_tests DOMAINS game
         tests/CreaturesTests.cpp
         tests/EnterTests.cpp
         tests/FrameTests.cpp
+        tests/GroupTests.cpp
         tests/InventoryTests.cpp
         tests/ItemsTests.cpp
         tests/MovementTests.cpp
