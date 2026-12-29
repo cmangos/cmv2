@@ -222,6 +222,29 @@ BOOST_AUTO_TEST_CASE(floors_and_no_bounds)
     BOOST_TEST(entry("024_f1").contains(R"("floor":1,"shown":false)"));
 }
 
+// The squares of a continent, those that follow each other together; what is damaged is of nobody.
+BOOST_AUTO_TEST_CASE(whose_land_is_whose)
+{
+    auto client = zone(link::Expansion::tbc);
+    std::array<float, 4> const area{100, -100, 100, -100};
+    areas(client, {{13, 1, 0, "Land", area}, {14, 0, 0, "NoGrid", area}, {15, 2, 0, "Short", area}, {4, 1, 14, "Zone", area}});
+    for (std::string const name : {"Land", "NoGrid", "Short", "Zone"})
+        tiles(client, name, red, name);
+    Bytes grid(std::size_t{4} * 128 * 128);
+    auto const put = [&](std::size_t row, std::size_t column, std::uint32_t whose) {
+        for (std::size_t b = 0; b < 4; ++b)
+            grid[4 * (128 * row + column) + b] = static_cast<std::uint8_t>(whose >> (8 * b));
+    };
+    put(0, 127, 14), put(1, 0, 14), put(1, 1, 3000), put(1, 2, 0x3F800000), put(127, 127, 17);
+    client.put("enUS/locale-enUS.MPQ", "Interface\\WorldMap\\Land.zmp", grid);
+    client.put("enUS/locale-enUS.MPQ", "Interface\\WorldMap\\Zone.zmp", grid); // not a continent
+    client.put("enUS/locale-enUS.MPQ", "Interface\\WorldMap\\Short.zmp", Bytes(100, 1));
+    Making making{client};
+    made(make_world_maps(making.context()));
+    auto const index = read_text(making.out("worldmap/index.json"));
+    BOOST_TEST(index.ends_with(R"(],"grids":[)" "\n" R"({"map":1,"side":128,"size":266.6666666666667,"runs":[0,127,14,2,3000,1,0,16253,17,1]})" "\n]}\n"), index);
+}
+
 BOOST_AUTO_TEST_CASE(those_not_painted)
 {
     auto client = zone(link::Expansion::wotlk);

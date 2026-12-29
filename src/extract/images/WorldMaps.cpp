@@ -141,6 +141,44 @@ std::string described(Painted const& map, Image const& image)
                        image.height, world, to_pixel);
 }
 
+// Whose land is whose, on a continent: the client looks there for the zone its player points at.
+constexpr std::uint32_t grid_side = 128;
+constexpr double grid_size = 100.0 / 3 * 1024 / grid_side; // the world is 1024 pieces of 33 yards wide
+constexpr std::uint32_t max_area = 0xFFFF;                 // over it, damaged: the client's own files have some
+
+std::string grid_of(ClientFiles const& client, Painted const& continent)
+{
+    auto const name = "Interface\\WorldMap\\" + continent.name + ".zmp";
+    auto const bytes = client.has(name) ? client.read(name) : cm::unexpected(name);
+    if (!bytes || bytes->size() != std::size_t{4} * grid_side * grid_side)
+        return {};
+    std::string runs;
+    std::uint32_t last = 0;
+    std::uint32_t count = 0;
+    bool any = false;
+    auto const put = [&] {
+        if (count != 0)
+            runs += std::format("{}{},{}", runs.empty() ? "" : ",", last, count);
+    };
+    for (std::size_t i = 0; i < bytes->size(); i += 4)
+    {
+        std::uint32_t area = 0;
+        for (std::size_t b = 0; b < 4; ++b)
+            area |= std::uint32_t{(*bytes)[i + b]} << (8 * b);
+        area = area <= max_area ? area : 0;
+        any = any || area != 0;
+        if (area != last)
+        {
+            put();
+            last = area;
+            count = 0;
+        }
+        ++count;
+    }
+    put();
+    return any ? std::format(R"({{"map":{},"side":{},"size":{},"runs":[{}]}})", continent.map, grid_side, grid_size, runs) : std::string{};
+}
+
 struct Made
 {
     std::string entry; // of the index; empty: not made
@@ -298,7 +336,14 @@ PartResult make_world_maps(PartContext const& context, WorldMapOptions const& op
     }
     if (context.say)
         context.say(std::format("world maps: {} made", files.size()));
-    if (auto done = write_file(dir / "index.json", "{\"maps\":[\n" + index + "\n]}\n"); !done)
+    std::string grids;
+    for (auto const& [id, surface] : by_id)
+        if (surface.area == 0)
+            if (auto const grid = grid_of(client, surface); !grid.empty())
+                grids += (grids.empty() ? "" : ",\n") + grid;
+    if (!grids.empty())
+        grids = ",\"grids\":[\n" + grids + "\n]";
+    if (auto done = write_file(dir / "index.json", "{\"maps\":[\n" + index + "\n]" + grids + "}\n"); !done)
         return fail(done.error());
     files.emplace_back("worldmap/index.json");
     return files;

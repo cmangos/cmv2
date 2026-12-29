@@ -39,6 +39,13 @@ struct WorldMapOptions
 //   to_pixel    {"x": {"scale", "offset"}, "y": {"scale", "offset"}}: a point of the world is on the picture at
 //               x = world y * x.scale + x.offset, y = world x * y.scale + y.offset
 // `world` and `to_pixel` are null when the client does not say what the map shows.
+//
+// And, for each continent of which the client says it, whose land is whose:
+// "grids": [{"map", "side", "size", "runs"}]:
+//   side, size  side x side squares, each `size` yards wide, by rows from the north, each row from the west; the middle of the
+//               world, x = y = 0, is the middle of the grid
+//   runs        [area, count, area, count...]: the area of each square, those that follow each other and have the same together;
+//               0: none (the sea)
 [[nodiscard]] PartResult make_world_maps(PartContext const& context);
 [[nodiscard]] PartResult make_world_maps(PartContext const& context, WorldMapOptions const& options);
 
