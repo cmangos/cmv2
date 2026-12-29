@@ -161,13 +161,13 @@ msg::ChannelMember Channels::member_of(Channel const& channel, Guid guid) const
     return msg::ChannelMember{guid, name_of(guid), flags(channel, guid)};
 }
 
-std::vector<msg::Route> Channels::routes(Channel const& channel) const
+std::vector<msg::Route> Channels::routes(Channel const& channel, Guid but) const
 {
     std::vector<msg::Route> out;
     out.reserve(channel.members.size());
     for (auto const& [guid, member] : channel.members)
     {
-        if (auto const* player = online(guid))
+        if (auto const* player = online(guid); player != nullptr && guid != but)
             out.push_back(player->route);
     }
     return out;
@@ -186,9 +186,9 @@ void Channels::refuse(Player const& to, msg::ChannelRef channel, Kind kind, std:
     tell(to, std::move(out));
 }
 
-void Channels::broadcast(Channel const& channel, msg::ChannelEvent event)
+void Channels::broadcast(Channel const& channel, msg::ChannelEvent event, Guid but)
 {
-    auto const to = routes(channel);
+    auto const to = routes(channel, but);
     if (!to.empty())
         m_distributor.deliver(Level::channel, Event{std::move(event)}, to);
 }
@@ -256,45 +256,69 @@ void Channels::exit(Channel& channel, Guid guid, bool notify_others)
     auto const it = channel.members.find(guid);
     if (it == channel.members.end())
         return;
-    auto const was_owner = channel.owner == guid;
+    bool const hands_over = channel.custom() && channel.owner == guid && channel.members.size() > 1; // left empty, it goes (forget_if_empty)
     auto const announce = notify_others && channel.announcements && !hidden(guid);
+    // Another has it while it is there still, and only then it leaves. Kicked, that is told already.
+    if (hands_over && notify_others)
+        new_owner(channel, successor(channel, guid), true, guid);
     msg::ChannelMember who = member_of(channel, guid);
     channel.members.erase(it);
+    channel.moderators.erase(guid); // it comes back as anyone
     if (announce)
     {
         auto notice = event(Kind::left, ref(channel));
         notice.player = std::move(who);
         broadcast(channel, std::move(notice));
     }
-    if (channel.custom() && was_owner && !channel.members.empty())
-        new_owner(channel, longest(channel), true); // left empty, it goes (forget_if_empty)
+    if (hands_over && !notify_others)
+        new_owner(channel, successor(channel, guid), true, guid);
 }
 
-void Channels::new_owner(Channel& channel, Guid owner, bool announce)
+// Told as the official servers did: the new one is a moderator, the old one no more than that, the new one is the owner. Without an old
+// one there, the last alone.
+void Channels::new_owner(Channel& channel, Guid owner, bool announce, Guid leaving)
 {
     auto const old = channel.owner;
-    std::uint8_t const old_owner_before = flags(channel, old);
-    std::uint8_t const new_before = flags(channel, owner);
-    if (old != 0 && old != owner && channel.members.contains(old))
-        channel.moderators.insert(old);
-    channel.owner = owner;
+    auto const step = [&](Guid guid, auto change) {
+        auto const before = flags(channel, guid);
+        change();
+        if (!announce || flags(channel, guid) == before || (guid == leaving && hidden(guid)))
+            return;
+        auto out = event(Kind::mode_change, ref(channel));
+        out.player = member_of(channel, guid);
+        out.old_flags = before;
+        broadcast(channel, std::move(out), leaving);
+    };
+    if (old != owner && channel.members.contains(old))
+    {
+        step(owner, [&] { channel.moderators.insert(owner); });
+        step(old, [&] {
+            channel.moderators.insert(old);
+            channel.owner = 0;
+        });
+    }
+    step(owner, [&] { channel.owner = owner; });
     channel.owner_due.reset();
     if (!announce)
         return;
-    if (old != 0 && old != owner && channel.members.contains(old))
-    {
-        auto change = event(Kind::mode_change, ref(channel));
-        change.player = member_of(channel, old);
-        change.old_flags = old_owner_before;
-        broadcast(channel, std::move(change));
-    }
-    auto change = event(Kind::mode_change, ref(channel));
-    change.player = member_of(channel, owner);
-    change.old_flags = new_before;
-    broadcast(channel, std::move(change));
     auto changed = event(Kind::owner_changed, ref(channel));
     changed.player = member_of(channel, owner);
-    broadcast(channel, std::move(changed));
+    broadcast(channel, std::move(changed), leaving);
+}
+
+Guid Channels::successor(Channel const& channel, Guid leaving)
+{
+    Guid first = 0;
+    for (auto const& [guid, member] : channel.members) // the smallest number first
+    {
+        if (guid == leaving)
+            continue;
+        if (channel.moderators.contains(guid))
+            return guid;
+        if (first == 0)
+            first = guid;
+    }
+    return first;
 }
 
 Guid Channels::longest(Channel const& channel)

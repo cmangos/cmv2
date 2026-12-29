@@ -8,8 +8,8 @@
 // (you_left, suspended). They follow the zone of the player (present()). But 1.12.1's client does it all itself: it leaves and joins at
 // each zone, says which, and is never moved.
 //
-// A player's own channel is its name, whatever the case. Who makes it owns it; when the owner leaves, the one there longest does. It
-// goes with its last member, its password, moderators and bans with it. The password of who makes it is the channel's. A game master
+// A player's own channel is its name, whatever the case. Who makes it owns it; when the owner leaves, a moderator does, or
+// anyone, the smallest number first: the oldest character of the realm. It goes with its last member, its password, moderators and bans with it. The password of who makes it is the channel's. A game master
 // rules any channel, comes in past a password or a ban, cannot be banned, and comes and goes unseen by the players; muted, it is
 // silent like anyone.
 //
@@ -160,7 +160,7 @@ private:
     [[nodiscard]] link::msg::ChannelMember member_of(Channel const& channel, Guid guid) const;
     [[nodiscard]] std::string name_of(Guid guid) const;
     [[nodiscard]] Player const* online(Guid guid) const;
-    [[nodiscard]] std::vector<link::msg::Route> routes(Channel const& channel) const;
+    [[nodiscard]] std::vector<link::msg::Route> routes(Channel const& channel, Guid but = 0) const;
 
     Channel& game_channel(Key const& key);
     Channel* custom_channel(Key const& key);
@@ -170,7 +170,7 @@ private:
     void tell(Player const& to, link::msg::ChannelEvent event);
     void refuse(Player const& to, link::msg::ChannelRef channel, link::msg::ChannelEventKind kind,
                 std::string name = {});
-    void broadcast(Channel const& channel, link::msg::ChannelEvent event);
+    void broadcast(Channel const& channel, link::msg::ChannelEvent event, Guid but = 0);
 
     void join(Player const& sender, link::msg::ChannelCommand const& command);
     void join_game(Player const& sender, link::msg::ChannelRef const& wanted);
@@ -180,9 +180,11 @@ private:
     // Puts the player in the channel (and tells), or takes it out of it.
     void enter(Channel& channel, Player const& player, std::uint64_t order, bool tell_player);
     void exit(Channel& channel, Guid guid, bool notify_others);
-    void new_owner(Channel& channel, Guid owner, bool announce);
+    // `leaving`: the old one, on its way out: it is not told.
+    void new_owner(Channel& channel, Guid owner, bool announce, Guid leaving = 0);
+    [[nodiscard]] static Guid successor(Channel const& channel, Guid leaving); // who has it once this one is gone
+    [[nodiscard]] static Guid longest(Channel const& channel); // its member since the longest time, when it is made anew without its owner
     // A channel without a member goes.
-    [[nodiscard]] static Guid longest(Channel const& channel); // its member since the longest time
     void forget_if_empty(Channel* channel);
         // The player's seats moved to where it is now.
     void follow(Player const& player, Seats& seats);

@@ -333,17 +333,27 @@ BOOST_FIXTURE_TEST_CASE(a_custom_channel_its_owner_and_its_password, Fixture)
     command(4212, Verb::set_owner, {0, 0, "guildies"}, "Maria");
     BOOST_TEST((events(*b).at(0).kind == Kind::not_owner));
 
-    // The owner leaves: the member there longest takes it, told to all.
+    // The owner leaves: another has it before that is told.
     command(4211, Verb::leave, {0, 0, "Guildies"});
-    BOOST_TEST((events(*a).at(0).kind == Kind::you_left));
+    to_a = events(*a);
+    BOOST_REQUIRE(to_a.size() == 1u); // who left hears nothing more of it
+    BOOST_TEST((to_a[0].kind == Kind::you_left));
     to_b = events(*b);
-    BOOST_REQUIRE(to_b.size() == 3u);
-    BOOST_TEST((to_b[0].kind == Kind::left));
-    BOOST_TEST((to_b[1].kind == Kind::mode_change));
-    BOOST_TEST(to_b[1].player.guid == 4212u);
-    BOOST_TEST(to_b[1].old_flags == 0u);
-    BOOST_TEST(to_b[1].player.flags == (msg::channel_flag::owner | msg::channel_flag::moderator));
-    BOOST_TEST((to_b[2].kind == Kind::owner_changed));
+    BOOST_REQUIRE(to_b.size() == 5u);
+    auto const change = [&](std::size_t i, Guid who, int before, int after) {
+        BOOST_TEST((to_b[i].kind == Kind::mode_change));
+        BOOST_TEST(to_b[i].player.guid == who);
+        BOOST_TEST(to_b[i].old_flags == before);
+        BOOST_TEST(to_b[i].player.flags == after);
+    };
+    constexpr int rules = msg::channel_flag::moderator;
+    constexpr int owns = msg::channel_flag::owner | msg::channel_flag::moderator;
+    change(0, 4212, 0, rules);
+    change(1, 4211, owns, rules);
+    change(2, 4212, rules, owns);
+    BOOST_TEST((to_b[3].kind == Kind::owner_changed));
+    BOOST_TEST((to_b[4].kind == Kind::left));
+    BOOST_TEST(to_b[4].player.guid == 4211u);
 
     command(4212, Verb::owner, {0, 0, "guildies"});
     to_b = events(*b);
@@ -362,6 +372,28 @@ BOOST_FIXTURE_TEST_CASE(a_custom_channel_its_owner_and_its_password, Fixture)
     BOOST_TEST(to_b[0].channel.name == "Guildies");
     BOOST_TEST(to_b[0].count == 2u);
     BOOST_TEST(events(*a).empty());
+}
+
+// The smallest number, not who was there first; a moderator before the others. Who had it is a member like any when it comes back.
+BOOST_FIXTURE_TEST_CASE(who_has_a_channel_next, Fixture)
+{
+    enter(map_2, player(4213, 14, "Cid", {relay_b, 14}));
+    enter(map_2, player(4210, 11, "Ada", {relay_b, 11}));
+    for (Guid const guid : {4213u, 4212u, 4211u, 4210u})
+        join(guid, "Raid");
+    leave(map_2, 4213, 1); // its client is gone
+    BOOST_TEST(rights(4210, "raid") == (msg::channel_flag::owner | msg::channel_flag::moderator));
+    command(4210, Verb::moderator, {0, 0, "raid"}, "Bob");
+    clear();
+    command(4210, Verb::leave, {0, 0, "raid"});
+    BOOST_TEST(events(*a).size() == 4u); // Bob rules it already: two changes, the owner, the leave
+    BOOST_TEST(rights(4212, "raid") == (msg::channel_flag::owner | msg::channel_flag::moderator));
+    BOOST_TEST(rights(4211, "raid") == 0);
+    join(4210, "Raid");
+    BOOST_TEST(rights(4210, "raid") == 0);
+    clear();
+    command(4210, Verb::leave, {0, 0, "raid"});
+    BOOST_REQUIRE(events(*a).size() == 1u);
 }
 
 BOOST_FIXTURE_TEST_CASE(names_a_custom_channel_may_not_take, Fixture)
@@ -547,9 +579,9 @@ BOOST_FIXTURE_TEST_CASE(going_offline_leaves_every_channel, Fixture)
     BOOST_TEST(channels->members(1, general, field).empty());
     BOOST_TEST(channels->members(1, 0, 0, "mine") == std::vector<Guid>{4212});
     auto const to_b = events(*b);
-    BOOST_REQUIRE(to_b.size() == 3u); // left, then the ownership passed
-    BOOST_TEST((to_b[0].kind == Kind::left));
-    BOOST_TEST((to_b[2].kind == Kind::owner_changed));
+    BOOST_REQUIRE(to_b.size() == 5u); // the ownership passed, then left
+    BOOST_TEST((to_b[3].kind == Kind::owner_changed));
+    BOOST_TEST((to_b[4].kind == Kind::left));
 }
 
 BOOST_FIXTURE_TEST_CASE(a_restart_keeps_everybody_in_silence, Fixture)
