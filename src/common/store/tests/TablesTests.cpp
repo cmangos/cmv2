@@ -66,11 +66,17 @@ Schema history()
                 {
                     add_column("people", integer("score").at_least(0).default_value(0)),
                     add_column("pet", blob("tag", 4).exact_length().nullable()),
+                    create_index(unique_index("pet_and_owner", "pet", {"id", "owner"})),
+                    create_table(table("meal", {integer("pet"), integer("payer"), integer("price")})
+                                     .primary_key({"pet", "price"})
+                                     .references({"pet", "payer"}, "pet", {"id", "owner"}, OnDelete::cascade)),
                 }},
             {3, "level 4, species",
                 {
                     change_column("people", integer("level").between(0, 4).default_value(0)),
                     rename_column("pet", "kind", "species"),
+                    rename_column("pet", "owner", "keeper"),
+                    rename_column("meal", "payer", "keeper"),
                 }},
             {4, "codes instead of notes",
                 {
@@ -103,10 +109,21 @@ void fill(Database& db, std::uint32_t version)
     ok(db.exec("INSERT INTO people (name, level) VALUES ('ann', 2), ('bob', 3), ('gone', 1)"), "people");
     auto const pets = version >= 5 ? "animal" : "pet";
     auto const kind = version >= 3 ? "species" : "kind";
-    ok(db.exec(std::string{"INSERT INTO "} + pets + " (owner, " + kind + ") SELECT id, 'dog' FROM people WHERE name = 'ann'"),
+    std::string const owner = version >= 3 ? "keeper" : "owner";
+    ok(db.exec(std::string{"INSERT INTO "} + pets + " (" + owner + ", " + kind + ") SELECT id, 'dog' FROM people WHERE name = 'ann'"),
         "pets");
     if (version >= 2)
         ok(db.exec(std::string{"UPDATE "} + pets + " SET tag = ?1", std::array<std::uint8_t, 4>{1, 2, 3, 4}), "tag");
+    if (version >= 2)
+    {
+        // Several columns name one row: the pet, and who has it.
+        auto const payer = version >= 3 ? "keeper" : "payer";
+        auto const meal = std::string{"INSERT INTO meal (pet, "} + payer + ", price) SELECT p.id, p." + owner + " + ?, 5 FROM " + pets + " p";
+        auto const wrong = db.exec(meal, 1);
+        BOOST_REQUIRE(!wrong.has_value());
+        BOOST_TEST((wrong.error().kind == ErrorKind::constraint));
+        ok(db.exec(meal, 0), "meal");
+    }
     if (version <= 6)
         ok(db.exec("INSERT INTO link (a, b) SELECT x.id, y.id FROM people x, people y WHERE x.name = 'ann' AND "
                      "y.name = 'bob'"),
@@ -126,7 +143,7 @@ void check_rows(Database& db, std::uint32_t from)
         }
         BOOST_TEST(must(db.scalar_int64("SELECT COUNT(*) FROM people")).value() == 2);
         BOOST_TEST(must(db.scalar_int64("SELECT level FROM people WHERE name = 'bob'")).value() == 3);
-        BOOST_TEST(must(db.scalar_int64("SELECT COUNT(*) FROM animal a JOIN people p ON p.id = a.owner WHERE "
+        BOOST_TEST(must(db.scalar_int64("SELECT COUNT(*) FROM animal a JOIN people p ON p.id = a.keeper WHERE "
                                         "p.name = 'ann' AND a.species = 'dog'"))
                        .value() == 1);
         if (from >= 2)
@@ -266,6 +283,17 @@ BOOST_AUTO_TEST_CASE(operations_that_do_not_fit_are_refused)
     refused({create_table(table("u", {integer("id").auto_increment().between(1, 5)}))}, "no range on an auto_increment");
     refused({create_table(table("u", {integer("t_id").references("t", "name")}))}, "which is no key");
     refused({create_table(table("u", {integer("t_id").references("t", "id", OnDelete::set_null)}))}, "needs a nullable");
+    auto const u = [](std::initializer_list<std::string_view> from, std::string to, std::initializer_list<std::string_view> columns) {
+        return create_table(table("u", {integer("a"), integer("b"), text("c", 8)}).references(from, std::move(to), columns));
+    };
+    refused({u({"a", "b"}, "nothing", {"id", "x"})}, "no such table");
+    refused({u({"a", "b"}, "t", {"id", "x"})}, "nor the columns of a unique index");
+    refused({u({"a"}, "t", {"id"})}, "one alone");
+    auto const unique = create_index(unique_index("t_id_x", "t", {"id", "x"}));
+    refused({unique, u({"a", "c"}, "t", {"id", "x"})}, "columns of two types");
+    refused({unique, u({"a", "d"}, "t", {"id", "x"})}, "does not exist");
+    refused({unique, u({"a", "b"}, "t", {"id", "x"}), drop_index("t_id_x")}, "nor the columns of a unique index");
+    refused({unique, u({"a", "b"}, "t", {"id", "x"}), drop_table("t")}, "u.a refers to it");
     refused({change_table(table("t", {integer("x").nullable(), integer("id").auto_increment(), text("name", 8)}))},
         "keep their order");
     refused({drop_table("t"), create_table(table("t", {integer("a")})), drop_table("nothing")}, "no table nothing");

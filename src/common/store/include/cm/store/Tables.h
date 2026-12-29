@@ -107,15 +107,27 @@ public:
 [[nodiscard]] Column text(std::string name, std::uint32_t max_length = 0);
 [[nodiscard]] Column blob(std::string name, std::uint32_t max_size = 0);
 
+// Several columns that name together a row of another table: its key, or the columns of a unique index of it.
+struct TableReference
+{
+    std::vector<std::string> columns;
+    std::string table;
+    std::vector<std::string> to;
+    OnDelete on_delete = OnDelete::restrict;
+};
+
 struct Table
 {
     std::string name;
     std::vector<Column> columns;
     std::vector<std::string> key; // a primary key of several columns
     std::vector<std::string> checks; // checks of several columns, in SQL every engine reads ("a <> b")
+    std::vector<TableReference> references_{}; // of several columns; one of a single column is in that column
 
     Table& primary_key(std::initializer_list<std::string_view> columns);
     Table& check(std::string sql);
+    Table& references(std::initializer_list<std::string_view> columns, std::string table, std::initializer_list<std::string_view> to,
+        OnDelete on_delete = OnDelete::restrict);
 
     [[nodiscard]] Column const* column(std::string_view name) const noexcept;
 };
@@ -198,7 +210,7 @@ using Operation = std::variant<CreateTable, DropTable, RenameTable, AddColumn, C
 // CREATE TABLE of a table, for an engine.
 [[nodiscard]] std::string create_table_sql(Engine engine, Table const& table);
 [[nodiscard]] std::string create_index_sql(Engine engine, Index const& index);
-// The whole model: its tables, then its indexes (what `db schema` shows).
+// The whole model: each table with its indexes (what `db schema` shows).
 [[nodiscard]] std::string create_sql(Engine engine, Model const& model);
 
 // Applies an operation to the model, after checking that it fits (the table exists, the column does not...). The

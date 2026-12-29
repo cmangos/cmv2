@@ -120,6 +120,17 @@ std::string default_sql(Column const& column, bool mysql_expression)
     return mysql_expression ? detail::concat(" DEFAULT (", value, ")") : detail::concat(" DEFAULT ", value);
 }
 
+std::string_view on_delete_sql(OnDelete on_delete)
+{
+    switch (on_delete)
+    {
+    case OnDelete::restrict: break;
+    case OnDelete::cascade: return " ON DELETE CASCADE";
+    case OnDelete::set_null: return " ON DELETE SET NULL";
+    }
+    return "";
+}
+
 // --- SQLite ---
 
 std::string sqlite_column(Column const& column)
@@ -136,14 +147,15 @@ std::string sqlite_column(Column const& column)
     if (auto const checks = conditions(column, true); !checks.empty())
         out += detail::concat(" CHECK (", join(checks, " AND "), ")");
     if (column.reference)
-    {
-        out += detail::concat(" REFERENCES ", name_of(column.reference->table), " (", name_of(column.reference->column), ")");
-        if (column.reference->on_delete == OnDelete::cascade)
-            out += " ON DELETE CASCADE";
-        else if (column.reference->on_delete == OnDelete::set_null)
-            out += " ON DELETE SET NULL";
-    }
+        out += detail::concat(" REFERENCES ", name_of(column.reference->table), " (", name_of(column.reference->column), ")",
+            on_delete_sql(column.reference->on_delete));
     return out;
+}
+
+std::string reference_sql(TableReference const& reference)
+{
+    return detail::concat("FOREIGN KEY (", names_of(reference.columns), ") REFERENCES ", name_of(reference.table), " (",
+        names_of(reference.to), ")", on_delete_sql(reference.on_delete));
 }
 
 std::string sqlite_table(Table const& table, std::string_view name)
@@ -156,6 +168,8 @@ std::string sqlite_table(Table const& table, std::string_view name)
         parts.push_back(detail::concat("PRIMARY KEY (", names_of(table.key), ")"));
     for (auto const& check : table.checks)
         parts.push_back(detail::concat("CHECK (", check, ")"));
+    for (auto const& reference : table.references_)
+        parts.push_back(reference_sql(reference));
     return detail::concat("CREATE TABLE ", name_of(name), " (\n    ", join(parts, ",\n    "), "\n) STRICT",
         without_rowid(table) ? ", WITHOUT ROWID" : "");
 }
@@ -267,13 +281,12 @@ std::vector<NamedConstraint> named_constraints(Engine engine, Table const& table
         if (!column.reference)
             continue;
         auto definition = concat("FOREIGN KEY (", name_of(column.name), ") REFERENCES ", name_of(column.reference->table),
-            " (", name_of(column.reference->column), ")");
-        if (column.reference->on_delete == OnDelete::cascade)
-            definition += " ON DELETE CASCADE";
-        else if (column.reference->on_delete == OnDelete::set_null)
-            definition += " ON DELETE SET NULL";
+            " (", name_of(column.reference->column), ")", on_delete_sql(column.reference->on_delete));
         out.push_back({NamedConstraint::Kind::foreign_key, concat("fk_", table.name, "_", column.name), std::move(definition)});
     }
+    for (std::size_t i = 0; i < table.references_.size(); ++i)
+        out.push_back({NamedConstraint::Kind::foreign_key, concat("fk_", table.name, "_", std::to_string(i + 1)),
+            reference_sql(table.references_[i])});
     return out;
 }
 
@@ -423,6 +436,13 @@ Table& Table::primary_key(std::initializer_list<std::string_view> names)
 Table& Table::check(std::string sql)
 {
     checks.push_back(std::move(sql));
+    return *this;
+}
+
+Table& Table::references(std::initializer_list<std::string_view> from, std::string target, std::initializer_list<std::string_view> to,
+    OnDelete on_delete)
+{
+    references_.push_back({{from.begin(), from.end()}, std::move(target), {to.begin(), to.end()}, on_delete});
     return *this;
 }
 
@@ -581,6 +601,8 @@ cm::expected<ChangeTable, std::string> resolve(Model const& model, ChangeTable c
         for (auto& key : out.table.key)
             if (key == from)
                 key = to;
+        for (auto& reference : out.table.references_)
+            std::ranges::replace(reference.columns, from, to);
         out.renamed.emplace_back(to, from);
         break;
     }
@@ -622,9 +644,12 @@ std::string create_sql(Engine engine, Model const& model)
 {
     std::string out;
     for (auto const& table : model.tables)
+    {
         out += create_table_sql(engine, table) + ";\n";
-    for (auto const& index : model.indexes)
-        out += create_index_sql(engine, index) + ";\n";
+        for (auto const& index : model.indexes) // a later table may refer to its columns
+            if (index.table == table.name)
+                out += create_index_sql(engine, index) + ";\n";
+    }
     return out;
 }
 
@@ -697,6 +722,35 @@ cm::expected<void, std::string> check_column(Model const& model, Table const& ta
     return {};
 }
 
+cm::expected<void, std::string> check_reference(Model const& model, Table const& table, TableReference const& reference)
+{
+    auto const fail = [&](std::string_view why) {
+        return cm::unexpected(detail::concat(table.name, ": its reference to ", reference.table, ": ", why));
+    };
+    if (reference.columns.size() < 2 || reference.columns.size() != reference.to.size())
+        return fail("several columns, as many on each side (one alone: Column::references)");
+    Table const* target = reference.table == table.name ? &table : model.table(reference.table);
+    if (target == nullptr)
+        return fail("no such table");
+    bool const keyed = target->key == reference.to || std::ranges::any_of(model.indexes, [&](Index const& index) {
+        return index.unique && index.table == reference.table && index.columns == reference.to;
+    });
+    if (!keyed)
+        return fail("not its key, nor the columns of a unique index");
+    for (std::size_t i = 0; i < reference.columns.size(); ++i)
+    {
+        auto const* const from = table.column(reference.columns[i]);
+        auto const* const to = target->column(reference.to[i]);
+        if (from == nullptr || to == nullptr)
+            return fail("a column that does not exist");
+        if (from->type != to->type)
+            return fail("columns of two types");
+        if (reference.on_delete == OnDelete::set_null && !from->is_nullable)
+            return fail("ON DELETE SET NULL needs nullable columns");
+    }
+    return {};
+}
+
 cm::expected<void, std::string> check_table(Model const& model, Table const& table)
 {
     if (reserved(table.name))
@@ -730,6 +784,9 @@ cm::expected<void, std::string> check_table(Model const& model, Table const& tab
         if (column->type == ColumnType::blob && (column->length == 0 || column->length > max_indexed_blob))
             return cm::unexpected(detail::concat(table.name, ".", name, ": a key blob needs a length"));
     }
+    for (auto const& reference : table.references_)
+        if (auto const checked = check_reference(model, table, reference); !checked)
+            return checked;
     return {};
 }
 
@@ -769,6 +826,9 @@ std::optional<std::string> referred_by(Model const& model, std::string_view tabl
             if (candidate.reference && candidate.reference->table == table &&
                 (column.empty() || candidate.reference->column == column))
                 return detail::concat(other.name, ".", candidate.name);
+        for (auto const& reference : other.references_)
+            if (reference.table == table && (column.empty() || std::ranges::find(reference.to, column) != reference.to.end()))
+                return detail::concat(other.name, ".", reference.columns.front());
     }
     return std::nullopt;
 }
@@ -844,6 +904,10 @@ cm::expected<void, std::string> change_model(Model& model, ChangeTable const& re
             for (auto& column : other.columns)
                 if (column.reference && column.reference->table == before.name && column.reference->column == from)
                     column.reference->column = to;
+        for (auto& other : model.tables)
+            for (auto& reference : other.references_)
+                if (reference.table == before.name)
+                    std::ranges::replace(reference.to, from, to);
     }
     *found = change.table;
     return {};
@@ -886,6 +950,10 @@ cm::expected<void, std::string> apply_to_model(Model& model, Operation const& op
                     for (auto& column : table.columns)
                         if (column.reference && column.reference->table == op.from)
                             column.reference->table = op.to;
+                for (auto& table : model.tables)
+                    for (auto& reference : table.references_)
+                        if (reference.table == op.from)
+                            reference.table = op.to;
                 for (auto& index : model.indexes)
                     if (index.table == op.from)
                         index.table = op.to;
@@ -924,6 +992,10 @@ cm::expected<void, std::string> apply_to_model(Model& model, Operation const& op
                 if (found == model.indexes.end())
                     return cm::unexpected(detail::concat("no index ", op.name, " to drop"));
                 model.indexes.erase(found);
+                for (auto const& table : model.tables)
+                    for (auto const& reference : table.references_)
+                        if (auto const checked = check_reference(model, table, reference); !checked)
+                            return checked;
             }
             return {};
         },

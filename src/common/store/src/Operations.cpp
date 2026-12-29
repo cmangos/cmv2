@@ -176,6 +176,14 @@ Table with_new_names(Table table, ChangeTable const& change)
     }
     for (auto& column : table.key)
         rename(column);
+    for (auto& reference : table.references_)
+    {
+        std::ranges::for_each(reference.columns, rename);
+        if (reference.table != old_table)
+            continue;
+        reference.table = table.name;
+        std::ranges::for_each(reference.to, rename);
+    }
     return table;
 }
 
