@@ -41,7 +41,7 @@ inline constexpr auto min_realm = static_cast<std::uint8_t>(limits::min_realm_id
 inline constexpr auto max_realm = static_cast<std::uint8_t>(limits::max_realm_id);
 static_assert(min_realm == limits::min_realm_id && max_realm == limits::max_realm_id);
 
-// "At next load" flags of the sheet (bits of player_character.at_login_flags). The map clears a flag once applied.
+// What the map does at the next load (CharacterSummary.at_login). The map clears a flag once applied.
 namespace at_login
 {
 inline constexpr std::uint32_t initialise = 1U << 0; // first load: the map applies the start kit
@@ -51,8 +51,8 @@ inline constexpr std::uint32_t reset_spells = 1U << 3;
 inline constexpr std::uint32_t customise = 1U << 4;
 } // namespace at_login
 
-// The character's display bits: the contract's, neutral, never a client's. The map writes them
-// in player_character.player_flags; the store shows them on the character screen (CharacterSummary.display_flags, any
+// The character's display bits: ours, never a client's. The store shows them on the character
+// screen (CharacterSummary.display_flags, any
 // other bit masked); the relay translates them to its client's flags.
 namespace display
 {
@@ -261,7 +261,7 @@ struct CharacterImage
     CharacterIdentity identity;     // written by the store only
     bool convert = false;           // the rows are still those of `convert_from`: the map converts
     Expansion convert_from = Expansion::classic; // them, then writes a full state marked `converted`
-    gen::CharacterRows rows;        // every domain of the realm's version that has rows; the sheet always
+    gen::CharacterRows rows;        // every domain of the realm's version that has rows; the required ones always
     std::vector<PendingOrder> orders;
     MailSummary mail;
     SocialIds social;
@@ -337,7 +337,7 @@ struct CharacterSummary
 };
 
 // What the realm's version does not allow in a write, beyond what decodes (the store refuses it `invalid`): a full
-// state with changes or without the sheet, changes with a state, `converted` without a full state, a domain or a
+// state with changes or without a required row, changes with a state, `converted` without a full state, a domain or a
 // column the version does not have, a key twice, a child row of a parent not replaced (gen::check).
 [[nodiscard]] inline gen::RowProblem check(Difference const& write, Expansion expansion)
 {
@@ -354,7 +354,7 @@ struct CharacterSummary
     return gen::check(write.changes, expansion);
 }
 
-// An image the realm's version allows (the sheet, its domains and columns, keys once, children with their parent).
+// An image the realm's version allows (its required rows, its domains and columns, keys once, children with their parent).
 [[nodiscard]] inline gen::RowProblem check(CharacterImage const& image, Expansion expansion)
 {
     return gen::check(image.rows, expansion);

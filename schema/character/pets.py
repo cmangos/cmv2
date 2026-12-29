@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: MIT
+"""What travels: the pets, and their children, which carry (character_id, pet_id)."""
+from dsl import *
+
+table("pet", max_rows=32, writer=MAP, diff=ROWS,
+      doc="pet_slot: 0 current, 1.. stable, 100 not in a slot (a summoned demon). One current pet per character: the "
+          "map's rule, not a key (it would need a partial index).",
+      cols=[col("character_id", CHARACTER_ID),
+            col("pet_id", I64, unique=True, doc="durable (the map's reserve)"),
+            col("pet_slot", I16),
+            col("entry", I32, content="creature_template"),
+            col("display_id", I32),
+            col("pet_family", I16, default=0, doc="what the character screen shows of the current pet"),
+            col("created_by_spell", I32, default=0),
+            col("pet_type", I16, doc="summoned, hunter"),
+            col("level", I16),
+            col("xp", I32, default=0),
+            col("react_state", I16, default=0),
+            col("name", TEXT(21)),
+            col("renamed", BOOL, default=0),
+            col("health", I32),
+            col("mana", I32, null=True, doc="the pet's power (mana, focus)"),
+            col("happiness", I32, null=True, doc="hunter pets"),
+            col("loyalty", I16, null=True, versions="v t"),
+            col("loyalty_points", I32, null=True, versions="v t"),
+            col("xp_for_next_loyalty", I32, null=True, versions="v t"),
+            col("training_points", I32, null=True, versions="v t"),
+            col("talent_reset_cost", I32, default=0),
+            col("talent_reset_at", TIME, null=True),
+            col("saved_at", TIME)],
+      key=["character_id", "pet_id"],
+      refs=[fk(["character_id"], "character_identity", on_delete=CASCADE)])
+
+table("pet_spell", max_rows=2048, writer=MAP, diff=ROWS, parent="pet",
+      doc="The pet's spells.",
+      cols=[col("character_id", CHARACTER_ID),
+            col("pet_id", I64),
+            col("spell_id", I32, content="spell"),
+            col("active", I16, doc="autocast state, as the game numbers it")],
+      key=["character_id", "pet_id", "spell_id"],
+      refs=[fk(["character_id", "pet_id"], "pet", on_delete=CASCADE)])
+
+table("pet_taught_spell", max_rows=2048, writer=MAP, diff=ROWS, parent="pet", versions="v t",
+      doc="Spells a beast can teach (beast training).",
+      cols=[col("character_id", CHARACTER_ID),
+            col("pet_id", I64),
+            col("spell_id", I32, content="spell"),
+            col("training_points", I32)],
+      key=["character_id", "pet_id", "spell_id"],
+      refs=[fk(["character_id", "pet_id"], "pet", on_delete=CASCADE)])
+
+table("pet_spell_cooldown", max_rows=1024, writer=MAP, diff=SET, parent="pet",
+      doc="The pet's cooldowns, as the character's.",
+      cols=[col("character_id", CHARACTER_ID),
+            col("pet_id", I64),
+            col("spell_id", I32, content="spell"),
+            col("remaining_ms", DURATION_MS),
+            col("saved_at", TIME)],
+      key=["character_id", "pet_id", "spell_id"],
+      refs=[fk(["character_id", "pet_id"], "pet", on_delete=CASCADE)])
+
+table("pet_aura", max_rows=2048, writer=MAP, diff=SET, parent="pet",
+      doc="The pet's auras, as the character's.",
+      cols=[col("character_id", CHARACTER_ID),
+            col("pet_id", I64),
+            col("aura_index", I16),
+            col("spell_id", I32, content="spell"),
+            col("caster_guid", U64),
+            col("item_id", I64, null=True),
+            col("stack_count", I16, default=1),
+            col("charges", I16, default=0),
+            col("max_duration_ms", DURATION_MS),
+            col("remaining_ms", DURATION_MS)],
+      key=["character_id", "pet_id", "aura_index"],
+      refs=[fk(["character_id", "pet_id"], "pet", on_delete=CASCADE)])
+
+table("pet_aura_effect", max_rows=4096, writer=MAP, diff=SET, parent="pet_aura",
+      doc="One row per effect of the pet's aura.",
+      cols=[col("character_id", CHARACTER_ID),
+            col("pet_id", I64),
+            col("aura_index", I16),
+            col("effect_index", I16, min=0),
+            col("base_points", I32, default=0),
+            col("periodic_time_ms", I32, default=0)],
+      key=["character_id", "pet_id", "aura_index", "effect_index"],
+      refs=[fk(["character_id", "pet_id", "aura_index"], "pet_aura", on_delete=CASCADE)])
+
+table("pet_action", max_rows=512, writer=MAP, diff=ROWS, parent="pet",
+      doc="The pet's bar.",
+      cols=[col("character_id", CHARACTER_ID),
+            col("pet_id", I64),
+            col("button", I16, min=0),
+            col("action_id", I32),
+            col("action_type", I16)],
+      key=["character_id", "pet_id", "button"],
+      refs=[fk(["character_id", "pet_id"], "pet", on_delete=CASCADE)])
+
+table("pet_declined_name", max_rows=32, writer=MAP, diff=ONE, parent="pet", versions="t w",
+      doc="The pet's declined names (clients with Russian cases).",
+      cols=[col("character_id", CHARACTER_ID),
+            col("pet_id", I64),
+            col("genitive", TEXT(12)),
+            col("dative", TEXT(12)),
+            col("accusative", TEXT(12)),
+            col("instrumental", TEXT(12)),
+            col("prepositional", TEXT(12))],
+      key=["character_id", "pet_id"],
+      refs=[fk(["character_id", "pet_id"], "pet", on_delete=CASCADE)])

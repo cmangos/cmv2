@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
-// A character's rows on the wire (msg/gen/, generated from schema/ by tools/schemagen):
+// A character's rows on the wire (msg/gen/, generated from schema/character/ by tools/schemagen):
 //   - the vectors of the generator, encoded there in Python: the C++ codec gives the same bytes, and refuses the
 //     refused ones with the expected error;
 //   - the registry by version (row_domains);
 //   - an image and a difference of 1.12.1, 2.4.3 and 3.3.5a, and the messages that carry them (0x1007-0x1009,
 //     0x1103-0x1104);
 //   - what a version, a full state or a sparse container refuses.
-// (The generated descriptors against the store's tables are the centre's test: schema/tests/WireTablesTests.cpp.)
+// (These rows against the store's tables: src/vault/db/tests/SaveTests.cpp.)
 #include <boost/test/unit_test.hpp>
 
 #include <cm/bytes/Writer.h>
@@ -164,15 +164,18 @@ BOOST_AUTO_TEST_CASE(the_refused_vectors_are_refused)
 
 BOOST_AUTO_TEST_CASE(values_out_of_bounds_do_not_encode)
 {
-    auto sheet = vectors::player_character_row();
-    sheet.level = 0; // min 1
-    BOOST_TEST((encode_error(sheet) == CodecError::invalid_value));
-    sheet = vectors::player_character_row();
-    sheet.pos_x = std::numeric_limits<double>::quiet_NaN();
-    BOOST_TEST((encode_error(sheet) == CodecError::invalid_value));
-    sheet = vectors::player_character_row();
-    sheet.transport_x.reset(); // transport_guid and transport_x: both NULL or neither
-    BOOST_TEST((encode_error(sheet) == CodecError::invalid_value));
+    auto progress = vectors::character_progress_row();
+    progress.level = 0; // min 1
+    BOOST_TEST((encode_error(progress) == CodecError::invalid_value));
+    progress = vectors::character_progress_row();
+    progress.money = -1;
+    BOOST_TEST((encode_error(progress) == CodecError::invalid_value));
+    auto place = vectors::character_place_row();
+    place.pos_x = std::numeric_limits<double>::quiet_NaN();
+    BOOST_TEST((encode_error(place) == CodecError::invalid_value));
+    place = vectors::character_place_row();
+    place.return_y.reset(); // where it comes back: all of it, or nothing
+    BOOST_TEST((encode_error(place) == CodecError::invalid_value));
 
     auto pet = vectors::pet_row();
     pet.name = std::string(22, 'a'); // TEXT(21)
@@ -230,7 +233,8 @@ BOOST_AUTO_TEST_CASE(the_registry_by_version)
             BOOST_TEST(domain->versions != 0);
         }
     }
-    BOOST_TEST((gen::all_row_domains.front()->op == gen::RowOp::root));
+    for (auto const* domain : gen::all_row_domains)
+        BOOST_TEST(domain->required == (domain == &gen::character_place_domain || domain == &gen::character_progress_domain));
 
     auto const has = [](Expansion expansion, std::string_view name) {
         return std::ranges::any_of(gen::row_domains(expansion),
@@ -238,7 +242,8 @@ BOOST_AUTO_TEST_CASE(the_registry_by_version)
     };
     for (auto const expansion : expansions)
     {
-        BOOST_TEST(has(expansion, "player_character"));
+        BOOST_TEST(has(expansion, "character_place"));
+        BOOST_TEST(has(expansion, "character_progress"));
         BOOST_TEST(has(expansion, "item"));
         BOOST_TEST(has(expansion, "character_spell"));
         for (auto const* domain : gen::row_domains(expansion))
@@ -257,7 +262,7 @@ BOOST_AUTO_TEST_CASE(the_registry_by_version)
             if (domain->name == name)
                 return domain->op;
         BOOST_FAIL("no domain " << name);
-        return gen::RowOp::root;
+        return gen::RowOp::one;
     };
     BOOST_TEST((op_of("character_spell") == gen::RowOp::rows));
     BOOST_TEST((op_of("character_aura") == gen::RowOp::set));
@@ -387,16 +392,18 @@ BOOST_AUTO_TEST_CASE(a_version_refuses_what_it_does_not_have)
     BOOST_TEST(gen::item_domain.columns[static_cast<std::size_t>(problem.column)].name == "played_time_s");
     rows.item.front().played_time_s.reset();
     BOOST_TEST(!gen::check(rows, Expansion::classic));
-    // A column that is not nullable holds its default (spec_count is 1 before 3.3.5a).
-    auto sheet = *rows.player_character;
-    sheet.spec_count = 2;
-    rows.player_character = sheet;
+    // A column that is not nullable holds its default (a corpse is in phase 1 before 3.3.5a).
+    auto corpse = *rows.character_corpse;
+    corpse.phase_mask = 2;
+    rows.character_corpse = corpse;
     BOOST_TEST((fault(gen::check(rows, Expansion::classic)) == gen::RowFault::column_not_in_version));
 
-    // No sheet; a key twice; a child without its parent.
+    // A row that every character has, missing; a key twice; a child without its parent.
     rows = vectors::sample_rows(Expansion::wotlk);
-    rows.player_character.reset();
-    BOOST_TEST((fault(gen::check(rows, Expansion::wotlk)) == gen::RowFault::no_sheet));
+    rows.character_place.reset();
+    problem = gen::check(rows, Expansion::wotlk);
+    BOOST_TEST((fault(problem) == gen::RowFault::required_missing));
+    BOOST_TEST(domain_name(problem.domain) == "character_place");
     BOOST_TEST(!gen::check(rows, Expansion::wotlk, false)); // an ItemRows-like part may go without it
     rows = vectors::sample_rows(Expansion::wotlk);
     rows.character_spell.push_back(rows.character_spell.front());
@@ -407,8 +414,11 @@ BOOST_AUTO_TEST_CASE(a_version_refuses_what_it_does_not_have)
     BOOST_TEST((fault(problem) == gen::RowFault::orphan));
     BOOST_TEST(domain_name(problem.domain) == "item_enchantment");
 
-    // Differences: a key put and deleted; a child row of a parent not replaced.
+    // Differences: a row that every character has, deleted; a key put and deleted; a child row of a parent not replaced.
     auto changes = vectors::sample_changes(Expansion::wotlk);
+    changes.character_progress = {gen::OneOp::deleted, {}};
+    BOOST_TEST((fault(gen::check(changes, Expansion::wotlk)) == gen::RowFault::required_missing));
+    changes = vectors::sample_changes(Expansion::wotlk);
     changes.character_spell.deleted = {changes.character_spell.put.front().key()};
     BOOST_TEST((fault(gen::check(changes, Expansion::wotlk)) == gen::RowFault::put_and_deleted));
     changes = vectors::sample_changes(Expansion::wotlk);
@@ -432,28 +442,28 @@ BOOST_AUTO_TEST_CASE(a_version_refuses_what_it_does_not_have)
     write.converted = true;
     BOOST_TEST((fault(msg::check(write, Expansion::tbc)) == gen::RowFault::converted_without_state));
     write = {};
-    write.full_state = true; // a full state without its sheet
-    BOOST_TEST((fault(msg::check(write, Expansion::tbc)) == gen::RowFault::no_sheet));
+    write.full_state = true; // a full state of nothing
+    BOOST_TEST((fault(msg::check(write, Expansion::tbc)) == gen::RowFault::required_missing));
 }
 
 BOOST_AUTO_TEST_CASE(a_sparse_container_has_one_form)
 {
-    // Two domains: the sheet (id 1) and the spells.
+    // Two domains: the place (id 1) and the spells.
     gen::CharacterRows rows;
-    rows.player_character = vectors::player_character_row();
+    rows.character_place = vectors::character_place_row();
     rows.character_spell = {vectors::character_spell_row()};
     auto const bytes = *encode(rows);
     BOOST_TEST(bytes[0] == 2U); // two domains
-    BOOST_TEST(bytes[1] == gen::domain::player_character);
+    BOOST_TEST(bytes[1] == gen::domain::character_place);
     BOOST_TEST(decode<gen::CharacterRows>(bytes).has_value());
 
-    auto const sheet = *encode(*rows.player_character);
+    auto const place = *encode(*rows.character_place);
     auto const spells = *encode(rows.character_spell.front());
     auto const build = [&](std::uint8_t count, std::uint8_t first, std::uint8_t second, std::uint16_t spell_count) {
         cm::bytes::Writer w;
         w.u8(count);
         w.u8(first);
-        w.bytes(first == gen::domain::player_character ? sheet : spells);
+        w.bytes(first == gen::domain::character_place ? place : spells);
         if (count > 1)
         {
             w.u8(second);
@@ -463,18 +473,18 @@ BOOST_AUTO_TEST_CASE(a_sparse_container_has_one_form)
         }
         return std::move(w).take();
     };
-    BOOST_TEST(decode<gen::CharacterRows>(build(2, gen::domain::player_character, gen::domain::character_spell, 1))
+    BOOST_TEST(decode<gen::CharacterRows>(build(2, gen::domain::character_place, gen::domain::character_spell, 1))
                    .has_value());
     // The same domain twice, or out of order.
-    auto refused = decode<gen::CharacterRows>(build(2, gen::domain::player_character, gen::domain::player_character, 1));
+    auto refused = decode<gen::CharacterRows>(build(2, gen::domain::character_place, gen::domain::character_place, 1));
     BOOST_TEST((!refused && refused.error() == CodecError::invalid_value));
     // An empty domain is left out, never sent.
-    refused = decode<gen::CharacterRows>(build(2, gen::domain::player_character, gen::domain::character_spell, 0));
+    refused = decode<gen::CharacterRows>(build(2, gen::domain::character_place, gen::domain::character_spell, 0));
     BOOST_TEST((!refused && refused.error() == CodecError::invalid_value));
     // An id that is no domain, and more domains than there are.
-    refused = decode<gen::CharacterRows>(build(2, gen::domain::player_character, 250, 1));
+    refused = decode<gen::CharacterRows>(build(2, gen::domain::character_place, 250, 1));
     BOOST_TEST((!refused && refused.error() == CodecError::invalid_value));
-    refused = decode<gen::CharacterRows>(build(200, gen::domain::player_character, gen::domain::character_spell, 1));
+    refused = decode<gen::CharacterRows>(build(200, gen::domain::character_place, gen::domain::character_spell, 1));
     BOOST_TEST((!refused && refused.error() == CodecError::invalid_value));
     // An ItemRows takes only the item domains.
     cm::bytes::Writer w;

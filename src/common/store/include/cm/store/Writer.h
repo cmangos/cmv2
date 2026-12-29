@@ -9,7 +9,7 @@
 //
 //     writer->post({
 //         .body = [=](cm::store::Database& db) -> cm::expected<void, cm::store::Error> {
-//             return db.exec("UPDATE player_character SET money = ? WHERE character_id = ?", money, id)
+//             return db.exec("UPDATE character_progress SET money = ? WHERE character_id = ?", money, id)
 //                 .transform([](int) {});
 //         },
 //         .done = [=](cm::store::JobResult result) { reply(result.status ? ok : refused); },

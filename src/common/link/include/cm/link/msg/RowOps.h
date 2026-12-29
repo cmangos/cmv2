@@ -27,7 +27,8 @@ namespace cm::link::msg::rows
 // gen::CharacterChanges, and the descriptor gen::<name>_domain. A domain added to the description must be added
 // here too (the static_assert below says so).
 #define CM_LINK_ROW_DOMAINS(X)                                                                                         \
-    X(player_character)                                                                                                \
+    X(character_place)                                                                                                 \
+    X(character_progress)                                                                                              \
     X(character_outfit)                                                                                                \
     X(character_bits)                                                                                                  \
     X(character_quest_done)                                                                                            \
@@ -79,7 +80,7 @@ namespace cm::link::msg::rows
 
 namespace detail
 {
-#define CM_LINK_COUNT_DOMAIN(name) +1
+#define CM_LINK_COUNT_DOMAIN(name) +1 // NOLINT(bugprone-macro-parentheses): a term of a sum
 inline constexpr std::size_t listed_domains = 0 CM_LINK_ROW_DOMAINS(CM_LINK_COUNT_DOMAIN);
 #undef CM_LINK_COUNT_DOMAIN
 static_assert(listed_domains == gen::all_row_domains.size(), "CM_LINK_ROW_DOMAINS misses a domain of the registry");
@@ -228,6 +229,7 @@ void apply_domain(Rows& all, gen::RowDomain const& domain, Image& image, Change 
         std::vector<Key> deleted{change.deleted.begin(), change.deleted.end()};
         std::ranges::sort(deleted);
         std::vector<Key> put;
+        put.reserve(change.put.size());
         for (auto const& row : change.put)
             put.push_back(row.key());
         std::ranges::sort(put);
@@ -250,6 +252,7 @@ void apply_domain(Rows& all, gen::RowDomain const& domain, Image& image, Change 
         if (!change.replaced)
             return;
         std::vector<decltype(std::declval<Row const&>().key())> removed;
+        removed.reserve(image.size());
         for (auto const& row : image)
             removed.push_back(row.key());
         image = change.rows;
