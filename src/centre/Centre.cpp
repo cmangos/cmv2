@@ -235,6 +235,10 @@ cm::expected<void, std::string> Centre::start()
                                                  });
     if (auto started = m_supervisor->start(); !started)
         return cm::unexpected("supervision link: " + started.error());
+    // Held, and still there or to be started again: the last supervisor went between the two parts of the order.
+    for (auto const& held : m_services)
+        if (held.held && running(held.kind))
+            static_cast<void>(m_supervisor->stop_child(service_id(held.kind), link::StopMode::graceful, m_stop_grace));
     if (m_halted)
     {
         m_start_next = first_beside_the_game;

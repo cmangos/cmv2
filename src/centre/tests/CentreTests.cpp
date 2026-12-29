@@ -518,6 +518,25 @@ BOOST_AUTO_TEST_CASE(a_supervisor_that_dies_leaves_its_services_and_the_next_one
         BOOST_TEST(!alive(pid), name << " stopped");
 }
 
+// Its supervisor went once the hold was written, before the service was told: it is told by the next one.
+BOOST_AUTO_TEST_CASE(a_service_that_is_held_does_not_go_on_with_the_next_supervisor)
+{
+    Centre centre;
+    centre.start();
+    centre.wait_ready();
+    auto const web = centre.service_pid("web");
+    centre.kill();
+    {
+        auto db = cm::centre::CentreDb::open(centre.data(), "test");
+        BOOST_REQUIRE(db.has_value());
+        BOOST_REQUIRE((*db)->note("", cm::centre::CentreDb::hold({"web"}, true)).has_value());
+    }
+    centre.start();
+    BOOST_TEST(eventually([&] { return !alive(web) && centre.state("web") == "held"; }), centre.log());
+    BOOST_TEST(eventually([&] { return centre.state("store") == "ready"; }), centre.log());
+    BOOST_TEST(centre.failures("store") == 0);
+}
+
 BOOST_AUTO_TEST_CASE(the_levels_of_the_logs_change_at_once)
 {
     Centre centre;
