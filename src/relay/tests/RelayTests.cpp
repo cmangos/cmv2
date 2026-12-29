@@ -80,12 +80,13 @@ BOOST_AUTO_TEST_CASE(a_character_is_made_listed_and_deleted)
         BOOST_TEST(one.level == (version == Expansion::wotlk ? 1 : 0)); // 3.3.5a would show the 0
         BOOST_TEST(one.items[3].display == 9891U); // what it will wear: it has nothing yet
         BOOST_TEST(one.items[6].display == 9892U);
-        // The list of the realms says it.
-        auto const realms = player.realms();
-        BOOST_REQUIRE(realms.has_value());
-        for (auto const& realm : realms->realms)
-            if (realm.name.ends_with(cm::link::to_string(version)))
-                BOOST_TEST(realm.characters == 1);
+        // The list of the realms says it, once the login service heard it from the store: the player's answer did not wait for that.
+        BOOST_TEST(eventually([&] {
+            auto const realms = player.realms();
+            return realms && std::ranges::any_of(realms->realms, [&](auto const& realm) {
+                return realm.name.ends_with(cm::link::to_string(version)) && realm.characters == 1;
+            });
+        }));
 
         BOOST_TEST(player.play(one.guid) == no_world);
         BOOST_TEST(player.play(one.guid + 1000) == no_character);
