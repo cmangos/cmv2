@@ -12,6 +12,7 @@
 #include <fstream>
 #include <mutex>
 #include <random>
+#include <set>
 #include <sstream>
 #include <thread>
 #include <vector>
@@ -152,8 +153,13 @@ std::uint16_t pick_port()
         if (lock == Lock::taken)
             unlock_last();
 #else
-        if (port_is_free(port))
+        // No lock between processes here; at least this one never gets the same again.
+        static std::set<std::uint16_t> given;
+        if (!given.contains(port) && port_is_free(port))
+        {
+            given.insert(port);
             return port;
+        }
 #endif
     }
     return 0; // nothing free in 1000 draws: the caller's start fails and says so
