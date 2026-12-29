@@ -2,6 +2,7 @@
 #include "map/Keeper.h"
 
 #include <cm/link/Tls.h>
+#include <cm/link/msg/RowOps.h>
 
 #include <boost/asio/post.hpp>
 #include <boost/asio/steady_timer.hpp>
@@ -241,10 +242,12 @@ void Keeper::ask(Guid guid, Epoch epoch)
             return done(cm::unexpected(loaded ? WorldEnterResult::not_given : WorldEnterResult::unavailable));
         }
         auto& held = at->second;
-        held.rows = loaded->image.rows;
+        held.rows = held.sent = loaded->image.rows;
+        if (!held.rows.character_sheet)
+            held.rows.character_sheet.emplace();
         held.in_world = true;
         held.next = std::chrono::steady_clock::now() + self->m_options.every;
-        done(Character{loaded->image.identity, *held.rows.character_place, *held.rows.character_progress});
+        done(Character{loaded->image.identity, *held.rows.character_place, *held.rows.character_progress, held.rows});
     };
     if (to)
         to->request(msg::LoadCharacter{guid, epoch}, answer);
@@ -256,6 +259,7 @@ void Keeper::take_state(Guid guid, Held& held) const
 {
     if (auto now = m_handlers.state(guid)) // nothing once it is out: its last one stands
     {
+        held.rows = std::move(now->rows);
         held.rows.character_place = now->place;
         held.rows.character_progress = now->progress;
     }
@@ -269,15 +273,17 @@ void Keeper::write(Guid guid, Held& held, bool leaves, bool whole)
             to.state = from.rows;
             return;
         }
+        to.changes = msg::rows::difference(from.before, from.rows);
         to.changes.character_place = {gen::OneOp::put, *from.rows.character_place};
         to.changes.character_progress = {gen::OneOp::put, *from.rows.character_progress};
     };
     std::function<void(msg::CharacterWrite&)> fold; // one that waits still takes the newer values
     if (!leaves && !whole)
-        fold = [&](msg::CharacterWrite& unsent) { put(unsent.difference, held); };
+        fold = [&](msg::CharacterWrite& unsent) { put(unsent.difference, held); }; // since the same write as before
     auto const seq = m_outbox->write<msg::CharacterWrite>(
         guid, held.epoch,
         [&](link::Seq given) {
+            held.before = held.sent;
             msg::CharacterWrite out{guid, held.epoch, given, {}};
             out.difference.full_state = whole;
             out.difference.release = leaves;
@@ -292,6 +298,7 @@ void Keeper::write(Guid guid, Held& held, bool leaves, bool whole)
         m_log.error("{}: character {} cannot be written: {}", m_name, guid, seq.error().message);
         return;
     }
+    held.sent = held.rows;
     if (leaves)
     {
         held.last = *seq;

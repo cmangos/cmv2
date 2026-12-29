@@ -3,7 +3,9 @@
 // link there, with a key made at its start: whatever is left of an older one is no longer let in.
 //
 //   a write      the values as they are, and a number: 1, 2, 3 under the epoch it was given at. Kept until the store has it on its
-//                disk, sent again when nothing answers; written twice, it is the same
+//                disk, sent again when nothing answers; written twice, it is the same. Its place and its progress each time, and of the
+//                rest what changed since the last one
+//   a sheet      one that has none (it never played since there are) is given an empty one, with its first write
 //   it leaves    its last write gives it back with it: it is out only once that is on the disk. It says whether its player quit the
 //                game: the first reason counts, for a client that is cut once its time was over did quit
 //   lost         the store started again, or gave it to another: nothing more is written, and its player is out
@@ -84,7 +86,9 @@ private:
     {
         Epoch epoch = 0;
         bool in_world = false;
-        link::msg::gen::CharacterRows rows; // all of them, as last written
+        link::msg::gen::CharacterRows rows;   // all of them, as it is now
+        link::msg::gen::CharacterRows sent;   // as its last write leaves it: the next one says what differs
+        link::msg::gen::CharacterRows before; // as the one before that left it
         std::chrono::steady_clock::time_point next;
         std::optional<link::Seq> last; // it leaves with this one
         link::msg::WorldLeftReason why = link::msg::WorldLeftReason::logout;

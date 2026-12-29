@@ -388,3 +388,118 @@ BOOST_AUTO_TEST_CASE(it_is_asked_back)
     BOOST_TEST((stage.left[0] == WorldLeftReason::returned));
     BOOST_TEST(stage.writes.back().difference.release);
 }
+
+// All its rows come in, and go out as they are: what the world does not touch is not written again, and is in the whole one.
+BOOST_AUTO_TEST_CASE(what_it_has_comes_in_and_goes_out)
+{
+    Stage stage;
+    auto& kept = stage.image.rows;
+    kept.character_sheet.emplace().outfit_given = true;
+    kept.character_spell = {{.spell_id = 78}, {.spell_id = 133}};
+    kept.character_aura.push_back({.aura_index = 0, .spell_id = 1243, .caster_guid = 7, .item_id = {}, .max_duration_ms = 5, .remaining_ms = 4});
+    kept.character_aura_effect = {{.aura_index = 0, .effect_index = 1, .base_points = 3, .periodic_time_ms = 0}};
+    kept.character_quest_done = {{.quest_id = 5}}; // nothing here knows of it
+    stage.enter();
+    BOOST_REQUIRE(stage.here.has_value());
+    BOOST_TEST((stage.here->rows == kept));
+    stage.run([&] { return stage.writes.size() >= 2; });
+    for (auto const& write : stage.writes)
+    {
+        auto rest = write.difference.changes;
+        rest.character_place = {};
+        rest.character_progress = {};
+        BOOST_TEST(rest.empty());
+    }
+
+    stage.writes.clear();
+    stage.here->rows.character_spell.push_back({.spell_id = 168});
+    stage.here->rows.character_sheet->spells_given = true;
+    stage.here->rows.item.pop_back();
+    stage.run([&] { return stage.writes.size() >= 3; });
+    std::size_t told = 0;
+    for (auto const& write : stage.writes)
+    {
+        auto const& changes = write.difference.changes;
+        if (changes.character_spell.empty())
+        {
+            BOOST_TEST(changes.character_sheet.empty());
+            BOOST_TEST(changes.item.empty());
+            continue;
+        }
+        ++told; // at once, and once
+        BOOST_REQUIRE(changes.character_spell.put.size() == 1U);
+        BOOST_TEST(changes.character_spell.put[0].spell_id == 168);
+        BOOST_TEST(changes.character_spell.deleted.empty());
+        BOOST_TEST(changes.character_sheet.row.spells_given);
+        BOOST_TEST(changes.character_sheet.row.outfit_given);
+        BOOST_REQUIRE(changes.item.deleted.size() == 1U);
+        BOOST_TEST(changes.item.deleted[0].item_id == 1025);
+        BOOST_TEST(changes.item.put.empty());
+        BOOST_TEST(changes.character_aura.empty());
+    }
+    BOOST_TEST(told == 1U);
+
+    stage.acknowledges = false;
+    stage.keeper->leave(7, WorldLeftReason::logout);
+    auto const rows = stage.here->rows;
+    stage.here.reset();
+    stage.run([&] { return stage.writes.back().difference.release; });
+    auto const last = stage.writes.back().seq;
+    (void)stage.connection->notify(msg::WriteRefused{7, 5, last, link::WriteRefusal::gap, 0, {}});
+    stage.run([&] { return stage.writes.back().difference.full_state; });
+    auto whole = stage.writes.back().difference.state;
+    whole.character_place = rows.character_place;
+    whole.character_progress = rows.character_progress;
+    BOOST_TEST((whole == rows));
+    stage.confirm();
+    stage.run([&] { return stage.left.size() == 1; });
+}
+
+// Several saves while the store is away are one: all that changed since the last that left, what came and went again not at all.
+BOOST_AUTO_TEST_CASE(what_waits_takes_what_changes_meanwhile)
+{
+    Stage stage;
+    stage.image.rows.character_sheet.emplace();
+    stage.image.rows.character_spell = {{.spell_id = 78}};
+    stage.enter();
+    stage.run([&] { return !stage.writes.empty(); });
+    stage.last_applied = stage.writes.back().seq;
+    stage.connection->abort();
+    stage.connection.reset();
+    stage.run([&] { return !stage.keeper->ready(); });
+    stage.listener->stop();
+    stage.writes.clear();
+    auto const pass = [&] { stage.run([&, until = std::chrono::steady_clock::now() + 120ms] { return std::chrono::steady_clock::now() > until; }); };
+    auto& spells = stage.here->rows.character_spell;
+    spells.push_back({.spell_id = 133});
+    pass();
+    spells.push_back({.spell_id = 168});
+    pass();
+    spells.erase(spells.begin()); // 78
+    std::erase_if(spells, [](auto const& row) { return row.spell_id == 133; });
+    pass();
+    BOOST_TEST(stage.writes.empty());
+    stage.open_store();
+    stage.run([&] { return !stage.writes.empty(); });
+    auto const& changes = stage.writes.front().difference.changes.character_spell;
+    BOOST_REQUIRE(changes.put.size() == 1U);
+    BOOST_TEST(changes.put[0].spell_id == 168);
+    BOOST_REQUIRE(changes.deleted.size() == 1U);
+    BOOST_TEST(changes.deleted[0].spell_id == 78);
+}
+
+// One of before the sheets comes in as ever, and is given an empty one with its first write.
+BOOST_AUTO_TEST_CASE(one_without_a_sheet_is_given_one)
+{
+    Stage stage;
+    BOOST_REQUIRE(!stage.image.rows.character_sheet.has_value());
+    stage.enter();
+    BOOST_REQUIRE(stage.here->rows.character_sheet.has_value());
+    BOOST_TEST((*stage.here->rows.character_sheet == msg::gen::CharacterSheetRow{}));
+    stage.run([&] { return stage.writes.size() >= 2; });
+    auto const& given = stage.writes[0].difference.changes.character_sheet;
+    BOOST_TEST((given.op == msg::gen::OneOp::put));
+    BOOST_TEST(!given.row.outfit_given);
+    BOOST_TEST(!given.row.spells_given);
+    BOOST_TEST(stage.writes[1].difference.changes.character_sheet.empty());
+}
