@@ -19,6 +19,7 @@
 #include "game/client/packets/People.h"
 #include "game/client/packets/Ping.h"
 #include "game/client/packets/Queries.h"
+#include "game/client/packets/Spells.h"
 #include "game/client/packets/Units.h"
 #include "game/client/packets/Update.h"
 #include "game/client/packets/Vendor.h"
@@ -61,7 +62,13 @@ std::size_t again(Body body, ReadIt read, WriteIt write)
     return 1;
 }
 
-constexpr std::array<Reader, 101> readers{
+constexpr std::array<Reader, 107> readers{
+    &only<read_cast_spell>,
+    &only<read_use_item>,
+    &only<read_cancel_cast>,
+    &only<read_cancel_spell>,
+    &only<read_spell_start>,
+    &only<read_spell_go>,
     &only<read_group_list>,
     &only<read_group_name>,
     &only<read_group_guid>,

@@ -95,4 +95,37 @@ BOOST_AUTO_TEST_CASE(an_aura_changes_or_goes_in_3_3_5a)
     BOOST_TEST(wire(Opcode::SMSG_AURA_UPDATE_ALL).value() == 0x495U);
 }
 
+// 3.2.2a's servers: 0x10 for what helps, 0x80 for what harms.
+BOOST_AUTO_TEST_CASE(a_harmful_aura)
+{
+    ShownAura sting;
+    sting.slot = 40;
+    sting.spell = 49001;
+    sting.effects = 1;
+    sting.level = 80;
+    sting.caster = 7;
+    sting.harmful = true;
+    sting.max_ms = 21000;
+    sting.left_ms = 15000;
+    {
+        ScopedVersion const version{Expansion::wotlk};
+        BOOST_TEST(int{aura_flags(sting, false)} == 0xA1);
+        std::vector<ShownAura> const one{sting};
+        BOOST_TEST(write_aura_update(9, one) == from_hex("0109" "28" "69bf0000" "a1" "50" "00" "0107" "08520000" "983a0000"),
+                   boost::test_tools::per_element());
+        BOOST_TEST(int{aura_slots()} == 255);
+    }
+    ScopedVersion const version{Expansion::tbc};
+    BOOST_TEST(int{aura_flags(sting, false)} == 0x01);
+    BOOST_TEST(sting.slot >= buff_slots());
+    BOOST_TEST(int{aura_slots()} == 56);
+    std::vector<ShownAura> const two{sting, sting};
+    BOOST_TEST(write_init_extra_aura_info(9, two) ==
+                   from_hex("0109" "28" "69bf0000" "08520000" "983a0000" "28" "69bf0000" "08520000" "983a0000"),
+               boost::test_tools::per_element());
+    BOOST_TEST(write_clear_extra_aura_info(9, 49001) == from_hex("0109" "69bf0000"), boost::test_tools::per_element());
+    ScopedVersion const older{Expansion::classic};
+    BOOST_TEST(int{aura_slots()} == 48);
+}
+
 BOOST_AUTO_TEST_SUITE_END()

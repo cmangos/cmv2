@@ -30,6 +30,7 @@ add_library(cm_game_client STATIC
     packets/People.cpp
     packets/Ping.cpp
     packets/Queries.cpp
+    packets/Spells.cpp
     packets/Texts.cpp
     packets/Units.cpp
     packets/Update.cpp
@@ -57,6 +58,7 @@ cm_add_test(cm_game_client_tests DOMAINS game
         tests/MovementTests.cpp
         tests/ObjectsTests.cpp
         tests/PeopleTests.cpp
+        tests/SpellsTests.cpp
         tests/TablesTests.cpp
         tests/TextsTests.cpp
         tests/UpdateTests.cpp
