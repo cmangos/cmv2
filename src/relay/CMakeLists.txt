@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # The relay, `cm relay`: the door of the game. The clients and their sessions (Relay), what a new character may be (Creation), the
-# client's words and those of the centre (Translate), what the players say from afar (Social, with Channels, Chat, Groups, Guilds, People), and the
+# client's words and those of the centre (Translate), what the players say from afar (Social, with Channels, Chat, Groups, Guilds, People, ZoneNames), and the
 # service (RelayService).
-add_library(cm_relay STATIC Channels.cpp Chat.cpp Creation.cpp Groups.cpp Guilds.cpp People.cpp Relay.cpp RelayService.cpp Social.cpp Translate.cpp)
+add_library(cm_relay STATIC Channels.cpp Chat.cpp Creation.cpp Groups.cpp Guilds.cpp People.cpp Relay.cpp RelayService.cpp Social.cpp Translate.cpp ZoneNames.cpp)
 add_library(cm::relay ALIAS cm_relay)
 target_include_directories(cm_relay PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(cm_relay PUBLIC cm::admin cm::centre cm::game_client cm::gamedata cm::link cm::log cm::supervise

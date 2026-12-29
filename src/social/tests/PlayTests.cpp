@@ -144,6 +144,30 @@ BOOST_AUTO_TEST_CASE(who_is_there)
     }
 }
 
+// In the language of who asks, known by its channels.
+BOOST_AUTO_TEST_CASE(who_is_in_a_zone_by_its_name)
+{
+    SocialBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& anna = bench.in_world(version, "Anna");
+            auto& bella = bench.in_world(version, "Bella");
+            SocialBench::walk_to(bella, westfall);
+            SocialBench::join(anna, 1, "Général - Forêt d'Elwynn");
+            BOOST_TEST(SocialBench::notice(anna).notice == ChannelNotice::you_joined);
+            SocialBench::join(bella, 1, "General - Westfall");
+            BOOST_TEST(SocialBench::notice(bella).notice == ChannelNotice::you_joined);
+            BOOST_TEST((SocialBench::who(anna, {}, {"marche"}) == std::vector<std::string>{"Bella"}));
+            BOOST_TEST((SocialBench::who(bella, {}, {"elwynn", "nn"}) == std::vector<std::string>{"Anna"}));
+            BOOST_REQUIRE(eventually([&] { return anna.heard(); }));
+            std::this_thread::sleep_for(relay::who_every);
+            BOOST_TEST(SocialBench::who(anna, {}, {"westfall"}).empty()); // not in French
+        }
+    }
+}
+
 // Added, seen to go and to come back, kept for the next time; its name known even when it is away.
 BOOST_AUTO_TEST_CASE(friends)
 {

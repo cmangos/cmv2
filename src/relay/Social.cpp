@@ -63,6 +63,7 @@ struct Session
     GroupSession group;
     GuildSession guild;
     FloodGuard flood;
+    std::optional<std::size_t> language; // its client's, once it named a zone
     Clock::time_point asked{}; // the last thing its player asked for
     bool queued = false;       // in `asks`
 };
@@ -81,6 +82,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
     std::shared_ptr<link::Reconnector> reconnector;
     std::shared_ptr<link::Connection> link; // while it is there
     std::shared_ptr<ChannelNames const> names = std::make_shared<ChannelNames const>();
+    std::shared_ptr<AllZoneNames const> zones = std::make_shared<AllZoneNames const>();
     std::array<client::HandlerTable<Handler>, link::expansion_count> tables;
     std::map<std::uint64_t, Session> sessions;
     std::deque<std::uint64_t> asks; // sessions for which something is to be asked
@@ -621,6 +623,8 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         // 1.12.1's client gives no number. The others' name says at least in which language it speaks.
         auto const* const data = names_of(session);
         auto const found = data != nullptr ? data->find(name) : std::nullopt;
+        if (found && found->zone != 0) // the others may be the same in several
+            session.language = found->language;
         bool const by_name = session.version == Expansion::classic;
         auto const number = by_name && found ? found->number : join->number;
         ChannelSaid said;
@@ -719,7 +723,10 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
     {
         if (!session.limits.take(opcode, Clock::now()))
             return;
-        auto request = people_request(opcode, body, session.contacts, game_master(session));
+        auto request = people_request(opcode, body, session.contacts, game_master(session), [&](std::string_view word) {
+            auto const& its = zones->at(static_cast<std::size_t>(session.version));
+            return its ? its->with(word, session.language) : std::vector<std::uint32_t>{};
+        });
         auto const ask = [&](auto& message) {
             message.session = id;
             message.account = session.account.fact.account;
@@ -754,6 +761,11 @@ Social::~Social() // NOLINT(bugprone-exception-escape): a link that cannot be cl
 void Social::set_channels(std::shared_ptr<ChannelNames const> names)
 {
     m_impl->names = std::move(names);
+}
+
+void Social::set_zones(std::shared_ptr<AllZoneNames const> zones)
+{
+    m_impl->zones = std::move(zones);
 }
 
 void Social::comes(std::uint64_t id, Expansion version, std::uint8_t realm, std::uint32_t character, msg::AccountFact const& account)

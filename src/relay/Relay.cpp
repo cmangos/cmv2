@@ -1559,6 +1559,12 @@ void Relay::set_channels(std::shared_ptr<ChannelNames const> names)
         m_impl->social->set_channels(std::move(names));
 }
 
+void Relay::set_zones(std::shared_ptr<AllZoneNames const> zones)
+{
+    if (m_impl->social)
+        m_impl->social->set_zones(std::move(zones));
+}
+
 json::object Relay::status() const
 {
     return m_impl->status();

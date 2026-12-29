@@ -98,6 +98,7 @@ public:
         std::uint16_t social = 0;               // where a social service is
         std::optional<link::Fingerprint> social_key{};
         std::shared_ptr<ChannelNames const> names{}; // of the channels of the game
+        std::shared_ptr<AllZoneNames const> zones{};
     };
 
     Bench() : Bench(Wanted{}) {}
@@ -209,6 +210,8 @@ public:
             m_relay->set_creation(small_creation(m_wanted.places));
         if (m_wanted.names)
             m_relay->set_channels(m_wanted.names);
+        if (m_wanted.zones)
+            m_relay->set_zones(m_wanted.zones);
         m_relay_thread = std::thread{[this] { m_relay_io->run(); }};
     }
     void stop_relay()

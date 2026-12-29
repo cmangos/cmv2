@@ -525,11 +525,26 @@ BOOST_FIXTURE_TEST_CASE(who_filters_sorts_and_stops_at_the_realm_s_limit, Fixtur
         BOOST_TEST(row.race == 2u);
 
     auto by_guild = maria_query();
-    by_guild.strings = {"dawn"};
+    by_guild.words = {{"dawn", {}}};
     chat.on_who(relay_a, by_guild, now);
     result = a->all<msg::WhoResult>().back();
     BOOST_REQUIRE(result.rows.size() == 1u);
     BOOST_TEST(result.rows[0].guild == "Knights of Dawn");
+
+    // A word in the name of a zone; two, each where it is found.
+    auto by_zone = maria_query();
+    by_zone.words = {{"durotar", {14}}};
+    chat.on_who(relay_a, by_zone, now);
+    result = a->all<msg::WhoResult>().back();
+    BOOST_TEST(result.total == 30u);
+    for (auto const& row : result.rows)
+        BOOST_TEST(row.zone == 14u);
+    by_zone.words = {{"dawn", {}}, {"elwynn", {12}}};
+    chat.on_who(relay_a, by_zone, now);
+    BOOST_TEST(a->all<msg::WhoResult>().back().total == 1u);
+    by_zone.words = {{"dawn", {}}, {"durotar", {14}}};
+    chat.on_who(relay_a, by_zone, now);
+    BOOST_TEST(a->all<msg::WhoResult>().back().total == 0u);
 
     // Both factions when the realm allows it; a game master sees the invisible one.
     realm->rules.set_shared(Together::who);

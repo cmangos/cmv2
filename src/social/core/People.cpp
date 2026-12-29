@@ -429,10 +429,10 @@ void People::who(Player const& sender, msg::WhoQuery const& query)
     ++m_counters.who;
     auto const name = name_key(query.name);
     auto const guild = name_key(query.guild);
-    std::vector<std::string> strings;
-    for (auto const& text : query.strings)
-        if (!text.empty())
-            strings.push_back(name_key(text));
+    std::vector<std::pair<std::string, std::vector<std::uint32_t> const*>> words;
+    for (auto const& word : query.words)
+        if (!word.text.empty())
+            words.emplace_back(name_key(word.text), &word.zones);
     std::vector<std::pair<std::string, msg::WhoRow>> matched;
     for (auto const guid : m_presence.guids())
     {
@@ -455,8 +455,8 @@ void People::who(Player const& sender, msg::WhoQuery const& query)
         auto const guild_key = name_key(guild_name);
         if (!contains(guild_key, guild))
             continue;
-        auto const all = std::ranges::all_of(strings, [&](std::string const& text) {
-            return contains(player->key, text) || contains(guild_key, text);
+        auto const all = std::ranges::all_of(words, [&](auto const& word) {
+            return contains(player->key, word.first) || contains(guild_key, word.first) || std::ranges::contains(*word.second, facts.zone);
         });
         if (!all)
             continue;

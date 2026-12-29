@@ -7,6 +7,7 @@
 #include "relay/Chat.h"
 #include "relay/People.h"
 #include "relay/Social.h"
+#include "relay/ZoneNames.h"
 
 #include "game/client/Languages.h"
 #include "game/client/Version.h"
@@ -313,7 +314,7 @@ BOOST_AUTO_TEST_CASE(a_who_is_translated)
     BOOST_TEST(all.races == 1U << 4);
     BOOST_TEST(all.classes == 1U << 9);
     BOOST_TEST((all.zones == std::vector<std::uint32_t>{12}));
-    BOOST_TEST((all.strings == std::vector<std::string>{"x", "y"}));
+    BOOST_TEST((all.words == std::vector<msg::WhoWord>{{"x", {}}, {"y", {}}}));
     // A race the client does not know (mask 0), a level 0, a level past every one: nobody, never "any".
     for (auto const& nobody : {client::WhoRequest{0, 100, {}, {}, 0, 0xFFFFFFFF, {}, {}},
                                client::WhoRequest{0, 100, {}, {}, 0xFFFFFFFF, 0, {}, {}},
@@ -329,6 +330,25 @@ BOOST_AUTO_TEST_CASE(a_who_is_translated)
         BOOST_TEST(people_request(Opcode::CMSG_DEL_FRIEND, client::write_contact_change({guid, {}}, false),
                                          session, false)
                        .index() == 0U);
+}
+
+// The zones, as this client names them.
+BOOST_AUTO_TEST_CASE(a_word_of_a_who_may_be_a_zone_s)
+{
+    ZoneNames const zones{{{{14, "Durotar"}, {210, "Icecrown"}, {4812, "Icecrown Citadel"}}, {{14, "Durotar"}, {210, "La Couronne de glace"}}}};
+    BOOST_TEST((zones.with("ICECROWN", 0) == Numbers{210, 4812}));
+    BOOST_TEST(zones.with("icecrown", 1).empty());
+    BOOST_TEST((zones.with("couronne", 1) == Numbers{210}));
+    BOOST_TEST((zones.with("rot", 1) == Numbers{14}));
+    BOOST_TEST((zones.with("couronne", {}) == Numbers{210})); // not known: any
+    BOOST_TEST((zones.with("durotar", {}) == Numbers{14}));
+    VersionOf const scope{Expansion::wotlk};
+    ContactSession session;
+    client::WhoRequest request;
+    request.words = {"glace", "bob"};
+    auto const query = std::get<msg::WhoQuery>(
+        people_request(Opcode::CMSG_WHO, client::write_who_request(request), session, false, [&](std::string_view word) { return zones.with(word, 1); }));
+    BOOST_TEST((query.words == std::vector<msg::WhoWord>{{"glace", {210}}, {"bob", {}}}));
 }
 
 BOOST_AUTO_TEST_CASE(a_friend_s_news_as_3_3_5a_shows_them)

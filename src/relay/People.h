@@ -16,8 +16,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -120,9 +122,11 @@ private:
 // A request of the client's: for the social service (its session, account and character are the caller's to fill), or answered
 // at once (ChatPacket); nothing: not read, or not to be answered. `game_master`: the account's (a player's /whois is
 // refused here; the level it needs is the social service's).
+// `zones_with`: the zones whose name has this word, as its client names them (ZoneNames.h); none: a word is looked for elsewhere only.
+using ZonesWith = std::function<std::vector<std::uint32_t>(std::string_view word)>;
 using PeopleRequest = std::variant<std::monostate, link::msg::WhoQuery, link::msg::ContactCommand, ChatPacket>;
 [[nodiscard]] PeopleRequest people_request(client::Opcode opcode, std::span<const std::uint8_t> body,
-                                           ContactSession& session, bool game_master);
+                                           ContactSession& session, bool game_master, ZonesWith const& zones_with = {});
 
 // What the relay answers for the social service when it cannot be reached.
 [[nodiscard]] std::optional<ChatPacket> unanswered(link::msg::WhoQuery const& query);

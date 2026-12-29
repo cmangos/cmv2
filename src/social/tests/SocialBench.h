@@ -45,12 +45,22 @@ inline std::shared_ptr<relay::ChannelNames const> channel_names()
     return out;
 }
 
+inline std::shared_ptr<relay::AllZoneNames const> zone_names()
+{
+    auto out = std::make_shared<relay::AllZoneNames>();
+    for (auto const version : versions)
+        out->at(static_cast<std::size_t>(version)) = relay::ZoneNames{{{{elwynn, "Elwynn Forest"}, {westfall, "Westfall"}, {stormwind, "Stormwind City"}},
+            {{elwynn, "Forêt d'Elwynn"}, {westfall, "Marche de l'Ouest"}}}};
+    return out;
+}
+
 inline Bench::Wanted with_social()
 {
     Bench::Wanted wanted;
     wanted.social = link::test::pick_port();
     wanted.social_key = social_key().fingerprint();
     wanted.names = channel_names();
+    wanted.zones = zone_names();
     return wanted;
 }
 
@@ -193,11 +203,12 @@ public:
         player.send(Opcode::CMSG_ZONEUPDATE,
             {static_cast<std::uint8_t>(zone), static_cast<std::uint8_t>(zone >> 8U), static_cast<std::uint8_t>(zone >> 16U), static_cast<std::uint8_t>(zone >> 24U)});
     }
-    static std::vector<std::string> who(Player& player, std::string const& name = {})
+    static std::vector<std::string> who(Player& player, std::string const& name = {}, std::vector<std::string_view> words = {})
     {
         VersionOf const scope{player.version()};
         client::WhoRequest request;
         request.name = name;
+        request.words = std::move(words);
         player.send(Opcode::CMSG_WHO, client::write_who_request(request));
         auto const body = player.wait_for(Opcode::SMSG_WHO);
         BOOST_REQUIRE(body.has_value());

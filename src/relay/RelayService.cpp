@@ -121,7 +121,11 @@ struct RelayService::Impl
                 for (std::size_t i = 0; i < names->size(); ++i) // what lacks is said by the creation already
                     if (auto its = gamedata::GameChannels::read(options.client_data, static_cast<link::Expansion>(i)))
                         names->at(i) = std::move(*its);
-                asio::post(io, [this, creation = std::move(creation), names = std::move(names)] { take(creation, names); });
+                auto zones = std::make_shared<AllZoneNames>();
+                for (std::size_t i = 0; i < zones->size(); ++i)
+                    if (auto its = ZoneNames::read(options.client_data, static_cast<link::Expansion>(i)))
+                        zones->at(i) = std::move(*its);
+                asio::post(io, [this, creation = std::move(creation), names = std::move(names), zones = std::move(zones)] { take(creation, names, zones); });
             }};
         }
         look_timer.expires_after(options.look_again);
@@ -131,13 +135,15 @@ struct RelayService::Impl
         });
     }
 
-    void take(std::shared_ptr<Creation const> const& creation, std::shared_ptr<ChannelNames const> const& names)
+    void take(std::shared_ptr<Creation const> const& creation, std::shared_ptr<ChannelNames const> const& names,
+        std::shared_ptr<AllZoneNames const> const& zones)
     {
         reading = false;
         if (stopping)
             return;
         relay->set_creation(creation);
         relay->set_channels(names);
+        relay->set_zones(zones);
     }
 
     void do_stop()

@@ -101,6 +101,8 @@ public:
     void set_creation(std::shared_ptr<Creation const> creation);
     // Without them, no channel of the game has a name when a player goes to another zone.
     void set_channels(std::shared_ptr<ChannelNames const> names);
+    // Without them, a word of a /who is looked for in no name of a zone.
+    void set_zones(std::shared_ptr<AllZoneNames const> zones);
     [[nodiscard]] boost::json::object status() const;
     [[nodiscard]] std::size_t clients() const noexcept;
     void stop();

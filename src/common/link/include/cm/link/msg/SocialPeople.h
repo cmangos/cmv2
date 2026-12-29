@@ -57,6 +57,8 @@ inline constexpr std::size_t max_who_rows = 255;
 inline constexpr std::size_t max_who_zones = 16;
 inline constexpr std::size_t max_who_strings = 8;
 inline constexpr std::size_t max_who_string = 128;
+// The zones that have one word in their name.
+inline constexpr std::size_t max_who_word_zones = 1024;
 // An announcement's arguments, and each one's length.
 inline constexpr std::size_t max_announce_arguments = 16;
 inline constexpr std::size_t max_announce_argument = 256;
@@ -194,6 +196,21 @@ struct ContactEvent
 
 // ---- /who and /whois --------------------------------------------------------------------------------------------------
 
+// A free word of a /who: a part of the name of the player, of its guild, or of the zone where it is. The names of the zones are its
+// client's, in its language: the relay finds them.
+struct WhoWord
+{
+    std::string text;
+    std::vector<std::uint32_t> zones; // whose name has it
+
+    static void fields(auto& self, auto& io)
+    {
+        io.string(self.text, max_who_string);
+        io.list(self.zones, max_who_word_zones);
+    }
+    friend bool operator==(WhoWord const&, WhoWord const&) = default;
+};
+
 // Relay → the social service (stream): /who with its filters (every one optional), or a game master's /whois of `name`.
 struct WhoQuery
 {
@@ -211,7 +228,7 @@ struct WhoQuery
     std::uint32_t races = 0;       // bit n: race n of the game data (0: any)
     std::uint32_t classes = 0;     // bit n: class n (0: any)
     std::vector<std::uint32_t> zones;   // the zones (empty: any)
-    std::vector<std::string> strings;   // each must be a part of the name or of the guild's name
+    std::vector<WhoWord> words;         // all of them must be found
 
     static void fields(auto& self, auto& io)
     {
@@ -226,7 +243,7 @@ struct WhoQuery
         io.u32(self.races);
         io.u32(self.classes);
         io.list(self.zones, max_who_zones);
-        io.strings(self.strings, max_who_strings, max_who_string);
+        io.list(self.words, max_who_strings);
     }
     friend bool operator==(WhoQuery const&, WhoQuery const&) = default;
 };
@@ -390,7 +407,7 @@ struct Announce
 };
 
 // The families, for Registry.h.
-using SocialPeopleFamily = TypeList<Contact, WhoRow, ContactCommand, WhoQuery, ContactEvent, WhoResult, AnnounceEvent,
+using SocialPeopleFamily = TypeList<Contact, WhoRow, WhoWord, ContactCommand, WhoQuery, ContactEvent, WhoResult, AnnounceEvent,
                                     WhoisResult>;
 using SocialAnnounceFamily = TypeList<Announce>;
 

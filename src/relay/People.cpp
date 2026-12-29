@@ -77,7 +77,7 @@ client::FriendStatus about(FriendResult result, lm::Contact const& contact)
 }
 
 // the social service's query of a client's /who; none: nobody can match.
-std::optional<lm::WhoQuery> who_query(client::WhoRequest const& request)
+std::optional<lm::WhoQuery> who_query(client::WhoRequest const& request, ZonesWith const& zones_with)
 {
     constexpr std::uint32_t top = std::numeric_limits<std::uint8_t>::max();
     // 0 on the link is "no bound" and "any": the client's 0 (a level it reads as 0, a race or a class it does not
@@ -94,7 +94,13 @@ std::optional<lm::WhoQuery> who_query(client::WhoRequest const& request)
     out.classes = any(request.classes);
     out.zones = request.zones;
     for (auto const word : request.words)
-        out.strings.push_back(link::sanitize_text(word, lm::max_who_string));
+    {
+        auto& one = out.words.emplace_back(link::sanitize_text(word, lm::max_who_string));
+        if (zones_with && !one.text.empty())
+            one.zones = zones_with(one.text);
+        if (one.zones.size() > lm::max_who_word_zones)
+            one.zones.resize(lm::max_who_word_zones);
+    }
     return out;
 }
 
@@ -312,7 +318,7 @@ std::vector<Opcode> people_opcodes()
 }
 
 PeopleRequest people_request(Opcode opcode, std::span<const std::uint8_t> body, ContactSession& session,
-                             bool game_master)
+                             bool game_master, ZonesWith const& zones_with)
 {
     switch (opcode)
     {
@@ -320,7 +326,7 @@ PeopleRequest people_request(Opcode opcode, std::span<const std::uint8_t> body, 
         auto const request = client::read_who_request(body);
         if (!request)
             return {};
-        if (auto query = who_query(*request))
+        if (auto query = who_query(*request, zones_with))
             return std::move(*query);
         return ChatPacket{Opcode::SMSG_WHO, client::write_who({})};
     }
