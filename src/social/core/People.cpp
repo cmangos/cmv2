@@ -6,6 +6,7 @@
 #include <cm/link/Text.h>
 
 #include <algorithm>
+#include <iterator>
 #include <optional>
 #include <utility>
 
@@ -77,7 +78,7 @@ void People::whisper_ignored(Player const& sender, Player const& receiver)
     result(sender, ContactResult::ignoring_you, receiver.facts.name, std::move(who), Level::whisper);
 }
 
-msg::Contact People::view(msg::StoredContact const& row) const
+msg::Contact People::view(Player const& holder, msg::StoredContact const& row) const
 {
     msg::Contact out;
     out.guid = row.guid;
@@ -87,7 +88,7 @@ msg::Contact People::view(msg::StoredContact const& row) const
     if ((row.flags & msg::contact_flag::friend_) == 0)
         return out;
     auto const* player = m_presence.find(row.guid);
-    if (player == nullptr)
+    if (player == nullptr || !shown(holder, player->guid, seen(*player), Together::friends))
         return out;
     out.name = player->facts.name;
     out.online = true;
@@ -136,7 +137,7 @@ void People::send_list(Guid holder)
     out.kind = msg::ContactEventKind::list;
     out.contacts.reserve(list->rows.size());
     for (auto const& [guid, row] : list->rows)
-        out.contacts.push_back(view(row));
+        out.contacts.push_back(view(*player, row));
     m_distributor.deliver(Level::system, Event{std::move(out)}, player->route);
 }
 
@@ -178,7 +179,7 @@ void People::contact(Player const& sender, msg::ContactCommand const& command)
         if (command.guid == 0 && command.name.empty())
             return refuse(ContactResult::not_found, shown);
         if (is_friend)
-            return refuse(ContactResult::already_friend, row->name, view(*row));
+            return refuse(ContactResult::already_friend, row->name, view(sender, *row));
         if (list->friends >= m_rules.contacts().friends)
             return refuse(ContactResult::friends_full);
         auto const players = m_accounts.get(sender.account).security == 0;
@@ -205,7 +206,7 @@ void People::contact(Player const& sender, msg::ContactCommand const& command)
         if (command.guid == 0 && command.name.empty())
             return refuse(ContactResult::not_found, shown);
         if (is_ignored)
-            return refuse(ContactResult::already_ignored, row->name, view(*row));
+            return refuse(ContactResult::already_ignored, row->name, view(sender, *row));
         if (list->ignores >= m_rules.contacts().ignores)
             return refuse(ContactResult::ignores_full);
         request.verb = msg::ContactWriteVerb::set_ignore;
@@ -241,7 +242,7 @@ void People::write(Player const& sender, msg::ContactWrite const& request, Conta
             auto const* list = m_contacts.list(holder);
             if (list == nullptr)
                 return;
-            auto shown_row = view(written->contact);
+            auto shown_row = view(*player, written->contact);
             if (written->contact.flags == 0)
                 shown_row.flags = 0;
             return result(*player, success, written->contact.name, shown_row);
@@ -277,12 +278,43 @@ void People::entered(Guid guid, bool login)
 {
     m_contacts.entered(guid);
     if (login)
-        status(guid, true);
+        m_seen.erase(guid);
+    if (auto const* const player = m_presence.find(guid); login && player != nullptr)
+    {
+        auto const now = seen(*player);
+        m_seen[guid] = now;
+        tell_friends(guid, true, who_see(guid, now));
+    }
+    else
+        changed(guid);
+}
+
+void People::changed(Guid guid)
+{
+    auto const* const player = m_presence.find(guid);
+    if (player == nullptr)
+        return;
+    auto const now = seen(*player);
+    auto const [at, is_new] = m_seen.try_emplace(guid, now);
+    if (is_new) // it played already, before we did
+        return;
+    auto const before = std::exchange(at->second, now);
+    if (before.gm_visible == now.gm_visible)
+        return;
+    auto const saw = who_see(guid, before);
+    auto const see = who_see(guid, now);
+    std::vector<Guid> come;
+    std::ranges::set_difference(see, saw, std::back_inserter(come));
+    std::vector<Guid> gone;
+    std::ranges::set_difference(saw, see, std::back_inserter(gone));
+    tell_friends(guid, true, come);
+    tell_friends(guid, false, gone);
 }
 
 void People::offline(Guid guid)
 {
-    status(guid, false);
+    if (auto const last = m_seen.extract(guid); !last.empty())
+        tell_friends(guid, false, who_see(guid, last.mapped()));
     m_contacts.offline(guid);
 }
 
@@ -292,9 +324,23 @@ void People::gone(msg::ContactGone const& gone)
         send_list(holder);
 }
 
-void People::status(Guid guid, bool online)
+People::Seen People::seen(Player const& player)
 {
-    auto const holders = m_contacts.friend_of(guid);
+    return {.account = player.account, .faction = player.facts.faction, .gm_visible = player.facts.gm_visible};
+}
+
+std::vector<Guid> People::who_see(Guid guid, Seen const& it) const
+{
+    auto out = m_contacts.friend_of(guid);
+    std::erase_if(out, [&](Guid holder) {
+        auto const* const player = m_presence.find(holder);
+        return player == nullptr || !shown(*player, guid, it, Together::friends);
+    });
+    return out;
+}
+
+void People::tell_friends(Guid guid, bool online, std::vector<Guid> const& holders)
+{
     if (holders.empty())
         return;
     msg::Contact about;
@@ -333,17 +379,15 @@ void People::status(Guid guid, bool online)
 
 // --- /who and /whois -----------------------------------------------------------------------------------------------
 
-bool People::visible(Player const& viewer, std::uint8_t viewer_security, Player const& target) const
+bool People::shown(Player const& viewer, Guid guid, Seen const& it, Together what) const
 {
-    if (viewer.guid == target.guid)
+    if (viewer.guid == guid)
         return true;
-    auto const security = m_accounts.get(target.account).security;
-    if (viewer_security < security && (security > m_limits.who_gm_level || !target.facts.gm_visible))
+    auto const its = m_accounts.get(viewer.account).security;
+    auto const security = m_accounts.get(it.account).security;
+    if (its < security && (security > m_limits.who_gm_level || !it.gm_visible))
         return false;
-    if (viewer_security == 0 && security == 0 && !m_rules.share(Together::who) &&
-        viewer.facts.faction != target.facts.faction)
-        return false;
-    return true;
+    return its != 0 || security != 0 || m_rules.share(what) || viewer.facts.faction == it.faction;
 }
 
 void People::who(Player const& sender, msg::WhoQuery const& query)
@@ -383,7 +427,7 @@ void People::who(Player const& sender, msg::WhoQuery const& query)
     for (auto const guid : m_presence.guids())
     {
         auto const* player = m_presence.find(guid);
-        if (player == nullptr || !visible(sender, security, *player))
+        if (player == nullptr || !shown(sender, guid, seen(*player), Together::who))
             continue;
         auto const& facts = player->facts;
         if ((query.level_min != 0 && facts.level < query.level_min) ||

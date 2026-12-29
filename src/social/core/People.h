@@ -3,7 +3,7 @@
 //
 //   contacts   every change is written by the store first, then applied here and answered (no store: `unavailable`, nothing changed).
 //              Looked at before: not oneself, not there already, how many the client can hold, the other faction. Friends that come
-//              into the world by a login, or leave it, are told of to those who have them
+//              into the world by a login, or leave it, are told of to those who have them. Whom /who hides from one is offline for it
 //   ignored    applied to every message: a whisper is not delivered, and its author is told so; what is said to a channel, a group or
 //              a guild skips those who ignore its author. A game master is never ignored
 //   who        the players in the world through the filters, by name, those of its faction for a player. An account above
@@ -29,6 +29,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <vector>
 
 namespace cm::social
 {
@@ -85,6 +87,8 @@ public:
     // ---- Presence ----
     // In the world (a login, a move, a resync): its list asked if not held. `login`: its friends' holders are told.
     void entered(Guid guid, bool login);
+    // Its facts did: a game master who hides or shows itself comes and goes for its friends.
+    void changed(Guid guid);
     // Gone from the world (its friends' holders told), its list dropped.
     void offline(Guid guid);
     // the store's ContactGone: the holders in the world get their list again.
@@ -96,7 +100,14 @@ public:
     [[nodiscard]] PeopleCounters const& counters() const noexcept { return m_counters; }
 
 private:
-    [[nodiscard]] link::msg::Contact view(link::msg::StoredContact const& row) const;
+    struct Seen // of one in the world, as its friends were last told: when it goes, nothing else says it any more
+    {
+        AccountId account = 0;
+        link::Faction faction = link::Faction::alliance;
+        bool gm_visible = true;
+    };
+
+    [[nodiscard]] link::msg::Contact view(Player const& holder, link::msg::StoredContact const& row) const;
     [[nodiscard]] link::msg::StoredContact const* row_named(Contacts::List const& list, Guid guid,
                                                                 std::string const& name) const;
     void send_list(Guid holder);
@@ -104,8 +115,12 @@ private:
                 std::optional<link::msg::Contact> contact = std::nullopt, Level level = Level::system);
     void write(Player const& sender, link::msg::ContactWrite const& request,
                link::msg::ContactResult success);
-    void status(Guid guid, bool online);
-    [[nodiscard]] bool visible(Player const& viewer, std::uint8_t viewer_security, Player const& target) const;
+    [[nodiscard]] static Seen seen(Player const& player);
+    // Whether /who, or its list of friends, shows it to this one.
+    [[nodiscard]] bool shown(Player const& viewer, Guid guid, Seen const& it, Together what) const;
+    // Those in the world who have it as a friend, and to whom it is shown; in order.
+    [[nodiscard]] std::vector<Guid> who_see(Guid guid, Seen const& it) const;
+    void tell_friends(Guid guid, bool online, std::vector<Guid> const& holders);
 
     RealmId m_realm;
     Distributor& m_distributor;
@@ -116,6 +131,7 @@ private:
     Contacts m_contacts;
     StoreWrite m_store;
     GuildNameOf m_guild_names;
+    std::unordered_map<Guid, Seen> m_seen;
     PeopleCounters m_counters;
 };
 

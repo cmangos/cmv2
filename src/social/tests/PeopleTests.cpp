@@ -483,6 +483,44 @@ BOOST_FIXTURE_TEST_CASE(who_filters_sorts_and_stops_at_the_realm_s_limit, Fixtur
     BOOST_TEST(a->all<msg::WhoResult>().back().total == 1u);
 }
 
+// What /who hides, its friends do not see either: not that it comes, nor that it plays, nor that it goes.
+BOOST_FIXTURE_TEST_CASE(a_game_master_who_hides_is_offline_for_its_friends, Fixture)
+{
+    for (Guid const holder : {4211u, 4214u})
+        store.rows[holder][4212] = msg::StoredContact{4212, "Bob", link::Faction::alliance, msg::contact_flag::friend_, ""};
+    enter(player(4211, 12, "Maria", {relay_a, 77}));
+    enter(player(4214, 14, "Offline", {relay_b, 14})); // another game master
+    serve_loads();
+    set_account(13, 2);
+    set_account(14, 2);
+    auto bob = player(4212, 13, "Bob", {relay_b, 12});
+    bob.facts.gm_visible = false;
+    enter(bob);
+    BOOST_TEST(a->all<msg::ContactEvent>().empty());
+    BOOST_REQUIRE(b->all<msg::ContactEvent>().size() == 1u);
+    BOOST_TEST(b->all<msg::ContactEvent>()[0].sessions == std::vector<std::uint64_t>{14});
+    contact(relay_a, 77, 12, 4211, msg::ContactVerb::list, {});
+    BOOST_TEST(!last_contact(*a).contacts.at(0).online);
+    BOOST_TEST(last_contact(*a).contacts.at(0).zone == 0u);
+    contact(relay_a, 77, 12, 4211, msg::ContactVerb::add_friend, "bob");
+    BOOST_TEST(!last_contact(*a).contacts.at(0).online);
+    // It shows itself, and hides again.
+    a->sent.clear();
+    b->sent.clear();
+    for (bool const visible : {true, false})
+    {
+        bob.facts.gm_visible = visible;
+        realm->facts(map_1, 4212, 1, bob.facts);
+        BOOST_TEST((last_contact(*a).kind == msg::ContactEventKind::status));
+        BOOST_TEST(last_contact(*a).contacts.at(0).online == visible);
+    }
+    BOOST_TEST(b->all<msg::ContactEvent>().empty());
+    a->sent.clear();
+    leave(map_1, 4212, 1);
+    BOOST_TEST(a->all<msg::ContactEvent>().empty());
+    BOOST_TEST(!last_contact(*b).contacts.at(0).online);
+}
+
 BOOST_FIXTURE_TEST_CASE(whois_is_for_administrators, Fixture)
 {
     enter(player(4211, 12, "Maria", {relay_a, 77}));

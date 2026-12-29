@@ -53,7 +53,10 @@ void Realm::mirrors_came(std::span<const Guid> guids, Clock::time_point now)
 void Realm::facts(ProcessId map, Guid guid, Epoch epoch, link::msg::GameFacts const& facts)
 {
     if (presence.facts(map, guid, epoch, facts) == PresenceResult::applied)
+    {
         channels.present(guid);
+        people.changed(guid);
+    }
 }
 
 void Realm::tick(Clock::time_point now)
