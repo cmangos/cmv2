@@ -12,8 +12,6 @@
   import MemoryStick from '@lucide/svelte/icons/memory-stick';
   import MessagesSquare from '@lucide/svelte/icons/messages-square';
   import Monitor from '@lucide/svelte/icons/monitor';
-  import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
-  import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
   import PanelsTopLeft from '@lucide/svelte/icons/panels-top-left';
   import ScrollText from '@lucide/svelte/icons/scroll-text';
   import Server from '@lucide/svelte/icons/server';
@@ -51,7 +49,6 @@
   const icons = {
     supervisor: ShieldCheck, login: KeyRound, store: Database, social: MessagesSquare, web: PanelsTopLeft, relay: DoorOpen, map: Mountain, clients: Monitor,
     overview: LayoutDashboard, realms: Castle, accounts: Users, logs: ScrollText, arrivals: Activity, memory: MemoryStick, logout: LogOut, password: KeyRound,
-    reduce: PanelLeftClose, widen: PanelLeftOpen,
     start: Play, restart: RefreshCw, stop: Square, power: Power, add: Plus, edit: Pencil, lock: Lock, unlock: LockOpen,
     back: ArrowLeft, close: X, search: Search, ban: Ban, account: UserRound, pause: Pause, trash: Trash2, restore: Undo2, authenticator: ShieldCheck,
     data: Globe, spells: Sparkles, items: Gem, creatures: PawPrint, zones: MapPicture, factions: Flag, talents: GitFork, skill: Layers, copy: Copy, flight: Bird, graveyard: Cross,

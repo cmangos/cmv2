@@ -30,7 +30,7 @@
     <dt>{t('player.from')}</dt><dd class="mono">{account.last_logon?.ip || none}</dd>
     <dt>{t('player.clients')}</dt><dd>{clientsOf(account.clients)}</dd>
     {#if account.locked}<dt>{t('player.only_from')}</dt><dd class="mono">{account.locked_ip || none}</dd>{/if}
-    <dt>{t('player.authenticator')}</dt><dd>{t(account.totp ? 'player.yes' : 'player.no')}</dd>
+    <dt>{t('player.authenticator')}</dt><dd>{t(account.totp ? 'player.yes' : 'player.no')}{#if account.totp && !account.deleted_at}<button class="small" disabled={!can} title={t('do.authenticator')} onclick={onauthenticator}>{t('do.remove')}</button>{/if}</dd>
     <dt>{t('player.wrong')}</dt><dd>{account.failed_logins}</dd>
     <dt>{t('player.email')}</dt><dd>{account.email || none}</dd>
     <dt>{t('trash.characters')}</dt><dd>{count(account.characters ?? undefined)}</dd>
@@ -44,13 +44,12 @@
       </div>
     {/if}
   {:else}
-    <div class="acts">
-      {#if account.banned}<button class="primary" disabled={!can} onclick={onlift}>{t('do.lift')}</button>
-      {:else}<button class="red" disabled={!can} onclick={() => onask('ban')}><Icon of="ban" size={17} />{t('do.ban')}</button>{/if}
-      <button disabled={!can} onclick={() => onask('edit')}><Icon of="edit" size={17} />{t('do.edit')}</button>
-      <button disabled={!can} onclick={() => onask('password')}><Icon of="password" size={17} />{t('login.password')}</button>
-      {#if account.totp}<button disabled={!can} onclick={onauthenticator}><Icon of="authenticator" size={17} />{t('do.authenticator')}</button>{/if}
-      <button disabled={!can} onclick={ondelete}><Icon of="trash" size={17} />{t('do.delete')}</button>
+    {#if account.banned}<button class="primary lift" disabled={!can} onclick={onlift}>{t('do.lift')}</button>{/if}
+    <div class="keys">
+      <button disabled={!can} onclick={() => onask('edit')}><Icon of="edit" size={19} />{t('do.edit')}</button>
+      <button disabled={!can} onclick={() => onask('password')}><Icon of="password" size={19} />{t('login.password')}</button>
+      {#if !account.banned}<button class="red" disabled={!can} onclick={() => onask('ban')}><Icon of="ban" size={19} />{t('do.ban')}</button>{/if}
+      <button class="red" disabled={!can} onclick={ondelete}><Icon of="trash" size={19} />{t('do.delete')}</button>
     </div>
   {/if}
 </aside>
@@ -65,4 +64,9 @@
   dt { color: var(--muted); }
   dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; }
   dd.mono { font-size: 14.5px; }
+  /* What can be done, on one line whatever the language: the picture above its word, all of one width. */
+  .keys { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+  .keys button { display: grid; justify-items: center; align-content: center; gap: 5px; padding: 10px 2px 8px; font-size: 13px; font-weight: 600; line-height: 1.2; text-align: center; }
+  .lift { width: 100%; margin-bottom: 10px; }
+  .small { margin-left: 10px; padding: 1px 9px; font-size: 13.5px; font-weight: 600; }
 </style>

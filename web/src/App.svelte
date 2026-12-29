@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import Choices from './lib/Choices.svelte';
+  import Preferences from './lib/Preferences.svelte';
   import { clock, count, memory } from './lib/format.ts';
   import Confirm from './lib/Confirm.svelte';
   import Icon from './lib/Icon.svelte';
@@ -26,8 +26,8 @@
   // The screen is in the address: back, a bookmark and a reload find it again.
   const screens = ['overview', 'realms', 'accounts', 'logs', 'data'] as const;
   type Screen = (typeof screens)[number];
-  const asked = (): Screen => screens.find((one) => location.hash.slice(1).split('/')[0] === one) ?? 'overview';
-  let screen = $state<Screen>(asked());
+  const asked = (): Screen | 'preferences' => ([...screens, 'preferences'] as const).find((one) => location.hash.slice(1).split('/')[0] === one) ?? 'overview';
+  let screen = $state<Screen | 'preferences'>(asked());
   let making = $state(false); // a realm
   let registering = $state(false); // an account
   let paused = $state(false); // the logs
@@ -36,8 +36,8 @@
   let selected = $state('store');
   let changing = $state(false);
   let narrow = $state(kept('menu') === 'narrow'); // the menu: its pictures only
-  function fold() {
-    narrow = !narrow;
+  function fold(to: boolean) {
+    narrow = to;
     keep('menu', narrow ? 'narrow' : 'wide');
   }
   let changed = $state(false);
@@ -91,10 +91,10 @@
     {#if soon.length}<h2 class="word">{t('nav.soon')}</h2>{/if}
     {#each soon as [icon, name] (name)}<span class="soon" title="{t(name)} · {t('nav.soon')}"><Icon of={icon} /><span class="word">{t(name)}</span></span>{/each}
     <span class="grow"></span>
-    <div class="choice"><Choices /></div>
-    <button title={t('account.password')} onclick={() => (changing = true)}><Icon of="password" size={18} /><span class="word">{t('account.password')}</span></button>
-    <button title="{t('account.logout')} {server.session.name}" onclick={logout}><Icon of="logout" size={18} /><span class="word">{t('account.logout')} <b>{server.session.name}</b></span></button>
-    <button class="fold" title={t(narrow ? 'nav.widen' : 'nav.reduce')} aria-expanded={!narrow} onclick={fold}><Icon of={narrow ? 'widen' : 'reduce'} size={18} /><span class="word">{t('nav.reduce')}</span></button>
+    <div class="me">
+      <a href="#preferences" aria-current={screen === 'preferences' ? 'page' : undefined} title={t('nav.preferences')}><i aria-hidden="true">{server.session.name?.slice(0, 1).toUpperCase()}</i><span class="word"><b>{server.session.name}</b>{t('nav.preferences')}</span></a>
+      <button class="quiet" title={t('account.logout')} aria-label={t('account.logout')} onclick={logout}><Icon of="logout" size={19} /></button>
+    </div>
   </nav>
 
   <main>
@@ -133,7 +133,9 @@
       {#if map.supervisor.answer !== 'fresh'}<div class="banner warn" role="alert"><p>{t('alert.supervisor')}</p></div>{/if}
     {/if}
 
-    {#if map && screen === 'realms'}
+    {#if screen === 'preferences'}
+      <Preferences {narrow} onfold={fold} onpassword={() => (changing = true)} />
+    {:else if map && screen === 'realms'}
       <Realms {map} live={!stale} bind:making />
     {:else if map && screen === 'accounts'}
       <Accounts {map} live={!stale} bind:making={registering} />
@@ -200,18 +202,24 @@
   .said { position: fixed; z-index: 3; right: 24px; bottom: 24px; max-width: min(460px, calc(100vw - 32px)); display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
   .said svg { flex: none; }
   .said p { margin: 0; overflow-wrap: anywhere; }
-  nav button { display: flex; align-items: center; gap: 9px; text-align: left; font-size: 14px; }
-  nav :global(.choices) { display: grid; grid-template-columns: minmax(0, 1fr); font-size: 15px; }
+  .me { display: flex; align-items: center; gap: 4px; margin-top: 10px; }
+  nav .me a { flex: 1; min-width: 0; padding: 8px 10px; }
+  .me i { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-style: normal; font-weight: 700; color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  .me a[aria-current] i { color: inherit; background: color-mix(in srgb, currentColor 16%, transparent); }
+  .me a span { min-width: 0; font-size: 14px; line-height: 1.3; font-weight: 500; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+  .me a[aria-current] span { color: inherit; }
+  .me b { display: block; font-size: 15.5px; color: var(--text); overflow: hidden; text-overflow: ellipsis; }
+  .me a[aria-current] b { color: inherit; }
   .grow { flex: 1; }
-  .fold { border-color: transparent; background: none; color: var(--muted); }
   /* Reduced: the words are gone for the eye, not for who listens to the page. */
   @media (min-width: 801px) {
     .narrow { grid-template-columns: 76px minmax(0, 1fr); }
     .narrow nav { padding-inline: 12px; }
     .narrow .word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .narrow .brand { padding: 0 0 18px; }
+    .narrow .me { flex-direction: column; }
+    .narrow .me a { flex: none; width: 100%; }
     .narrow :is(nav a, .soon, nav button) { justify-content: center; padding-inline: 0; min-height: 42px; }
-    .narrow .choice { display: none; }
   }
   main { padding: 20px 28px 32px; display: grid; gap: 16px; align-content: start; max-width: 2360px; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
@@ -248,7 +256,8 @@
   @media (max-width: 800px) {
     .page { grid-template-columns: minmax(0, 1fr); align-content: start; }
     nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 14px 16px; flex-flow: row wrap; align-items: center; }
-    nav h2, .soon, .fold, nav .grow { display: none; }
+    nav h2, .soon, nav .grow { display: none; }
+    .me { margin: 0 0 0 auto; }
     .brand { width: 100%; padding-bottom: 6px; }
     nav a { padding: 8px 12px; }
     main { padding: 16px; }
