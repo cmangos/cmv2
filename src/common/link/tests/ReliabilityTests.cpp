@@ -78,7 +78,7 @@ struct TestMap
     {
         outbox = DurableOutbox::create(io.get_executor(), options);
         std::weak_ptr<bool> weak = alive;
-        outbox->on_full_state([this, weak](Entity character, Epoch epoch) {
+        outbox->on_full_state([this, weak](Entity character, Epoch epoch, Seq) {
             if (weak.expired())
                 return;
             ++full_states;
@@ -396,7 +396,7 @@ BOOST_AUTO_TEST_CASE(a_released_entity_whose_final_write_a_gap_drops_keeps_its_n
     boost::asio::io_context io;
     auto const outbox = DurableOutbox::create(io.get_executor(), {});
     std::vector<std::pair<Entity, Epoch>> wanted;
-    outbox->on_full_state([&](Entity entity, Epoch epoch) { wanted.emplace_back(entity, epoch); });
+    outbox->on_full_state([&](Entity entity, Epoch epoch, Seq) { wanted.emplace_back(entity, epoch); });
     auto const diff = [](bool full, std::uint64_t value) {
         return std::function<rprobe::Diff(Seq)>{[full, value](Seq seq) { return rprobe::Diff{1, 3, seq, full, value}; }};
     };
@@ -457,6 +457,68 @@ BOOST_AUTO_TEST_CASE(a_stale_epoch_is_definitive)
     BOOST_TEST(vault.memory().at(1).value == 9u);
 }
 
+// Three trades of 1 on their way: with 2, with 3, with 4. The one with 3 is refused because of 3: that one is lost for 1, and what it
+// wrote after it; the one before stands, though nothing says yet that it is written. Undone too, it would be there twice.
+BOOST_AUTO_TEST_CASE(what_is_lost_is_told_from_its_first_write)
+{
+    boost::asio::io_context io;
+    auto const outbox = DurableOutbox::create(io.get_executor());
+    std::map<Entity, Seq> from;
+    outbox->on_full_state([&](Entity entity, Epoch, Seq first) { BOOST_TEST(from.emplace(entity, first).second); });
+    std::vector<Entity> dropped;
+    outbox->on_dropped([&](Entity entity, Epoch, WriteRefusal, std::string const&) { dropped.push_back(entity); });
+    auto const trade = [&](Entity a, Entity b) {
+        auto const made = outbox->write_group<rprobe::Trade>({{a, 1}, {b, 1}}, [&](std::span<const Seq> seqs) {
+            return rprobe::Trade{{rprobe::TradePart{a, 1, seqs[0], 0}, rprobe::TradePart{b, 1, seqs[1], 0}}};
+        });
+        BOOST_REQUIRE(made.has_value());
+    };
+    trade(1, 2);
+    trade(1, 3);
+    trade(4, 1);
+    trade(4, 5);
+    outbox->refused(msg::WriteRefused{3, 1, 1, WriteRefusal::not_holder, 0, {}});
+    BOOST_TEST((dropped == std::vector<Entity>{3}));
+    BOOST_TEST((from == std::map<Entity, Seq>{{1, 2}, {4, 1}, {5, 1}}));
+    BOOST_TEST(outbox->pending(1) == 1u);
+    BOOST_TEST(outbox->pending(2) == 1u);
+
+    // A refusal that loses the later of its writes first, then an earlier one: from the earlier one.
+    from.clear();
+    auto const other = DurableOutbox::create(io.get_executor());
+    other->on_full_state([&](Entity entity, Epoch, Seq first) { BOOST_TEST(from.emplace(entity, first).second); });
+    auto const with = [&](std::vector<Held> held) {
+        auto const made = other->write_group<rprobe::Trade>(held, [&](std::span<const Seq> seqs) {
+            rprobe::Trade out;
+            for (std::size_t i = 0; i < held.size(); ++i)
+                out.parts.push_back({held[i].entity, 1, seqs[i], 0});
+            return out;
+        });
+        BOOST_REQUIRE(made.has_value());
+    };
+    with({{1, 1}, {2, 1}});         // 1#1 2#1
+    with({{3, 1}, {2, 1}});         // 3#1 2#2
+    with({{3, 1}, {1, 1}, {4, 1}}); // 3#2 1#2 4#1
+    with({{4, 1}, {2, 1}});         // 4#2 2#3
+    other->refused(msg::WriteRefused{4, 1, 1, WriteRefusal::gap, 0, {}});
+    BOOST_TEST((from == std::map<Entity, Seq>{{1, 2}, {2, 3}, {3, 2}, {4, 1}}));
+    from.clear();
+    other->refused(msg::WriteRefused{3, 1, 1, WriteRefusal::not_holder, 0, {}});
+    BOOST_TEST((from == std::map<Entity, Seq>{{2, 2}}));
+
+    // One part of a trade is acked: it was taken. The other is not asked for anything when the first one goes.
+    from.clear();
+    auto const third = DurableOutbox::create(io.get_executor());
+    third->on_full_state([&](Entity entity, Epoch, Seq first) { from.emplace(entity, first); });
+    BOOST_REQUIRE(third->write_group<rprobe::Trade>({{1, 1}, {2, 1}}, [](std::span<const Seq> seqs) {
+        return rprobe::Trade{{rprobe::TradePart{1, 1, seqs[0], 0}, rprobe::TradePart{2, 1, seqs[1], 0}}};
+    }).has_value());
+    third->acknowledge(msg::DurableAck{{{2, 1, 1}}});
+    third->drop(2);
+    BOOST_TEST(from.empty());
+    BOOST_TEST(third->empty());
+}
+
 // The receiver does not ack (a slow disk): at most W writes in flight, the rest unsent and folded per
 // character; memory stays bounded; everything arrives once the acks come.
 BOOST_AUTO_TEST_CASE(the_window_bounds_what_is_in_flight_and_folds_the_rest)
@@ -491,6 +553,59 @@ BOOST_AUTO_TEST_CASE(the_window_bounds_what_is_in_flight_and_folds_the_rest)
     for (auto const& [character, value] : map.values)
         BOOST_TEST(vault.memory().at(character).value == value);
     BOOST_TEST(map.outbox->stats().written == 14u);
+}
+
+// The receiver says nothing (it cannot write now) and the link stays up: a character's writes go again by themselves, in order,
+// until they are answered; once they are, nothing goes twice.
+BOOST_AUTO_TEST_CASE(a_write_without_an_answer_goes_again)
+{
+    boost::asio::io_context io;
+    Dir dir;
+    auto const db = dir.path() / "vault.db";
+    TestVault::create(db, 2);
+    TestVault vault{db, io};
+    vault.deaf = 7; // the four writes, then three of those that went again
+    TestServer server{io};
+    server.on_accept = [&](std::shared_ptr<Connection> connection) { vault.serve(connection); };
+    server.listen();
+    auto const key = new_key();
+    TestMap map{io, key, server.client_options(key), {.resend_after = 100ms, .resend_most = 200ms}, 21};
+    BOOST_REQUIRE(run_until(io, [&] { return map.link->connection() != nullptr; }));
+    for (int i = 0; i < 3; ++i)
+        map.write(1, 1, false, false);
+    map.write(2, 1, false, false);
+    map.outbox->release(2); // its last write: nothing follows it that would tell of a gap
+    BOOST_REQUIRE(run_until(io, [&] { return map.outbox->empty(); }, 10s));
+    BOOST_TEST(map.link->connections() == 1u);
+    BOOST_TEST(map.dropped.empty());
+    BOOST_TEST(vault.memory().at(1).value == map.values[1]);
+    BOOST_TEST(vault.memory().at(2).value == map.values[2]);
+    check_state(db, map.values);
+}
+
+// Answered in time: once is enough, even when the character writes all the time, for longer than an answer may take.
+BOOST_AUTO_TEST_CASE(a_write_answered_in_time_goes_once)
+{
+    boost::asio::io_context io;
+    Dir dir;
+    auto const db = dir.path() / "vault.db";
+    TestVault::create(db, 2);
+    TestVault vault{db, io};
+    TestServer server{io};
+    server.on_accept = [&](std::shared_ptr<Connection> connection) { vault.serve(connection); };
+    server.listen();
+    auto const key = new_key();
+    TestMap map{io, key, server.client_options(key), {.resend_after = 2s, .resend_most = 4s}, 21}; // the answer waits for the disk
+    BOOST_REQUIRE(run_until(io, [&] { return map.link->connection() != nullptr; }));
+    auto const until = std::chrono::steady_clock::now() + 3s;
+    while (std::chrono::steady_clock::now() < until)
+    {
+        map.write(1, 1, false, false);
+        run_for(io, 20ms);
+    }
+    BOOST_REQUIRE(run_until(io, [&] { return map.outbox->empty(); }, 10s));
+    BOOST_TEST(map.outbox->stats().resent == 0u);
+    check_state(db, map.values);
 }
 
 // Contract §3: a keyed action in a character's sequence (an economy action). Its reply is lost once: re-sent with the

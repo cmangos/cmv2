@@ -319,6 +319,7 @@ public:
     std::uint64_t refused = 0;
     std::uint64_t spends_run = 0;
     std::uint64_t acks_sent = 0;
+    std::size_t deaf = 0; // this many differences get no answer: what cannot be written now
     std::vector<std::pair<std::uint32_t, std::uint32_t>> arrivals; // (character, seq) of Diff and Spend, in order
 
 private:
@@ -409,6 +410,11 @@ private:
     void on_diff(std::uint64_t sender, const rprobe::Diff& diff)
     {
         arrivals.emplace_back(diff.character, diff.seq);
+        if (deaf != 0)
+        {
+            --deaf;
+            return;
+        }
         auto& row = m_rows[diff.character];
         switch (classify(DurableMark{row.epoch, row.last_seq}, diff.epoch, diff.seq, diff.full_state))
         {

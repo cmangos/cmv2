@@ -6,13 +6,16 @@
 //
 //     auto outbox = DurableOutbox::create(io.get_executor(), {.window = 256});
 //     // A gap (WriteRefused{gap}), or a trade lost with another character: write that character's full state.
-//     outbox->on_full_state([&](Entity guid, Epoch epoch) { world.post([=] { write_full_state(guid, epoch); }); });
+//     // What it wrote from `from` on never happened; what it wrote before stands, even if it is not acked yet: a trade among them
+//     // is undone in the first case only.
+//     outbox->on_full_state([&](Entity guid, Epoch epoch, Seq from) { world.post([=] { write_full_state(guid, epoch, from); }); });
 //     // A definitive refusal (stale_epoch, not_holder, invalid): drop the character unsaved, disconnect the player.
 //     outbox->on_dropped([&](Entity guid, Epoch, WriteRefusal why, const std::string& detail) { ... });
 //
 //     // Each connection to the store (Reconnector::on_connected), on its strand:
 //     outbox->bind(connection);   // takes DurableAck, WriteRefused and on_writable; the outbox is paused
 //     connection->request(msg::StoreHello{.leases = outbox->leases(), ...}, [=](auto welcome) {
+//         outbox->acknowledge(...);   // first, `last_applied` of each lease kept: what was taken before the cut
 //         for (auto const& lease : welcome->leases)
 //             if (lease.verdict != keep) outbox->drop(lease.character);   // drop, handed_over
 //         outbox->resume();       // re-sends everything not acked, in order, at P1
@@ -37,6 +40,9 @@
 // Window: at most `window` entries (W, 256) are in flight (sent, not acked); the others wait, unsent, and fold the
 // newer writes of their character. Backpressure: a send refused by the link (would_block) waits for on_writable;
 // nothing is lost. Order: the entries of one character leave in seq order; across characters, in the order written.
+// No answer: the store says nothing to a write it cannot take now (its queue full, its disk failing). While the link stays up,
+// the writes of a character that nothing answered go again, in order, with the same seqs, `resend_after` after they left, then
+// after twice as long, up to `resend_most`; an ack of the character brings the delay back.
 //
 // Thread safe. `make` and `fold` run under the outbox's lock: they must not call the outbox. Every other callback
 // (on_full_state, on_dropped, a request's reply, when_empty) runs without the lock, on the thread that caused it (the
@@ -68,6 +74,7 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace cm::link
@@ -135,6 +142,8 @@ struct DurableOutboxOptions
     std::size_t window = 256;                     // W: entries in flight
     std::chrono::milliseconds request_timeout{0}; // a request entry's timeout; 0: the link's default
     std::chrono::milliseconds retry_delay{1'000}; // after `unavailable` without a delay of its own
+    std::chrono::milliseconds resend_after{5'000}; // a write without an answer, the link up
+    std::chrono::milliseconds resend_most{60'000};
 };
 
 class DurableOutbox : public std::enable_shared_from_this<DurableOutbox>
@@ -142,7 +151,7 @@ class DurableOutbox : public std::enable_shared_from_this<DurableOutbox>
 public:
     using Options = DurableOutboxOptions;
 
-    using FullStateHandler = std::function<void(Entity, Epoch)>;
+    using FullStateHandler = std::function<void(Entity, Epoch, Seq from)>;
     using DroppedHandler = std::function<void(Entity, Epoch, WriteRefusal, const std::string& detail)>;
 
     [[nodiscard]] static std::shared_ptr<DurableOutbox> create(const boost::asio::any_io_executor& executor,
@@ -154,7 +163,8 @@ public:
 
     // ---- Handlers: before the first write. ----
 
-    // A gap, or a write about this entity lost with another one's (a group dropped): write its full state.
+    // A gap, or a write about this entity lost with another one's (a group dropped): write its full state. Its writes from `from` on
+    // are lost, and only those.
     void on_full_state(FullStateHandler handler);
     // A definitive refusal: the entity's writes under that epoch are dropped.
     void on_dropped(DroppedHandler handler);
@@ -294,6 +304,9 @@ private:
         // would ack it as a duplicate without applying it). Cleared by its next write, a new epoch, lost or drop().
         bool full_wanted = false;
         std::deque<EntryIt> entries; // in seq order
+        // Its writes that left and that nothing answered: when they go again, and the delay after that.
+        std::optional<Clock::time_point> resend_at;
+        std::chrono::milliseconds resend_delay{0};
 
         // Leaves the outbox once it has no entry left.
         [[nodiscard]] bool leaves() const noexcept { return lost || (released && !full_wanted); }
@@ -301,18 +314,19 @@ private:
 
     // Callbacks gathered under the lock, run after it.
     using Deferred = std::vector<std::function<void()>>;
+    using Asked = std::vector<std::pair<Entity, std::shared_ptr<Seq>>>;
 
     DurableOutbox(const boost::asio::any_io_executor& executor, Options options);
 
     cm::expected<std::vector<Seq>, Error> add(NewEntry entry);
     void pump(Deferred& later);
     void erase_entry(EntryIt it, Deferred& later);
-    // Drops an entry; the other entities of a group lose their part of it and are resynchronised. `visited`: the
-    // entities already handled by the current operation (each is told once).
-    void drop_entry(EntryIt it, Entity because, std::vector<Entity>& visited, Deferred& later);
+    // Drops an entry; the other entities of a group lose their part of it and are resynchronised. `asked`: the
+    // entities already handled by the current operation (each is told once, from its first write that is lost).
+    void drop_entry(EntryIt it, Entity because, Asked& asked, Deferred& later);
     // Drops the entity's unacked writes of `epoch` from seq `from` on (they cannot apply: the receiver would see a
     // gap), and asks the application for a full state.
-    void resync(Entity entity, Epoch epoch, Seq from, std::vector<Entity>& visited, Deferred& later);
+    void resync(Entity entity, Epoch epoch, Seq from, Asked& asked, Deferred& later);
     void ack_part(EntryIt it, Entity entity, Deferred& later, std::vector<EntryIt>& done);
     void forget_if_idle(Entity entity);
     void check_empty(Deferred& later);
@@ -322,8 +336,10 @@ private:
     void request_done(std::uint64_t id, std::uint64_t attempt, const OutboxVerdict& verdict,
                       const std::function<void()>& deliver);
     // As refused(), under the lock.
-    void refuse(const msg::WriteRefused& refusal, std::vector<Entity>& visited, Deferred& later);
+    void refuse(const msg::WriteRefused& refusal, Asked& asked, Deferred& later);
     void arm_retry(Clock::time_point at);
+    // Makes the writes without an answer for too long go again; when to look next.
+    [[nodiscard]] std::optional<Clock::time_point> resend_unanswered(Clock::time_point now);
     static void run(Deferred& later);
 
     boost::asio::strand<boost::asio::any_io_executor> m_strand;

@@ -21,6 +21,8 @@ DurableOutbox::Options sane(DurableOutbox::Options options)
 {
     options.window = std::max<std::size_t>(options.window, 1);
     options.retry_delay = std::max(options.retry_delay, std::chrono::milliseconds{1});
+    options.resend_after = std::max(options.resend_after, std::chrono::milliseconds{1});
+    options.resend_most = std::max(options.resend_most, options.resend_after);
     return options;
 }
 
@@ -95,6 +97,11 @@ void DurableOutbox::attach(const std::shared_ptr<Connection>& connection)
     for (auto& entry : m_entries)
         entry.sent = false;
     m_in_flight = 0;
+    for (auto& [entity, state] : m_entities)
+    {
+        state.resend_at.reset();
+        state.resend_delay = m_options.resend_after;
+    }
 }
 
 void DurableOutbox::resume()
@@ -115,6 +122,11 @@ void DurableOutbox::detach()
     for (auto& entry : m_entries)
         entry.sent = false;
     m_in_flight = 0;
+    for (auto& [entity, state] : m_entities)
+    {
+        state.resend_at.reset();
+        state.resend_delay = m_options.resend_after;
+    }
 }
 
 void DurableOutbox::writable(Priority priority)
@@ -181,7 +193,16 @@ void DurableOutbox::acknowledge(const msg::DurableAck& ack)
             }
             if (state.epoch == item.epoch)
                 state.last_acked = std::max(state.last_acked, item.seq);
-            if (!any)
+            if (any) // it is heard: what is left has its whole time again
+            {
+                state.resend_delay = m_options.resend_after;
+                bool const waiting = std::ranges::any_of(state.entries, [&](EntryIt it) {
+                    auto const* part = part_of(*it, item.character);
+                    return it->sent && !it->request && part != nullptr && !part->acked;
+                });
+                state.resend_at = waiting ? std::optional{Clock::now() + state.resend_delay} : std::nullopt;
+            }
+            else
                 ++m_stats.stale_acks;
             touched.push_back(item.character);
         }
@@ -212,15 +233,15 @@ void DurableOutbox::refused(const msg::WriteRefused& refusal)
     Deferred later;
     {
         std::lock_guard lock{m_mutex};
-        std::vector<Entity> visited;
-        refuse(refusal, visited, later);
+        Asked asked;
+        refuse(refusal, asked, later);
         pump(later);
         check_empty(later);
     }
     run(later);
 }
 
-void DurableOutbox::refuse(const msg::WriteRefused& refusal, std::vector<Entity>& visited, Deferred& later)
+void DurableOutbox::refuse(const msg::WriteRefused& refusal, Asked& asked, Deferred& later)
 {
     auto const entity = refusal.character;
     auto const found = m_entities.find(entity);
@@ -256,7 +277,7 @@ void DurableOutbox::refuse(const msg::WriteRefused& refusal, std::vector<Entity>
             ++m_stats.acked;
             erase_entry(it, later);
         }
-        resync(entity, refusal.epoch, refusal.last_applied + 1, visited, later);
+        resync(entity, refusal.epoch, refusal.last_applied + 1, asked, later);
     }
     else
     {
@@ -274,11 +295,10 @@ void DurableOutbox::refuse(const msg::WriteRefused& refusal, std::vector<Entity>
             if (part != nullptr && part->epoch == refusal.epoch && !it->request) // a request gets its reply
                 ids.push_back(it->id);
         }
-        if (!contains(visited, entity))
-            visited.push_back(entity);
+        asked.emplace_back(entity, std::make_shared<Seq>(0));
         for (auto const id : ids)
             if (auto const at = m_by_id.find(id); at != m_by_id.end())
-                drop_entry(at->second, entity, visited, later);
+                drop_entry(at->second, entity, asked, later);
         if (m_on_dropped)
             later.push_back([handler = m_on_dropped, entity, epoch = refusal.epoch, reason = refusal.reason,
                              detail = refusal.detail] { handler(entity, epoch, reason, detail); });
@@ -351,7 +371,7 @@ void DurableOutbox::request_done(std::uint64_t id, std::uint64_t attempt, const 
             // refusal is about as the refusal says, the others (or all, refused before the numbering) with a full
             // state. The entry leaves last, so that an entity released meanwhile stays for its full state.
             ++m_stats.requests_refused;
-            std::vector<Entity> visited;
+            Asked asked;
             auto const about = verdict.entity != 0 ? verdict.entity : parts.size() == 1 ? parts.front().entity : 0;
             auto const part = std::ranges::find(parts, about, &Part::entity);
             if (verdict.kind != OutboxVerdict::Kind::refused && part != parts.end())
@@ -359,12 +379,11 @@ void DurableOutbox::request_done(std::uint64_t id, std::uint64_t attempt, const 
                 bool const gap = verdict.kind == OutboxVerdict::Kind::gap;
                 refuse(msg::WriteRefused{about, part->epoch, part->seq, gap ? WriteRefusal::gap : verdict.reason,
                                          gap ? verdict.last_applied : Seq{0}, verdict.detail},
-                       visited, later);
-                if (!contains(visited, about))
-                    visited.push_back(about); // an earlier gap already asked for its full state
+                       asked, later);
+                asked.emplace_back(about, std::make_shared<Seq>(0)); // here, or by an earlier gap, its full state is asked for
             }
             for (auto const& other : parts)
-                resync(other.entity, other.epoch, other.seq, visited, later);
+                resync(other.entity, other.epoch, other.seq, asked, later);
             if (auto const still = m_by_id.find(id); still != m_by_id.end())
                 erase_entry(still->second, later);
         }
@@ -400,28 +419,41 @@ void DurableOutbox::erase_entry(EntryIt it, Deferred&)
     m_entries.erase(it);
 }
 
-void DurableOutbox::drop_entry(EntryIt it, Entity because, std::vector<Entity>& visited, Deferred& later)
+void DurableOutbox::drop_entry(EntryIt it, Entity because, Asked& asked, Deferred& later)
 {
     auto const parts = it->parts;
     if (it->request && it->cancel)
         later.push_back([cancel = it->cancel] { cancel(Error{Errc::refused, "dropped from the outbox"}); });
     erase_entry(it, later);
-    // The other entities of a group lose their part of it: resynchronised with a full state, never silently.
+    // A group is taken whole: a part of it acked says that the others are too, though their own acks are not here yet.
+    if (std::ranges::any_of(parts, &Part::acked))
+    {
+        for (auto const& part : parts)
+            if (auto const state = m_entities.find(part.entity); state != m_entities.end() && state->second.epoch == part.epoch)
+                state->second.last_acked = std::max(state->second.last_acked, part.seq);
+        return;
+    }
+    // Otherwise the other entities lose their part of it: resynchronised with a full state, never silently.
     for (auto const& part : parts)
-        if (part.entity != because && !part.acked)
-            resync(part.entity, part.epoch, part.seq, visited, later);
+        if (part.entity != because)
+            resync(part.entity, part.epoch, part.seq, asked, later);
 }
 
-void DurableOutbox::resync(Entity entity, Epoch epoch, Seq from, std::vector<Entity>& visited, Deferred& later)
+void DurableOutbox::resync(Entity entity, Epoch epoch, Seq from, Asked& asked, Deferred& later)
 {
-    if (contains(visited, entity))
+    // Several of its writes may be lost at once, each with another entity: told once, from the first of them.
+    auto const before = std::ranges::find(asked, entity, &Asked::value_type::first);
+    bool const told = before != asked.end();
+    if (told && *before->second <= from)
         return;
-    visited.push_back(entity);
+    auto const first = told ? before->second : asked.emplace_back(entity, std::make_shared<Seq>(from)).second;
+    *first = from;
     auto const state = m_entities.find(entity);
     if (state == m_entities.end() || state->second.lost || state->second.epoch != epoch)
         return;
     state->second.resync_from = state->second.next_seq;
     state->second.full_wanted = true;
+    state->second.resend_at.reset();
     std::vector<std::uint64_t> ids;
     for (auto const it : state->second.entries)
     {
@@ -429,11 +461,11 @@ void DurableOutbox::resync(Entity entity, Epoch epoch, Seq from, std::vector<Ent
         if (part != nullptr && part->epoch == epoch && !part->acked && part->seq >= from && !it->request)
             ids.push_back(it->id);
     }
-    if (m_on_full_state)
-        later.push_back([handler = m_on_full_state, entity, epoch] { handler(entity, epoch); });
+    if (m_on_full_state && !told)
+        later.push_back([handler = m_on_full_state, entity, epoch, first] { handler(entity, epoch, *first); });
     for (auto const id : ids)
         if (auto const found = m_by_id.find(id); found != m_by_id.end())
-            drop_entry(found->second, entity, visited, later);
+            drop_entry(found->second, entity, asked, later);
 }
 
 void DurableOutbox::forget_if_idle(Entity entity)
@@ -515,6 +547,8 @@ cm::expected<std::vector<Seq>, Error> DurableOutbox::add(NewEntry entry)
                 fresh.resync_from = 0;
                 fresh.released = false;
                 fresh.lost = false;
+                fresh.resend_at.reset();
+                fresh.resend_delay = m_options.resend_after;
             }
             state->second.full_wanted = false; // the full state asked for (or a write before it) is here
             seqs.push_back(state->second.next_seq++);
@@ -646,8 +680,15 @@ void DurableOutbox::pump(Deferred& later)
         for (auto const& part : entry.parts)
         {
             auto const state = m_entities.find(part.entity);
-            if (state != m_entities.end() && state->second.epoch == part.epoch)
+            if (state == m_entities.end())
+                continue;
+            if (state->second.epoch == part.epoch)
                 state->second.last_sent = std::max(state->second.last_sent, part.seq);
+            if (!entry.request && !state->second.resend_at) // a request has its own timeout
+            {
+                state->second.resend_at = now + state->second.resend_delay;
+                wake = wake ? std::min(*wake, *state->second.resend_at) : *state->second.resend_at;
+            }
         }
         if (entry.request)
             hold(entry);
@@ -678,11 +719,40 @@ void DurableOutbox::arm_retry(Clock::time_point at)
             {
                 std::lock_guard lock{outbox->m_mutex};
                 outbox->m_retry_at.reset();
+                auto const next = outbox->resend_unanswered(Clock::now());
                 outbox->pump(later);
+                if (next)
+                    outbox->arm_retry(*next);
             }
             run(later);
         });
     });
+}
+
+std::optional<DurableOutbox::Clock::time_point> DurableOutbox::resend_unanswered(Clock::time_point now)
+{
+    std::optional<Clock::time_point> next;
+    if (m_connection.expired() || m_paused)
+        return next; // everything goes again with the next link
+    for (auto& [entity, state] : m_entities)
+    {
+        if (!state.resend_at)
+            continue;
+        if (*state.resend_at > now)
+        {
+            next = next ? std::min(*next, *state.resend_at) : *state.resend_at;
+            continue;
+        }
+        state.resend_at.reset(); // set again when they leave
+        for (auto const it : state.entries)
+            if (it->sent && !it->request)
+            {
+                it->sent = false;
+                --m_in_flight;
+            }
+        state.resend_delay = std::min(state.resend_delay * 2, m_options.resend_most);
+    }
+    return next;
 }
 
 // ---- Entities ----
@@ -708,10 +778,10 @@ void DurableOutbox::drop(Entity entity)
         std::vector<std::uint64_t> ids;
         for (auto const it : state->second.entries)
             ids.push_back(it->id);
-        std::vector<Entity> visited{entity};
+        Asked asked{{entity, std::make_shared<Seq>(0)}};
         for (auto const id : ids)
             if (auto const found = m_by_id.find(id); found != m_by_id.end())
-                drop_entry(found->second, entity, visited, later);
+                drop_entry(found->second, entity, asked, later);
         m_entities.erase(entity);
         pump(later);
         check_empty(later);
