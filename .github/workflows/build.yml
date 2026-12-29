@@ -1,0 +1,99 @@
+name: Build
+
+# That it builds everywhere, no more: the tests are run by hand, on the machine of who works on it (README).
+on:
+  push:
+    paths-ignore: ["**.md"]
+  pull_request:
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+# What was compiled is kept from a push to the next (ccache): only what changed is compiled again. Not with Visual Studio, whose
+# projects do not take it.
+env:
+  CCACHE_COMPILERCHECK: content
+  CCACHE_MAXSIZE: 500M
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Linux, GCC 14",   os: ubuntu-24.04, cxx: g++-14 }
+          - { name: "Linux, Clang 19", os: ubuntu-24.04, cxx: clang++-19 }
+          - { name: "macOS",           os: macos-15,     cxx: clang++ }
+          - { name: "Windows",         os: windows-2022 }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Libraries (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache g++-14 clang-19 libboost1.83-dev libssl-dev libsqlite3-dev libpq-dev
+      - name: Libraries (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja ccache boost openssl@3 sqlite libpq
+      - name: What was compiled before
+        if: runner.os != 'Windows'
+        id: compiled
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/ccache
+            ~/Library/Caches/ccache
+          key: ccache-${{ runner.os }}-build-${{ matrix.cxx }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-build-${{ matrix.cxx }}-
+      - name: Configure
+        if: runner.os != 'Windows'
+        run: ccache -z && cmake --preset release -DCM_TESTS=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+        env:
+          CXX: ${{ matrix.cxx }}
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        run: cmake -B build/release -G "Visual Studio 17 2022" -A x64 -DCM_TESTS=OFF -DCM_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build build/release --config Release --parallel 4
+      - name: What was compiled again
+        if: always() && runner.os != 'Windows'
+        run: ccache -s
+      # Also when something failed or took too long: the next one begins from there.
+      - name: Keep what was compiled
+        if: always() && runner.os != 'Windows'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cache/ccache
+            ~/Library/Caches/ccache
+          key: ${{ steps.compiled.outputs.cache-primary-key }}-${{ github.run_attempt }}
+
+  # The built page is kept with its sources, so that nobody needs Node.js to build cm: it must be the one they give.
+  page:
+    name: Administration page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Libraries
+        run: npm ci
+        working-directory: web
+      - name: Types and build
+        run: npm run build
+        working-directory: web
+      - name: web/dist is up to date
+        run: |
+          if [ -n "$(git status --porcelain web/dist)" ]; then
+            git status --short web/dist
+            echo "::error::web/dist is not what web/src gives: npm ci, npm run build, and commit web/dist too"
+            exit 1
+          fi
