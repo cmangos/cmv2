@@ -21,6 +21,7 @@
   let text = $state('');
   let rows = $state<Row[] | null>(null);
   let total = $state(0);
+  let counts = $state<Partial<Record<Filter, number>>>({}); // whatever is looked for
   let ips = $state<AddressBan[] | null>(null);
   let error = $state('');
   let account = $state<Account | null>(null);
@@ -36,16 +37,16 @@
     const mine = ++turn;
     try {
       if (filter === 'ips') {
-        const got = await api.order<{ ips: AddressBan[] }>('ban.list', { kind: 'ip' });
-        if (mine === turn) ips = got.ips;
+        const [got, all] = await Promise.all([api.order<{ ips: AddressBan[] }>('ban.list', { kind: 'ip' }), api.order<{ counts: typeof counts }>('account.list', { limit: 1 })]);
+        if (mine === turn) [ips, counts] = [got.ips, all.counts];
       } else {
-        const got = await api.order<{ total: number; accounts: Row[]; to_empty?: typeof to_empty }>('account.list', {
+        const got = await api.order<{ total: number; counts: typeof counts; accounts: Row[]; to_empty?: typeof to_empty }>('account.list', {
           limit: page, offset: more ? (rows?.length ?? 0) : 0, only: filter, ...(text.trim() ? { pattern: text.trim() } : {}),
         });
         if (mine !== turn) return;
         const known = new Set(more ? rows?.map((one) => one.id) : []);
         rows = [...(more ? (rows ?? []) : []), ...got.accounts.filter((one) => !known.has(one.id))];
-        total = got.total;
+        [total, counts] = [got.total, got.counts];
         if (got.to_empty) to_empty = got.to_empty;
       }
       error = '';
@@ -114,8 +115,7 @@
 <div class={['accounts', { stale: !live }]}>
   <div class="tools">
     <label class="search"><Icon of="search" size={19} /><input type="search" bind:value={text} placeholder={t('player.search')} aria-label={t('player.search')} maxlength="64" spellcheck="false" autocomplete="off" disabled={filter === 'ips'} /></label>
-    <Pick label={t('player.show')} values={filters} name={(one) => t(`player.filter.${one}` as Key)} bind:value={filter} />
-    {#if filter !== 'ips' && rows}<span class="muted">{total === 1 ? t('player.one') : t('player.many', { count: count(total) })}</span>{/if}
+    <Pick label={t('player.show')} values={filters} name={(one) => t(`player.filter.${one}` as Key)} many={(one) => (counts[one] === undefined ? '' : count(counts[one]))} bind:value={filter} />
     {#if filter === 'trash'}<button class="red empty" disabled={!can || to_empty.accounts === 0} onclick={() => (asked = 'empty')}><Icon of="trash" size={17} />{t('do.empty')}</button>{/if}
   </div>
   {#if error}<div class="banner bad" role="alert"><p>{error}</p><button disabled={!can} onclick={again}>{t('do.again')}</button></div>

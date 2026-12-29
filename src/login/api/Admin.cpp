@@ -930,7 +930,21 @@ private:
                 });
             if (!read)
                 return cm::unexpected(read.error());
-            json::object out{{"total", total->value_or(0)}, {"accounts", std::move(accounts)}};
+            // How many there are of each kind, whatever is shown.
+            json::object counts;
+            auto const all = for_rows(
+                db.query(std::format("SELECT count(CASE WHEN deleted_at IS NULL THEN 1 END), "
+                                     "count(CASE WHEN deleted_at IS NULL AND security_level > 0 THEN 1 END), "
+                                     "count(CASE WHEN deleted_at IS NULL AND {} THEN 1 END), count(CASE WHEN deleted_at IS NOT NULL THEN 1 END), "
+                                     "(SELECT count(*) FROM ip_ban WHERE expires_at IS NULL OR expires_at > ?) FROM account",
+                             banned),
+                    now, now),
+                [&](store::Statement const& row) {
+                    counts = {{"all", row.int64(0)}, {"gm", row.int64(1)}, {"banned", row.int64(2)}, {"trash", row.int64(3)}, {"ips", row.int64(4)}};
+                });
+            if (!all)
+                return cm::unexpected(all.error());
+            json::object out{{"total", total->value_or(0)}, {"counts", std::move(counts)}, {"accounts", std::move(accounts)}};
             if (!trash)
                 return out;
             // What emptying it would erase, whatever is shown.

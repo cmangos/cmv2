@@ -470,6 +470,8 @@ BOOST_AUTO_TEST_CASE(a_deleted_account_is_in_the_trash_and_can_be_given_back)
     api.settings_set("account.trash_days", "7");
     auto const trash = api.ok("account.list", {{"only", "trash"}});
     BOOST_TEST(trash.at("total").as_int64() == 1);
+    BOOST_TEST(trash.at("counts").at("trash").as_int64() == 1);
+    BOOST_TEST(trash.at("counts").at("all").as_int64() == everybody - 1);
     auto const& one = trash.at("accounts").at(0).as_object();
     BOOST_TEST(field(one, "name") == "PLAYER");
     BOOST_TEST(one.at("erase_at").as_int64() == start_time + 7 * 86'400);
@@ -642,6 +644,15 @@ BOOST_AUTO_TEST_CASE(show_and_list)
             BOOST_TEST((one.at(key) != false && one.at(key) != 0), key);
     }
     BOOST_TEST(api.ok("account.list", {{"only", "gm"}, {"pattern", "brute"}}).at("total").as_int64() == 1);
+    // How many of each there are, whatever is asked for.
+    list = api.ok("account.list", {{"only", "gm"}, {"pattern", "nobody like this"}});
+    BOOST_TEST(list.at("total").as_int64() == 0);
+    auto const& counts = list.at("counts");
+    BOOST_TEST(counts.at("all").as_int64() == 9);
+    BOOST_TEST(counts.at("gm").to_number<std::size_t>() == gms);
+    BOOST_TEST(counts.at("banned").to_number<std::size_t>() == bans);
+    BOOST_TEST(counts.at("trash").as_int64() == 0);
+    BOOST_TEST(counts.at("ips").to_number<std::size_t>() == api.ok("ban.list", {{"kind", "ip"}}).at("ips").as_array().size());
 }
 
 BOOST_AUTO_TEST_CASE(authenticator)
