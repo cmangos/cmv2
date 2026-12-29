@@ -2,6 +2,7 @@
 #include "relay/Chat.h"
 
 #include "game/client/Languages.h"
+#include "game/client/Version.h"
 #include <cm/link/Text.h>
 
 #include <algorithm>
@@ -19,6 +20,7 @@ ChatRoute chat_route(ChatType type) noexcept
     {
     case ChatType::CHAT_MSG_WHISPER:
     case ChatType::CHAT_MSG_PARTY:
+    case ChatType::CHAT_MSG_PARTY_LEADER:
     case ChatType::CHAT_MSG_RAID:
     case ChatType::CHAT_MSG_RAID_LEADER:
     case ChatType::CHAT_MSG_RAID_WARNING: // outside a battleground (none yet)
@@ -45,7 +47,8 @@ std::optional<lm::ChatType> social_type(ChatType type) noexcept
     switch (type)
     {
     case ChatType::CHAT_MSG_WHISPER: return lm::ChatType::whisper;
-    case ChatType::CHAT_MSG_PARTY: return lm::ChatType::party;
+    case ChatType::CHAT_MSG_PARTY:
+    case ChatType::CHAT_MSG_PARTY_LEADER: return lm::ChatType::party; // who leads is not the client's to say
     case ChatType::CHAT_MSG_RAID: return lm::ChatType::raid;
     case ChatType::CHAT_MSG_RAID_LEADER: return lm::ChatType::raid_leader;
     case ChatType::CHAT_MSG_RAID_WARNING: return lm::ChatType::raid_warning;
@@ -190,6 +193,9 @@ cm::expected<std::optional<ChatPacket>, std::string> render(lm::ChatEvent const&
         return line(ChatType::CHAT_MSG_GUILD, event.language, event.sender, event.text, tag_of(event.sender), gm);
     case lm::ChatEventType::officer:
         return line(ChatType::CHAT_MSG_OFFICER, event.language, event.sender, event.text, tag_of(event.sender), gm);
+    case lm::ChatEventType::party_leader:
+        return line(client::since(link::Expansion::wotlk) ? ChatType::CHAT_MSG_PARTY_LEADER : ChatType::CHAT_MSG_PARTY, event.language, event.sender,
+            event.text, tag_of(event.sender), gm);
     case lm::ChatEventType::channel:
         return std::optional<ChatPacket>{}; // per session, the channel's name as its client holds it (Channels.h)
     }

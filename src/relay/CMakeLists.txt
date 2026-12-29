@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 # The relay, `cm relay`: the door of the game. The clients and their sessions (Relay), what a new character may be (Creation), the
-# client's words and those of the centre (Translate), what the players say from afar (Social, with Channels, Chat, People), and the
+# client's words and those of the centre (Translate), what the players say from afar (Social, with Channels, Chat, Groups, People), and the
 # service (RelayService).
-add_library(cm_relay STATIC Channels.cpp Chat.cpp Creation.cpp People.cpp Relay.cpp RelayService.cpp Social.cpp Translate.cpp)
+add_library(cm_relay STATIC Channels.cpp Chat.cpp Creation.cpp Groups.cpp People.cpp Relay.cpp RelayService.cpp Social.cpp Translate.cpp)
 add_library(cm::relay ALIAS cm_relay)
 target_include_directories(cm_relay PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(cm_relay PUBLIC cm::admin cm::centre cm::game_client cm::gamedata cm::link cm::log cm::supervise
@@ -12,4 +12,4 @@ target_link_libraries(cm_relay PUBLIC cm::admin cm::centre cm::game_client cm::g
 cm_add_test(cm_relay_tests DOMAINS relay TIMEOUT 300 SOURCES tests/RelayTests.cpp
     LIBS cm::relay cm::crypto cm::link_testing cm::login_protocol cm::login_server cm::login_testing cm::paths cm::vault_server)
 # What it makes of the players' talk, without network.
-cm_add_test(cm_relay_social_tests DOMAINS relay social SOURCES tests/SocialTests.cpp LIBS cm::relay)
+cm_add_test(cm_relay_social_tests DOMAINS relay social SOURCES tests/SocialTests.cpp tests/GroupTests.cpp LIBS cm::relay)

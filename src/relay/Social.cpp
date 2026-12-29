@@ -3,6 +3,7 @@
 
 #include "relay/Channels.h"
 #include "relay/Chat.h"
+#include "relay/Groups.h"
 #include "relay/People.h"
 
 #include "game/client/Handlers.h"
@@ -10,6 +11,7 @@
 #include "game/client/Version.h"
 
 #include <cm/link/msg/Social.h>
+#include <cm/link/msg/SocialGroup.h>
 #include <cm/link/msg/SocialPeople.h>
 
 #include <boost/asio/post.hpp>
@@ -53,6 +55,7 @@ struct Session
     ChannelTable channels;
     ContactSession contacts;
     PeopleLimits limits;
+    GroupSession group;
     FloodGuard flood;
     Clock::time_point asked{}; // the last thing its player asked for
     bool queued = false;       // in `asks`
@@ -96,6 +99,8 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
                 (void)table.on(one.opcode, &Impl::on_channel);
             for (auto const opcode : people_opcodes())
                 (void)table.on(opcode, &Impl::on_people);
+            for (auto const opcode : group_opcodes())
+                (void)table.on(opcode, &Impl::on_group);
         }
         auto const weak = weak_from_this();
         reconnector = link::Reconnector::create(io.get_executor(), tls, std::move(options));
@@ -155,6 +160,15 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
                         self.to_client(id, packet.opcode, packet.body);
                 }
         });
+        hear<msg::GroupEvent>([](Impl& self, msg::GroupEvent const& event) {
+            for (auto const id : event.sessions)
+                if (auto* const session = self.in_world(id))
+                {
+                    VersionOf const scope{session->version};
+                    for (auto const& packet : render(event, session->character, session->group))
+                        self.to_client(id, packet.opcode, packet.body);
+                }
+        });
         hear<msg::WhoResult>([](Impl& self, msg::WhoResult const& result) { self.show(result.sessions, [&] { return shown(render(result)); }); });
         hear<msg::WhoisResult>([](Impl& self, msg::WhoisResult const& result) { self.show(result.sessions, [&] { return shown(render(result)); }); });
         hear<msg::AnnounceEvent>([](Impl& self, msg::AnnounceEvent const& event) { self.show(event.sessions, [&] { return Rendered{render(event)}; }); });
@@ -175,6 +189,8 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
                     command.rights = mine.rights;
                     tell(command);
                 }
+                if (session.group.grouped()) // it may have none any more, and nobody told it
+                    tell(make_group_command(id, session, msg::GroupCommand{}));
                 ask_for(id, session);
             }
         ask_turn();
@@ -217,6 +233,14 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         out.verb = verb;
         out.channel = std::move(channel);
         return out;
+    }
+
+    [[nodiscard]] static msg::GroupCommand make_group_command(std::uint64_t id, Session const& session, msg::GroupCommand command)
+    {
+        command.session = id;
+        command.account = session.account.account;
+        command.character = session.character;
+        return command;
     }
 
     [[nodiscard]] Session* in_world(std::uint64_t id)
@@ -622,6 +646,21 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         else
             command.target = channel_text(read->argument);
         ask_channel(id, session, std::move(command));
+    }
+
+    // --- Its group ---
+
+    void on_group(std::uint64_t id, Session& session, Opcode opcode, std::span<const std::uint8_t> body)
+    {
+        if (!session.group.take(opcode, Clock::now()))
+            return;
+        auto const asked = group_request(opcode, body, session.group);
+        if (!asked)
+            return;
+        if (give(make_group_command(id, session, *asked)))
+            return;
+        if (auto const answer = unanswered(*asked))
+            send(id, *answer);
     }
 
     // --- Its friends, and who is there ---
