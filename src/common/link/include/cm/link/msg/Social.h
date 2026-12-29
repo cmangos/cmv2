@@ -3,7 +3,9 @@
 // relay decodes its client's chat into these commands, and renders the events into its client's packets, in the
 // session's language. the social service never reads nor writes a client packet.
 //
-//   relay → the social service   ChatSend, AddonSend: a session's message (stream: lost in a cut, never replayed)
+//   relay → the social service   SocialPlayers, SocialPlayerGone: who plays through it, their accounts' rights; all of them at
+//                       every connection. It is the relay that knows whether a client is there, the map where its player is
+//                       ChatSend, AddonSend: a session's message (stream: lost in a cut, never replayed)
 //                       ChannelCommand: join, leave, list a channel, and its moderation
 //   the social service → relay   ChatEvent, AddonEvent, SystemEvent, ChannelEvent: one copy per relay, with that relay's
 //                       recipients
@@ -22,6 +24,7 @@
 #include <cm/link/Limits.h>
 #include <cm/link/Message.h>
 #include <cm/link/Messages.h>
+#include <cm/link/msg/Session.h> // AccountFact
 
 #include <cstdint>
 #include <string>
@@ -49,6 +52,59 @@ inline constexpr std::size_t max_addon_prefix = 64;
 inline constexpr std::size_t max_recipients = 0xFFFF;
 // The longest text of a chat message, in characters (code points): longer texts are cut.
 inline constexpr std::size_t chat_characters = 255;
+
+// Someone who plays through the relay.
+struct SocialPlayer
+{
+    std::uint64_t session = 1;
+    std::uint8_t realm = 1;
+    std::uint32_t character = limits::min_character;
+    AccountFact account; // who may do what, who is muted
+
+    static void fields(auto& self, auto& io)
+    {
+        io.u64(self.session, limits::min_key, limits::max_key);
+        io.u8(self.realm, limits::min_realm_id, limits::max_realm_id);
+        io.u32(self.character, limits::min_character, limits::max_character);
+        io.object(self.account);
+    }
+    friend bool operator==(SocialPlayer const&, SocialPlayer const&) = default;
+};
+
+// Relay → the social service (state): those who come in (said before their map hears of them), or whose account changed; `full`, at
+// every connection: all of them, the others are gone. Before anything these sessions ask.
+struct SocialPlayers
+{
+    static constexpr Opcode opcode{0x200B};
+    static constexpr MessageClass message_class = MessageClass::state;
+
+    bool full = false;
+    std::vector<SocialPlayer> players;
+
+    static void fields(auto& self, auto& io)
+    {
+        io.boolean(self.full);
+        io.list(self.players, max_relay_sessions);
+    }
+    friend bool operator==(SocialPlayers const&, SocialPlayers const&) = default;
+};
+
+// Relay → the social service (state): this one is out of the world, whatever its map still says of that epoch.
+struct SocialPlayerGone
+{
+    static constexpr Opcode opcode{0x200C};
+    static constexpr MessageClass message_class = MessageClass::state;
+
+    std::uint64_t session = 1;
+    std::uint64_t epoch = 0; // under which its character was given to the map; 0: it was not
+
+    static void fields(auto& self, auto& io)
+    {
+        io.u64(self.session, limits::min_key, limits::max_key);
+        io.u64(self.epoch);
+    }
+    friend bool operator==(SocialPlayerGone const&, SocialPlayerGone const&) = default;
+};
 
 // The kind of a chat message a session sends (the client's chat types that reach the social service).
 enum class ChatType : std::uint8_t
@@ -104,7 +160,7 @@ struct Speaker
 struct ChannelRef
 {
     std::uint32_t game = 0; // the game data's channel number; 0: a custom channel
-    std::uint32_t zone = 0; // a channel of the game, in events: the area whose name fills its pattern (0: none)
+    std::uint32_t zone = 0; // a channel of the game, in events and in a 1.12.1 client's join: the area whose name fills its pattern (0: none)
     std::string name;       // a custom channel: its name as created (commands: as typed)
 
     static void fields(auto& self, auto& io)
@@ -276,10 +332,22 @@ enum class ChannelVerb : std::uint8_t
     unban,         // `target`
     announcements, // toggles the join and leave notices
     moderate,      // toggles moderation: only moderators speak
+    // The relay's own, for a custom channel its client is in, on a new connection: `argument`: the password it gave, `rights`: what
+    // it had. A social service that starts again makes the channel anew; one that was there keeps what it knows.
+    resume,
 };
 
+// A member's rights in a channel (ChannelMember::flags): neutral bits, the relay renders its client's.
+namespace channel_flag
+{
+inline constexpr std::uint8_t owner = 0x01;
+inline constexpr std::uint8_t moderator = 0x02;
+inline constexpr std::uint8_t muted = 0x04; // may not speak
+inline constexpr std::uint8_t all = 0x07;
+} // namespace channel_flag
+
 // Relay → the social service (stream): a session's channel request. The channel: a channel of the game by its number (its zone
-// is the player's, the social service knows it), or a custom channel by name. The outcome comes back as ChannelEvents.
+// is the player's, the social service knows it; 1.12.1's client says it), or a custom channel by name. The outcome comes back as ChannelEvents.
 struct ChannelCommand
 {
     static constexpr Opcode opcode{0x2002};
@@ -291,29 +359,22 @@ struct ChannelCommand
     ChannelVerb verb = ChannelVerb::join;
     ChannelRef channel;
     std::string target;   // a character's name, as typed
-    std::string argument; // join, password: the password
+    std::string argument; // join, password, resume: the password
+    std::uint8_t rights = 0; // resume: channel_flag bits
 
     static void fields(auto& self, auto& io)
     {
         io.u64(self.session);
         io.u32(self.account);
         io.u32(self.character, limits::min_character, limits::max_character);
-        io.enumeration(self.verb, ChannelVerb::moderate);
+        io.enumeration(self.verb, ChannelVerb::resume);
         io.object(self.channel);
         io.string(self.target, max_chat_target);
         io.string(self.argument, max_channel_password);
+        io.u8(self.rights, 0, channel_flag::all);
     }
     friend bool operator==(ChannelCommand const&, ChannelCommand const&) = default;
 };
-
-// A member's rights in a channel (ChannelMember::flags): neutral bits, the relay renders its client's.
-namespace channel_flag
-{
-inline constexpr std::uint8_t owner = 0x01;
-inline constexpr std::uint8_t moderator = 0x02;
-inline constexpr std::uint8_t muted = 0x04; // may not speak
-inline constexpr std::uint8_t all = 0x07;
-} // namespace channel_flag
 
 // A player in a channel event: who it is about, its rights.
 struct ChannelMember
@@ -337,7 +398,7 @@ enum class ChannelEventKind : std::uint8_t
 {
     joined,                // `player` joined (announcements on)
     left,                  // `player` left (announcements on)
-    you_joined,            // to the session: it is in the channel (sent again when a zone change renames it)
+    you_joined,            // to the session: it is in the channel (sent again when a zone change renames it); `player`: itself
     you_left,              // to the session: it is out (`suspended`: the slot stays, as Trade outside the cities)
     wrong_password,
     not_member,
@@ -409,7 +470,7 @@ struct ChannelEvent
 };
 
 // The family, for Registry.h.
-using SocialRelayFamily = TypeList<Speaker, ChannelRef, ChannelMember, ChatSend, AddonSend, ChannelCommand, ChatEvent,
+using SocialRelayFamily = TypeList<SocialPlayer, SocialPlayers, SocialPlayerGone, Speaker, ChannelRef, ChannelMember, ChatSend, AddonSend, ChannelCommand, ChatEvent,
                                    AddonEvent, SystemEvent, ChannelEvent>;
 
 } // namespace msg
@@ -465,6 +526,7 @@ using SocialRelayFamily = TypeList<Speaker, ChannelRef, ChannelMember, ChatSend,
     case msg::ChannelVerb::unban: return "unban";
     case msg::ChannelVerb::announcements: return "announcements";
     case msg::ChannelVerb::moderate: return "moderate";
+    case msg::ChannelVerb::resume: return "resume";
     }
     return "?";
 }

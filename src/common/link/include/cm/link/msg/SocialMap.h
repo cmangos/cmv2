@@ -8,6 +8,8 @@
 //   PlayerEntered, PlayerLeft     state: a player enters or leaves the map's world
 //   PlayerFacts                   state: the player's game facts changed (sent whole: the latest wins)
 //
+// One map process may have the worlds of several realms: each message says which it is about (`realm`), and SocialHello is for one
+// realm, its players only.
 // Every presence message carries the character's lease epoch: the social service keeps the
 // highest per character and ignores what is older. A `transfer_out` leaves the player "in transit": shown offline only
 // if no newer `PlayerEntered` comes within 10 s. The group stats, announcements and battles (0x22xx, 0x23xx) come with
@@ -163,9 +165,14 @@ struct SocialHello
     static constexpr MessageClass message_class = MessageClass::resync;
     using Reply = SocialWelcome;
 
+    std::uint8_t realm = 1;
     std::vector<PlayerPresence> players;
 
-    static void fields(auto& self, auto& io) { io.list(self.players, max_map_players); }
+    static void fields(auto& self, auto& io)
+    {
+        io.u8(self.realm, limits::min_realm_id, limits::max_realm_id);
+        io.list(self.players, max_map_players);
+    }
     friend bool operator==(SocialHello const&, SocialHello const&) = default;
 };
 
@@ -181,11 +188,13 @@ struct PlayerEntered
     static constexpr Opcode opcode{0x2102};
     static constexpr MessageClass message_class = MessageClass::state;
 
+    std::uint8_t realm = 1;
     PlayerPresence player;
     EnterReason reason = EnterReason::login;
 
     static void fields(auto& self, auto& io)
     {
+        io.u8(self.realm, limits::min_realm_id, limits::max_realm_id);
         io.object(self.player);
         io.enumeration(self.reason, EnterReason::transfer_in);
     }
@@ -206,12 +215,14 @@ struct PlayerLeft
     static constexpr Opcode opcode{0x2103};
     static constexpr MessageClass message_class = MessageClass::state;
 
+    std::uint8_t realm = 1;
     std::uint32_t character = limits::min_character;
     std::uint64_t epoch = 0;
     LeaveReason reason = LeaveReason::logout;
 
     static void fields(auto& self, auto& io)
     {
+        io.u8(self.realm, limits::min_realm_id, limits::max_realm_id);
         io.u32(self.character, limits::min_character, limits::max_character);
         io.u64(self.epoch);
         io.enumeration(self.reason, LeaveReason::linkdead);
@@ -225,12 +236,14 @@ struct PlayerFacts
     static constexpr Opcode opcode{0x2104};
     static constexpr MessageClass message_class = MessageClass::state;
 
+    std::uint8_t realm = 1;
     std::uint32_t character = limits::min_character;
     std::uint64_t epoch = 0;
     GameFacts facts;
 
     static void fields(auto& self, auto& io)
     {
+        io.u8(self.realm, limits::min_realm_id, limits::max_realm_id);
         io.u32(self.character, limits::min_character, limits::max_character);
         io.u64(self.epoch);
         io.object(self.facts);
@@ -256,14 +269,14 @@ struct GameChannelRule
 
 // Map → the social service (state, protocol 9): what the social service needs of the game data for the channels of the game, read by the
 // map from its client's data (ChatChannels, AreaTable: the centre reads no file of the client).
-// Sent at every connection, before SocialHello. A realm is one world database and one client's data: two of its maps cannot
-// differ, so the social service takes the first map's and ignores the others' without comparing them, and keeps it until it
-// stops (a map that falls does not take it away; after a restart of the social service, the maps send it again).
+// Sent at every connection, before SocialHello, and again when the map read other data: the last one counts. Kept while the map
+// is away. Without the client's data: no channel, and the version of the game all the same.
 struct SocialGameData
 {
     static constexpr Opcode opcode{0x2105};
     static constexpr MessageClass message_class = MessageClass::state;
 
+    std::uint8_t realm = 1;
     Expansion expansion = Expansion::classic;
     std::string source;     // what the data was taken from, for people ("2.4.3.8606 enUS")
     std::uint32_t city = 0; // the area named "City": Trade's zone in every capital (0: none)
@@ -273,6 +286,7 @@ struct SocialGameData
 
     static void fields(auto& self, auto& io)
     {
+        io.u8(self.realm, limits::min_realm_id, limits::max_realm_id);
         io.enumeration(self.expansion, Expansion::wotlk);
         io.string(self.source, max_game_data_source);
         io.u32(self.city);

@@ -358,6 +358,7 @@ struct Announce
     static constexpr Opcode opcode{0x2202};
     static constexpr MessageClass message_class = MessageClass::stream;
 
+    std::uint8_t realm = 1;
     AnnounceScope scope = AnnounceScope::realm;
     Faction faction = Faction::alliance; // scope faction
     bool outside_instances = false;      // scope faction
@@ -371,6 +372,7 @@ struct Announce
 
     static void fields(auto& self, auto& io)
     {
+        io.u8(self.realm, limits::min_realm_id, limits::max_realm_id);
         io.enumeration(self.scope, AnnounceScope::gm);
         io.enumeration(self.faction, Faction::horde);
         io.boolean(self.outside_instances);
