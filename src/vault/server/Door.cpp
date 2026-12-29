@@ -18,6 +18,7 @@ struct Door::Impl : std::enable_shared_from_this<Impl>
 
     cm::log::Log& log;
     Handlers handlers;
+    std::optional<link::Fingerprint> relay;
     std::shared_ptr<link::PeerAuthority> authority = std::make_shared<link::PeerAuthority>();
     std::vector<std::weak_ptr<link::Connection>> game; // of maps and relays
     std::shared_ptr<link::Listener> listener;
@@ -28,6 +29,8 @@ struct Door::Impl : std::enable_shared_from_this<Impl>
     {
         if (stopped)
             return connection->close();
+        if (relay && connection->peer().key == *relay && handlers.on_relay)
+            return handlers.on_relay(std::move(connection));
         if (connection->peer().role != link::PeerRole::login)
             return accept_game(connection);
         if (login)
@@ -40,6 +43,12 @@ struct Door::Impl : std::enable_shared_from_this<Impl>
             if (!self || self->stopped)
                 return answer.fail(link::Errc::unavailable, "the store stops");
             self->handlers.on_place(std::move(wanted), [answer = std::move(answer)](msg::RealmPlaced const& placed) { (void)answer.reply(placed); });
+        });
+        login->on<msg::SessionTable>([weak](msg::SessionTable const& table, link::Responder<msg::SessionTable> const& answer) {
+            if (auto const self = weak.lock(); self && !self->stopped && self->handlers.on_sessions)
+                (void)answer.reply(self->handlers.on_sessions(table));
+            else
+                answer.fail(link::Errc::unavailable, "the store stops");
         });
         login->on<msg::PeerRegistry>([weak](msg::PeerRegistry const& registry) {
             if (auto const self = weak.lock())
@@ -150,6 +159,9 @@ cm::expected<std::unique_ptr<Door>, std::string> Door::open(
     server.transport = options.transport;
     auto impl = std::make_shared<Impl>(log, std::move(handlers));
     impl->authority->pin_centre(options.login, link::PeerRole::login, 1, "login");
+    impl->relay = options.relay;
+    if (options.relay)
+        impl->authority->pin_centre(*options.relay, link::PeerRole::relay, 2, "relay");
     std::weak_ptr<Impl> const weak = impl;
     auto listening = link::Listener::listen(io.get_executor(), *tls, options.listen, impl->authority, std::move(server),
         [weak](std::shared_ptr<link::Connection> connection) {

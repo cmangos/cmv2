@@ -57,7 +57,8 @@ struct Server
         options.data_dir = dir.path();
         options.database = dir / "store.db";
         options.log = &log;
-        options.door = DoorOptions{.listen = {boost::asio::ip::address_v4::loopback(), port}, .key = key, .login = login_key.fingerprint()};
+        options.door = DoorOptions{.listen = {boost::asio::ip::address_v4::loopback(), port}, .key = key, .login = login_key.fingerprint(),
+            .relay = new_key().fingerprint()}; // not the one of the tests
         options.writer.retry_interval = 20ms;
         if (change)
             change(options);
@@ -287,6 +288,8 @@ BOOST_AUTO_TEST_CASE(what_each_may_not_do)
     BOOST_REQUIRE(as_relay.connected());
     BOOST_TEST((as_relay.ask(msg::LoadCharacter{maria, granted.epoch}).error().code == link::Errc::unknown_opcode));
     BOOST_TEST((as_relay.ask(msg::LeaseReserve{maria, 12, 1, 1, 9}).error().code == link::Errc::unknown_opcode));
+    // The character screens are for the relay of the centre only.
+    BOOST_TEST((as_relay.ask(msg::CharacterList{.session = 1, .realm = 1, .account = 7}).error().code == link::Errc::unknown_opcode));
     msg::CharacterWrite forged{maria, granted.epoch, 1, {}};
     as_relay.tell(forged);
     // Nor does a map take a character.

@@ -70,7 +70,7 @@ int run_store(fs::path const& dir, std::uint16_t port)
     options.writer.passive_checkpoint_pages = 64; // often, so that some are cut too
     options.writer.truncate_checkpoint_pages = 128;
     options.door = DoorOptions{.listen = {boost::asio::ip::address_v4::loopback(), port}, .key = key_of(dir / "store.key"),
-        .login = link::Fingerprint::parse(text_of(dir / "login.print")).value()};
+        .login = link::Fingerprint::parse(text_of(dir / "login.print")).value(), .relay = {}};
     auto const service = VaultService::open(std::move(options));
     if (!service)
     {

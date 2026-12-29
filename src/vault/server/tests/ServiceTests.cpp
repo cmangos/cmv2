@@ -7,11 +7,17 @@
 #include "vault/server/VaultService.h"
 
 #include <cm/admin/Client.h>
+#include <cm/link/Reconnector.h>
+#include <cm/link/Tls.h>
+#include <cm/link/msg/StoreCentre.h>
+#include <cm/link/msg/StoreScreen.h>
+#include <cm/link/test/Ports.h>
 #include <cm/log/Log.h>
 #include <cm/store/Vfs.h>
 #include <cm/test/Lazy.h>
 #include <cm/test/TempDir.h>
 
+#include <boost/asio/io_context.hpp>
 #include <boost/json/serialize.hpp>
 
 #include <atomic>
@@ -154,6 +160,50 @@ struct Server
     log::Log log;
     std::function<void(VaultServiceOptions&)> change;
     std::unique_ptr<VaultService> service;
+    std::thread thread;
+};
+
+// A service that comes to the store by the link, with its own key: the login service, the relay.
+struct Peer
+{
+    Peer(link::KeyPair const& key, link::Fingerprint const& store_key, link::PeerRole role, std::uint16_t port)
+    {
+        auto tls = link::make_tls_context(key);
+        BOOST_REQUIRE(tls.has_value());
+        link::Reconnector::Options wanted;
+        wanted.client.host = "127.0.0.1";
+        wanted.client.port = port;
+        wanted.client.server_key = store_key;
+        wanted.client.name = "test";
+        wanted.client.software = "test";
+        wanted.client.server_role = link::PeerRole::store;
+        wanted.client.role = role;
+        wanted.client.transport = link::Transport::network;
+        link = link::Reconnector::create(io.get_executor(), std::move(*tls), std::move(wanted));
+        link->start();
+        thread = std::thread{[this] { io.run(); }};
+    }
+    ~Peer()
+    {
+        link->stop(link::GoodbyeReason::shutdown, "the test ends", 2s);
+        thread.join();
+    }
+    Peer(Peer const&) = delete;
+    Peer& operator=(Peer const&) = delete;
+
+    template <class T>
+    cm::expected<typename T::Reply, link::Error> ask(T const& message) const
+    {
+        BOOST_REQUIRE(eventually([this] { return link->connection() != nullptr; }));
+        auto const promise = std::make_shared<std::promise<cm::expected<typename T::Reply, link::Error>>>();
+        auto future = promise->get_future();
+        link->connection()->request(message, [promise](cm::expected<typename T::Reply, link::Error> const& answer) { promise->set_value(answer); }, 20s);
+        BOOST_REQUIRE((future.wait_for(30s) == std::future_status::ready));
+        return future.get();
+    }
+
+    boost::asio::io_context io{1};
+    std::shared_ptr<link::Reconnector> link;
     std::thread thread;
 };
 
@@ -373,4 +423,51 @@ BOOST_AUTO_TEST_CASE(the_watchdog_looks_at_the_common_base_only)
     BOOST_TEST(stuck->name == "database");
     server.stop();
     BOOST_TEST(watchdog.size() == 0U);
+}
+
+BOOST_AUTO_TEST_CASE(the_relay_asks_for_the_accounts_of_its_sessions_only)
+{
+    namespace msg = link::msg;
+    auto const centre = link::KeyPair::generate().value();
+    auto const login_key = link::KeyPair::generate().value();
+    auto const relay_key = link::KeyPair::generate().value();
+    auto const port = link::test::pick_port();
+    Server server{[&](VaultServiceOptions& options) {
+        options.door = DoorOptions{.listen = {boost::asio::ip::address_v4::loopback(), port}, .key = centre, .login = login_key.fingerprint(),
+            .relay = relay_key.fingerprint(), .software = "test", .transport = link::Transport::network};
+    }};
+    server.make(3, 7, {"Maria"});
+    server.make(3, 8, {"Bea"});
+    server.start();
+    Peer const from_login{login_key, centre.fingerprint(), link::PeerRole::login, port};
+    Peer const from_relay{relay_key, centre.fingerprint(), link::PeerRole::relay, port};
+
+    auto const list = [&](std::uint64_t session, std::uint32_t account) { return from_relay.ask(msg::CharacterList{.session = session, .realm = 3, .account = account}); };
+    auto const refused = [](auto const& answer) { return !answer && answer.error().code == link::Errc::refused; };
+    BOOST_TEST(refused(list(50, 7))); // the login service said nothing yet
+    msg::SessionTable table;
+    table.version = 1;
+    table.full = true;
+    table.opened.push_back({.relay = 1, .session = 50, .account = 7, .security = 0, .expansion = link::last_expansion, .client_family = "wotlk-3.3.5"});
+    BOOST_REQUIRE(from_login.ask(table).has_value());
+
+    auto const hers = list(50, 7);
+    BOOST_REQUIRE(hers.has_value());
+    BOOST_REQUIRE(hers->characters.size() == 1U);
+    BOOST_TEST(hers->characters.front().identity.name == "Maria");
+    // Of another account, or of a session that is not open: nothing is read, nothing is changed.
+    BOOST_TEST(refused(list(50, 8)));
+    BOOST_TEST(refused(list(51, 7)));
+    auto const bea = static_cast<std::uint32_t>(server.ok("char.show", {{"character", "Bea"}}).at("id").as_int64());
+    BOOST_TEST(refused(from_relay.ask(msg::CharacterDelete{.key = 1, .session = 50, .realm = 3, .account = 8, .character = bea})));
+    BOOST_TEST(server.names() == "Bea Maria ");
+    // All of them again, as the login service does when it comes back: those it does not name are over.
+    table.version = 2;
+    table.opened.front().session = 60;
+    BOOST_REQUIRE(from_login.ask(table).has_value());
+    BOOST_TEST(refused(list(50, 7)));
+    BOOST_TEST(list(60, 7).has_value());
+    // Closed: no more.
+    BOOST_REQUIRE(from_login.ask(msg::SessionTable{.version = 3, .full = false, .opened = {}, .closed = {{.relay = 1, .session = 60}}}).has_value());
+    BOOST_TEST(refused(list(60, 7)));
 }

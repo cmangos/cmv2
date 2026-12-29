@@ -4,7 +4,7 @@
 //   the login service   brings its realms, reserves and gives the characters, says which maps are gone; it is told which realms can
 //                       be used and how many characters each account has
 //   a map               what it holds (Maps.h): the login service said its key, and the realm it serves (PeerRegistry)
-//   a relay             nothing yet: it holds no character and writes none
+//   the relay           the character screens of the sessions that are open (Screens.h); it holds no character and writes none
 //
 // Nobody else is let in. On the control thread of the store service.
 #pragma once
@@ -34,6 +34,7 @@ struct DoorOptions
     boost::asio::ip::tcp::endpoint listen;
     link::KeyPair key;          // the centre's
     link::Fingerprint login;    // the login service's
+    std::optional<link::Fingerprint> relay; // the centre's own
     std::string software = "cm";
     link::Transport transport = link::Transport::automatic;
 };
@@ -48,6 +49,8 @@ public:
     {
         std::function<void(link::msg::RealmPlace, Say<link::msg::RealmPlaced>)> on_place;
         std::function<void()> on_login; // it is there: tell it everything (tell_ready, tell_counts)
+        std::function<link::msg::SessionTableApplied(link::msg::SessionTable const&)> on_sessions;
+        std::function<void(std::shared_ptr<link::Connection>)> on_relay;
         std::function<void(link::msg::LeaseReserve const&, Say<link::msg::Reserved>)> on_reserve;
         std::function<void(link::msg::LeaseGrant const&, std::optional<std::int64_t> realm_of_the_map, Say<link::msg::Granted>)> on_grant;
         std::function<void(link::msg::HolderOf const&, Say<std::optional<link::msg::Holder>>)> on_find;

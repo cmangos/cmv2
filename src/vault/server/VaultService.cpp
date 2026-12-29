@@ -4,6 +4,7 @@
 #include "vault/api/Commands.h"
 #include "vault/db/Database.h"
 #include "vault/server/Maps.h"
+#include "vault/server/Screens.h"
 
 #include <cm/admin/ApiServer.h>
 #include <cm/admin/Generic.h>
@@ -96,6 +97,7 @@ struct VaultService::Impl
     std::unique_ptr<Bases> bases;
     std::unique_ptr<Holders> holders;
     std::unique_ptr<Maps> maps;
+    std::unique_ptr<Screens> screens;
     std::unique_ptr<Door> door;
     std::vector<std::uint8_t> told_ready; // what the login service knows
     std::set<std::uint8_t> counted;       // the realms whose numbers of characters it was given
@@ -114,6 +116,7 @@ struct VaultService::Impl
     [[nodiscard]] cm::expected<std::int64_t, admin::ApiError> realm_of(admin::Args const& args) const;
     void status(bool brief, admin::Dispatcher::Done done);
     void apply_log_level() const;
+    [[nodiscard]] CreationRules rules() const;
     void place(link::msg::RealmPlace const& wanted, std::function<void(link::msg::RealmPlaced)> const& answer);
     void tell_login(bool everything);
     void tell_all_counts(std::uint8_t realm);
@@ -161,11 +164,20 @@ cm::expected<void, std::string> VaultService::Impl::open()
         });
     auto const era = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     maps = std::make_unique<Maps>(io, log, *bases, *holders, static_cast<std::uint64_t>(era));
+    screens = std::make_unique<Screens>(*bases, log,
+        Screens::Handlers{.rules = [this] { return rules(); },
+            .now = unix_now,
+            .on_count = [this](std::int64_t realm, std::int64_t account, std::int64_t count) {
+                if (door)
+                    door->tell_counts(message_of(realm, {{account, count}}));
+            }});
     if (options.door)
     {
         Door::Handlers handlers;
         handlers.on_place = [this](link::msg::RealmPlace const& realm, Door::Say<link::msg::RealmPlaced> const& say) { place(realm, say); };
         handlers.on_login = [this] { tell_login(true); };
+        handlers.on_sessions = [this](link::msg::SessionTable const& table) { return screens->apply(table); };
+        handlers.on_relay = [this](std::shared_ptr<link::Connection> connection) { screens->accept(std::move(connection)); };
         handlers.on_reserve = [this](link::msg::LeaseReserve const& one, Door::Say<link::msg::Reserved> say) {
             holders->reserve(one, std::move(say));
         };
@@ -239,6 +251,13 @@ void VaultService::Impl::add_commands()
     api_server = std::make_unique<admin::ApiServer>(io, *dispatcher, log);
 }
 
+CreationRules VaultService::Impl::rules() const
+{
+    CreationRules out;
+    out.per_realm = settings->integer(setting::per_realm);
+    return out;
+}
+
 // The one that was named, or the only one.
 cm::expected<std::int64_t, admin::ApiError> VaultService::Impl::realm_of(admin::Args const& args) const
 {
@@ -262,9 +281,7 @@ void VaultService::Impl::run_command(admin::CommandSpec const& command, admin::A
     auto const realm = realm_of(args);
     if (!realm)
         return done(cm::unexpected(realm.error()));
-    CreationRules rules;
-    rules.per_realm = settings->integer(setting::per_realm);
-    auto work = api::prepare(command, args, *realm, rules, unix_now());
+    auto work = api::prepare(command, args, *realm, rules(), unix_now());
     if (!work)
         return done(cm::unexpected(work.error()));
 
@@ -386,6 +403,8 @@ void VaultService::Impl::status(bool brief, admin::Dispatcher::Done done)
     out["maps"] = number(maps->connected());
     out["in_world"] = number(players.held);
     out["saves"] = json::object{{"written", number(players.writes)}, {"refused", number(players.refused)}, {"loads", number(players.loads)}};
+    if (door && options.door && options.door->relay)
+        out["relay"] = screens->connected() ? "connected" : "not connected";
     json::array realms;
     for (auto const& one : bases->realms())
     {
@@ -475,6 +494,8 @@ void VaultService::Impl::do_stop(std::optional<std::chrono::milliseconds> within
     if (stopping.exchange(true))
         return;
     api_server->stop();
+    if (screens)
+        screens->stop();
     beat_timer.cancel();
     control_watch = {};
     writer_watch = {};
@@ -560,6 +581,7 @@ int run_store(centre::ServiceOptions const& options)
         wanted.door = DoorOptions{.listen = {address, runtime.own_port().value_or(runtime.directory().store.port)},
             .key = runtime.keys().server,
             .login = *login,
+            .relay = runtime.keys().peer(link::ProcessKind::relay),
             .software = std::string{centre::ServiceHost::software},
             .transport = runtime.transport()};
     }
