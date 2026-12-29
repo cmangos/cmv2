@@ -131,6 +131,8 @@ struct RealmRow
 [[nodiscard]] cm::expected<Character, Refusal> find_character(store::Database& db, std::int64_t realm, std::int64_t id);
 // By its name, in any case; a deleted one has none.
 [[nodiscard]] cm::expected<Character, Refusal> find_character(store::Database& db, std::int64_t realm, std::string_view name);
+// Its name; nothing: there is none of this number on this realm, or it is deleted.
+[[nodiscard]] cm::expected<std::optional<std::string>, store::Error> name_of(store::Database& db, std::int64_t realm, std::int64_t character);
 // Who these are, for those that show them: an answer for each, in the same order; `unknown` for one that is not of this realm, or that
 // is deleted.
 [[nodiscard]] cm::expected<link::msg::NameList, store::Error> names_of(

@@ -7,9 +7,11 @@
 #include "vault/server/VaultService.h"
 
 #include <cm/admin/Client.h>
+#include <cm/link/Idempotent.h>
 #include <cm/link/Reconnector.h>
 #include <cm/link/Tls.h>
 #include <cm/link/msg/SocialContacts.h>
+#include <cm/link/msg/SocialGroup.h>
 #include <cm/link/msg/StoreCentre.h>
 #include <cm/link/msg/StoreScreen.h>
 #include <cm/link/test/Ports.h>
@@ -231,7 +233,7 @@ BOOST_AUTO_TEST_CASE(a_new_one_is_empty_and_says_so)
     auto const status = server.ok("status");
     BOOST_TEST(status.at("realms").as_array().empty());
     BOOST_TEST(status.at("databases").as_array().size() == 1U);
-    BOOST_TEST(status.at("database").at("schema").as_int64() == 5);
+    BOOST_TEST(status.at("database").at("schema").as_int64() == 6);
     BOOST_TEST(status.at("service").as_string() == "store");
     auto const brief = server.ok("status", {{"brief", true}});
     BOOST_TEST(brief.at("databases").as_array().size() == 1U);
@@ -480,43 +482,80 @@ BOOST_AUTO_TEST_CASE(the_relay_asks_for_the_accounts_of_its_sessions_only)
     BOOST_TEST(refused(list(60, 7)));
 }
 
+namespace
+{
+
+// A store with its door, the login service, the relay and the social service, which notes all it is told.
+struct Services
+{
+    Services()
+    {
+        server.make(3, 7, {"Maria", "Bea"});
+        server.make(3, 8, {"Zed", "Kim"});
+        server.start();
+        login.emplace(login_key, centre.fingerprint(), link::PeerRole::login, port);
+        relay.emplace(relay_key, centre.fingerprint(), link::PeerRole::relay, port);
+        come();
+    }
+
+    void come()
+    {
+        social.emplace(social_key, centre.fingerprint(), link::PeerRole::social, port, [this](std::shared_ptr<link::Connection> const& connection) {
+            connection->on<link::msg::ContactGone>([this](link::msg::ContactGone one) { note(contacts, std::move(one)); });
+            connection->on<link::msg::GroupChanged>([this](link::msg::GroupChanged one) { note(groups, std::move(one)); });
+        });
+    }
+    template <class T>
+    void note(std::vector<T>& where, T one)
+    {
+        std::lock_guard const lock{mutex};
+        where.push_back(std::move(one));
+    }
+    template <class T>
+    std::vector<T> heard(std::vector<T> const& what)
+    {
+        std::lock_guard const lock{mutex};
+        return what;
+    }
+    std::uint32_t number(char const* name) const
+    {
+        return static_cast<std::uint32_t>(server.ok("char.show", {{"character", name}}).at("id").as_int64());
+    }
+
+    link::KeyPair centre = link::KeyPair::generate().value();
+    link::KeyPair login_key = link::KeyPair::generate().value();
+    link::KeyPair relay_key = link::KeyPair::generate().value();
+    link::KeyPair social_key = link::KeyPair::generate().value();
+    std::uint16_t port = link::test::pick_port();
+    Server server{[this](VaultServiceOptions& options) {
+        options.door = DoorOptions{.listen = {boost::asio::ip::address_v4::loopback(), port}, .key = centre, .login = login_key.fingerprint(),
+            .relay = relay_key.fingerprint(), .social = social_key.fingerprint(), .software = "test", .transport = link::Transport::network};
+        options.writer.retry_interval = 20ms;
+    }};
+    std::mutex mutex;
+    std::vector<link::msg::ContactGone> contacts;
+    std::vector<link::msg::GroupChanged> groups;
+    std::optional<Peer> login;
+    std::optional<Peer> relay;
+    std::optional<Peer> social;
+};
+
+} // namespace
+
 // Friends and ignored: written, read, and told when somebody is gone, whoever did it: an administrator, or a player.
 BOOST_AUTO_TEST_CASE(the_social_service_and_the_lists_of_friends)
 {
     namespace msg = link::msg;
-    auto const centre = link::KeyPair::generate().value();
-    auto const login_key = link::KeyPair::generate().value();
-    auto const relay_key = link::KeyPair::generate().value();
-    auto const social_key = link::KeyPair::generate().value();
-    auto const port = link::test::pick_port();
-    Server server{[&](VaultServiceOptions& options) {
-        options.door = DoorOptions{.listen = {boost::asio::ip::address_v4::loopback(), port}, .key = centre, .login = login_key.fingerprint(),
-            .relay = relay_key.fingerprint(), .social = social_key.fingerprint(), .software = "test", .transport = link::Transport::network};
-    }};
-    server.make(3, 7, {"Maria", "Bea"});
-    server.make(3, 8, {"Zed", "Kim"});
-    server.start();
-    BOOST_TEST(server.ok("status").at("social").as_string() == "not connected");
-    auto const number = [&](char const* name) { return static_cast<std::uint32_t>(server.ok("char.show", {{"character", name}}).at("id").as_int64()); };
-    auto const maria = number("Maria");
-    auto const bea = number("Bea");
-    auto const zed = number("Zed");
-    auto const kim = number("Kim");
-
-    std::mutex mutex;
-    std::vector<msg::ContactGone> told;
-    auto const heard = [&] {
-        std::lock_guard const lock{mutex};
-        return told;
-    };
-    Peer const from_login{login_key, centre.fingerprint(), link::PeerRole::login, port};
-    Peer const from_relay{relay_key, centre.fingerprint(), link::PeerRole::relay, port};
-    Peer const social{social_key, centre.fingerprint(), link::PeerRole::social, port, [&](std::shared_ptr<link::Connection> const& connection) {
-                          connection->on<msg::ContactGone>([&](msg::ContactGone one) {
-                              std::lock_guard const lock{mutex};
-                              told.push_back(std::move(one));
-                          });
-                      }};
+    Services s;
+    auto const maria = s.number("Maria");
+    auto const bea = s.number("Bea");
+    auto const zed = s.number("Zed");
+    auto const kim = s.number("Kim");
+    Server& server = s.server;
+    Peer const& social = *s.social;
+    Peer const& from_relay = *s.relay;
+    Peer const& from_login = *s.login;
+    auto const heard = [&] { return s.heard(s.contacts); };
     for (auto const contact : {bea, zed, kim})
     {
         auto const written = social.ask(msg::ContactWrite{.realm = 3, .character = maria, .contact = contact, .name = {}, .note = "n"});
@@ -551,4 +590,63 @@ BOOST_AUTO_TEST_CASE(the_social_service_and_the_lists_of_friends)
         auto const refused = social.ask(msg::ContactWrite{.realm = 3, .character = maria, .verb = msg::ContactWriteVerb::set_ignore, .contact = bea, .name = {}, .note = {}});
         BOOST_TEST((!refused || refused->status == msg::ContactWriteStatus::unavailable));
     }
+}
+
+// A change of a group: told before it is answered, done once for its key, and not at all while the disk refuses.
+BOOST_AUTO_TEST_CASE(the_social_service_and_the_groups)
+{
+    namespace msg = link::msg;
+    Services s;
+    BOOST_TEST(!s.relay->ask(msg::GroupEdit{.key = 1, .realm = 3}).has_value()); // not the relay's to ask
+    auto const maria = s.number("Maria");
+    auto const bea = s.number("Bea");
+    auto const zed = s.number("Zed");
+    msg::GroupEdit const create{.key = 10, .realm = 3, .op = msg::GroupOp::create, .actor = maria, .target = bea};
+    auto const made = s.social->ask(create);
+    BOOST_REQUIRE(made.has_value());
+    BOOST_REQUIRE((made->result == msg::GroupResult::ok));
+    BOOST_TEST(s.heard(s.groups).size() == 2U); // already
+    BOOST_TEST((s.social->ask(create).value() == *made)); // its answer was lost
+    BOOST_TEST(s.heard(s.groups).size() == 2U);
+
+    // Its link fell, it comes back, and asks again: the same.
+    s.social.reset();
+    s.come();
+    BOOST_TEST((s.social->ask(create).value() == *made));
+    auto const mirrors = [&] { return s.social->ask(msg::MirrorLoad{.realm = 3, .characters = {maria, zed}, .groups = {{made->group, 1}}, .guilds = {}}).value(); };
+    BOOST_TEST(mirrors().profiles.at(0).group == made->group);
+    BOOST_TEST(mirrors().profiles.at(1).group == 0U);
+    BOOST_TEST(mirrors().groups.at(0).members.size() == 2U);
+
+    msg::GroupEdit const join{.key = 11, .realm = 3, .group = made->group, .version = 2, .op = msg::GroupOp::join, .actor = maria, .target = zed};
+    {
+        Faults const refuses{{.fail_write = true}, s.server.dir.path()};
+        auto const answer = s.social->ask(join);
+        BOOST_TEST((!answer && link::is_temporary(answer.error().code)));
+        BOOST_TEST(s.heard(s.groups).size() == 2U);
+    }
+    BOOST_TEST(eventually([&] { // the same key, once the disk is well
+        auto const answer = s.social->ask(join);
+        return answer && answer->result == msg::GroupResult::ok;
+    }));
+    BOOST_TEST(s.heard(s.groups).size() == 3U);
+
+    // The store starts again and has forgotten the keys: the version says that it was done.
+    s.server.stop();
+    s.server.start();
+    BOOST_REQUIRE(eventually([&] { return s.social->ask(msg::MirrorLoad{.realm = 3, .characters = {}, .groups = {}, .guilds = {}}).has_value(); }));
+    BOOST_TEST((s.social->ask(join)->result == msg::GroupResult::version_conflict));
+    BOOST_TEST((s.social->ask(create)->result == msg::GroupResult::already_in_group));
+
+    // By an administrator: who is deleted leaves, who has another name is told.
+    auto const before = s.heard(s.groups).size();
+    s.server.ok("char.rename", {{"character", "Bea"}, {"name", "Bia"}});
+    s.server.ok("char.delete", {{"character", "Maria"}});
+    BOOST_REQUIRE(eventually([&] { return s.heard(s.groups).size() == before + 3; }));
+    auto const told = s.heard(s.groups);
+    BOOST_TEST((told[before].change == msg::GroupChange::renamed));
+    BOOST_TEST((told[before + 1].change == msg::GroupChange::left));
+    BOOST_TEST((told[before + 2].change == msg::GroupChange::leader));
+    BOOST_TEST(told[before + 2].character == bea);
+    BOOST_TEST(told[before + 2].version == 6U);
 }

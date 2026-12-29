@@ -2,6 +2,7 @@
 #include "vault/db/Characters.h"
 
 #include "vault/db/Contacts.h"
+#include "vault/db/Groups.h"
 #include "vault/db/Items.h"
 #include "vault/db/Leases.h"
 #include "vault/db/Several.h"
@@ -249,6 +250,17 @@ cm::expected<Character, Refusal> find_character(store::Database& db, std::int64_
         realm, name_key(name)));
 }
 
+cm::expected<std::optional<std::string>, store::Error> name_of(store::Database& db, std::int64_t realm, std::int64_t character)
+{
+    std::optional<std::string> out;
+    auto const read = store::each_row(
+        db.query("SELECT name FROM character_identity WHERE character_id = ? AND realm_id = ? AND deleted_at IS NULL", character, realm),
+        [&](store::Statement const& row) { out = row.text(0); });
+    if (!read)
+        return cm::unexpected(read.error());
+    return out;
+}
+
 cm::expected<link::msg::NameList, store::Error> names_of(store::Database& db, std::int64_t realm, std::span<std::uint32_t const> characters)
 {
     std::map<std::uint32_t, link::msg::CharacterName> known;
@@ -351,7 +363,9 @@ cm::expected<std::string, Refusal> rename_character(
         if (auto const done = db.exec("UPDATE character_identity SET name = ?, name_key = ?, must_rename = 0 WHERE character_id = ?", free->name, free->key, id); !done)
             return refuse(done.error());
         if (free->name != found->name)
-            if (auto const done = contact_renamed(db, news, realm, id, free->name); !done)
+            if (auto const done = contact_renamed(db, news, realm, id, free->name)
+                                    .and_then([&] { return group_member_renamed(db, news, id, free->name); });
+                !done)
                 return refuse(done.error());
         return free->name;
     });
@@ -391,7 +405,7 @@ cm::expected<void, Refusal> delete_character(
             return refuse(Why::not_found);
         if (auto const done = db.exec("DELETE FROM character_name WHERE character_id = ?", id); !done)
             return refuse(done.error());
-        if (auto const done = contact_deleted(db, news, realm, id); !done)
+        if (auto const done = contact_deleted(db, news, realm, id).and_then([&] { return group_member_deleted(db, news, id); }); !done)
             return refuse(done.error());
         return {};
     });

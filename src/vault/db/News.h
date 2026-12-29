@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cm/link/msg/SocialContacts.h>
+#include <cm/link/msg/SocialStore.h>
 
 #include <vector>
 
@@ -14,6 +15,7 @@ namespace cm::vault
 struct News
 {
     std::vector<link::msg::ContactGone> contacts;
+    std::vector<link::msg::GroupChanged> groups; // each group's in the order of its versions
 };
 
 } // namespace cm::vault

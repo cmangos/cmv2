@@ -19,6 +19,8 @@
 //   mail                 the letters: who sends, who receives, the money, when it arrives and when it is too old (Mail.h)
 //   item_text            what is written in one; it never changes, and an item may name it too
 //   character_contact    the friends and the ignored of a character (Contacts.h)
+//   party                a group of players: who leads it, what it is, how it shares what it finds (Groups.h)
+//   party_member         who is in it, and where; one group for each character
 //   high_mark            the next number of what has one: items, mails, texts (Ids.h)
 //   id_reserve           the numbers given to a map for the items it will make
 //

@@ -16,6 +16,7 @@ std::int64_t last_of(IdKind kind)
     {
     case IdKind::item: return std::int64_t{link::msg::max_item_id};
     case IdKind::mail:
+    case IdKind::group:
     case IdKind::pet:
     case IdKind::text:
     case IdKind::corpse: break;

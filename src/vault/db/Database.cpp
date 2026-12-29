@@ -4,6 +4,7 @@
 #include <cm/link/Expansion.h>
 #include <cm/link/Limits.h>
 #include <cm/link/msg/Realm.h>
+#include <cm/link/msg/SocialGroup.h>
 #include <cm/link/msg/SocialPeople.h>
 #include <cm/link/msg/StoreData.h>
 #include <cm/link/msg/StoreMail.h>
@@ -148,6 +149,29 @@ std::vector<Operation> contacts()
     return out;
 }
 
+std::vector<Operation> groups()
+{
+    auto leader = integer("leader_id");
+    leader.references("character_identity", "character_id");
+    // Not "group": the word is taken everywhere.
+    auto party = table("party",
+        {integer("party_id").between(1, std::numeric_limits<std::uint32_t>::max()).primary_key(), realm_ref(), leader, yes_or_no("is_raid"),
+            integer("loot_method").between(0, static_cast<std::int64_t>(link::msg::LootMethod::need_before_greed)),
+            integer("loot_threshold").between(link::msg::min_loot_threshold, link::msg::max_loot_threshold), integer("looter_id").nullable(),
+            integer("dungeon_difficulty").between(0, link::msg::max_dungeon_difficulty).default_value(0),
+            integer("raid_difficulty").between(0, link::msg::max_raid_difficulty).default_value(0), integer("row_version").at_least(1)});
+    auto in = integer("party_id");
+    in.references("party", "party_id", OnDelete::cascade);
+    std::vector<Operation> out;
+    out.push_back(create_table(std::move(party)));
+    out.push_back(create_table(table("party_member",
+        {character_ref(), in, integer("join_order").at_least(1), integer("subgroup").between(0, link::msg::subgroup_count - 1).default_value(0),
+            yes_or_no("is_assistant"), yes_or_no("is_main_tank"), yes_or_no("is_main_assist")})));
+    out.push_back(create_index(index("ix_party_member_of", "party_member", {"party_id"})));
+    out.push_back(create_index(index("ix_party_leader", "party", {"leader_id"})));
+    return out;
+}
+
 std::vector<Migration> migrations()
 {
     std::vector<Operation> first;
@@ -195,7 +219,7 @@ std::vector<Migration> migrations()
             integer("set_aside_at").nullable(), text("set_aside_why", limits::text).nullable()})));
     second.push_back(add_column("character_identity", integer("must_rename").between(0, 1).default_value(0)));
     return {{1, "realms, characters, names", std::move(first)}, {2, "who holds a character", std::move(second)}, {3, "items", items()}, {4, "mail", mail()},
-        {5, "friends and ignored", contacts()}};
+        {5, "friends and ignored", contacts()}, {6, "groups", groups()}};
 }
 
 } // namespace

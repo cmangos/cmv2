@@ -2,6 +2,10 @@
 #include "vault/server/Social.h"
 
 #include "vault/db/Contacts.h"
+#include "vault/db/Groups.h"
+#include "vault/db/Mirrors.h"
+
+#include <cm/link/Idempotent.h>
 
 #include <chrono>
 #include <utility>
@@ -26,6 +30,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
     cm::log::Log& log;
     std::shared_ptr<link::Connection> social;
     bool stopped = false;
+    link::KeyedResults<msg::GroupEdit> group_edits;
 
     // `otherwise`: what is answered when the database cannot do it now.
     template <class T>
@@ -57,6 +62,54 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
                     answer.fail(link::Errc::unavailable, "the database of its realm does not answer now", ask_again);
                 });
         });
+    }
+
+    // A change, once for its key. What it changed is told before it is answered.
+    template <class T>
+    void serve_once(link::Connection& from, link::KeyedResults<T>& answers,
+        cm::expected<typename T::Reply, store::Error> (*work)(store::Database&, News&, T const&))
+    {
+        from.on<T>([weak = weak_from_this(), &answers, work, sender = from.peer().id](T const& asked, link::Responder<T> const& answer) {
+            auto const self = weak.lock();
+            if (!self || self->stopped)
+                return answer.fail(link::Errc::unavailable, "the store stops");
+            if (!self->bases.knows(asked.realm))
+                return answer.fail(link::Errc::unavailable, "no such realm here", ask_again);
+            if (answers.begin(sender, asked.key, answer) != link::KeyStart::run)
+                return;
+            struct Made
+            {
+                typename T::Reply reply;
+                News news;
+            };
+            auto const made = std::make_shared<Made>();
+            self->bases.change(
+                asked.realm,
+                [made, work, asked](store::Database& on) -> Bases::Status {
+                    made->news = {};
+                    auto done = work(on, made->news, asked);
+                    if (!done)
+                        return cm::unexpected(done.error());
+                    made->reply = std::move(*done);
+                    return {};
+                },
+                [self, made, &answers, sender, key = asked.key](Bases::Status const& status) {
+                    if (!status)
+                    {
+                        self->log.debug("the social service: {}", store::describe(status.error()));
+                        return answers.finish(sender, key, cm::unexpected(link::Error{link::Errc::unavailable, "the database of its realm does not answer now", ask_again}));
+                    }
+                    self->tell_all(made->news);
+                    bool const last_word = made->reply.result != decltype(made->reply.result)::unavailable;
+                    answers.finish(sender, key, std::move(made->reply), last_word);
+                });
+        });
+    }
+
+    void tell_all(News const& news) const
+    {
+        if (social && !stopped)
+            (void)(tell(news.contacts) && tell(news.groups));
     }
 
     template <class T>
@@ -91,6 +144,8 @@ void Social::accept(std::shared_ptr<link::Connection> connection)
     m_impl->log.info("the social service is connected ({})", social->local() ? "same machine" : "network");
     m_impl->serve<msg::ContactsLoad>(*social, contacts_of);
     m_impl->serve<msg::ContactWrite>(*social, write_contact, msg::ContactWritten{.status = msg::ContactWriteStatus::unavailable, .contact = {}});
+    m_impl->serve<msg::MirrorLoad>(*social, mirrors_of);
+    m_impl->serve_once(*social, m_impl->group_edits, edit_group);
     social->on_close([weak = std::weak_ptr{m_impl}, which = std::weak_ptr{social}](link::Error const& error) {
         auto const self = weak.lock();
         if (!self || self->social != which.lock())
@@ -108,8 +163,7 @@ bool Social::connected() const noexcept
 
 void Social::tell(News const& news)
 {
-    if (m_impl->social && !m_impl->stopped)
-        (void)m_impl->tell(news.contacts);
+    m_impl->tell_all(news);
 }
 
 void Social::stop()

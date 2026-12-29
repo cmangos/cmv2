@@ -306,6 +306,8 @@ void VaultService::Impl::run_command(admin::CommandSpec const& command, admin::A
             return cm::unexpected(store::Error{store::ErrorKind::busy, 0, "too late"});
         *news = {};
         result->emplace(work(on, *news));
+        if (!**result)
+            *news = {}; // undone
         counts->clear();
         auto const* const about = **result ? (**result)->if_object() : nullptr;
         auto const* const account = about != nullptr ? about->if_contains("account") : nullptr;

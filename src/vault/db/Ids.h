@@ -25,6 +25,7 @@ enum class IdKind : std::uint8_t // in the database: a number never changes
 {
     item = 2,
     mail = 3,
+    group = 7,
     pet = 8,
     text = 17,
     corpse = 20,

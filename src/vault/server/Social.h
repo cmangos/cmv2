@@ -3,7 +3,10 @@
 //
 //   social: ContactsLoad ------> the friends and the ignored of characters that come into the world
 //           ContactWrite ------> one of them changes: answered once it is on the disk
+//           MirrorLoad --------> the groups of characters, and those that are not as it holds them
+//           GroupEdit ---------> one change of a group, done once for its key: answered once it is on the disk
 //   store:  ContactGone -------> a character that some have in their list was deleted, or has another name
+//           GroupChanged ------> what changed in a group, before the answer to who asked for it
 //
 // Even what only reads goes through the writer of the base: so an answer and what is told come in the order it happened, and a list
 // never shows, after it was said that somebody is gone, that he is still there.
