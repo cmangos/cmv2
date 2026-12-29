@@ -13,6 +13,7 @@
 #include <cm/bytes/Expected.h>
 #include <cm/link/Keys.h>
 #include <cm/link/msg/Supervision.h>
+#include <cm/store/Error.h>
 #include <cm/supervise/Profiles.h>
 
 #include <cstdint>
@@ -28,6 +29,7 @@ namespace cm::supervise
 struct StoreError
 {
     std::string message;
+    store::Error cause{}; // NOLINT(readability-redundant-member-init): that of the database, when it is one's
 };
 
 template <class T>

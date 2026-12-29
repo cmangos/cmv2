@@ -165,7 +165,9 @@ int run_centre(RunOptions const& options)
     for (auto const& key : settings.unknown_keys())
         log.warning("setting {} is unknown to this version: ignored", key);
 
-    // Longer than any wait its thread may do on purpose (another program that holds supervisor.db: 5 s).
+    // From here on, a thread of its own writes supervisor.db: the one that supervises waits for no disk.
+    if (auto const writes = (*db)->start_writer(io.get_executor(), log); !writes)
+        return fail(writes.error());
     SelfWatch const self_watch{io, log, std::chrono::seconds{10}};
     ServiceLines lines{log, screen};
 
@@ -176,7 +178,7 @@ int run_centre(RunOptions const& options)
                                                     return;
                                                 centre->set_log_level(now);
                                                 lines.follow(*centre, now);
-                                            }});
+                                            }, &io});
     admin::ApiServer api{io, dispatcher, log};
     if (auto const listening = api.listen(socket); !listening)
         return fail(listening.error());
@@ -227,6 +229,7 @@ int run_centre(RunOptions const& options)
     signals.cancel();
     api.stop();
     centre->detach();
+    (*db)->stop_writer();
     log.info("stopped");
     return 0;
 }

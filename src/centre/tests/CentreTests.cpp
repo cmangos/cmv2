@@ -908,6 +908,45 @@ BOOST_AUTO_TEST_CASE(the_supervisor_says_when_its_own_thread_is_held)
     }
 }
 
+// Its database takes nothing for a while (here, another program holds it): the services are supervised all the same, an order that
+// would not be kept is refused, and what happened meanwhile is written once it can be.
+BOOST_AUTO_TEST_CASE(a_database_that_takes_nothing_does_not_hold_the_supervision)
+{
+    Centre centre;
+    centre.start();
+    centre.wait_ready();
+    auto const before = centre.pids();
+    auto db = cm::store::Database::open(centre.data() / "supervisor.db", {.create = false});
+    BOOST_REQUIRE(db.has_value());
+    BOOST_TEST_REQUIRE(db->execute_script("BEGIN IMMEDIATE").has_value());
+    platform::kill_process(static_cast<platform::Pid>(before.at("social")));
+    auto longest = std::chrono::steady_clock::duration::zero();
+    BOOST_TEST_REQUIRE(eventually([&] {
+        auto const asked = std::chrono::steady_clock::now();
+        auto const social = centre.service("social");
+        longest = std::max(longest, std::chrono::steady_clock::now() - asked);
+        return social.at("state").as_string() == "ready" && social.at("pid").as_int64() != before.at("social");
+    }), centre.log());
+    BOOST_TEST((longest < 4s), centre.log()); // it waited 5 s for each thing it had to write
+    BOOST_TEST(centre.refused("service.stop", {{"service", "web"}}).contains("cannot be written now"));
+    BOOST_TEST(centre.refused("setting.set", {{"key", "service.stop_grace_s"}, {"value", "7"}}).contains("busy"));
+    auto after = centre.pids();
+    auto const social = after.at("social");
+    after["social"] = before.at("social");
+    BOOST_TEST((after == before), centre.log()); // the others saw nothing
+    BOOST_TEST(centre.screen().contains("supervisor.db takes nothing now"));
+
+    BOOST_TEST_REQUIRE(db->execute_script("ROLLBACK").has_value());
+    BOOST_TEST(eventually([&] { return centre.command("service.stop", {{"service", "web"}}).has_value(); }), centre.log());
+    BOOST_TEST(eventually([&] { return db->scalar_int64("SELECT pid FROM supervise_child WHERE id = 3").value_or(std::nullopt).value_or(0) == social; }));
+    BOOST_TEST(eventually([&] { return centre.state("web") == "held"; }), centre.log());
+    centre.kill();
+    centre.start();
+    BOOST_TEST(eventually([&] { return centre.state("social") == "ready"; }), centre.log());
+    BOOST_TEST(centre.service_pid("social") == social);
+    BOOST_TEST(centre.state("web") == "held");
+}
+
 // A server made before the web page was one of the services: it keeps its orders and gets the new one.
 BOOST_AUTO_TEST_CASE(a_database_of_before_the_web_page_learns_of_it)
 {
@@ -927,10 +966,10 @@ BOOST_AUTO_TEST_CASE(a_database_of_before_the_web_page_learns_of_it)
     BOOST_REQUIRE_MESSAGE(db, (db ? std::string{} : db.error()));
     BOOST_TEST((*db)->database_of("login").value() == "elsewhere.db");
     BOOST_TEST((*db)->database_of("web").value() == "web.db");
-    BOOST_TEST_REQUIRE((*db)->set_hold("web", true).has_value());
+    BOOST_TEST_REQUIRE((*db)->note("", CentreDb::hold({"web"}, true)).has_value());
     BOOST_TEST((*db)->holds().value().size() == 2U);
-    BOOST_TEST((*db)->set_hold("map", true).has_value()); // later than the page too
-    BOOST_TEST_REQUIRE((*db)->set_hold("map", false).has_value());
+    BOOST_TEST((*db)->note("", CentreDb::hold({"map"}, true)).has_value()); // later than the page too
+    BOOST_TEST_REQUIRE((*db)->note("", CentreDb::hold({"map"}, false)).has_value());
     cm::supervise::Profile profile;
     profile.name = "web";
     profile.kind = cm::link::ProcessKind::web;
@@ -963,8 +1002,8 @@ BOOST_AUTO_TEST_CASE(its_database_says_where_each_service_keeps_its_own)
         for (std::string const service : {"login", "store", "social", "web"})
             BOOST_TEST((*db)->database_of(service).value() == service + ".db");
         BOOST_TEST((*db)->settings().text(cm::centre::setting::log_dir) == "logs");
-        BOOST_TEST((*db)->set_database_of("store", "mysql://cm:secret@host:3306/store").has_value());
-        BOOST_TEST(!(*db)->set_database_of("relay", "x").has_value());
+        BOOST_TEST((*db)->note("", CentreDb::place_database("store", "mysql://cm:secret@host:3306/store")).has_value());
+        BOOST_TEST(!(*db)->note("", CentreDb::place_database("relay", "x")).has_value());
         BOOST_TEST(!(*db)->database_of("relay").has_value());
     }
 #ifndef _WIN32
@@ -979,10 +1018,10 @@ BOOST_AUTO_TEST_CASE(its_database_says_where_each_service_keeps_its_own)
     auto const server = CentreDb::stored_place(dir, "store");
     BOOST_TEST_REQUIRE(server.has_value());
     BOOST_TEST(std::get<cm::store::ServerOptions>(server->value()).password == "secret");
-    BOOST_TEST_REQUIRE((*db)->set_database_of("login", "../other disk/login.db").has_value());
+    BOOST_TEST_REQUIRE((*db)->note("", CentreDb::place_database("login", "../other disk/login.db")).has_value());
     BOOST_TEST(std::get<fs::path>(CentreDb::stored_place(dir, "login").value().value()) ==
                (dir.path().parent_path() / "other disk" / "login.db"));
-    BOOST_TEST_REQUIRE((*db)->set_database_of("social", "oracle://me:secret@host/x").has_value());
+    BOOST_TEST_REQUIRE((*db)->note("", CentreDb::place_database("social", "oracle://me:secret@host/x")).has_value());
     auto const unknown = CentreDb::stored_place(dir, "social");
     BOOST_TEST_REQUIRE(!unknown.has_value()); // said, never replaced by the default place
     BOOST_TEST(!unknown.error().contains("secret"), unknown.error());

@@ -125,16 +125,17 @@ public:
 
     // ---- The service domain (Commands.cpp) ----
     [[nodiscard]] admin::Result list() const;
-    [[nodiscard]] admin::Result start_service(link::ProcessKind kind);
-    [[nodiscard]] admin::Result stop_service(link::ProcessKind kind);
-    [[nodiscard]] admin::Result restart_service(link::ProcessKind kind);
+    // The orders that change what is kept are answered once it is written.
+    using Answer = std::function<void(admin::Result)>;
+    void start_service(link::ProcessKind kind, Answer answer);
+    void stop_service(link::ProcessKind kind, Answer answer);
+    void restart_service(link::ProcessKind kind, Answer answer);
     // Where each service keeps its database and its log; a new place for a service's database, from its next start (what it
     // holds is moved by the operator, the service stopped). Without a `location`, only the password changes.
     [[nodiscard]] admin::Result storage() const;
-    [[nodiscard]] admin::Result set_database(link::ProcessKind kind, std::optional<std::string_view> location,
-                                             std::optional<std::string_view> password);
+    void set_database(link::ProcessKind kind, std::optional<std::string_view> location, std::optional<std::string_view> password, Answer answer);
     // After the guard stopped the centre (too many falls of the store): the whole centre starts again.
-    [[nodiscard]] admin::Result resume();
+    void resume(Answer answer);
     // The supervisor's part of `status`.
     [[nodiscard]] boost::json::object status() const;
 
@@ -212,6 +213,16 @@ private:
     };
 
     Centre(const boost::asio::any_io_executor& executor, CentreDb& db, CentreOptions options);
+
+    void set_held(std::vector<link::ProcessKind> kinds, bool held, CentreDb::Change change, Answer answer, std::function<admin::Result()> then);
+    [[nodiscard]] admin::Result start_now(link::ProcessKind kind);
+    [[nodiscard]] admin::Result stop_now(link::ProcessKind kind);
+    [[nodiscard]] admin::Result restart_now(link::ProcessKind kind);
+    [[nodiscard]] admin::Result resume_now(std::int64_t now);
+    // Nobody waits for it; an error is logged.
+    void note(std::string what, CentreDb::Change change);
+    // The time while the supervisor watched (cm/supervise/WatchClock.h): that of the services to start and to end.
+    [[nodiscard]] std::chrono::steady_clock::time_point watch_time() const;
 
     [[nodiscard]] cm::expected<void, std::string> load_falls();
     void store_fell(std::string cause);

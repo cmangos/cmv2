@@ -24,6 +24,8 @@
 #include <cm/admin/Dispatcher.h>
 #include <cm/log/Log.h>
 
+#include <boost/asio/io_context.hpp>
+
 #include <functional>
 #include <memory>
 #include <span>
@@ -39,6 +41,7 @@ struct CommandContext
     std::function<std::shared_ptr<Centre>()> centre; // null until the centre runs
     std::function<void()> on_shutdown_done;          // the ordered stop is over: the supervisor ends
     std::function<void(cm::log::Level)> on_log_level; // log.level changed
+    boost::asio::io_context* io = nullptr; // for an order that waits for the disk: not longer than its client; null: no limit
 };
 
 // Registers every command of centre_commands() (the dispatcher's table).

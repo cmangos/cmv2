@@ -5,6 +5,8 @@
 #include <cm/paths/Private.h>
 #include <cm/supervise/ServiceRuntime.h>
 
+#include <boost/asio/post.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <format>
@@ -110,6 +112,7 @@ cm::expected<std::unique_ptr<CentreDb>, std::string> CentreDb::open(const std::f
             return cm::unexpected(closed.error());
     }
     std::unique_ptr<CentreDb> centre{new CentreDb(std::move(*opened))};
+    centre->m_file = file;
     auto const migrated = store::migrate(centre->m_db, schema(), {binary_version, unix_now(), true});
     if (!migrated)
         return cm::unexpected(std::format("{}: {}", cm::paths::to_utf8(file), store::describe(migrated.error())));
@@ -118,8 +121,149 @@ cm::expected<std::unique_ptr<CentreDb>, std::string> CentreDb::open(const std::f
         return cm::unexpected(std::format("settings: {} (correct or delete its row in the `setting` table of {})",
                                           store::describe(loaded.error()), cm::paths::to_utf8(file)));
     centre->m_settings.emplace(std::move(*loaded));
+    if (auto const read = centre->m_children.load(centre->m_db); !read)
+        return cm::unexpected(std::format("{}: {}", cm::paths::to_utf8(file), read.error()));
     return centre;
 }
+
+// --- The writes ---
+
+CentreDb::~CentreDb()
+{
+    stop_writer();
+}
+
+cm::expected<void, std::string> CentreDb::start_writer(const boost::asio::any_io_executor& executor, cm::log::Log& log)
+{
+    store::WriterOptions options;
+    options.cache_kib = 1024;
+    options.min_free_bytes = std::uint64_t{1} << 20; // a few rows: until the very end
+    options.on_state = [&log](store::WriterState const& state) {
+        if (state.health == store::WriterHealth::degraded)
+            log.error("supervisor.db takes nothing now ({}: {}): the services are supervised all the same, what is to be written waits",
+                store::to_string(state.reason), state.detail);
+        else if (state.health == store::WriterHealth::healthy)
+            log.warning("supervisor.db can be written again");
+    };
+    auto writer = store::Writer::open(store::Place{m_file}, std::move(options));
+    if (!writer)
+        return cm::unexpected(std::format("{}: {}", cm::paths::to_utf8(m_file), store::describe(writer.error())));
+    m_executor = executor;
+    m_log = &log;
+    m_writer = std::move(*writer);
+    return {};
+}
+
+void CentreDb::stop_writer()
+{
+    if (!m_writer)
+        return;
+    m_writer->stop();
+    if (auto const lost = m_writer->stats().abandoned_jobs; lost > 0)
+        m_log->error("supervisor.db: {} changes lost: it took nothing until the end", lost);
+    m_writer.reset();
+}
+
+CentreDb::Written CentreDb::note(std::string what, Change change)
+{
+    if (!m_writer)
+        return change(m_db);
+    store::Job job;
+    job.body = std::move(change);
+    job.done = [log = m_log, what = std::move(what)](store::JobResult const& result) {
+        if (!result.status)
+            log->error("supervisor.db: cannot record {}: {}", what, store::describe(result.status.error()));
+    };
+    m_writer->post(std::move(job));
+    return {};
+}
+
+void CentreDb::ask(Change change, std::function<void(Written)> done)
+{
+    if (!m_writer)
+        return done(change(m_db));
+    if (auto const now = m_writer->state(); now.health != store::WriterHealth::healthy)
+        return done(cm::unexpected(store::Error{store::ErrorKind::busy, 0,
+            std::format("it cannot be written now ({}{}{}): try again later", store::to_string(now.reason), now.detail.empty() ? "" : ": ", now.detail)}));
+    store::Job job;
+    job.urgent = true;
+    job.body = std::move(change);
+    job.done = [done = std::move(done)](store::JobResult const& result) { done(result.status); };
+    job.executor = [executor = m_executor](cm::move_only_function<void()> work) { boost::asio::post(executor, std::move(work)); };
+    m_writer->post(std::move(job));
+}
+
+// --- What cm::supervise keeps ---
+
+cm::expected<void, std::string> ChildrenWrittenLater::load(store::Database& from)
+{
+    supervise::DatabaseChildStore stored{from};
+    auto const profiles = stored.profiles();
+    auto const children = stored.children();
+    auto const port = stored.listen_port();
+    if (!profiles || !children || !port)
+        return cm::unexpected((!profiles ? profiles.error() : !children ? children.error() : port.error()).message);
+    for (auto const& one : *profiles)
+        static_cast<void>(m_now.put_profile(one));
+    for (auto const& one : *children)
+        static_cast<void>(m_now.put_child(one));
+    if (*port)
+        static_cast<void>(m_now.set_listen_port(**port));
+    return {};
+}
+
+supervise::StoreResult<void> ChildrenWrittenLater::write(std::function<supervise::StoreResult<void>(supervise::ChildStore&)> change)
+{
+    auto const written = m_db.note("a process", [change = std::move(change)](store::Database& on) -> CentreDb::Written {
+        supervise::DatabaseChildStore stored{on};
+        auto const done = change(stored);
+        if (!done)
+            return cm::unexpected(done.error().cause); // as it is: the writer tries again what the disk refused
+        return {};
+    });
+    if (!written)
+        return cm::unexpected(supervise::StoreError{store::describe(written.error()), written.error()});
+    return {};
+}
+
+supervise::StoreResult<void> ChildrenWrittenLater::put_profile(const supervise::Profile& profile)
+{
+    static_cast<void>(m_now.put_profile(profile));
+    return write([profile](supervise::ChildStore& on) { return on.put_profile(profile); });
+}
+
+supervise::StoreResult<bool> ChildrenWrittenLater::remove_profile(std::string_view name)
+{
+    auto const was_there = m_now.remove_profile(name);
+    auto const written = write([name = std::string{name}](supervise::ChildStore& on) -> supervise::StoreResult<void> {
+        if (auto const removed = on.remove_profile(name); !removed)
+            return cm::unexpected(removed.error());
+        return {};
+    });
+    if (!written)
+        return cm::unexpected(written.error());
+    return was_there;
+}
+
+supervise::StoreResult<void> ChildrenWrittenLater::put_child(const supervise::ChildRecord& child)
+{
+    static_cast<void>(m_now.put_child(child));
+    return write([child](supervise::ChildStore& on) { return on.put_child(child); });
+}
+
+supervise::StoreResult<void> ChildrenWrittenLater::remove_child(std::uint64_t id)
+{
+    static_cast<void>(m_now.remove_child(id));
+    return write([id](supervise::ChildStore& on) { return on.remove_child(id); });
+}
+
+supervise::StoreResult<void> ChildrenWrittenLater::set_listen_port(std::uint16_t port)
+{
+    static_cast<void>(m_now.set_listen_port(port));
+    return write([port](supervise::ChildStore& on) { return on.set_listen_port(port); });
+}
+
+// --- The rest ---
 
 cm::expected<supervise::Settings, std::string> CentreDb::supervision() const
 {
@@ -147,13 +291,16 @@ cm::expected<std::set<std::string, std::less<>>, std::string> CentreDb::holds()
     }
 }
 
-cm::expected<void, std::string> CentreDb::set_hold(std::string_view service, bool held)
+CentreDb::Change CentreDb::hold(std::vector<std::string> services, bool held)
 {
-    auto const done = held ? m_db.upsert("service_hold", "service", "held_at", service, unix_now())
-                           : m_db.exec("DELETE FROM service_hold WHERE service = ?1", service);
-    if (!done)
-        return cm::unexpected(store::describe(done.error()));
-    return {};
+    return [services = std::move(services), held, now = unix_now()](store::Database& on) -> Written {
+        for (auto const& service : services)
+            if (auto const done = held ? on.upsert("service_hold", "service", "held_at", service, now)
+                                       : on.exec("DELETE FROM service_hold WHERE service = ?1", service);
+                !done)
+                return cm::unexpected(done.error());
+        return {};
+    };
 }
 
 cm::expected<std::optional<store::Place>, std::string> CentreDb::stored_place(
@@ -189,14 +336,16 @@ cm::expected<std::string, std::string> CentreDb::database_of(std::string_view se
     return rows->text(0);
 }
 
-cm::expected<void, std::string> CentreDb::set_database_of(std::string_view service, std::string_view place)
+CentreDb::Change CentreDb::place_database(std::string service, std::string place)
 {
-    auto const done = m_db.exec("UPDATE service_database SET place = ?1, updated_at = ?2 WHERE service = ?3", place, unix_now(), service);
-    if (!done)
-        return cm::unexpected(store::describe(done.error()));
-    if (*done != 1)
-        return cm::unexpected(std::format("no service {}", service));
-    return {};
+    return [service = std::move(service), place = std::move(place), now = unix_now()](store::Database& on) -> Written {
+        auto const done = on.exec("UPDATE service_database SET place = ?1, updated_at = ?2 WHERE service = ?3", place, now, service);
+        if (!done)
+            return cm::unexpected(done.error());
+        if (*done != 1)
+            return cm::unexpected(store::Error{store::ErrorKind::sql, 0, std::format("no service {}", service)});
+        return {};
+    };
 }
 
 cm::expected<std::vector<CentreReset>, std::string> CentreDb::resets(std::size_t latest)
@@ -222,33 +371,28 @@ cm::expected<std::vector<CentreReset>, std::string> CentreDb::resets(std::size_t
     return out;
 }
 
-cm::expected<void, std::string> CentreDb::add_reset(const CentreReset& reset)
+CentreDb::Change CentreDb::add_reset(CentreReset reset)
 {
-    auto const done = m_db.exec("INSERT INTO centre_reset (era, reset_at, cause, is_fall, halted) VALUES (?1, ?2, ?3, "
-                                "?4, ?5)",
-                                static_cast<std::int64_t>(reset.era), reset.at, reset.cause, reset.fall ? 1 : 0,
-                                reset.halted ? 1 : 0);
-    if (!done)
-        return cm::unexpected(store::describe(done.error()));
-    return {};
+    return [reset = std::move(reset)](store::Database& on) -> Written {
+        return on.exec("INSERT INTO centre_reset (era, reset_at, cause, is_fall, halted) VALUES (?1, ?2, ?3, ?4, ?5)",
+                     static_cast<std::int64_t>(reset.era), reset.at, reset.cause, reset.fall ? 1 : 0, reset.halted ? 1 : 0)
+            .transform([](int) {});
+    };
 }
 
-cm::expected<void, std::string> CentreDb::reset_done(std::uint64_t era, std::int64_t at)
+CentreDb::Change CentreDb::reset_done(std::uint64_t era, std::int64_t at)
 {
-    auto const done = m_db.exec("UPDATE centre_reset SET done_at = ?1 WHERE era = ?2 AND done_at IS NULL", at,
-                                static_cast<std::int64_t>(era));
-    if (!done)
-        return cm::unexpected(store::describe(done.error()));
-    return {};
+    return [era, at](store::Database& on) -> Written {
+        return on.exec("UPDATE centre_reset SET done_at = ?1 WHERE era = ?2 AND done_at IS NULL", at, static_cast<std::int64_t>(era))
+            .transform([](int) {});
+    };
 }
 
-cm::expected<void, std::string> CentreDb::reset_resumed(std::uint64_t era, std::int64_t at)
+CentreDb::Change CentreDb::reset_resumed(std::uint64_t era, std::int64_t at)
 {
-    auto const done = m_db.exec("UPDATE centre_reset SET resumed_at = ?1 WHERE era = ?2", at,
-                                static_cast<std::int64_t>(era));
-    if (!done)
-        return cm::unexpected(store::describe(done.error()));
-    return {};
+    return [era, at](store::Database& on) -> Written {
+        return on.exec("UPDATE centre_reset SET resumed_at = ?1 WHERE era = ?2", at, static_cast<std::int64_t>(era)).transform([](int) {});
+    };
 }
 
 } // namespace cm::centre

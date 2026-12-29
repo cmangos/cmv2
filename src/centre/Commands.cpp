@@ -2,6 +2,7 @@
 #include "Commands.h"
 
 #include <cm/admin/Generic.h>
+#include <cm/admin/Later.h>
 #include <cm/supervise/LogFollowers.h>
 #include <cm/supervise/LogOrders.h>
 
@@ -155,21 +156,35 @@ void add_commands(admin::Dispatcher& dispatcher, CommandContext context)
             return body(*centre, args);
         };
     };
+    // Answered once it is written, or that the disk did not answer in time.
+    auto with_answer = [shared](auto&& body) {
+        return [shared, body](admin::Args const& args, admin::Caller const&, admin::Dispatcher::Done done) {
+            auto const centre = shared->centre ? shared->centre() : nullptr;
+            if (!centre)
+                return done(not_running());
+            if (shared->io == nullptr)
+                return body(*centre, args, std::move(done));
+            auto const later = admin::Later::start(*shared->io, std::move(done), "supervisor.db");
+            body(*centre, args, [later](admin::Result result) { later->answer(std::move(result)); });
+        };
+    };
     dispatcher.add("service.list", with_centre([](Centre& centre, admin::Args const&) { return centre.list(); }));
-    dispatcher.add("service.start", with_centre([](Centre& centre, admin::Args const& args) {
-                       return centre.start_service(kind_of(args));
-                   }));
-    dispatcher.add("service.stop", with_centre([](Centre& centre, admin::Args const& args) {
-                       return centre.stop_service(kind_of(args));
-                   }));
-    dispatcher.add("service.restart", with_centre([](Centre& centre, admin::Args const& args) {
-                       return centre.restart_service(kind_of(args));
-                   }));
-    dispatcher.add("service.resume", with_centre([](Centre& centre, admin::Args const&) { return centre.resume(); }));
+    dispatcher.add_async("service.start", with_answer([](Centre& centre, admin::Args const& args, Centre::Answer answer) {
+                             centre.start_service(kind_of(args), std::move(answer));
+                         }));
+    dispatcher.add_async("service.stop", with_answer([](Centre& centre, admin::Args const& args, Centre::Answer answer) {
+                             centre.stop_service(kind_of(args), std::move(answer));
+                         }));
+    dispatcher.add_async("service.restart", with_answer([](Centre& centre, admin::Args const& args, Centre::Answer answer) {
+                             centre.restart_service(kind_of(args), std::move(answer));
+                         }));
+    dispatcher.add_async("service.resume", with_answer([](Centre& centre, admin::Args const&, Centre::Answer answer) {
+                             centre.resume(std::move(answer));
+                         }));
     dispatcher.add("service.storage", with_centre([](Centre& centre, admin::Args const&) { return centre.storage(); }));
-    dispatcher.add("service.database", with_centre([](Centre& centre, admin::Args const& args) {
-                       return centre.set_database(kind_of(args), args.text("location"), args.text("password"));
-                   }));
+    dispatcher.add_async("service.database", with_answer([](Centre& centre, admin::Args const& args, Centre::Answer answer) {
+                             centre.set_database(kind_of(args), args.text("location"), args.text("password"), std::move(answer));
+                         }));
     dispatcher.add("service.shutdown", with_centre([shared](Centre& centre, admin::Args const&) -> admin::Result {
                        return json::value(centre.shutdown(shared->on_shutdown_done));
                    }));
@@ -250,6 +265,9 @@ void add_commands(admin::Dispatcher& dispatcher, CommandContext context)
                                        shared->on_log_level(cm::log::parse_level(shared->db.settings().text(setting::log_level))
                                                                 .value_or(cm::log::Level::info));
                                    return std::vector<std::string>{};
+                               },
+                               {}, nullptr, [shared](admin::SettingWrite write, std::function<void(cm::expected<void, store::Error>)> done) {
+                                   shared->db.ask(std::move(write), std::move(done));
                                }});
     admin::add_status_command(dispatcher,
                               admin::StatusContext{&shared->db.db(), CentreDb::schema(),

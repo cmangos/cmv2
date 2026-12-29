@@ -91,7 +91,7 @@ std::int64_t now() noexcept
 
 StoreError failure(const store::Error& error)
 {
-    return StoreError{store::describe(error)};
+    return StoreError{store::describe(error), error};
 }
 
 std::int64_t to_sql(std::uint64_t value) noexcept

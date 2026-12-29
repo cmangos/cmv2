@@ -13,19 +13,29 @@
 //   service_database   where each service keeps its database, given in its launch block: a file, relative to the data directory
 //                      or absolute, or the address of one on a server, password included. supervisor.db is private for that
 //                      (cm/paths/Private.h)
+//
+// Once the centre runs, nothing is written on the supervisor's thread: a disk that blocks would hold it, and nothing would be
+// supervised meanwhile. A thread of the database writes (store::Writer), in the order of the changes; what the supervisor needs again
+// at once (its children, the profiles) is in memory. Lost if the supervisor is killed while the disk is stuck: what it had not
+// written yet.
 #pragma once
 
 #include <cm/bytes/Expected.h>
+#include <cm/log/Log.h>
 #include <cm/store/Connection.h>
 #include <cm/store/Database.h>
 #include <cm/store/Migrations.h>
 #include <cm/store/Settings.h>
+#include <cm/store/Writer.h>
 #include <cm/supervise/Settings.h>
 #include <cm/supervise/DatabaseRecords.h>
+
+#include <boost/asio/any_io_executor.hpp>
 
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
@@ -114,9 +124,43 @@ struct CentreReset
     std::optional<std::int64_t> resumed_at; // halted, then resumed by an administrator
 };
 
+class CentreDb;
+
+// What cm::supervise keeps, in memory and written later by the thread of the database.
+class ChildrenWrittenLater final : public supervise::ChildStore
+{
+public:
+    explicit ChildrenWrittenLater(CentreDb& db) noexcept : m_db(db) {}
+    [[nodiscard]] cm::expected<void, std::string> load(store::Database& from);
+
+    supervise::StoreResult<std::vector<supervise::Profile>> profiles() override { return m_now.profiles(); }
+    supervise::StoreResult<std::optional<supervise::Profile>> profile(std::string_view name) override { return m_now.profile(name); }
+    supervise::StoreResult<void> put_profile(const supervise::Profile& profile) override;
+    supervise::StoreResult<bool> remove_profile(std::string_view name) override;
+    supervise::StoreResult<std::vector<supervise::ChildRecord>> children() override { return m_now.children(); }
+    supervise::StoreResult<void> put_child(const supervise::ChildRecord& child) override;
+    supervise::StoreResult<void> remove_child(std::uint64_t id) override;
+    supervise::StoreResult<std::optional<std::uint16_t>> listen_port() override { return m_now.listen_port(); }
+    supervise::StoreResult<void> set_listen_port(std::uint16_t port) override;
+
+private:
+    supervise::StoreResult<void> write(std::function<supervise::StoreResult<void>(supervise::ChildStore&)> change);
+
+    CentreDb& m_db;
+    supervise::MemoryChildStore m_now;
+};
+
 class CentreDb
 {
 public:
+    using Written = cm::expected<void, store::Error>;
+    // Runs on the thread of the database, more than once when the disk refused it: it keeps nothing from one run to the next.
+    using Change = std::function<Written(store::Database&)>;
+
+    CentreDb(const CentreDb&) = delete;
+    CentreDb& operator=(const CentreDb&) = delete;
+    ~CentreDb(); // stop_writer()
+
     static constexpr std::string_view file_name = "supervisor.db";
     static constexpr std::uint32_t application_id = 0x434D5355; // "CMSU"
 
@@ -133,31 +177,45 @@ public:
 
     [[nodiscard]] store::Database& db() noexcept { return m_db; }
     [[nodiscard]] store::Settings& settings() noexcept { return *m_settings; } // NOLINT(bugprone-unchecked-optional-access): open() loads them
-    [[nodiscard]] supervise::DatabaseChildStore& children() noexcept { return m_children; }
+    [[nodiscard]] supervise::ChildStore& children() noexcept { return m_children; }
+
+    // From now on, note() and ask() are written by a thread of their own; before (and in a program without a loop), at once.
+    // `executor`: that of the supervisor, where the answers of ask() come. Both must outlive the writer.
+    [[nodiscard]] cm::expected<void, std::string> start_writer(const boost::asio::any_io_executor& executor, cm::log::Log& log);
+    void stop_writer(); // what waits is written first
+    // Nobody waits for it: written as soon as the disk takes it. An error is logged ("cannot record <what>"); it is only returned when
+    // it is written at once.
+    Written note(std::string what, Change change);
+    // Someone waits: `done` once it is durable, or why it is not. Refused at once while the disk takes nothing.
+    void ask(Change change, std::function<void(Written)> done);
 
     // cm::supervise's settings, from the stored values.
     [[nodiscard]] cm::expected<supervise::Settings, std::string> supervision() const;
 
     // The services held stopped by an operator ("login", "store", "social", "web").
     [[nodiscard]] cm::expected<std::set<std::string, std::less<>>, std::string> holds();
-    [[nodiscard]] cm::expected<void, std::string> set_hold(std::string_view service, bool held);
+    [[nodiscard]] static Change hold(std::vector<std::string> services, bool held);
 
     // Where a service keeps its database, as supervise::parse_place reads it; a new place, from its next start.
     [[nodiscard]] cm::expected<std::string, std::string> database_of(std::string_view service);
-    [[nodiscard]] cm::expected<void, std::string> set_database_of(std::string_view service, std::string_view place);
+    [[nodiscard]] static Change place_database(std::string service, std::string place);
 
     // The resets of the centre: the latest ones, oldest first; a new one; its ordered start done; its halt resumed.
     [[nodiscard]] cm::expected<std::vector<CentreReset>, std::string> resets(std::size_t latest);
-    [[nodiscard]] cm::expected<void, std::string> add_reset(const CentreReset& reset);
-    [[nodiscard]] cm::expected<void, std::string> reset_done(std::uint64_t era, std::int64_t at);
-    [[nodiscard]] cm::expected<void, std::string> reset_resumed(std::uint64_t era, std::int64_t at);
+    [[nodiscard]] static Change add_reset(CentreReset reset);
+    [[nodiscard]] static Change reset_done(std::uint64_t era, std::int64_t at);
+    [[nodiscard]] static Change reset_resumed(std::uint64_t era, std::int64_t at);
 
 private:
-    explicit CentreDb(store::Database db) : m_db(std::move(db)), m_children(m_db) {}
+    explicit CentreDb(store::Database db) : m_db(std::move(db)), m_children(*this) {}
 
-    store::Database m_db;
+    store::Database m_db; // once the writer runs: to read
     std::optional<store::Settings> m_settings;
-    supervise::DatabaseChildStore m_children;
+    ChildrenWrittenLater m_children;
+    std::filesystem::path m_file;
+    boost::asio::any_io_executor m_executor;
+    cm::log::Log* m_log = nullptr;
+    std::unique_ptr<store::Writer> m_writer;
 };
 
 [[nodiscard]] std::int64_t unix_now();

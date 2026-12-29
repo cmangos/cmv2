@@ -253,8 +253,7 @@ cm::expected<void, std::string> Centre::start()
     if (m_redo && running(ProcessKind::store) && running(ProcessKind::login) && running(ProcessKind::social))
     {
         // Every service runs again (re-adopted): the reset had come that far, or the store was never stopped.
-        if (auto saved = m_db.reset_done(*m_redo, unix_now()); !saved)
-            m_log.error("supervisor.db: cannot record the end of the reset: {}", saved.error());
+        note("the end of the reset", CentreDb::reset_done(*m_redo, unix_now()));
         m_redo.reset();
         m_login_reset.reset();
         advance_start();
@@ -434,11 +433,16 @@ bool Centre::settled(const Service& s) const
     }
 }
 
+std::chrono::steady_clock::time_point Centre::watch_time() const
+{
+    return m_supervisor ? m_supervisor->watch_time() : std::chrono::steady_clock::now();
+}
+
 void Centre::advance_start()
 {
     if (m_detached || m_shutdown)
         return;
-    auto const now = std::chrono::steady_clock::now();
+    auto const now = watch_time();
     while (m_start_next < start_order.size())
     {
         auto& s = service(start_order[m_start_next]);
@@ -505,7 +509,7 @@ void Centre::advance_shutdown()
     if (!m_shutdown || m_detached)
         return;
     auto& shutdown = *m_shutdown;
-    auto const now = std::chrono::steady_clock::now();
+    auto const now = watch_time();
     while (shutdown.next < stop_order.size())
     {
         auto const kind = stop_order[shutdown.next];
@@ -530,7 +534,7 @@ void Centre::advance_shutdown()
         ++shutdown.next;
         shutdown.deadline.reset();
     }
-    auto const took = std::chrono::duration_cast<std::chrono::milliseconds>(now - shutdown.started);
+    auto const took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - shutdown.started);
     m_log.info("every service stopped in {} ms: the supervisor ends", took.count());
     auto done = std::exchange(shutdown.done, nullptr);
     detach();
@@ -667,19 +671,64 @@ std::optional<admin::ApiError> busy(bool shutdown, bool resetting, bool halted, 
     return std::nullopt;
 }
 
+admin::ApiError not_written(store::Error const& error)
+{
+    return admin::make_error(error.kind == store::ErrorKind::busy ? admin::code::unavailable : admin::code::internal, "supervisor.db: " + error.message);
+}
+
 } // namespace
 
-admin::Result Centre::start_service(ProcessKind kind)
+// Written first, on the thread of the database: a service that would come back at the next start, or not, against the order given,
+// is not touched. Meanwhile the supervisor goes on; what the order finds then may have changed.
+void Centre::set_held(std::vector<ProcessKind> kinds, bool held, CentreDb::Change change, Answer answer, std::function<admin::Result()> then)
+{
+    m_db.ask(std::move(change), [weak = weak_from_this(), kinds = std::move(kinds), held, answer = std::move(answer), then = std::move(then)](
+                                    CentreDb::Written const& written) {
+        auto const self = weak.lock();
+        if (!self)
+            return answer(cm::unexpected(admin::make_error(admin::code::unavailable, "the centre is stopping")));
+        if (!written)
+            return answer(cm::unexpected(not_written(written.error())));
+        for (auto const kind : kinds)
+            self->service(kind).held = held;
+        answer(then());
+    });
+}
+
+void Centre::start_service(ProcessKind kind, Answer answer)
+{
+    if (auto const refused = busy(m_shutdown.has_value(), m_reset.has_value(), m_halted && is_reset_with_the_store(kind), true))
+        return answer(cm::unexpected(*refused));
+    if (!service(kind).held)
+        return answer(start_now(kind));
+    set_held({kind}, false, CentreDb::hold({std::string{name_of(kind)}}, false), std::move(answer), [this, kind] { return start_now(kind); });
+}
+
+void Centre::stop_service(ProcessKind kind, Answer answer)
+{
+    if (auto const refused = busy(m_shutdown.has_value(), m_reset.has_value(), m_halted, false))
+        return answer(cm::unexpected(*refused));
+    if (kind == ProcessKind::store)
+        return answer(cm::unexpected(admin::make_error(
+            admin::code::conflict, "the store is never stopped alone: stop the whole centre (cm stop), "
+                                   "or reset it (cm service restart store)")));
+    set_held({kind}, true, CentreDb::hold({std::string{name_of(kind)}}, true), std::move(answer), [this, kind] { return stop_now(kind); });
+}
+
+void Centre::restart_service(ProcessKind kind, Answer answer)
+{
+    if (auto const refused = busy(m_shutdown.has_value(), m_reset.has_value(), m_halted && is_reset_with_the_store(kind), true))
+        return answer(cm::unexpected(*refused));
+    if (!service(kind).held)
+        return answer(restart_now(kind));
+    set_held({kind}, false, CentreDb::hold({std::string{name_of(kind)}}, false), std::move(answer), [this, kind] { return restart_now(kind); });
+}
+
+admin::Result Centre::start_now(ProcessKind kind)
 {
     if (auto const refused = busy(m_shutdown.has_value(), m_reset.has_value(), m_halted && is_reset_with_the_store(kind), true))
         return cm::unexpected(*refused);
     auto& s = service(kind);
-    if (s.held)
-    {
-        if (auto saved = m_db.set_hold(name_of(kind), false); !saved)
-            return cm::unexpected(admin::make_error(admin::code::internal, "supervisor.db: " + saved.error()));
-        s.held = false;
-    }
     if (running(kind))
     {
         json::object out = describe(s);
@@ -701,18 +750,11 @@ admin::Result Centre::start_service(ProcessKind kind)
     return json::value(describe(s));
 }
 
-admin::Result Centre::stop_service(ProcessKind kind)
+admin::Result Centre::stop_now(ProcessKind kind)
 {
     if (auto const refused = busy(m_shutdown.has_value(), m_reset.has_value(), m_halted, false))
         return cm::unexpected(*refused);
-    if (kind == ProcessKind::store)
-        return cm::unexpected(admin::make_error(
-            admin::code::conflict, "the store is never stopped alone: stop the whole centre (cm stop), "
-                                   "or reset it (cm service restart store)"));
     auto& s = service(kind);
-    if (auto saved = m_db.set_hold(name_of(kind), true); !saved)
-        return cm::unexpected(admin::make_error(admin::code::internal, "supervisor.db: " + saved.error()));
-    s.held = true;
     s.restart_after = false;
     json::object out;
     if (running(kind))
@@ -733,17 +775,11 @@ admin::Result Centre::stop_service(ProcessKind kind)
     return json::value(std::move(out));
 }
 
-admin::Result Centre::restart_service(ProcessKind kind)
+admin::Result Centre::restart_now(ProcessKind kind)
 {
     if (auto const refused = busy(m_shutdown.has_value(), m_reset.has_value(), m_halted && is_reset_with_the_store(kind), true))
         return cm::unexpected(*refused);
     auto& s = service(kind);
-    if (s.held)
-    {
-        if (auto saved = m_db.set_hold(name_of(kind), false); !saved)
-            return cm::unexpected(admin::make_error(admin::code::internal, "supervisor.db: " + saved.error()));
-        s.held = false;
-    }
     if (kind == ProcessKind::store)
     {
         // A restart of the store is a new era: the whole centre is reset.
@@ -801,12 +837,11 @@ admin::Result Centre::storage() const
                                     {"data_dir", cm::paths::to_utf8(m_options.data_dir)}});
 }
 
-admin::Result Centre::set_database(ProcessKind kind, std::optional<std::string_view> location,
-                                   std::optional<std::string_view> password)
+void Centre::set_database(ProcessKind kind, std::optional<std::string_view> location, std::optional<std::string_view> password, Answer answer)
 {
     auto const name = name_of(kind);
-    auto const invalid = [](std::string why) {
-        return cm::unexpected(admin::make_error(admin::code::invalid_argument, std::move(why)));
+    auto const invalid = [&answer](std::string why) {
+        answer(cm::unexpected(admin::make_error(admin::code::invalid_argument, std::move(why))));
     };
     if (!has_a_database(kind))
         return invalid(std::format("the {} service has no database", name));
@@ -817,7 +852,7 @@ admin::Result Centre::set_database(ProcessKind kind, std::optional<std::string_v
     {
         auto stored = m_db.database_of(name);
         if (!stored)
-            return cm::unexpected(admin::make_error(admin::code::internal, "supervisor.db: " + stored.error()));
+            return answer(cm::unexpected(admin::make_error(admin::code::internal, "supervisor.db: " + stored.error())));
         text = std::move(*stored);
     }
     auto place = supervise::parse_place(text, m_options.data_dir);
@@ -835,13 +870,17 @@ admin::Result Centre::set_database(ProcessKind kind, std::optional<std::string_v
     }
     else if (password)
         return invalid("a file has no password");
-    if (auto const saved = m_db.set_database_of(name, text); !saved)
-        return cm::unexpected(admin::make_error(admin::code::internal, "supervisor.db: " + saved.error()));
-    m_log.info("the database of the {} service: {} (from its next start)", name, shown(*place));
-    return json::value(json::object{{"service", name},
-                                    {"database", shown(*place)},
-                                    {"applies", std::format("at its next start (cm service restart {}): what the old one holds is "
-                                                            "not moved", name)}});
+    m_db.ask(CentreDb::place_database(std::string{name}, std::move(text)),
+        [weak = weak_from_this(), name, there = shown(*place), answer = std::move(answer)](CentreDb::Written const& written) {
+            if (!written)
+                return answer(cm::unexpected(not_written(written.error())));
+            if (auto const self = weak.lock())
+                self->m_log.info("the database of the {} service: {} (from its next start)", name, there);
+            answer(json::value(json::object{{"service", name},
+                                            {"database", there},
+                                            {"applies", std::format("at its next start (cm service restart {}): what the old one holds is "
+                                                                    "not moved", name)}}));
+        });
 }
 
 json::object Centre::status() const
@@ -881,6 +920,12 @@ void Centre::prune_falls(std::int64_t now)
         m_falls.pop_front();
 }
 
+void Centre::note(std::string what, CentreDb::Change change)
+{
+    if (auto const written = m_db.note(what, std::move(change)); !written)
+        m_log.error("supervisor.db: cannot record {}: {}", what, store::describe(written.error()));
+}
+
 void Centre::store_fell(std::string cause)
 {
     if (m_detached || m_shutdown || m_halted)
@@ -896,8 +941,7 @@ void Centre::store_fell(std::string cause)
     m_falls.push_back(Fall{era, now, cause, true});
     m_last = m_falls.back();
     bool const too_many = m_falls.size() >= max_store_falls;
-    if (auto saved = m_db.add_reset(CentreReset{era, now, cause, true, too_many, {}, {}}); !saved)
-        m_log.error("supervisor.db: cannot record the fall of the store: {}", saved.error());
+    note("the fall of the store", CentreDb::add_reset(CentreReset{era, now, cause, true, too_many, {}, {}}));
     m_log.error("the store fell ({}): fall {} within {} s", cause, m_falls.size(), store_fall_window.count());
     if (too_many)
         return halt(era);
@@ -909,8 +953,7 @@ void Centre::new_era(std::string cause)
     auto const now = unix_now();
     auto const era = ++m_era;
     m_last = Fall{era, now, cause, false};
-    if (auto saved = m_db.add_reset(CentreReset{era, now, cause, false, false, {}, {}}); !saved)
-        m_log.error("supervisor.db: cannot record the reset: {}", saved.error());
+    note("the reset", CentreDb::add_reset(CentreReset{era, now, cause, false, false, {}, {}}));
     m_log.debug("a new era of the store ({}): era {}", cause, era);
     begin_reset(era);
 }
@@ -965,8 +1008,7 @@ void Centre::advance_reset()
         return; // what comes after them, the game does not wait for
     auto const took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() -
                                                                             m_reset->started);
-    if (auto saved = m_db.reset_done(m_reset->era, unix_now()); !saved)
-        m_log.error("supervisor.db: cannot record the end of the reset: {}", saved.error());
+    note("the end of the reset", CentreDb::reset_done(m_reset->era, unix_now()));
     m_log.info("{} in {} ms", m_reset->stops ? std::format("reset of era {} done", m_reset->era) : std::string{"started"}, took.count());
     m_reset.reset();
     tell_manager();
@@ -979,15 +1021,16 @@ void Centre::halt(std::uint64_t era)
     m_login_reset = era;
     m_start_next = first_beside_the_game;
     m_start_deadline.reset();
+    std::vector<std::string> names;
     for (auto& s : m_services)
     {
         if (!is_reset_with_the_store(s.kind))
             continue;
-        if (auto saved = m_db.set_hold(name_of(s.kind), true); !saved)
-            m_log.error("supervisor.db: cannot hold {}: {}", name_of(s.kind), saved.error());
+        names.emplace_back(name_of(s.kind));
         s.held = true;
         s.restart_after = false;
     }
+    note("what the halt holds", CentreDb::hold(std::move(names), true));
     for (auto const kind : stop_order)
         if (is_reset_with_the_store(kind) && running(kind))
             if (auto stopped = m_supervisor->stop_child(service_id(kind), link::StopMode::graceful, reset_grace);
@@ -999,24 +1042,39 @@ void Centre::halt(std::uint64_t era)
     tell_manager();
 }
 
-admin::Result Centre::resume()
+void Centre::resume(Answer answer)
 {
-    if (m_shutdown)
-        return cm::unexpected(admin::make_error(admin::code::unavailable, "the centre is stopping"));
-    if (!m_halted)
-        return cm::unexpected(admin::make_error(admin::code::conflict,
-                                                "the centre is not halted: nothing to resume (cm status)"));
+    auto const refused = [this]() -> std::optional<admin::ApiError> {
+        if (m_shutdown)
+            return admin::make_error(admin::code::unavailable, "the centre is stopping");
+        if (!m_halted)
+            return admin::make_error(admin::code::conflict, "the centre is not halted: nothing to resume (cm status)");
+        return std::nullopt;
+    };
+    if (auto const why = refused())
+        return answer(cm::unexpected(*why));
     auto const now = unix_now();
-    if (auto saved = m_db.reset_resumed(m_era, now); !saved)
-        return cm::unexpected(admin::make_error(admin::code::internal, "supervisor.db: " + saved.error()));
-    for (auto& s : m_services)
-    {
-        if (!is_reset_with_the_store(s.kind))
-            continue; // held by the halt, it was not
-        if (auto saved = m_db.set_hold(name_of(s.kind), false); !saved)
-            return cm::unexpected(admin::make_error(admin::code::internal, "supervisor.db: " + saved.error()));
-        s.held = false;
-    }
+    std::vector<ProcessKind> kinds; // the others were not held by the halt
+    std::vector<std::string> names;
+    for (auto const kind : start_order)
+        if (is_reset_with_the_store(kind))
+        {
+            kinds.push_back(kind);
+            names.emplace_back(name_of(kind));
+        }
+    auto change = [resumed = CentreDb::reset_resumed(m_era, now), free = CentreDb::hold(std::move(names), false)](store::Database& on) {
+        auto const done = resumed(on);
+        return done ? free(on) : done;
+    };
+    set_held(std::move(kinds), false, std::move(change), std::move(answer), [this, refused, now]() -> admin::Result {
+        if (auto const why = refused()) // meanwhile: a second order, or the end
+            return cm::unexpected(*why);
+        return resume_now(now);
+    });
+}
+
+admin::Result Centre::resume_now(std::int64_t now)
+{
     m_halted = false;
     m_guard_from = now;
     m_falls.clear();
