@@ -10,6 +10,7 @@
 #pragma once
 
 #include "vault/db/Names.h"
+#include "vault/db/News.h"
 
 #include <cm/bytes/Expected.h>
 #include <cm/link/Expansion.h>
@@ -146,14 +147,14 @@ struct RealmRow
 // Its new name, as it was written. Not while a map holds it, as for a deletion: it has the name it was given with.
 // `player`: the account that asks, from the list of its characters; nothing: an administrator. A player who asks again for what is
 // done, his answer lost, is told that it is.
-[[nodiscard]] cm::expected<std::string, Refusal> rename_character(store::Database& db, std::int64_t realm, std::int64_t id,
+[[nodiscard]] cm::expected<std::string, Refusal> rename_character(store::Database& db, News& news, std::int64_t realm, std::int64_t id,
     std::string_view name, link::msg::NamingRules const& rules, std::optional<std::int64_t> player = {});
 // From now on it does not enter the world until its player has given it another name; it keeps its own until then. In the world
 // already, it stays there. False when it was so already.
 [[nodiscard]] cm::expected<bool, Refusal> ask_for_a_name(store::Database& db, std::int64_t realm, std::int64_t id);
-// Its name is free at once; the rest stays.
-[[nodiscard]] cm::expected<void, Refusal> delete_character(store::Database& db, std::int64_t realm, std::int64_t id, std::int64_t now,
-    std::optional<std::int64_t> player = {});
+// Its name is free at once, and it is in nobody's list any more; the rest stays.
+[[nodiscard]] cm::expected<void, Refusal> delete_character(store::Database& db, News& news, std::int64_t realm, std::int64_t id,
+    std::int64_t now, std::optional<std::int64_t> player = {});
 // Gives a deleted one back, under its name, or under `name` when that one was taken meanwhile.
 [[nodiscard]] cm::expected<Character, Refusal> restore_character(store::Database& db, std::int64_t realm, std::int64_t id,
     CreationRules const& rules, std::optional<std::string_view> name = {});

@@ -312,7 +312,7 @@ BOOST_AUTO_TEST_CASE(what_is_refused_takes_its_number_and_nothing_else)
     BOOST_TEST((place(first + 6) == at_bob(19)));
     // Deleted, he has no name any more.
     auto const carl = guid(make("Carl", 3, 9));
-    BOOST_REQUIRE(delete_character(*db, 3, carl, now).has_value());
+    BOOST_REQUIRE(delete_character(*db, news, 3, carl, now).has_value());
     BOOST_TEST((result(send(0, 0, {}, "Carl")) == EconomyResult::recipient_not_found));
     make("Zoe", 2);
     BOOST_TEST((result(send(0, 0, {}, "Zoe")) == EconomyResult::recipient_not_found)); // of another realm
@@ -401,7 +401,7 @@ BOOST_AUTO_TEST_CASE(who_sent_it_is_gone)
     auto last = of_maria(m_seq++, {}, money(maria));
     last.difference.release = true;
     applied(last);
-    BOOST_REQUIRE(delete_character(*db, 3, maria, now).has_value());
+    BOOST_REQUIRE(delete_character(*db, news, 3, maria, now).has_value());
     BOOST_TEST((result(back(mail)) == EconomyResult::recipient_not_found));
     // He may keep it; what he pays waits for her, who may be given back.
     BOOST_TEST((result(take(mail, sword, 0, 200)) == EconomyResult::ok));

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "vault/db/Characters.h"
 
+#include "vault/db/Contacts.h"
 #include "vault/db/Items.h"
 #include "vault/db/Leases.h"
 
@@ -304,7 +305,7 @@ cm::expected<std::vector<std::pair<std::int64_t, std::int64_t>>, store::Error> a
 }
 
 cm::expected<std::string, Refusal> rename_character(
-    store::Database& db, std::int64_t realm, std::int64_t id, std::string_view name, link::msg::NamingRules const& rules,
+    store::Database& db, News& news, std::int64_t realm, std::int64_t id, std::string_view name, link::msg::NamingRules const& rules,
     std::optional<std::int64_t> player)
 {
     return unit(db, [&]() -> cm::expected<std::string, Refusal> {
@@ -324,6 +325,9 @@ cm::expected<std::string, Refusal> rename_character(
             return refuse(done.error());
         if (auto const done = db.exec("UPDATE character_identity SET name = ?, name_key = ?, must_rename = 0 WHERE character_id = ?", free->name, free->key, id); !done)
             return refuse(done.error());
+        if (free->name != found->name)
+            if (auto const done = contact_renamed(db, news, realm, id, free->name); !done)
+                return refuse(done.error());
         return free->name;
     });
 }
@@ -346,7 +350,7 @@ cm::expected<bool, Refusal> ask_for_a_name(store::Database& db, std::int64_t rea
 }
 
 cm::expected<void, Refusal> delete_character(
-    store::Database& db, std::int64_t realm, std::int64_t id, std::int64_t now, std::optional<std::int64_t> player)
+    store::Database& db, News& news, std::int64_t realm, std::int64_t id, std::int64_t now, std::optional<std::int64_t> player)
 {
     return unit(db, [&]() -> cm::expected<void, Refusal> {
         if (auto const found = find_character(db, realm, id); player && found && found->deleted_at && found->account == *player)
@@ -361,6 +365,8 @@ cm::expected<void, Refusal> delete_character(
         if (*marked == 0)
             return refuse(Why::not_found);
         if (auto const done = db.exec("DELETE FROM character_name WHERE character_id = ?", id); !done)
+            return refuse(done.error());
+        if (auto const done = contact_deleted(db, news, realm, id); !done)
             return refuse(done.error());
         return {};
     });

@@ -27,9 +27,9 @@ inline constexpr std::int64_t same_creation_s = 60;
 [[nodiscard]] cm::expected<link::msg::CharacterCreated, store::Error> create_at_screen(
     store::Database& db, link::msg::CharacterCreate const& asked, CreationRules const& rules, std::int64_t now);
 [[nodiscard]] cm::expected<link::msg::CharacterDeleted, store::Error> delete_at_screen(
-    store::Database& db, link::msg::CharacterDelete const& asked, std::int64_t now);
+    store::Database& db, News& news, link::msg::CharacterDelete const& asked, std::int64_t now);
 // Only a character whose player was asked for another name (ask_for_a_name).
 [[nodiscard]] cm::expected<link::msg::CharacterRenamed, store::Error> rename_at_screen(
-    store::Database& db, link::msg::CharacterRename const& asked, link::msg::NamingRules const& rules);
+    store::Database& db, News& news, link::msg::CharacterRename const& asked, link::msg::NamingRules const& rules);
 
 } // namespace cm::vault

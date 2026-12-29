@@ -5,6 +5,7 @@
 #include "vault/db/Database.h"
 #include "vault/server/Maps.h"
 #include "vault/server/Screens.h"
+#include "vault/server/Social.h"
 
 #include <cm/admin/ApiServer.h>
 #include <cm/admin/Generic.h>
@@ -98,6 +99,7 @@ struct VaultService::Impl
     std::unique_ptr<Holders> holders;
     std::unique_ptr<Maps> maps;
     std::unique_ptr<Screens> screens;
+    std::unique_ptr<Social> social;
     std::unique_ptr<Door> door;
     std::vector<std::uint8_t> told_ready; // what the login service knows
     std::set<std::uint8_t> counted;       // the realms whose numbers of characters it was given
@@ -164,13 +166,15 @@ cm::expected<void, std::string> VaultService::Impl::open()
         });
     auto const era = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     maps = std::make_unique<Maps>(io, log, *bases, *holders, static_cast<std::uint64_t>(era), unix_now, options.old_mail_every);
+    social = std::make_unique<Social>(*bases, log);
     screens = std::make_unique<Screens>(*bases, log,
         Screens::Handlers{.rules = [this] { return rules(); },
             .now = unix_now,
             .on_count = [this](std::int64_t realm, std::int64_t account, std::int64_t count) {
                 if (door)
                     door->tell_counts(message_of(realm, {{account, count}}));
-            }});
+            },
+            .on_news = [this](News const& news) { social->tell(news); }});
     if (options.door)
     {
         Door::Handlers handlers;
@@ -178,6 +182,7 @@ cm::expected<void, std::string> VaultService::Impl::open()
         handlers.on_login = [this] { tell_login(true); };
         handlers.on_sessions = [this](link::msg::SessionTable const& table) { return screens->apply(table); };
         handlers.on_relay = [this](std::shared_ptr<link::Connection> connection) { screens->accept(std::move(connection)); };
+        handlers.on_social = [this](std::shared_ptr<link::Connection> connection) { social->accept(std::move(connection)); };
         handlers.on_reserve = [this](link::msg::LeaseReserve const& one, Door::Say<link::msg::Reserved> say) {
             holders->reserve(one, std::move(say));
         };
@@ -295,10 +300,12 @@ void VaultService::Impl::run_command(admin::CommandSpec const& command, admin::A
     // the changes.
     using Counts = std::vector<std::pair<std::int64_t, std::int64_t>>;
     auto const counts = std::make_shared<Counts>();
-    auto body = [later, result, counts, realm = *realm, writes = command.writes, work = std::move(*work)](store::Database& on) -> Bases::Status {
+    auto const news = std::make_shared<News>();
+    auto body = [later, result, counts, news, realm = *realm, writes = command.writes, work = std::move(*work)](store::Database& on) -> Bases::Status {
         if (later->given_up())
             return cm::unexpected(store::Error{store::ErrorKind::busy, 0, "too late"});
-        result->emplace(work(on));
+        *news = {};
+        result->emplace(work(on, *news));
         counts->clear();
         auto const* const about = **result ? (**result)->if_object() : nullptr;
         auto const* const account = about != nullptr ? about->if_contains("account") : nullptr;
@@ -311,7 +318,9 @@ void VaultService::Impl::run_command(admin::CommandSpec const& command, admin::A
         }
         return {};
     };
-    auto finished = [this, later, result, counts, realm = *realm](Bases::Status const& status) {
+    auto finished = [this, later, result, counts, news, realm = *realm](Bases::Status const& status) {
+        if (status)
+            social->tell(*news);
         if (status && door && !counts->empty())
             door->tell_counts(message_of(realm, *counts));
         if (!status)
@@ -409,6 +418,8 @@ void VaultService::Impl::status(bool brief, admin::Dispatcher::Done done)
     out["saves"] = json::object{{"written", number(players.writes)}, {"refused", number(players.refused)}, {"loads", number(players.loads)}};
     if (door && options.door && options.door->relay)
         out["relay"] = screens->connected() ? "connected" : "not connected";
+    if (door && options.door && options.door->social)
+        out["social"] = social->connected() ? "connected" : "not connected";
     json::array realms;
     for (auto const& one : bases->realms())
     {
@@ -501,6 +512,8 @@ void VaultService::Impl::do_stop(std::optional<std::chrono::milliseconds> within
     api_server->stop();
     if (screens)
         screens->stop();
+    if (social)
+        social->stop();
     beat_timer.cancel();
     control_watch = {};
     writer_watch = {};
@@ -587,6 +600,7 @@ int run_store(centre::ServiceOptions const& options)
             .key = runtime.keys().server,
             .login = *login,
             .relay = runtime.keys().peer(link::ProcessKind::relay),
+            .social = runtime.keys().peer(link::ProcessKind::social),
             .software = std::string{centre::ServiceHost::software},
             .transport = runtime.transport()};
     }

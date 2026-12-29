@@ -20,8 +20,8 @@ namespace cm::vault::api
 // The whole table, the generic commands last.
 [[nodiscard]] std::span<const admin::CommandSpec> store_commands() noexcept;
 
-// A command ready to run where the realm's data are. It holds all it needs, and may run more than once.
-using Work = std::function<admin::Result(store::Database&)>;
+// A command ready to run where the realm's data are. It holds all it needs, and may run more than once: each time with no news yet.
+using Work = std::function<admin::Result(store::Database&, News&)>;
 
 // What `command` (one of char.*) does on `realm`; an error when its arguments make no sense.
 [[nodiscard]] cm::expected<Work, admin::ApiError> prepare(

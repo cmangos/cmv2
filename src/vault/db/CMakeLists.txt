@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
 # The tables of the game's database, the rules of the names, and the characters.
-add_library(cm_vault_db STATIC Characters.cpp Database.cpp Economy.cpp Ids.cpp Items.cpp Leases.cpp Mail.cpp Names.cpp Saves.cpp Screen.cpp)
+add_library(cm_vault_db STATIC Characters.cpp Contacts.cpp Database.cpp Economy.cpp Ids.cpp Items.cpp Leases.cpp Mail.cpp Names.cpp Saves.cpp Screen.cpp)
 add_library(cm::vault_db ALIAS cm_vault_db)
 target_include_directories(cm_vault_db PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_compile_features(cm_vault_db PUBLIC cxx_std_23)
 target_link_libraries(cm_vault_db PUBLIC cm::bytes cm::link cm::store PRIVATE cm_warnings)
 
-cm_add_test(cm_vault_db_tests DOMAINS vault TIMEOUT 300 SOURCES tests/CharacterTests.cpp tests/ItemTests.cpp tests/MailTests.cpp tests/NameTests.cpp tests/SaveTests.cpp tests/ScreenTests.cpp LIBS cm::vault_db)
+cm_add_test(cm_vault_db_tests DOMAINS vault TIMEOUT 300 SOURCES tests/CharacterTests.cpp tests/ContactTests.cpp tests/ItemTests.cpp tests/MailTests.cpp tests/NameTests.cpp tests/SaveTests.cpp tests/ScreenTests.cpp LIBS cm::vault_db)
 if(TARGET cm_vault_db_tests)
     foreach(engine mysql postgresql) # skipped without the address of a server
         add_test(NAME cm_vault_db_tests_${engine} COMMAND cm_vault_db_tests)

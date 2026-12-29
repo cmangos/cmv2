@@ -32,7 +32,7 @@ BOOST_AUTO_TEST_CASE(what_cannot_be_taken)
 {
     BOOST_TEST(!take(*db, 2, maria, 2002, now)->has_value()); // of realm 3
     BOOST_TEST(!take(*db, 3, 999, 2002, now)->has_value());
-    BOOST_REQUIRE(delete_character(*db, 3, bob, now).has_value());
+    BOOST_REQUIRE(delete_character(*db, news, 3, bob, now).has_value());
     BOOST_TEST(!take(*db, 3, bob, 2002, now)->has_value());
     BOOST_TEST((lease(maria) == Lease{}));
 }
@@ -88,19 +88,19 @@ BOOST_AUTO_TEST_CASE(a_start_of_the_store_is_a_new_era)
 BOOST_AUTO_TEST_CASE(in_the_world_it_is_neither_deleted_nor_renamed)
 {
     auto const epoch = taken(maria);
-    BOOST_TEST((delete_character(*db, 3, maria, now).error().why == Why::in_play));
-    BOOST_TEST((rename_character(*db, 3, maria, "Marie", {}).error().why == Why::in_play));
+    BOOST_TEST((delete_character(*db, news, 3, maria, now).error().why == Why::in_play));
+    BOOST_TEST((rename_character(*db, news, 3, maria, "Marie", {}).error().why == Why::in_play));
     BOOST_TEST(find_character(*db, 3, "Maria").has_value());
     auto last = write(maria, epoch, 1, 5);
     last.difference.release = true;
     BOOST_REQUIRE((one(last).verdict == Verdict::applied));
-    BOOST_TEST(rename_character(*db, 3, maria, "Marie", {}).value() == "Marie");
-    BOOST_TEST(delete_character(*db, 3, maria, now).has_value());
+    BOOST_TEST(rename_character(*db, news, 3, maria, "Marie", {}).value() == "Marie");
+    BOOST_TEST(delete_character(*db, news, 3, maria, now).has_value());
 }
 
 BOOST_AUTO_TEST_CASE(not_in_the_world_before_it_has_another_name)
 {
-    BOOST_TEST((rename_character(*db, 3, maria, "Marie", {}, 7).error().why == Why::not_asked)); // her player, by himself
+    BOOST_TEST((rename_character(*db, news, 3, maria, "Marie", {}, 7).error().why == Why::not_asked)); // her player, by himself
     BOOST_TEST(ask_for_a_name(*db, 3, maria).value());
     BOOST_TEST(!ask_for_a_name(*db, 3, maria).value());
     BOOST_TEST((ask_for_a_name(*db, 2, maria).error().why == Why::not_found));
@@ -108,13 +108,13 @@ BOOST_AUTO_TEST_CASE(not_in_the_world_before_it_has_another_name)
     BOOST_TEST((lease(maria) == Lease{}));
     // Both names are hers until it is done, and it stays asked when the new one is refused.
     BOOST_TEST((why_not("Maria") == Why::name_taken));
-    BOOST_TEST((rename_character(*db, 3, maria, "Bob", {}, 7).error().why == Why::name_taken));
-    BOOST_TEST((rename_character(*db, 3, maria, "Marie", {}, 8).error().why == Why::not_owner));
+    BOOST_TEST((rename_character(*db, news, 3, maria, "Bob", {}, 7).error().why == Why::name_taken));
+    BOOST_TEST((rename_character(*db, news, 3, maria, "Marie", {}, 8).error().why == Why::not_owner));
     BOOST_TEST(read(maria).must_rename);
-    BOOST_TEST(rename_character(*db, 3, maria, "Marie", {}, 7).value() == "Marie");
+    BOOST_TEST(rename_character(*db, news, 3, maria, "Marie", {}, 7).value() == "Marie");
     BOOST_TEST(!read(maria).must_rename);
-    BOOST_TEST(rename_character(*db, 3, maria, "marie", {}, 7).value() == "Marie"); // his answer was lost
-    BOOST_TEST((rename_character(*db, 3, maria, "Mary", {}, 7).error().why == Why::not_asked));
+    BOOST_TEST(rename_character(*db, news, 3, maria, "marie", {}, 7).value() == "Marie"); // his answer was lost
+    BOOST_TEST((rename_character(*db, news, 3, maria, "Mary", {}, 7).error().why == Why::not_asked));
     BOOST_TEST((why_not("Marie") == Why::name_taken));
     make("Maria", 3, 9); // free again
     BOOST_TEST(taken(maria) == 1U);
@@ -123,17 +123,17 @@ BOOST_AUTO_TEST_CASE(not_in_the_world_before_it_has_another_name)
     BOOST_TEST(ask_for_a_name(*db, 3, maria).value());
     auto last = write(maria, 1, 1, 5);
     last.difference.release = true;
-    BOOST_TEST((rename_character(*db, 3, maria, "Mary", {}, 7).error().why == Why::in_play));
+    BOOST_TEST((rename_character(*db, news, 3, maria, "Mary", {}, 7).error().why == Why::in_play));
     BOOST_REQUIRE((one(last).verdict == Verdict::applied));
     BOOST_TEST(!take(*db, 3, maria, 2002, now)->has_value());
-    BOOST_TEST(rename_character(*db, 3, maria, "Mary", {}).has_value()); // an administrator does as well
+    BOOST_TEST(rename_character(*db, news, 3, maria, "Mary", {}).has_value()); // an administrator does as well
     BOOST_TEST(taken(maria) == 2U);
     // A player deletes his own.
-    BOOST_TEST((delete_character(*db, 3, bob, now, 7).error().why == Why::not_owner));
-    BOOST_TEST(delete_character(*db, 3, bob, now, 8).has_value());
-    BOOST_TEST(delete_character(*db, 3, bob, now, 8).has_value());
-    BOOST_TEST((delete_character(*db, 3, bob, now, 7).error().why == Why::not_found));
-    BOOST_TEST((delete_character(*db, 3, bob, now).error().why == Why::not_found));
+    BOOST_TEST((delete_character(*db, news, 3, bob, now, 7).error().why == Why::not_owner));
+    BOOST_TEST(delete_character(*db, news, 3, bob, now, 8).has_value());
+    BOOST_TEST(delete_character(*db, news, 3, bob, now, 8).has_value());
+    BOOST_TEST((delete_character(*db, news, 3, bob, now, 7).error().why == Why::not_found));
+    BOOST_TEST((delete_character(*db, news, 3, bob, now).error().why == Why::not_found));
     BOOST_TEST((ask_for_a_name(*db, 3, bob).error().why == Why::not_found));
 }
 

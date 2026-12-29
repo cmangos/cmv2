@@ -115,7 +115,8 @@ cm::expected<msg::CharacterCreated, store::Error> create_at_screen(
     return out;
 }
 
-cm::expected<msg::CharacterDeleted, store::Error> delete_at_screen(store::Database& db, msg::CharacterDelete const& asked, std::int64_t now)
+cm::expected<msg::CharacterDeleted, store::Error> delete_at_screen(
+    store::Database& db, News& news, msg::CharacterDelete const& asked, std::int64_t now)
 {
     auto const found = find_character(db, asked.realm, std::int64_t{asked.character});
     if (!found && found.error().why == Why::database)
@@ -123,7 +124,7 @@ cm::expected<msg::CharacterDeleted, store::Error> delete_at_screen(store::Databa
     msg::CharacterDeleted out{.result = whose<msg::DeleteResult>(found, asked.account)};
     if (out.result != msg::DeleteResult::ok || found->deleted_at) // deleted already: what was asked is so
         return out;
-    if (auto const done = delete_character(db, asked.realm, found->id, now); !done)
+    if (auto const done = delete_character(db, news, asked.realm, found->id, now); !done)
     {
         if (done.error().why == Why::database)
             return cm::unexpected(done.error().error);
@@ -133,7 +134,7 @@ cm::expected<msg::CharacterDeleted, store::Error> delete_at_screen(store::Databa
 }
 
 cm::expected<msg::CharacterRenamed, store::Error> rename_at_screen(
-    store::Database& db, msg::CharacterRename const& asked, msg::NamingRules const& rules)
+    store::Database& db, News& news, msg::CharacterRename const& asked, msg::NamingRules const& rules)
 {
     return store::atomically(db, [&]() -> cm::expected<msg::CharacterRenamed, store::Error> {
         auto const found = find_character(db, asked.realm, std::int64_t{asked.character});
@@ -160,7 +161,7 @@ cm::expected<msg::CharacterRenamed, store::Error> rename_at_screen(
             out.result = msg::RenameResult::name_taken; // another one, it was told
             return out;
         }
-        auto const renamed = rename_character(db, asked.realm, found->id, asked.name, rules);
+        auto const renamed = rename_character(db, news, asked.realm, found->id, asked.name, rules);
         if (renamed)
         {
             out.name = *renamed;

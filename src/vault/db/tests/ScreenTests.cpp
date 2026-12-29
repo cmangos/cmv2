@@ -27,6 +27,7 @@ struct Screen
     cm::test::TempDir dir{"cm_vault_db"};
     std::unique_ptr<cm::test::ServerDatabase> server;
     std::unique_ptr<store::Database> db;
+    News news;
     CreationRules rules{.naming = {}, .per_realm = 3};
 
     Screen()
@@ -66,11 +67,11 @@ struct Screen
     }
     msg::DeleteResult remove(std::uint32_t character, std::uint32_t account = 7, std::uint8_t realm = 1)
     {
-        return delete_at_screen(*db, {.key = 1, .session = 1, .realm = realm, .account = account, .character = character}, now)->result;
+        return delete_at_screen(*db, news, {.key = 1, .session = 1, .realm = realm, .account = account, .character = character}, now)->result;
     }
     msg::CharacterRenamed rename(std::uint32_t character, std::string name, std::uint32_t account = 7, std::uint8_t realm = 1)
     {
-        return rename_at_screen(*db, {.key = 1, .session = 1, .realm = realm, .account = account, .character = character, .name = std::move(name), .declined_names = {}}, rules.naming).value();
+        return rename_at_screen(*db, news, {.key = 1, .session = 1, .realm = realm, .account = account, .character = character, .name = std::move(name), .declined_names = {}}, rules.naming).value();
     }
     std::vector<msg::CharacterSummary> all() { return screen_of(*db, 1, 7).value(); }
 };

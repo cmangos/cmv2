@@ -273,7 +273,7 @@ BOOST_AUTO_TEST_CASE(a_deleted_character_keeps_its_items)
     auto last = of_maria(2, {});
     last.difference.release = true;
     applied(last);
-    BOOST_REQUIRE(delete_character(*db, 3, maria, now).has_value());
+    BOOST_REQUIRE(delete_character(*db, news, 3, maria, now).has_value());
     BOOST_REQUIRE(restore_character(*db, 3, maria, rules).has_value());
     BOOST_TEST(of(maria).item.size() == 1U);
 }

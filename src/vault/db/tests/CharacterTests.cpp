@@ -51,8 +51,8 @@ BOOST_AUTO_TEST_CASE(a_character_is_of_one_realm)
     BOOST_TEST(here.id != there.id);
     BOOST_TEST((find_character(*db, 2, here.id).error().why == Why::not_found));
     BOOST_TEST(find_character(*db, 2, "maria")->id == there.id);
-    BOOST_TEST((rename_character(*db, 2, here.id, "Other", {}).error().why == Why::not_found));
-    BOOST_TEST((delete_character(*db, 2, here.id, now).error().why == Why::not_found));
+    BOOST_TEST((rename_character(*db, news, 2, here.id, "Other", {}).error().why == Why::not_found));
+    BOOST_TEST((delete_character(*db, news, 2, here.id, now).error().why == Why::not_found));
     BOOST_TEST((restore_character(*db, 2, here.id, rules).error().why == Why::not_found));
     BOOST_TEST(find_character(*db, 3, here.id)->name == "Maria");
     BOOST_TEST((why_not("Lost", 9) == Why::no_such_realm));
@@ -95,10 +95,10 @@ BOOST_AUTO_TEST_CASE(a_new_name)
 {
     auto const maria = make("Maria");
     make("Bea");
-    BOOST_TEST((rename_character(*db, 3, maria.id, "bea", {}).error().why == Why::name_taken));
-    BOOST_TEST((rename_character(*db, 3, maria.id, "B2", {}).error().why == Why::name_invalid));
-    BOOST_TEST(rename_character(*db, 3, maria.id, "MARIA", {}).value() == "Maria"); // her own
-    BOOST_TEST(rename_character(*db, 3, maria.id, "marie", {}).value() == "Marie");
+    BOOST_TEST((rename_character(*db, news, 3, maria.id, "bea", {}).error().why == Why::name_taken));
+    BOOST_TEST((rename_character(*db, news, 3, maria.id, "B2", {}).error().why == Why::name_invalid));
+    BOOST_TEST(rename_character(*db, news, 3, maria.id, "MARIA", {}).value() == "Maria"); // her own
+    BOOST_TEST(rename_character(*db, news, 3, maria.id, "marie", {}).value() == "Marie");
     BOOST_TEST(find_character(*db, 3, "marie")->id == maria.id);
     BOOST_TEST(find_character(*db, 3, maria.id)->name == "Marie");
     BOOST_TEST((find_character(*db, 3, "maria").error().why == Why::not_found));
@@ -108,11 +108,11 @@ BOOST_AUTO_TEST_CASE(a_new_name)
 BOOST_AUTO_TEST_CASE(deleted_then_given_back)
 {
     auto const maria = make("Maria");
-    BOOST_REQUIRE(delete_character(*db, 3, maria.id, now + 5).has_value());
-    BOOST_TEST((delete_character(*db, 3, maria.id, now + 6).error().why == Why::not_found));
+    BOOST_REQUIRE(delete_character(*db, news, 3, maria.id, now + 5).has_value());
+    BOOST_TEST((delete_character(*db, news, 3, maria.id, now + 6).error().why == Why::not_found));
     BOOST_TEST(characters_of(*db, 3, 7)->empty());
     BOOST_TEST((find_character(*db, 3, "Maria").error().why == Why::not_found));
-    BOOST_TEST((rename_character(*db, 3, maria.id, "Marie", {}).error().why == Why::not_found));
+    BOOST_TEST((rename_character(*db, news, 3, maria.id, "Marie", {}).error().why == Why::not_found));
     auto const gone = characters_of(*db, 3, 7, true);
     BOOST_REQUIRE(gone->size() == 1U);
     BOOST_TEST(gone->front().deleted_at.value_or(0) == now + 5);
@@ -138,7 +138,7 @@ BOOST_AUTO_TEST_CASE(only_so_many_for_an_account_on_a_realm)
     BOOST_TEST((why_not("Cc") == Why::too_many));
     make("Cc", 2);    // another realm
     make("Dd", 3, 8); // another account
-    BOOST_REQUIRE(delete_character(*db, 3, first.id, now).has_value());
+    BOOST_REQUIRE(delete_character(*db, news, 3, first.id, now).has_value());
     make("Cc"); // a deleted one does not count
     BOOST_TEST((restore_character(*db, 3, first.id, rules).error().why == Why::too_many));
 }
@@ -172,7 +172,7 @@ BOOST_AUTO_TEST_CASE(searched_by_the_beginning_of_the_name)
     make("Martin", 3, 8);
     make("Mara", 2);
     auto const gone = make("Marthe");
-    BOOST_REQUIRE(delete_character(*db, 3, gone.id, now).has_value());
+    BOOST_REQUIRE(delete_character(*db, news, 3, gone.id, now).has_value());
     auto const names = [&](std::string_view begins, std::optional<std::int64_t> account = {}, bool deleted = false, std::int64_t limit = 100) {
         std::string out;
         auto const found = search_characters(*db, 3, begins, account, deleted, limit);
@@ -190,7 +190,7 @@ BOOST_AUTO_TEST_CASE(searched_by_the_beginning_of_the_name)
     BOOST_TEST(names("").size() == std::string_view{"Marc Maria Martin Zed Élodie "}.size());
 
     auto const zed = find_character(*db, 3, "Zed")->id;
-    BOOST_REQUIRE(rename_character(*db, 3, zed, "Marx", {}).has_value());
+    BOOST_REQUIRE(rename_character(*db, news, 3, zed, "Marx", {}).has_value());
     BOOST_TEST(names("marx") == "Marx ");
     BOOST_TEST(names("zed").empty());
 

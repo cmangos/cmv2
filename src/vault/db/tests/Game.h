@@ -48,6 +48,7 @@ struct Game
     store::Place place = dir / "store.db";
     std::unique_ptr<store::Database> db;
     CreationRules rules;
+    News news;
 
     Game()
     {

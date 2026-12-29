@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // `cm store`: the service that keeps the players of every realm. Alone to open their databases; the others ask it.
 //
-//   `cm char ...`, `cm status` (its local socket)           the login service, the maps (Door.h, Maps.h); later the social service
+//   `cm char ...`, `cm status` (its local socket)           the login service, the maps, the relay, the social service (Door.h)
 //            |                                                                  |
 //   control thread: which realm, which base (Bases.h). It never waits: neither for a disk, nor for a server.
 //            |                                 |                                |

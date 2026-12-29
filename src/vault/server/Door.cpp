@@ -19,6 +19,7 @@ struct Door::Impl : std::enable_shared_from_this<Impl>
     cm::log::Log& log;
     Handlers handlers;
     std::optional<link::Fingerprint> relay;
+    std::optional<link::Fingerprint> social;
     std::shared_ptr<link::PeerAuthority> authority = std::make_shared<link::PeerAuthority>();
     std::vector<std::weak_ptr<link::Connection>> game; // of maps and relays
     std::shared_ptr<link::Listener> listener;
@@ -31,6 +32,8 @@ struct Door::Impl : std::enable_shared_from_this<Impl>
             return connection->close();
         if (relay && connection->peer().key == *relay && handlers.on_relay)
             return handlers.on_relay(std::move(connection));
+        if (social && connection->peer().key == *social && handlers.on_social)
+            return handlers.on_social(std::move(connection));
         if (connection->peer().role != link::PeerRole::login)
             return accept_game(connection);
         if (login)
@@ -162,6 +165,9 @@ cm::expected<std::unique_ptr<Door>, std::string> Door::open(
     impl->relay = options.relay;
     if (options.relay)
         impl->authority->pin_centre(*options.relay, link::PeerRole::relay, 2, "relay");
+    impl->social = options.social;
+    if (options.social)
+        impl->authority->pin_centre(*options.social, link::PeerRole::social, 3, "social");
     std::weak_ptr<Impl> const weak = impl;
     auto listening = link::Listener::listen(io.get_executor(), *tls, options.listen, impl->authority, std::move(server),
         [weak](std::shared_ptr<link::Connection> connection) {

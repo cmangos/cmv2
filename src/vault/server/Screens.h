@@ -32,6 +32,7 @@ public:
         std::function<std::int64_t()> now;
         // How many characters an account has on a realm after a change.
         std::function<void(std::int64_t realm, std::int64_t account, std::int64_t count)> on_count;
+        std::function<void(News const&)> on_news; // before the answer of what made them
     };
 
     Screens(Bases& bases, cm::log::Log& log, Handlers handlers);

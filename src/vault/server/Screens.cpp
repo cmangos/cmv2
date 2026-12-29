@@ -49,11 +49,13 @@ struct Screens::Impl : std::enable_shared_from_this<Impl>
         {
             typename T::Reply reply;
             std::int64_t count = 0;
+            News news;
         };
         auto const result = std::make_shared<Result>();
         bases.change(asked.realm,
             [result, asked, work = std::move(work)](store::Database& on) -> Bases::Status {
-                auto done = work(on, asked);
+                result->news = {};
+                auto done = work(on, result->news, asked);
                 if (!done)
                     return cm::unexpected(done.error());
                 result->reply = std::move(*done);
@@ -66,6 +68,7 @@ struct Screens::Impl : std::enable_shared_from_this<Impl>
             [self = shared_from_this(), result, answer, realm = asked.realm, account = asked.account](Bases::Status const& status) {
                 if (!status)
                     return self->refuse(answer, status.error());
+                self->handlers.on_news(result->news);
                 self->handlers.on_count(realm, account, result->count);
                 (void)answer.reply(result->reply);
             });
@@ -95,20 +98,20 @@ struct Screens::Impl : std::enable_shared_from_this<Impl>
         });
         from.on<msg::CharacterCreate>([weak](msg::CharacterCreate const& asked, link::Responder<msg::CharacterCreate> const& answer) {
             if (auto const self = weak.lock(); self && self->may_ask(asked, answer))
-                self->change(asked, answer, [rules = self->handlers.rules(), now = self->handlers.now()](store::Database& on, msg::CharacterCreate const& one) {
+                self->change(asked, answer, [rules = self->handlers.rules(), now = self->handlers.now()](store::Database& on, News&, msg::CharacterCreate const& one) {
                     return create_at_screen(on, one, rules, now);
                 });
         });
         from.on<msg::CharacterDelete>([weak](msg::CharacterDelete const& asked, link::Responder<msg::CharacterDelete> const& answer) {
             if (auto const self = weak.lock(); self && self->may_ask(asked, answer))
-                self->change(asked, answer, [now = self->handlers.now()](store::Database& on, msg::CharacterDelete const& one) {
-                    return delete_at_screen(on, one, now);
+                self->change(asked, answer, [now = self->handlers.now()](store::Database& on, News& news, msg::CharacterDelete const& one) {
+                    return delete_at_screen(on, news, one, now);
                 });
         });
         from.on<msg::CharacterRename>([weak](msg::CharacterRename const& asked, link::Responder<msg::CharacterRename> const& answer) {
             if (auto const self = weak.lock(); self && self->may_ask(asked, answer))
-                self->change(asked, answer, [naming = self->handlers.rules().naming](store::Database& on, msg::CharacterRename const& one) {
-                    return rename_at_screen(on, one, naming);
+                self->change(asked, answer, [naming = self->handlers.rules().naming](store::Database& on, News& news, msg::CharacterRename const& one) {
+                    return rename_at_screen(on, news, one, naming);
                 });
         });
     }

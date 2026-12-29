@@ -4,6 +4,7 @@
 #include <cm/link/Expansion.h>
 #include <cm/link/Limits.h>
 #include <cm/link/msg/Realm.h>
+#include <cm/link/msg/SocialPeople.h>
 #include <cm/link/msg/StoreData.h>
 #include <cm/link/msg/StoreMail.h>
 #include <cm/store/Tables.h>
@@ -132,6 +133,21 @@ std::vector<Operation> mail()
     return out;
 }
 
+std::vector<Operation> contacts()
+{
+    auto other = integer("contact_id");
+    other.references("character_identity", "character_id", OnDelete::cascade);
+    auto owner = integer("character_id");
+    owner.references("character_identity", "character_id", OnDelete::cascade);
+    auto contact = table("character_contact",
+        {owner, other, yes_or_no("is_friend"), yes_or_no("is_ignored"), text("note", link::msg::max_contact_note).default_value("")});
+    contact.primary_key({"character_id", "contact_id"});
+    std::vector<Operation> out;
+    out.push_back(create_table(std::move(contact)));
+    out.push_back(create_index(index("ix_character_contact_of", "character_contact", {"contact_id"})));
+    return out;
+}
+
 std::vector<Migration> migrations()
 {
     std::vector<Operation> first;
@@ -178,7 +194,8 @@ std::vector<Migration> migrations()
             integer("needs_full").between(0, 1).default_value(0), integer("process_id").nullable(), integer("granted_at").nullable(),
             integer("set_aside_at").nullable(), text("set_aside_why", limits::text).nullable()})));
     second.push_back(add_column("character_identity", integer("must_rename").between(0, 1).default_value(0)));
-    return {{1, "realms, characters, names", std::move(first)}, {2, "who holds a character", std::move(second)}, {3, "items", items()}, {4, "mail", mail()}};
+    return {{1, "realms, characters, names", std::move(first)}, {2, "who holds a character", std::move(second)}, {3, "items", items()}, {4, "mail", mail()},
+        {5, "friends and ignored", contacts()}};
 }
 
 } // namespace

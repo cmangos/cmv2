@@ -9,6 +9,7 @@
 #include <cm/admin/Client.h>
 #include <cm/link/Reconnector.h>
 #include <cm/link/Tls.h>
+#include <cm/link/msg/SocialContacts.h>
 #include <cm/link/msg/StoreCentre.h>
 #include <cm/link/msg/StoreScreen.h>
 #include <cm/link/test/Ports.h>
@@ -166,7 +167,9 @@ struct Server
 // A service that comes to the store by the link, with its own key: the login service, the relay.
 struct Peer
 {
-    Peer(link::KeyPair const& key, link::Fingerprint const& store_key, link::PeerRole role, std::uint16_t port)
+    using Came = std::function<void(std::shared_ptr<link::Connection> const&)>; // at each connection, to listen
+
+    Peer(link::KeyPair const& key, link::Fingerprint const& store_key, link::PeerRole role, std::uint16_t port, Came came = {})
     {
         auto tls = link::make_tls_context(key);
         BOOST_REQUIRE(tls.has_value());
@@ -180,6 +183,8 @@ struct Peer
         wanted.client.role = role;
         wanted.client.transport = link::Transport::network;
         link = link::Reconnector::create(io.get_executor(), std::move(*tls), std::move(wanted));
+        if (came)
+            link->on_connected([came = std::move(came)](std::shared_ptr<link::Connection> connection) { came(connection); });
         link->start();
         thread = std::thread{[this] { io.run(); }};
     }
@@ -226,7 +231,7 @@ BOOST_AUTO_TEST_CASE(a_new_one_is_empty_and_says_so)
     auto const status = server.ok("status");
     BOOST_TEST(status.at("realms").as_array().empty());
     BOOST_TEST(status.at("databases").as_array().size() == 1U);
-    BOOST_TEST(status.at("database").at("schema").as_int64() == 4);
+    BOOST_TEST(status.at("database").at("schema").as_int64() == 5);
     BOOST_TEST(status.at("service").as_string() == "store");
     auto const brief = server.ok("status", {{"brief", true}});
     BOOST_TEST(brief.at("databases").as_array().size() == 1U);
@@ -473,4 +478,77 @@ BOOST_AUTO_TEST_CASE(the_relay_asks_for_the_accounts_of_its_sessions_only)
     // Closed: no more.
     BOOST_REQUIRE(from_login.ask(msg::SessionTable{.version = 3, .full = false, .opened = {}, .closed = {{.relay = 1, .session = 60}}}).has_value());
     BOOST_TEST(refused(list(60, 7)));
+}
+
+// Friends and ignored: written, read, and told when somebody is gone, whoever did it: an administrator, or a player.
+BOOST_AUTO_TEST_CASE(the_social_service_and_the_lists_of_friends)
+{
+    namespace msg = link::msg;
+    auto const centre = link::KeyPair::generate().value();
+    auto const login_key = link::KeyPair::generate().value();
+    auto const relay_key = link::KeyPair::generate().value();
+    auto const social_key = link::KeyPair::generate().value();
+    auto const port = link::test::pick_port();
+    Server server{[&](VaultServiceOptions& options) {
+        options.door = DoorOptions{.listen = {boost::asio::ip::address_v4::loopback(), port}, .key = centre, .login = login_key.fingerprint(),
+            .relay = relay_key.fingerprint(), .social = social_key.fingerprint(), .software = "test", .transport = link::Transport::network};
+    }};
+    server.make(3, 7, {"Maria", "Bea"});
+    server.make(3, 8, {"Zed", "Kim"});
+    server.start();
+    BOOST_TEST(server.ok("status").at("social").as_string() == "not connected");
+    auto const number = [&](char const* name) { return static_cast<std::uint32_t>(server.ok("char.show", {{"character", name}}).at("id").as_int64()); };
+    auto const maria = number("Maria");
+    auto const bea = number("Bea");
+    auto const zed = number("Zed");
+    auto const kim = number("Kim");
+
+    std::mutex mutex;
+    std::vector<msg::ContactGone> told;
+    auto const heard = [&] {
+        std::lock_guard const lock{mutex};
+        return told;
+    };
+    Peer const from_login{login_key, centre.fingerprint(), link::PeerRole::login, port};
+    Peer const from_relay{relay_key, centre.fingerprint(), link::PeerRole::relay, port};
+    Peer const social{social_key, centre.fingerprint(), link::PeerRole::social, port, [&](std::shared_ptr<link::Connection> const& connection) {
+                          connection->on<msg::ContactGone>([&](msg::ContactGone one) {
+                              std::lock_guard const lock{mutex};
+                              told.push_back(std::move(one));
+                          });
+                      }};
+    for (auto const contact : {bea, zed, kim})
+    {
+        auto const written = social.ask(msg::ContactWrite{.realm = 3, .character = maria, .contact = contact, .name = {}, .note = "n"});
+        BOOST_REQUIRE(written.has_value());
+        BOOST_TEST((written->status == msg::ContactWriteStatus::done));
+    }
+    BOOST_TEST(server.ok("status").at("social").as_string() == "connected");
+    auto const list = social.ask(msg::ContactsLoad{.realm = 3, .characters = {maria}});
+    BOOST_REQUIRE(list.has_value());
+    BOOST_TEST(list->lists.at(0).contacts.size() == 3U);
+    auto const nowhere = social.ask(msg::ContactsLoad{.realm = 9, .characters = {maria}});
+    BOOST_TEST((!nowhere && nowhere.error().code == link::Errc::unavailable));
+    // The relay does not ask that.
+    BOOST_TEST(!from_relay.ask(msg::ContactsLoad{.realm = 3, .characters = {maria}}).has_value());
+
+    server.ok("char.rename", {{"character", "Bea"}, {"name", "Bia"}});
+    server.ok("char.delete", {{"character", "Zed"}});
+    BOOST_REQUIRE(from_login.ask(msg::SessionTable{.version = 1, .full = true, .opened = {{.relay = 1, .session = 50, .account = 8, .security = 0,
+        .expansion = link::last_expansion, .client_family = "wotlk-3.3.5"}}, .closed = {}}).has_value());
+    server.ok("char.ask_name", {{"character", "Kim"}});
+    BOOST_REQUIRE(from_relay.ask(msg::CharacterRename{.key = 1, .session = 50, .realm = 3, .account = 8, .character = kim, .name = "Kam", .declined_names = {}}).has_value());
+    BOOST_REQUIRE(from_relay.ask(msg::CharacterDelete{.key = 2, .session = 50, .realm = 3, .account = 8, .character = kim}).has_value());
+    BOOST_REQUIRE(eventually([&] { return heard().size() >= 4; }));
+    std::vector<msg::ContactGone> const expected{{3, bea, msg::ContactGoneReason::renamed, "Bia", {maria}}, {3, zed, msg::ContactGoneReason::deleted, "", {maria}},
+        {3, kim, msg::ContactGoneReason::renamed, "Kam", {maria}}, {3, kim, msg::ContactGoneReason::deleted, "", {maria}}};
+    BOOST_TEST((heard() == expected));
+    BOOST_TEST(social.ask(msg::ContactsLoad{.realm = 3, .characters = {maria}})->lists.at(0).contacts.size() == 1U);
+
+    // A disk that refuses: the answer says it, and nothing was written.
+    {
+        Faults const broken{{.fail_write = true}, server.dir.path()};
+        auto const refused = social.ask(msg::ContactWrite{.realm = 3, .character = maria, .verb = msg::ContactWriteVerb::set_ignore, .contact = bea, .name = {}, .note = {}});
+        BOOST_TEST((!refused || refused->status == msg::ContactWriteStatus::unavailable));
+    }
 }
