@@ -72,7 +72,11 @@ cm realm create <name>              one more, for 3.3.5a (--expansion tbc or cla
                                     --database test.db, or mysql://user@host/name --password <it>: its characters there
                                      or --port <port>: two realms of one version cannot share a port, those of different ones can
 cm char list                        the characters of a realm; show, rename, delete, restore
+<<<<<<< HEAD
 cm char erase <number>              a deleted one, for good; it goes by itself after 30 days (characters.trash_days)
+=======
+cm player list                      who plays now, and where; kick <name>: disconnected, its character saved
+>>>>>>> 3fb6f30 (readme: Who plays, and where)
 cm char ask_name <name>             its player gives it another name before it enters the world again
 cm char resume <name>               it was set aside, its map having written what it cannot hold: it can be played again
 cm guild create <guild> <leader>    a guild, without a charter; list, show, disband
@@ -112,7 +116,12 @@ cm_extract --client /games/wotlk --locale frFR                         for a cli
 
 `cm` serves it on http://127.0.0.1:8090/: every service, its database, the links between them, as they live. From there, one
 starts, restarts and stops the services, makes, changes, locks and closes the realms, makes, changes and bans the accounts of the
+<<<<<<< HEAD
 players, puts them in the trash, takes them back or erases them; who asked what is in the log of `cm web`. The last lines of every log are there to read, and the data of the game (spells,
+=======
+players; who asked what is in the log of `cm web`. A realm opens on the painted maps of its continents: its players are there,
+where they are, live. The last lines of every log are there to read, and the data of the game (spells,
+>>>>>>> 3fb6f30 (readme: Who plays, and where)
 items, zones, talents...) once `cm_extract` has taken them from your client. The first account is `admin`, password `cmangos`.
 It serves to choose another one, and for nothing else; until then (there, or `cm web account password admin`), the page opens on the
 machine of the server only.
