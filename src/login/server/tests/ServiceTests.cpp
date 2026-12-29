@@ -126,8 +126,10 @@ public:
     [[nodiscard]] fs::path place() const { return m_dir / "login.db"; }
     [[nodiscard]] LoginService& service() { return *m_service; }
     [[nodiscard]] std::uint16_t port() const { return m_service->endpoint().port(); }
+    // All that was said until now: each output of a log writes on a thread of its own.
     [[nodiscard]] std::string log()
     {
+        (void)m_log.flush();
         std::lock_guard const lock{m_mutex};
         return m_lines;
     }
@@ -1345,7 +1347,14 @@ public:
 
     void start()
     {
-        call([&] {
+        std::string why;
+        // The port of the one before may take a moment to be free.
+        BOOST_REQUIRE_MESSAGE(eventually([&] { return (why = listen()).empty(); }), why);
+    }
+    // Why not.
+    std::string listen()
+    {
+        return call([&]() -> std::string {
             auto authority = std::make_shared<cm::link::PeerAuthority>();
             authority->pin_centre(m_login, cm::link::PeerRole::login, 1, "login");
             cm::link::ServerOptions options;
@@ -1355,8 +1364,10 @@ public:
             options.transport = cm::link::Transport::network;
             auto listening = cm::link::Listener::listen(m_io.get_executor(), cm::link::make_tls_context(m_key).value(), {boost::asio::ip::address_v4::loopback(), m_port},
                 std::move(authority), std::move(options), [this](std::shared_ptr<cm::link::Connection> connection) { came(std::move(connection)); });
-            BOOST_REQUIRE(listening.has_value());
+            if (!listening)
+                return listening.error().message;
             m_listener = std::move(*listening);
+            return {};
         });
     }
     void stop()
@@ -1494,7 +1505,7 @@ BOOST_AUTO_TEST_CASE(an_account_is_erased_once_its_characters_are)
     BOOST_TEST(accounts() == 3);
     store->say_no({});
     BOOST_TEST(eventually([&] { return accounts() == 2; }));
-    BOOST_TEST(server.log().contains("account ANN is erased for good"));
+    BOOST_TEST(eventually([&] { return server.log().contains("account ANN is erased for good"); })); // said once it is on the disk
     BOOST_TEST(server.refused("account.show", {{"name", "ann"}}).starts_with("not_found"));
 
     // Its name is free, its number is not.
@@ -1531,7 +1542,7 @@ BOOST_AUTO_TEST_CASE(what_stayed_long_enough_goes_by_itself)
     }
     server.start();
     BOOST_TEST(eventually([&] { return accounts() == 2; }));
-    BOOST_TEST(server.log().contains("1 accounts were in the trash for 30 days"));
+    BOOST_TEST(eventually([&] { return server.log().contains("1 accounts were in the trash for 30 days"); }));
     std::this_thread::sleep_for(400ms);
     BOOST_TEST(accounts() == 2);
     BOOST_TEST(store->asked().size() == 1U);
