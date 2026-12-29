@@ -86,6 +86,10 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
             say(!races ? races.error() : !texts ? texts.error() : emotes.error());
             continue;
         }
+        if (auto channels = gamedata::GameChannels::read(client_data, version))
+            game.channels = std::move(*channels);
+        else
+            say(channels.error());
         for (auto const& row : races->rows())
             if ((row.flags & gamedata::ChrRace::not_a_players) == 0)
                 game.races[row.id] = {{row.male_display, row.female_display}, row.faction,
@@ -122,6 +126,16 @@ bool Tables::may_be_an_emote(Expansion version, std::uint32_t text_emote) const
 void Tables::set_emote(Expansion version, std::uint32_t text_emote, TextEmote emote)
 {
     game(version).emotes[text_emote] = emote;
+}
+
+std::optional<gamedata::GameChannels> const& Tables::channels(Expansion version) const
+{
+    return m_games.at(static_cast<std::size_t>(version)).channels;
+}
+
+void Tables::set_channels(Expansion version, gamedata::GameChannels channels)
+{
+    game(version).channels = std::move(channels);
 }
 
 std::string const& Tables::why_not(Expansion version) const noexcept

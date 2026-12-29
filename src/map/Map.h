@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 // The map: a world for each realm the login service names, each with its characters at the store (Keeper.h), and the relay that brings
-// the clients to them (msg/World.h). It has no address to set: it takes a free port, which the login service tells the relay.
+// the clients to them (msg/World.h). It tells the social service who is where (msg/SocialMap.h). It has no address to set: it takes a free port, which the login service tells the relay.
 //
 //   the relay falls           its players are written and given back, at once
 //   the store falls           they play on; when it is back, it holds none of them here any more: they are out, at their characters
 //   the login service falls   nothing changes, but nobody comes in
+//   the social service falls  nothing changes here; back, it is told again who is where
 //   we fall                   what was played since the last save is lost, 30 seconds at most
 //
 // Everything is on one thread, which waits for nothing.
@@ -31,6 +32,7 @@ struct MapOptions
         std::uint16_t port = 0;
     };
     Service login;
+    Service social; // port 0: none, nobody talks from afar
     link::KeyPair key;        // the map's, for the login service
     link::KeyPair server_key; // the centre's: the relay knows the map by it
     link::Fingerprint relay;  // the only one let in

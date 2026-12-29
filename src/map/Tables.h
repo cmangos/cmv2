@@ -3,6 +3,7 @@
 // (StartStats.h). Without the client's data, the races of the game are known all the same, and the emotes have no animation.
 #pragma once
 
+#include "gamedata/GameChannels.h"
 #include "gamedata/StartStats.h"
 
 #include <cm/link/Expansion.h>
@@ -44,6 +45,9 @@ public:
     // False only when the client's are known, and it is none of them: the others' clients are not told of it.
     [[nodiscard]] bool may_be_an_emote(link::Expansion version, std::uint32_t text_emote) const;
     void set_emote(link::Expansion version, std::uint32_t text_emote, TextEmote emote);
+    // For the social service; nothing: the client's data are not there.
+    [[nodiscard]] std::optional<gamedata::GameChannels> const& channels(link::Expansion version) const;
+    void set_channels(link::Expansion version, gamedata::GameChannels channels);
     [[nodiscard]] gamedata::StartStats const& stats() const noexcept { return m_stats; }
     // What is missing, and what to type; empty: nothing.
     [[nodiscard]] std::string const& why_not(link::Expansion version) const noexcept;
@@ -52,6 +56,7 @@ private:
     struct Game
     {
         std::map<std::uint32_t, Race> races;
+        std::optional<gamedata::GameChannels> channels;
         std::map<std::uint32_t, TextEmote> emotes;
         std::string why_not;
     };

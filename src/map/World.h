@@ -18,6 +18,7 @@
 #include "map/Tables.h"
 
 #include <cm/link/msg/Session.h>
+#include <cm/link/msg/SocialMap.h>
 #include <cm/log/Log.h>
 
 #include <array>
@@ -58,6 +59,7 @@ public:
         std::function<void(std::span<const std::uint64_t> sessions, client::Opcode, Bytes const&)> send;
         std::function<void(Guid)> logged_out;               // its time is over: remove() it
         std::function<void(Guid, std::string_view)> flooded; // the same, its client cut
+        std::function<void(Guid)> changed{}; // its facts()
     };
 
     World(link::Expansion version, std::shared_ptr<Tables const> tables, cm::log::Log& log, Handlers handlers, WorldRules rules = {});
@@ -73,6 +75,9 @@ public:
 
     // Its rows as they are now: where it stands on the ground, the time it played.
     [[nodiscard]] std::optional<Character> state(Guid guid, Clock::time_point now) const;
+    [[nodiscard]] std::uint32_t account(Guid guid) const;
+    // What the others know of it from afar.
+    [[nodiscard]] std::optional<link::msg::GameFacts> facts(Guid guid) const;
     [[nodiscard]] std::size_t size() const noexcept { return m_players.size(); }
     [[nodiscard]] link::Expansion version() const noexcept { return m_version; }
     void set_tables(std::shared_ptr<Tables const> tables) { m_tables = std::move(tables); }
@@ -111,6 +116,7 @@ private:
         Clock::time_point entered;
         link::Faction side = link::Faction::alliance;
         std::uint32_t languages = 0;
+        std::string away; // what it says while it is
         Fields fields;
 
         Place place;
@@ -183,7 +189,8 @@ private:
     void on_text_emote(Player& player, std::span<const std::uint8_t> body);
     void on_emote(Player& player, std::span<const std::uint8_t> body);
     void on_stand_state(Player& player, std::span<const std::uint8_t> body);
-    void away(Player& player, bool afk);
+    void away(Player& player, bool afk, std::string_view text);
+    void changed(Player const& player) const;
     [[nodiscard]] bool may_speak(Player const& player) const;
     void system_line(Player const& player, std::string_view text) const;
     [[nodiscard]] std::vector<std::uint64_t> hearers(Player const& of, float range, bool its_side) const;

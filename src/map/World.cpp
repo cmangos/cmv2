@@ -431,6 +431,7 @@ void World::on_zone(Player& player, std::span<const std::uint8_t> body)
         return;
     player.zone = *zone;
     tell_zone(player.place.map, player.zone, [this, &player](Opcode opcode, Bytes const& told) { send(player, opcode, told); });
+    changed(player);
 }
 
 void World::on_raids(Player& player, std::span<const std::uint8_t> /*empty*/)

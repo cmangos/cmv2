@@ -78,7 +78,8 @@ public:
                         last = world->state(guid, now);
                         world->remove(guid);
                     },
-                .flooded = [this](Guid guid, std::string_view) { flooded.push_back(guid); }},
+                .flooded = [this](Guid guid, std::string_view) { flooded.push_back(guid); },
+                .changed = [this](Guid guid) { changed.push_back(guid); }},
             rules);
     }
 
@@ -227,6 +228,7 @@ public:
     Clock::time_point now{1000h};
     std::vector<Told> told;
     std::vector<Guid> logged_out;
+    std::vector<Guid> changed;
     std::vector<Guid> flooded;
     std::optional<Character> last;
 };
@@ -710,10 +712,11 @@ BOOST_AUTO_TEST_CASE(what_is_not_said_around)
     Play play{Expansion::wotlk};
     play.enter(1);
     play.enter(2);
-    play.talk(1, ChatType::CHAT_MSG_GUILD, client::language_common, "guild?");
+    play.talk(1, ChatType::CHAT_MSG_GUILD, client::language_common, "guild?"); // the social service's
+    play.talk(1, ChatType::CHAT_MSG_GUILD, client::language_common, ".teleport");
     play.talk(1, ChatType::CHAT_MSG_SAY, client::language_common, ".teleport");
     BOOST_TEST(play.lines(2).empty());
-    BOOST_REQUIRE(play.lines(1).size() == 2U); // told why
+    BOOST_REQUIRE(play.lines(1).size() == 2U); // no such command, twice
     BOOST_TEST((play.lines(1)[0].type == ChatType::CHAT_MSG_SYSTEM));
     play.talk(1, ChatType::CHAT_MSG_SAY, client::language_common, std::string(300, 'x'));
     BOOST_TEST(play.lines(2).at(0).text.size() == 255U);
@@ -778,6 +781,39 @@ BOOST_DATA_TEST_CASE(it_sits_and_gets_up_when_it_goes, boost::unit_test::data::m
     BOOST_TEST(update.guid == 1U);
     BOOST_TEST(update.set.at(client::slot(Field::UNIT_FIELD_BYTES_1)->position));
     BOOST_TEST(update.values.at(client::slot(Field::UNIT_FIELD_BYTES_1)->position) == 0U);
+}
+
+BOOST_DATA_TEST_CASE(what_is_known_of_it_from_afar, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(Play::character(1, home_x, home_y, 2), {.account = 9, .security = 0, .expansion = version, .mute_remaining_s = 0, .flags = 0});
+    auto const first = play.world->facts(1).value();
+    BOOST_TEST(first.name == "Playerb");
+    BOOST_TEST(first.race == 2);
+    BOOST_TEST(first.zone == 12U);
+    BOOST_TEST((first.faction == link::Faction::horde));
+    BOOST_TEST((first.languages == std::vector<std::uint32_t>{client::language_orcish}));
+    BOOST_TEST(!first.afk);
+    BOOST_TEST(play.world->account(1) == 9U);
+    BOOST_TEST(!play.world->facts(2).has_value());
+    BOOST_TEST(play.changed.empty());
+
+    play.say(1, Opcode::CMSG_ZONEUPDATE, {40, 0, 0, 0});
+    play.talk(1, ChatType::CHAT_MSG_AFK, client::language_common, "tea");
+    play.talk(1, ChatType::CHAT_MSG_AFK, client::language_common, "more tea"); // still away
+    BOOST_TEST(play.changed.size() == 3U);
+    auto now = play.world->facts(1).value();
+    BOOST_TEST(now.zone == 40U);
+    BOOST_TEST(now.afk);
+    BOOST_TEST(now.away_message == "more tea");
+    play.talk(1, ChatType::CHAT_MSG_DND, client::language_common, "a fight");
+    now = play.world->facts(1).value();
+    BOOST_TEST(!now.afk);
+    BOOST_TEST(now.dnd);
+    play.talk(1, ChatType::CHAT_MSG_DND, client::language_common, "");
+    now = play.world->facts(1).value();
+    BOOST_TEST(!now.dnd);
+    BOOST_TEST(now.away_message.empty());
 }
 
 BOOST_DATA_TEST_CASE(away_shows_with_its_lines, boost::unit_test::data::make(versions), version)

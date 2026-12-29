@@ -189,6 +189,7 @@ int run_map(centre::ServiceOptions const& options)
     wanted.watchdog = &runtime.watchdog();
     wanted.program_status = [&host] { return host->status(); };
     wanted.map.login = {directory.login.host, directory.login.port};
+    wanted.map.social = {directory.social.host, directory.social.port};
     wanted.map.key = runtime.keys().client;
     wanted.map.server_key = runtime.keys().server;
     wanted.map.relay = relay.value_or(link::Fingerprint{});

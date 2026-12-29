@@ -25,6 +25,7 @@ namespace
 {
 
 using RealmId = std::uint8_t;
+constexpr std::uint64_t relay_id = 1; // there is one: the social service names it so too
 
 struct Realm
 {
@@ -32,6 +33,7 @@ struct Realm
     std::unique_ptr<World> world;
     std::shared_ptr<Keeper> keeper;
     std::map<Guid, std::uint64_t> sessions; // of those in the world, or on their way out
+    std::map<Guid, std::uint64_t> here;     // epochs, of those the social service is told of
 };
 
 struct Session
@@ -56,6 +58,7 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
     std::shared_ptr<Tables const> tables;
     MapOptions options;
     std::shared_ptr<link::Reconnector> login;
+    std::shared_ptr<link::Reconnector> social;
     std::shared_ptr<link::Listener> listener;
     std::shared_ptr<link::Connection> relay; // the last one that came
     std::map<RealmId, Realm> realms;
@@ -80,7 +83,7 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
         if (!tls || !server_tls)
             return cm::unexpected("TLS: " + (tls ? server_tls : tls).error().message);
         auto authority = std::make_shared<link::PeerAuthority>();
-        authority->pin_centre(options.relay, link::PeerRole::relay, 1, "relay");
+        authority->pin_centre(options.relay, link::PeerRole::relay, relay_id, "relay");
         link::ServerOptions server;
         server.name = "map";
         server.role = link::PeerRole::map;
@@ -98,16 +101,9 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
             return cm::unexpected("no port for the relay: " + listening.error().message);
         listener = std::move(*listening);
 
-        link::Reconnector::Options wanted;
-        wanted.client.host = options.login.host;
-        wanted.client.port = options.login.port;
-        wanted.client.server_key = options.store.centre_key;
-        wanted.client.name = "map";
-        wanted.client.software = options.store.software;
-        wanted.client.server_role = link::PeerRole::login;
-        wanted.client.role = link::PeerRole::map;
-        wanted.client.transport = options.store.transport;
-        login = link::Reconnector::create(io.get_executor(), std::move(*tls), std::move(wanted));
+        login = link::Reconnector::create(io.get_executor(), *tls, to(options.login, link::PeerRole::login));
+        if (options.social.port != 0)
+            open_social(*tls);
         login->on_connected([weak](std::shared_ptr<link::Connection> const& connection) {
             auto const self = weak.lock();
             if (!self || self->ended)
@@ -133,6 +129,113 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
         login->start();
         turn();
         return {};
+    }
+
+    [[nodiscard]] link::Reconnector::Options to(MapOptions::Service const& where, link::PeerRole role) const
+    {
+        link::Reconnector::Options wanted;
+        wanted.client.host = where.host;
+        wanted.client.port = where.port;
+        wanted.client.server_key = options.store.centre_key;
+        wanted.client.name = "map";
+        wanted.client.software = options.store.software;
+        wanted.client.server_role = role;
+        wanted.client.role = link::PeerRole::map;
+        wanted.client.transport = options.store.transport;
+        return wanted;
+    }
+
+    // --- The social service: who is where, realm by realm ---
+
+    void open_social(link::TlsContext const& tls)
+    {
+        std::weak_ptr<Impl> const weak = weak_from_this();
+        social = link::Reconnector::create(io.get_executor(), tls, to(options.social, link::PeerRole::social));
+        social->on_connected([weak](std::shared_ptr<link::Connection> const& connection) {
+            auto const self = weak.lock();
+            if (!self || self->ended)
+                return;
+            self->log.info("connected to the social service ({})", connection->local() ? "same machine" : "network");
+            for (auto const& [id, realm] : self->realms)
+                self->tell_realm(connection, id, realm);
+        });
+        social->on_disconnected([weak](link::Error const& error) {
+            if (auto const self = weak.lock(); self && !self->ended)
+                self->log.warning("the social service is gone: {}. Those who play go on", error.message);
+        });
+        social->start();
+    }
+
+    void tell_realm(std::shared_ptr<link::Connection> const& to_whom, RealmId id, Realm const& realm)
+    {
+        tell_channels(to_whom, id, realm);
+        msg::SocialHello hello{.realm = id, .players = {}};
+        for (auto const& [guid, epoch] : realm.here)
+            if (auto one = presence(realm, guid, epoch))
+                hello.players.push_back(std::move(*one));
+        to_whom->request(hello, [weak = weak_from_this(), from = std::weak_ptr{to_whom}](cm::expected<msg::SocialWelcome, link::Error> const& welcome) {
+            auto const self = weak.lock();
+            auto const connection = from.lock();
+            if (!self || self->ended || welcome || !connection)
+                return;
+            self->log.warning("the social service did not take the players: {}", welcome.error().message);
+            connection->close(); // and again
+        });
+    }
+
+    void tell_channels(std::shared_ptr<link::Connection> const& to_whom, RealmId id, Realm const& realm) const
+    {
+        auto const& channels = tables->channels(realm.about.expansion);
+        auto data = channels ? channels->message() : msg::SocialGameData{};
+        data.realm = id;
+        data.expansion = realm.about.expansion;
+        (void)to_whom->notify(data);
+    }
+
+    [[nodiscard]] static std::optional<msg::PlayerPresence> presence(Realm const& realm, Guid guid, std::uint64_t epoch)
+    {
+        auto facts = realm.world->facts(guid);
+        auto const session = realm.sessions.find(guid);
+        if (!facts || session == realm.sessions.end())
+            return std::nullopt;
+        return msg::PlayerPresence{.character = guid, .account = realm.world->account(guid), .route = {.relay = relay_id, .session = session->second},
+            .epoch = epoch, .facts = std::move(*facts)};
+    }
+
+    // Lost, it would be wrong until the next connection: the link starts again.
+    template <class T>
+    void tell_social(T const& message) const
+    {
+        if (auto const to_whom = social ? social->connection() : nullptr; to_whom && !to_whom->notify(message))
+            to_whom->close();
+    }
+
+    void came_in(RealmId id, Realm& realm, Guid guid, std::uint64_t epoch)
+    {
+        realm.here[guid] = epoch;
+        if (auto one = presence(realm, guid, epoch))
+            tell_social(msg::PlayerEntered{.realm = id, .player = std::move(*one), .reason = msg::EnterReason::login});
+    }
+
+    void went_out(RealmId id, Realm& realm, Guid guid)
+    {
+        auto const at = realm.here.find(guid);
+        if (at == realm.here.end())
+            return;
+        tell_social(msg::PlayerLeft{.realm = id, .character = guid, .epoch = at->second, .reason = msg::LeaveReason::logout});
+        realm.here.erase(at);
+    }
+
+    void changed(RealmId id, Guid guid)
+    {
+        auto const at = realms.find(id);
+        if (at == realms.end())
+            return;
+        auto const here = at->second.here.find(guid);
+        if (here == at->second.here.end())
+            return;
+        if (auto facts = at->second.world->facts(guid))
+            tell_social(msg::PlayerFacts{.realm = id, .character = guid, .epoch = here->second, .facts = std::move(*facts)});
     }
 
     // --- The worlds ---
@@ -202,9 +305,12 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
                             if (auto const self = weak.lock())
                                 self->out(id, guid, WorldLeftReason::returned);
                         });
-                    }},
+                    },
+                .changed = [this, id](Guid guid) { changed(id, guid); }},
             options.rules);
         log.info("a world for {} ({})", about.name, link::to_string(about.expansion));
+        if (auto const to_whom = social ? social->connection() : nullptr)
+            tell_realm(to_whom, id, realm);
         if (auto const& lacks = tables->why_not(about.expansion); !lacks.empty())
             log.warning("{}: no animation for the emotes, and what is ours alone is known of the races: {}", about.name, lacks);
     }
@@ -348,7 +454,9 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
             realm.sessions[wanted.character] = wanted.session;
             ++self->entered;
             auto const race = loaded->identity.race;
-            if (!realm.world->enter(wanted.session, std::move(*loaded), wanted.account, Clock::now()))
+            if (realm.world->enter(wanted.session, std::move(*loaded), wanted.account, Clock::now()))
+                self->came_in(wanted.realm, realm, wanted.character, wanted.epoch);
+            else
             {
                 self->log.error("character {} cannot come in: its race, {}, is not known", wanted.character, race);
                 self->out(wanted.realm, wanted.character, WorldLeftReason::returned);
@@ -384,6 +492,7 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
             return;
         at->second.keeper->leave(guid, why);
         at->second.world->remove(guid);
+        went_out(id, at->second, guid);
     }
 
     void has_left(RealmId id, Guid guid, WorldLeftReason why)
@@ -393,6 +502,7 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
             return;
         auto& realm = at->second;
         realm.world->remove(guid);
+        went_out(id, realm, guid);
         auto const its = realm.sessions.find(guid);
         if (its == realm.sessions.end())
             return;
@@ -455,8 +565,9 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
             relay->goodbye(link::GoodbyeReason::shutdown, "the map stops");
         for (auto& [id, realm] : realms)
             realm.keeper->stop();
-        if (login)
-            login->stop(link::GoodbyeReason::shutdown, "the map stops", 2s);
+        for (auto const& one : {login, social})
+            if (one)
+                one->stop(link::GoodbyeReason::shutdown, "the map stops", 2s);
     }
 
     [[nodiscard]] json::object status() const
@@ -475,6 +586,7 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
             worlds.push_back(std::move(row));
         }
         return {{"login", login->connection() ? "connected" : "not connected"}, {"relay", relay ? "connected" : "not connected"},
+            {"social", social && social->connection() ? "connected" : "not connected"},
             {"port", std::int64_t{listener->local_endpoint().port()}}, {"players", players}, {"entered", static_cast<std::int64_t>(entered)},
             {"worlds", std::move(worlds)}};
     }
@@ -499,8 +611,13 @@ cm::expected<std::unique_ptr<Map>, std::string> Map::open(
 void Map::set_tables(std::shared_ptr<Tables const> tables)
 {
     m_impl->tables = std::move(tables);
+    auto const social = m_impl->social ? m_impl->social->connection() : nullptr;
     for (auto& [id, realm] : m_impl->realms)
+    {
         realm.world->set_tables(m_impl->tables);
+        if (social)
+            m_impl->tell_channels(social, id, realm);
+    }
 }
 
 json::object Map::status() const

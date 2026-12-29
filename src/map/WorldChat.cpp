@@ -6,6 +6,8 @@
 #include "game/client/packets/Chat.h"
 #include "game/client/packets/MoveOrders.h"
 
+#include <cm/link/Text.h>
+
 #include <algorithm>
 #include <format>
 
@@ -15,6 +17,7 @@ namespace cm::map
 using client::ChatType;
 using client::Field;
 using client::Opcode;
+using client::VersionOf;
 
 namespace
 {
@@ -78,17 +81,17 @@ void World::on_chat(Player& player, std::span<const std::uint8_t> body)
     if (!said)
         return;
     if (said->type == ChatType::CHAT_MSG_AFK || said->type == ChatType::CHAT_MSG_DND)
-        return away(player, said->type == ChatType::CHAT_MSG_AFK);
+        return away(player, said->type == ChatType::CHAT_MSG_AFK, said->text);
     if (said->language == client::language_addon)
         return;
     bool const emote = said->type == ChatType::CHAT_MSG_EMOTE;
     bool const yell = said->type == ChatType::CHAT_MSG_YELL;
-    if (!emote && !yell && said->type != ChatType::CHAT_MSG_SAY)
-        return system_line(player, "Only those around you can hear you for now: /say, /yell, /emote.");
     if (said->text.empty())
         return;
-    if (client::is_chat_command(said->text))
+    if (client::reads_commands(said->type) && client::is_chat_command(said->text))
         return system_line(player, "There is no such command.");
+    if (!emote && !yell && said->type != ChatType::CHAT_MSG_SAY)
+        return; // not said around it: the relay gives it to the social service
     auto const language = client::language_index(m_version, said->language);
     if (language == client::languages.size() || (said->language != client::language_universal && (player.languages >> language & 1U) == 0))
         return send(player, Opcode::SMSG_NOTIFICATION, client::write_notification("You do not know that language."));
@@ -105,12 +108,56 @@ void World::on_chat(Player& player, std::span<const std::uint8_t> body)
         send(hearers(player, yell ? m_rules.yell : m_rules.say, emote), packet->opcode, packet->body);
 }
 
-// On, or off again; one ends the other.
-void World::away(Player& player, bool afk)
+// With a text, away from now on, or still with another text; without, back. One ends the other.
+void World::away(Player& player, bool afk, std::string_view text)
 {
     auto const flags = player.fields.get(Field::PLAYER_FLAGS);
     auto const wanted = afk ? is_afk : is_dnd;
-    player.fields.set(Field::PLAYER_FLAGS, (flags & ~(is_afk | is_dnd)) | ((flags & wanted) != 0 ? 0 : wanted));
+    if (text.empty() && (flags & wanted) == 0)
+        return;
+    player.fields.set(Field::PLAYER_FLAGS, (flags & ~(is_afk | is_dnd)) | (text.empty() ? 0 : wanted));
+    player.away = client::cut_chat_text(link::sanitize_text(text, link::msg::max_away_message));
+    changed(player);
+}
+
+void World::changed(Player const& player) const
+{
+    if (m_handlers.changed)
+        m_handlers.changed(player.character.identity.guid);
+}
+
+std::uint32_t World::account(Guid guid) const
+{
+    auto const at = m_players.find(guid);
+    return at == m_players.end() ? 0 : at->second.account.account;
+}
+
+std::optional<link::msg::GameFacts> World::facts(Guid guid) const
+{
+    auto const at = m_players.find(guid);
+    if (at == m_players.end())
+        return std::nullopt;
+    VersionOf const scope{m_version};
+    auto const& p = at->second;
+    auto const& who = p.character.identity;
+    auto const flags = p.fields.get(Field::PLAYER_FLAGS);
+    link::msg::GameFacts out;
+    out.name = who.name;
+    out.race = who.race;
+    out.class_id = who.class_id;
+    out.gender = who.gender;
+    out.faction = p.side;
+    out.map = p.place.map;
+    out.zone = p.zone;
+    out.level = static_cast<std::uint8_t>(std::clamp<std::int64_t>(p.character.progress.level, 1, 255));
+    out.afk = (flags & is_afk) != 0;
+    out.dnd = (flags & is_dnd) != 0;
+    if (out.afk || out.dnd)
+        out.away_message = p.away;
+    for (std::size_t i = 0; i < client::languages.size(); ++i)
+        if ((p.languages >> i & 1U) != 0 && client::languages[i].id != client::language_universal && client::languages[i].id != client::language_addon)
+            out.languages.push_back(client::languages[i].id);
+    return out;
 }
 
 void World::on_text_emote(Player& player, std::span<const std::uint8_t> body)
