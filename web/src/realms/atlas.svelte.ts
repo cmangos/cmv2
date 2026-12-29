@@ -4,6 +4,7 @@ import { api, Refused } from '../lib/api.ts';
 import { files, lookAtFiles, versions, type Version } from '../data/game.svelte.ts';
 import { language, t } from '../lib/i18n.svelte.ts';
 import type { Atlas, Player } from './types.ts';
+import { placeOf } from './where.ts';
 
 export const versionOf = (expansion: number | undefined): Version => versions[expansion ?? 2]![0];
 
@@ -45,6 +46,8 @@ export class Names {
   }
 
   zone = (id: number) => this.atlas?.areas[id] ?? t('world.zone', { id });
+  // Where it is painted: the blood elves begin on the map of Outland, and in the Eastern Kingdoms.
+  on = (one: Player) => (this.atlas && placeOf(this.atlas, one)?.continent.name) || this.map(one.map);
   map = (id: number) => this.atlas?.maps[id] ?? t('world.map', { id });
   what = (one: Player) => [this.atlas?.races[one.race] ?? t('world.race', { id: one.race }), this.atlas?.classes[one.class] ?? t('world.class', { id: one.class })].join(' · ');
 }

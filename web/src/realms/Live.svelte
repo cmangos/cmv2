@@ -59,7 +59,7 @@
   const target = (player: number | null) => href({ realm, zone: place.zone ?? zone?.area ?? null, continent: zone ? null : (continent?.map ?? null), player });
 
   // --- The zone under the pointer ---
-  let pointed = $state<Zone | null>(null);
+  let pointed = $state.raw<Zone | null>(null); // the very one of the atlas
   const lit = $derived(!zone && pointed && lands && continent ? shapeOf(lands, continent, pointed) : null);
   const inZone = $derived.by(() => {
     const out = new Map<number, number>();
@@ -90,6 +90,13 @@
     pointed = null;
   });
   const zone_rows = $derived(continent ? continent.zones.map((one) => ({ zone: one, count: inZone.get(one.area) ?? 0 })).sort((a, b) => b.count - a.count) : []);
+
+  // On a small screen, what was clicked for is under the map.
+  let about = $state<HTMLElement>();
+  $effect(() => {
+    void place.player;
+    if (group.length || place.player !== null) about?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  });
 
   function key(event: KeyboardEvent) {
     if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
@@ -159,12 +166,12 @@
 
   <aside>
     {#if place.player !== null}
-      <div class="panel">
+      <div class="panel" bind:this={about}>
         {#if chosen}
           <Badge one={chosen} {names} large />
           <dl>
             <dt>{t('world.where')}</dt><dd>{names.zone(chosen.zone)}</dd>
-            <dt>{t('world.on')}</dt><dd>{names.map(chosen.map)}</dd>
+            <dt>{t('world.on')}</dt><dd>{names.on(chosen)}</dd>
             <dt>{t('world.position')}</dt><dd class="mono">{chosen.x} · {chosen.y} · {chosen.z}</dd>
             <dt>{t('world.account')}</dt><dd>{chosen.account}</dd>
             <dt>{t('world.since')}</dt><dd>{duration(Math.max(0, Math.floor(people.at / 1000) - chosen.entered_at))}</dd>
@@ -176,13 +183,13 @@
         {:else}<p class="muted">{t(people.players ? 'world.gone' : 'world.wait')}</p><a class="chip" href={target(null)}>{t('detail.close')}</a>{/if}
       </div>
     {:else if group.length}
-      <div class="panel"><h2>{t('world.together', { count: count(together.length) })}<button class="quiet" aria-label={t('detail.close')} onclick={() => (group = [])}><Icon of="close" size={18} /></button></h2>{@render list(together, (one) => names.zone(one.zone))}</div>
+      <div class="panel" bind:this={about}><h2>{t('world.together', { count: count(together.length) })}<button class="quiet" aria-label={t('detail.close')} onclick={() => (group = [])}><Icon of="close" size={18} /></button></h2>{@render list(together, (one) => names.zone(one.zone))}</div>
     {/if}
     {#if !people.players}<p class="panel muted">{t('world.wait')}</p>
     {:else if !atlas}
       <div class="panel"><h2>{t('world.playing')}</h2>{#if players.length}{@render list(players, (one) => names.zone(one.zone))}{:else}<p class="muted">{t('world.empty')}</p>{/if}</div>
     {:else if zone}
-      <div class="panel"><h2>{zone.name}</h2>{#if seen.length}{@render list(seen.map((one) => one.player), (one) => names.zone(one.zone))}{:else}<p class="muted">{t('world.zone.empty')}</p>{/if}</div>
+      <div class="panel"><h2>{zone.name}</h2>{#if seen.length}{@render list(seen.map((one) => one.player), (one) => (one.zone === zone.area ? '' : names.zone(one.zone)))}{:else}<p class="muted">{t('world.zone.empty')}</p>{/if}</div>
     {:else if continent}
       <div class="panel"><h2>{continent.name}</h2>
         <ul class="zones">{#each zone_rows as one (one.zone.area)}<li><a class="line" href={href({ realm, zone: one.zone.area })} onpointerenter={() => (pointed = one.zone)} onpointerleave={() => (pointed = null)} onfocus={() => (pointed = one.zone)} onblur={() => (pointed = null)}>{one.zone.name}<em class={{ some: one.count }}>{one.count || ''}</em></a></li>{/each}</ul>

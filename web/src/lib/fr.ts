@@ -262,6 +262,7 @@ export const fr: Record<Key, string> = {
   'world.too_many': 'Seuls les {count} premiers joueurs sur {total} sont montrés.',
   'world.no_realm': 'Ce royaume n’existe plus.',
   'world.wait': 'On demande qui joue…',
+  'world.away': 'Les mondes ne répondent pas : le service Map est arrêté, ou démarre.',
   'world.empty': 'Personne ne joue sur ce royaume en ce moment.',
   'world.none': 'Personne en jeu ne correspond.',
   'world.nobody': 'personne',

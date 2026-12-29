@@ -19,7 +19,7 @@
   const wanted = $derived(plain(text.trim()));
   const found = $derived(
     (people.players ?? [])
-      .filter((one) => !wanted || [one.name, one.account, names.zone(one.zone), names.map(one.map)].some((words) => plain(words).includes(wanted)))
+      .filter((one) => !wanted || [one.name, one.account, names.zone(one.zone), names.on(one)].some((words) => plain(words).includes(wanted)))
       .sort((a, b) => a.name.localeCompare(b.name)),
   );
   $effect(() => {
@@ -46,7 +46,7 @@
           <tr onclick={(event) => open(event, one)}>
             <td><a href={href(to(one))}><Badge {one} {names} /></a></td>
             <td class="far">{one.account}</td>
-            <td><b>{names.zone(one.zone)}</b><small>{names.map(one.map)}</small></td>
+            <td><b>{names.zone(one.zone)}</b><small>{names.on(one)}</small></td>
             <td class="far">{duration(Math.max(0, Math.floor(people.at / 1000) - one.entered_at))}</td>
           </tr>
         {/each}

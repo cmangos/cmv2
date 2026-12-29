@@ -1,6 +1,7 @@
 // Who plays in a realm, asked for as long as somebody looks at it, and not when its page is hidden behind another. All about them now
 // and then, and as soon as one is not known; only their places in between.
 import { api, Refused } from '../lib/api.ts';
+import { t } from '../lib/i18n.svelte.ts';
 import { whyNot } from '../lib/orders.svelte.ts';
 import type { Player, PlayerList, Spot } from './types.ts';
 
@@ -68,7 +69,7 @@ export class People {
       if (mine !== this.#turn) return;
       // A realm that is closed has no world: nobody is in it.
       if (failure instanceof Refused && failure.code === 'not_found') this.#take({ players: [], total: 0 }, mine);
-      else this.error = whyNot(failure);
+      else this.error = failure instanceof Refused && failure.code === 'unavailable' ? t('world.away') : whyNot(failure);
       whole = false;
       unknown = true;
     }

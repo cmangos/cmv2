@@ -73,6 +73,7 @@
   .number .tile { width: 46px; height: 46px; }
   .number b { display: block; font-size: 28px; line-height: 1.15; color: var(--text); }
   .number small { font-size: 16px; font-weight: 500; color: var(--muted); }
+  @media (max-width: 800px) { .numbers { grid-template-columns: 1fr 1fr; gap: 10px; } .number { padding: 10px 12px; gap: 10px; font-size: 14px; } .number .tile { display: none; } }
   .views { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--line); }
   .views a { display: flex; align-items: center; gap: 9px; padding: 10px 16px; border-bottom: 3px solid transparent; color: var(--muted); font-weight: 650; text-decoration: none; }
   .views a[aria-current] { color: var(--text); border-color: var(--accent); }

@@ -261,6 +261,7 @@ export const en = {
   'world.too_many': 'Only the first {count} players of {total} are shown.',
   'world.no_realm': 'This realm is not there any more.',
   'world.wait': 'Asking who is playing…',
+  'world.away': 'The worlds do not answer: the Map service is stopped, or starting.',
   'world.empty': 'Nobody is playing in this realm now.',
   'world.none': 'Nobody in game matches.',
   'world.nobody': 'nobody',
