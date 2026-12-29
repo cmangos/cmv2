@@ -42,7 +42,7 @@ BOOST_AUTO_TEST_CASE(two_players_whisper)
             }));
             BOOST_TEST(SocialBench::line(anna, ChatType::CHAT_MSG_AFK).text == "Drinking tea");
             // Nobody; and nobody of another realm.
-            for (auto const& name : {std::string{"Nobody"}, "Of" + std::string{link::to_string(elsewhere)}})
+            for (auto const& name : {std::string{"Nobody"}, std::string{"noBody"}, "Of" + std::string{link::to_string(elsewhere)}})
             {
                 SocialBench::whisper(anna, name, "Hello?");
                 auto const told = anna.wait_for(Opcode::SMSG_CHAT_PLAYER_NOT_FOUND);

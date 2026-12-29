@@ -61,7 +61,7 @@ BOOST_FIXTURE_TEST_CASE(unknown_names_are_not_found, Fixture)
     auto const notices = a->all<msg::SystemEvent>();
     BOOST_REQUIRE(notices.size() == 1u);
     BOOST_TEST((notices[0].kind == msg::SystemKind::player_not_found));
-    BOOST_TEST(notices[0].name == "Nobody");
+    BOOST_TEST(notices[0].name == "nOBODY"); // as it was typed
     BOOST_TEST(b->sent.empty());
     BOOST_TEST(chat.counters().not_found == 1u);
 }

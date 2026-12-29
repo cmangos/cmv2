@@ -324,7 +324,7 @@ Player const* Chat::receiver(Player const& sender, std::string const& target)
     {
         ++m_counters.not_found;
         notice(sender.route, msg::SystemKind::player_not_found,
-               link::sanitize_text(normalise_name(target), msg::max_chat_target));
+               link::sanitize_text(target, msg::max_chat_target)); // as it was typed
     }
     return receiver;
 }
