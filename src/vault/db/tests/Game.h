@@ -67,6 +67,9 @@ struct Game
         auto opened = open_database(place, "test", now);
         BOOST_REQUIRE_MESSAGE(opened, (opened ? std::string{} : store::describe(opened.error())));
         db = std::make_unique<store::Database>(std::move(opened->db));
+        // What these tests look at does not depend on it, and a busy disk makes each write wait: 100 s of it, and one of work.
+        if (engine() == store::Engine::sqlite)
+            BOOST_REQUIRE(db->execute_script("PRAGMA synchronous = OFF").has_value());
     }
 
     static Character wanted(std::string name, std::int64_t realm = 3, std::int64_t account = 7)
