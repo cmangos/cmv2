@@ -641,6 +641,11 @@ BOOST_AUTO_TEST_CASE(the_page_shows_the_server_as_it_lives)
     BOOST_TEST(web::Browser{server.web_port}.login("admin", "cmangos").status == 401);
 
     // The page itself falls: the game does not notice, the supervisor brings it back, and its user is still in.
+    // A session is written just after its answer: on the disk first, here.
+    BOOST_TEST_REQUIRE(eventually([&] {
+        auto const now = server.run({"status", "--service", "web", "--json"});
+        return now.code == 0 && now.data().at("writer").at("waiting").as_int64() == 0;
+    }), screen);
     auto const login = of(*back, "login").at("pid").as_int64();
     platform::kill_process(static_cast<platform::Pid>(of(*back, "web").at("pid").as_int64()));
     BOOST_TEST_REQUIRE(eventually([&] { return browser.get("/api/session").status == 200; }), screen);
