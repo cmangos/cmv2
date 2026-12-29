@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: MIT
+#include "relay/RelayService.h"
+
+#include <cm/admin/ApiServer.h>
+#include <cm/admin/Commands.h>
+#include <cm/admin/Dispatcher.h>
+#include <cm/admin/Generic.h>
+#include <cm/admin/Services.h>
+#include <cm/paths/Paths.h>
+#include <cm/supervise/Platform.h>
+#include <cm/supervise/ServiceRuntime.h>
+
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
+#include <boost/asio/steady_timer.hpp>
+
+#include <array>
+#include <atomic>
+#include <optional>
+#include <thread>
+#include <utility>
+
+namespace cm::relay
+{
+
+namespace asio = boost::asio;
+namespace json = boost::json;
+using namespace std::chrono_literals;
+
+namespace
+{
+
+constexpr auto table = admin::with_generic_commands(std::array<admin::CommandSpec, 0>{});
+
+} // namespace
+
+struct RelayService::Impl
+{
+    explicit Impl(RelayServiceOptions given) : options(std::move(given)), log(*options.log) {}
+    ~Impl()
+    {
+        if (reader.joinable())
+            reader.join();
+    }
+    Impl(Impl const&) = delete;
+    Impl& operator=(Impl const&) = delete;
+
+    RelayServiceOptions options;
+    cm::log::Log& log;
+    asio::io_context io{1};
+    std::unique_ptr<Relay> relay;
+    std::unique_ptr<admin::Dispatcher> dispatcher;
+    std::unique_ptr<admin::ApiServer> api;
+    asio::steady_timer beat_timer{io};
+    asio::steady_timer look_timer{io};
+    supervise::Watchdog::Watch watch;
+    std::thread reader;
+    bool reading = false;
+    using Seen = std::array<std::optional<std::filesystem::file_time_type>, 2>;
+    std::optional<Seen> read_at; // the files as they were when they were read
+    std::atomic<bool> stopping{false};
+
+    [[nodiscard]] cm::expected<void, std::string> open()
+    {
+        auto opened = Relay::open(io, log, options.relay);
+        if (!opened)
+            return cm::unexpected(opened.error());
+        relay = std::move(*opened);
+        dispatcher = std::make_unique<admin::Dispatcher>(admin::to_string(admin::Service::relay), table);
+        admin::add_status_command(*dispatcher,
+            {.db = nullptr, .schema = {}, .service_part = [this]() -> cm::expected<json::object, admin::ApiError> {
+                 auto out = options.program_status ? options.program_status() : json::object{};
+                 for (auto& [key, value] : relay->status())
+                     out[key] = value;
+                 return out;
+             }});
+        api = std::make_unique<admin::ApiServer>(io, *dispatcher, log);
+        if (auto const listening = api->listen(admin::socket_path(options.data_dir, admin::Service::relay)); !listening)
+            return cm::unexpected(listening.error());
+        if (options.watchdog != nullptr)
+            watch = options.watchdog->watch("players", 10s);
+        asio::post(io, [this] {
+            beat();
+            look();
+        });
+        return {};
+    }
+
+    void beat()
+    {
+        if (stopping)
+            return;
+        watch.pet();
+        beat_timer.expires_after(1s);
+        beat_timer.async_wait([this](boost::system::error_code const& error) {
+            if (!error)
+                beat();
+        });
+    }
+
+    // The client's data are read by a thread of their own: the players do not wait for them. Made while we run, they are taken.
+    void look()
+    {
+        if (stopping)
+            return;
+        auto const at = [](std::filesystem::path const& file) {
+            std::error_code error;
+            auto const time = std::filesystem::last_write_time(file, error);
+            return error ? std::nullopt : std::optional{time};
+        };
+        Seen const now{at(options.client_data / "client.db"), at(options.start_places)};
+        if (!reading && read_at != now)
+        {
+            read_at = now;
+            reading = true;
+            if (reader.joinable())
+                reader.join();
+            reader = std::thread{[this] {
+                auto creation = Creation::read(options.client_data, options.start_places);
+                asio::post(io, [this, creation = std::move(creation)] { take(creation); });
+            }};
+        }
+        look_timer.expires_after(options.look_again);
+        look_timer.async_wait([this](boost::system::error_code const& error) {
+            if (!error)
+                look();
+        });
+    }
+
+    void take(std::shared_ptr<Creation const> const& creation)
+    {
+        reading = false;
+        if (stopping)
+            return;
+        relay->set_creation(creation);
+    }
+
+    void do_stop()
+    {
+        if (stopping.exchange(true))
+            return;
+        relay->stop();
+        api->stop();
+        beat_timer.cancel();
+        look_timer.cancel();
+        watch = {};
+    }
+};
+
+RelayService::RelayService(std::unique_ptr<Impl> impl) : m_impl(std::move(impl)) {}
+
+RelayService::~RelayService() = default;
+
+cm::expected<std::unique_ptr<RelayService>, std::string> RelayService::open(RelayServiceOptions options)
+{
+    auto impl = std::make_unique<Impl>(std::move(options));
+    if (auto const opened = impl->open(); !opened)
+        return cm::unexpected(opened.error());
+    return std::unique_ptr<RelayService>{new RelayService(std::move(impl))};
+}
+
+void RelayService::run()
+{
+    m_impl->io.run();
+}
+
+void RelayService::stop()
+{
+    asio::post(m_impl->io, [impl = m_impl.get()] { impl->do_stop(); });
+}
+
+int run_relay(centre::ServiceOptions const& options)
+{
+    auto const host = centre::ServiceHost::open(options);
+    if (!host)
+        return 1;
+    auto& runtime = host->runtime();
+    static_cast<void>(supervise::platform::raise_open_files()); // one for each player
+    RelayServiceOptions wanted;
+    wanted.data_dir = options.data_dir;
+    wanted.client_data = options.data_dir / "client";
+    wanted.start_places = cm::paths::executable_dir() / "tables" / "start_places.txt";
+    wanted.log = &host->log();
+    wanted.watchdog = &runtime.watchdog();
+    wanted.program_status = [&host] { return host->status(); };
+    wanted.relay = RelayOptions{.login = {runtime.directory().login.host, runtime.directory().login.port},
+        .store = {runtime.directory().store.host, runtime.directory().store.port},
+        .key = runtime.keys().client,
+        .centre_key = runtime.directory().centre_key,
+        .software = std::string{centre::ServiceHost::software},
+        .transport = runtime.transport(),
+        .on_ports = [&runtime](std::string const& why_not) {
+            if (why_not.empty())
+                runtime.ready();
+            else
+                runtime.not_ready(link::NotReadyCause::failed, why_not);
+        }};
+    auto const service = RelayService::open(std::move(wanted));
+    if (!service)
+    {
+        host->log().error("cannot start: {}", service.error());
+        runtime.fail(link::NotReadyCause::failed, service.error());
+        return 1;
+    }
+    host->ready(); // its ports are opened once the login service says them
+    std::thread waiter{[&] {
+        static_cast<void>(runtime.wait());
+        (*service)->stop();
+    }};
+    (*service)->run();
+    runtime.request_stop(); // it ended by itself: the thread above too
+    waiter.join();
+    host->log().info("the relay stopped");
+    return 0;
+}
+
+} // namespace cm::relay
