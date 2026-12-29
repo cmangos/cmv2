@@ -8,6 +8,7 @@
 #include "game/client/Languages.h"
 #include "game/client/packets/Channel.h"
 #include "game/client/packets/Group.h"
+#include "game/client/packets/Guild.h"
 #include <cm/bytes/Writer.h>
 #include "game/client/packets/People.h"
 
@@ -249,6 +250,46 @@ public:
             return other.wait_for(Opcode::SMSG_GROUP_INVITE, 1s).has_value();
         }));
         ask(other, Opcode::CMSG_GROUP_ACCEPT);
+    }
+
+    // --- Guilds ---
+
+    // Its number.
+    std::uint32_t make_guild(Expansion version, std::string const& name, std::string const& leader)
+    {
+        auto const made = command(cm::admin::Service::store, "guild.create", {{"guild", name}, {"leader", leader}, {"realm", relay::test::realm_of(version)}});
+        BOOST_REQUIRE_MESSAGE(made, (made ? std::string{} : made.error().message));
+        return static_cast<std::uint32_t>(made->at("id").to_number<std::int64_t>());
+    }
+
+    // The next news of this kind.
+    static client::GuildEventRead news(Player& player, client::GuildNews kind)
+    {
+        for (;;)
+        {
+            auto const body = player.wait_for(Opcode::SMSG_GUILD_EVENT);
+            BOOST_REQUIRE_MESSAGE(body.has_value(), "no such news: " << static_cast<int>(kind));
+            VersionOf const scope{player.version()};
+            if (auto read = client::read_guild_event(*body).value(); read.news == kind)
+                return read;
+        }
+    }
+    static client::GuildRoster roster(Player& player)
+    {
+        ask(player, Opcode::CMSG_GUILD_ROSTER);
+        auto const body = player.wait_for(Opcode::SMSG_GUILD_ROSTER);
+        BOOST_REQUIRE(body.has_value());
+        VersionOf const scope{player.version()};
+        return client::read_guild_roster(*body).value();
+    }
+    static void join_guild(Player& officer, Player& other, std::string const& its_name)
+    {
+        BOOST_REQUIRE(eventually([&] {
+            ask(officer, Opcode::CMSG_GUILD_INVITE, name(its_name));
+            return other.wait_for(Opcode::SMSG_GUILD_INVITE, 1s).has_value();
+        }));
+        ask(other, Opcode::CMSG_GUILD_ACCEPT);
+        news(other, client::GuildNews::joined);
     }
 
 private:

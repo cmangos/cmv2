@@ -125,10 +125,10 @@ public:
     void apply(link::msg::GuildChanged const& change, std::vector<Guid>& ready);
     // Objects without a member in the world for `keep` are dropped.
     void tick(Clock::time_point now);
-    // Told of every guild change applied on a held guild (with the guild as it was before it: a rank's old value), and
-    // of every snapshot that replaced a held guild (`before` null: what changed in between is not known one by one).
+    // Told of every change applied on a held guild (`after` null: it is no more), of every snapshot taken (`change` null; `before` null: it
+    // was not held), and of a held guild that is gone (`change` and `after` null).
     using GuildObserver = std::function<void(GuildState const* before, link::msg::GuildChanged const* change,
-                                             GuildState const& after)>;
+                                             GuildState const* after)>;
     void on_guild(GuildObserver observer) { m_on_guild = std::move(observer); }
     // Told of every group change applied on a held group (`after` null: disbanded), of every snapshot set (`before`
     // null: not held before), and of a held group found gone (both `change` and `after` null).
@@ -143,6 +143,12 @@ public:
     [[nodiscard]] GuildState const* guild_of(Guid guid) const;
     [[nodiscard]] GroupState const* group(std::uint32_t id) const;
     [[nodiscard]] GuildState const* guild(std::uint32_t id) const;
+
+    // All that was asked came: a guild that is not held is of nobody here.
+    [[nodiscard]] bool settled() const noexcept
+    {
+        return m_connected && m_want_profiles.empty() && m_want_groups.empty() && m_want_guilds.empty() && in_flight() == 0;
+    }
 
     [[nodiscard]] std::size_t groups() const noexcept { return m_groups.size(); }
     [[nodiscard]] std::size_t guilds() const noexcept { return m_guilds.size(); }

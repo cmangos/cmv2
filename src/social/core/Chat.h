@@ -13,8 +13,8 @@
 //               language, in a guild the one all understand
 //   ignored     who ignores the author hears nothing of it (People.h)
 //
-// What it asks of its channels goes on in Channels.h, of its friends and of /who in People.h, of its group in Groups.h: all after the same
-// wait.
+// What it asks of its channels goes on in Channels.h, of its friends and of /who in People.h, of its group in Groups.h, of its guild in
+// Guilds.h: all after the same wait.
 //
 // One for each realm. One thread.
 #pragma once
@@ -23,6 +23,7 @@
 #include "social/core/Channels.h"
 #include "social/core/Distributor.h"
 #include "social/core/Groups.h"
+#include "social/core/Guilds.h"
 #include "social/core/Mirrors.h"
 #include "social/core/People.h"
 #include "social/core/Presence.h"
@@ -31,6 +32,7 @@
 
 #include <cm/link/msg/Social.h>
 #include <cm/link/msg/SocialGroup.h>
+#include <cm/link/msg/SocialGuild.h>
 
 #include <chrono>
 #include <cstdint>
@@ -86,7 +88,7 @@ class Chat
 {
 public:
     Chat(Distributor& distributor, Accounts const& accounts, Presence const& presence, RealmRules const& rules, People& people, Channels& channels,
-        Mirrors const& mirrors, Groups& groups, ChatLimits limits = {});
+        Mirrors const& mirrors, Groups& groups, Guilds& guilds, ChatLimits limits = {});
 
     void on_chat(ProcessId relay, link::msg::ChatSend message, Clock::time_point now);
     void on_addon(ProcessId relay, link::msg::AddonSend message, Clock::time_point now);
@@ -94,6 +96,7 @@ public:
     void on_contact(ProcessId relay, link::msg::ContactCommand message, Clock::time_point now);
     void on_who(ProcessId relay, link::msg::WhoQuery message, Clock::time_point now);
     void on_group(ProcessId relay, link::msg::GroupCommand message, Clock::time_point now);
+    void on_guild(ProcessId relay, link::msg::GuildCommand message, Clock::time_point now);
     // These characters entered presence (or changed route, or their lists came): what waits for them is tried again.
     void entered(std::span<const Guid> guids, Clock::time_point now);
     // Waits past their time are answered `chat_unavailable`.
@@ -106,7 +109,8 @@ public:
 
 private:
     using Message = std::variant<link::msg::ChatSend, link::msg::AddonSend, link::msg::ChannelCommand,
-                                 link::msg::ContactCommand, link::msg::WhoQuery, link::msg::GroupCommand>;
+                                 link::msg::ContactCommand, link::msg::WhoQuery, link::msg::GroupCommand,
+                                 link::msg::GuildCommand>;
     struct Waiting
     {
         ProcessId relay = 0;
@@ -146,6 +150,7 @@ private:
     Channels& m_channels;
     Mirrors const& m_mirrors;
     Groups& m_groups;
+    Guilds& m_guilds;
     ChatLimits m_limits;
     std::unordered_map<Guid, std::deque<Waiting>> m_waiting; // by the character that speaks
     std::size_t m_waiting_count = 0;

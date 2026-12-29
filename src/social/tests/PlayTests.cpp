@@ -328,6 +328,76 @@ BOOST_AUTO_TEST_CASE(a_raid)
 
 BOOST_AUTO_TEST_SUITE_END()
 
+BOOST_AUTO_TEST_SUITE(guilds)
+
+// Made by an administrator; joined, talked in, changed, left, and there after the social service fell.
+BOOST_AUTO_TEST_CASE(a_guild_and_its_life)
+{
+    using client::GuildNews;
+    SocialBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& anna = bench.in_world(version, "Anna");
+            auto& bella = bench.in_world(version, "Bella");
+            auto& cora = bench.in_world(version, "Cora");
+            auto const id = bench.make_guild(version, "Tea Drinkers", "Anna");
+            VersionOf const scope{version};
+            SocialBench::join_guild(anna, bella, "Bella");
+            BOOST_TEST(SocialBench::news(anna, GuildNews::joined).strings.at(0) == "Bella");
+            // What it is, to one who only sees them.
+            bytes::Writer number{4};
+            number.u32(id);
+            SocialBench::ask(cora, Opcode::CMSG_GUILD_QUERY, std::move(number).take());
+            auto const known = cora.wait_for(Opcode::SMSG_GUILD_QUERY_RESPONSE);
+            BOOST_REQUIRE(known.has_value());
+            BOOST_TEST((std::string{known->begin() + 4, known->begin() + 16} == "Tea Drinkers"));
+
+            SocialBench::talk(bella, ChatType::CHAT_MSG_GUILD, "Hello guild");
+            BOOST_TEST(SocialBench::line(anna, ChatType::CHAT_MSG_GUILD).text == "Hello guild");
+            SocialBench::ask(bella, Opcode::CMSG_GUILD_MOTD, SocialBench::name("Mine")); // it may not
+            BOOST_TEST(bella.wait_for(Opcode::SMSG_GUILD_COMMAND_RESULT).has_value());
+            SocialBench::ask(anna, Opcode::CMSG_GUILD_MOTD, SocialBench::name("Tea at five"));
+            BOOST_TEST(SocialBench::news(bella, GuildNews::motd).strings.at(0) == "Tea at five");
+            // Up to the officers, who talk among themselves.
+            for (int i = 0; i < 3; ++i)
+            {
+                SocialBench::ask(anna, Opcode::CMSG_GUILD_PROMOTE, SocialBench::name("Bella"));
+                SocialBench::news(anna, GuildNews::promoted);
+            }
+            SocialBench::talk(bella, ChatType::CHAT_MSG_OFFICER, "Between us");
+            BOOST_TEST(SocialBench::line(anna, ChatType::CHAT_MSG_OFFICER).text == "Between us");
+            auto const roster = SocialBench::roster(anna);
+            BOOST_TEST(roster.motd == "Tea at five");
+            BOOST_REQUIRE(roster.members.size() == 2u);
+            auto const its = std::ranges::find(roster.members, bench.guid(version, "Bella"), &client::GuildMemberLine::guid);
+            BOOST_TEST(its->rank == 1u);
+            BOOST_TEST(its->status == client::member_status::online);
+
+            PlayBench::log_out(bella);
+            BOOST_TEST(SocialBench::news(anna, GuildNews::signed_off).who == bench.guid(version, "Bella"));
+            bench.enter(bella);
+            BOOST_TEST(SocialBench::news(bella, GuildNews::motd).strings.at(0) == "Tea at five");
+            SocialBench::news(anna, GuildNews::signed_on);
+
+            bench.kill_social();
+            SocialBench::ask(anna, Opcode::CMSG_GUILD_INVITE, SocialBench::name("Cora"));
+            BOOST_TEST(anna.wait_for(Opcode::SMSG_NOTIFICATION).has_value());
+            bench.start_social();
+            SocialBench::join_guild(bella, cora, "Cora");
+            SocialBench::ask(bella, Opcode::CMSG_GUILD_REMOVE, SocialBench::name("Cora"));
+            BOOST_TEST(SocialBench::news(cora, GuildNews::removed).strings.at(1) == "Bella");
+            SocialBench::ask(bella, Opcode::CMSG_GUILD_LEAVE);
+            BOOST_TEST(SocialBench::news(anna, GuildNews::left).strings.at(0) == "Bella");
+            SocialBench::ask(anna, Opcode::CMSG_GUILD_DISBAND);
+            SocialBench::news(anna, GuildNews::disbanded);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
 BOOST_AUTO_TEST_SUITE(falling)
 
 // The group is there when the social service is back; the one it lost meanwhile too.

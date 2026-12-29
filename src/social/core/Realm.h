@@ -7,6 +7,7 @@
 #include "social/core/Chat.h"
 #include "social/core/Distributor.h"
 #include "social/core/Groups.h"
+#include "social/core/Guilds.h"
 #include "social/core/Mirrors.h"
 #include "social/core/People.h"
 #include "social/core/Presence.h"
@@ -26,6 +27,7 @@ struct RealmLimits
     PeopleLimits people;
     MirrorLimits mirrors;
     GroupLimits groups;
+    GuildLimits guilds;
 };
 
 class Realm
@@ -49,6 +51,7 @@ public:
     Channels channels;
     Mirrors mirrors;
     Groups groups;
+    Guilds guilds;
     Chat chat;
 };
 

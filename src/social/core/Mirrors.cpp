@@ -207,6 +207,12 @@ void Mirrors::loaded(msg::MirrorLoad const& asked, msg::MirrorLoaded const& repl
     for (auto const id : reply.gone_guilds)
     {
         ++m_counters.gone;
+        if (auto const held = m_guilds.find(id); held != m_guilds.end() && m_on_guild)
+        {
+            auto const before = held->second;
+            drop_guild(id);
+            m_on_guild(&before, nullptr, nullptr);
+        }
         drop_guild(id);
         m_pending_guilds.erase(id);
     }
@@ -471,16 +477,13 @@ bool Mirrors::change_guild(GuildState& guild, msg::GuildChanged const& change)
             it->second.name = change.text;
         break;
     case msg::GuildChange::disbanded:
-    {
-        // Told before it goes: the observer still sees its members.
+        drop_guild(guild.id); // `guild` is gone now
         if (m_on_guild)
-            m_on_guild(&*before, &change, guild);
-        drop_guild(guild.id);
+            m_on_guild(&*before, &change, nullptr);
         return true;
     }
-    }
     if (m_on_guild)
-        m_on_guild(&*before, &change, guild);
+        m_on_guild(&*before, &change, &guild);
     return true;
 }
 
@@ -586,7 +589,9 @@ void Mirrors::set_group(msg::GroupMirror const& snapshot)
 
 void Mirrors::set_guild(msg::GuildMirror const& snapshot)
 {
-    auto const replaced = m_guilds.contains(snapshot.guild);
+    std::optional<GuildState> before;
+    if (auto const held = m_guilds.find(snapshot.guild); held != m_guilds.end() && m_on_guild)
+        before = held->second;
     auto& guild = m_guilds[snapshot.guild];
     for (auto const& [guid, rank] : guild.members)
     {
@@ -618,8 +623,8 @@ void Mirrors::set_guild(msg::GuildMirror const& snapshot)
         if (auto const it = m_characters.find(member.character); it != m_characters.end())
             it->second.guild = snapshot.guild;
     }
-    if (replaced && m_on_guild)
-        m_on_guild(nullptr, nullptr, guild);
+    if (m_on_guild)
+        m_on_guild(before ? &*before : nullptr, nullptr, &guild);
 }
 
 void Mirrors::drop_group(std::uint32_t id)

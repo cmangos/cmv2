@@ -90,9 +90,9 @@ bool speaks(msg::GameFacts const& facts, std::uint32_t language)
 } // namespace
 
 Chat::Chat(Distributor& distributor, Accounts const& accounts, Presence const& presence, RealmRules const& rules, People& people, Channels& channels,
-    Mirrors const& mirrors, Groups& groups, ChatLimits limits)
+    Mirrors const& mirrors, Groups& groups, Guilds& guilds, ChatLimits limits)
     : m_distributor(distributor), m_accounts(accounts), m_presence(presence), m_rules(rules), m_people(people), m_channels(channels),
-      m_mirrors(mirrors), m_groups(groups), m_limits(limits)
+      m_mirrors(mirrors), m_groups(groups), m_guilds(guilds), m_limits(limits)
 {
 }
 
@@ -127,6 +127,11 @@ void Chat::on_who(ProcessId relay, msg::WhoQuery message, Clock::time_point now)
 }
 
 void Chat::on_group(ProcessId relay, msg::GroupCommand message, Clock::time_point now)
+{
+    take(relay, Message{std::move(message)}, now);
+}
+
+void Chat::on_guild(ProcessId relay, msg::GuildCommand message, Clock::time_point now)
 {
     take(relay, Message{std::move(message)}, now);
 }
@@ -267,7 +272,8 @@ bool Chat::ready(Player const& sender, Message const& message) const
         return m_people.contacts_ready(sender.guid);
     auto const* const chat = std::get_if<msg::ChatSend>(&message);
     auto const* const addon = std::get_if<msg::AddonSend>(&message);
-    bool const of_a_group = std::holds_alternative<msg::GroupCommand>(message) || (chat != nullptr && to_a_group(chat->type)) ||
+    bool const of_a_group = std::holds_alternative<msg::GroupCommand>(message) || std::holds_alternative<msg::GuildCommand>(message) ||
+                            (chat != nullptr && to_a_group(chat->type)) ||
                             (addon != nullptr && to_a_group(addon->type));
     return !of_a_group || m_mirrors.ready(sender.guid);
 }
@@ -286,6 +292,8 @@ void Chat::handle(Player const& sender, Message const& message, Clock::time_poin
         return m_people.who(sender, *query);
     if (auto const* const group = std::get_if<msg::GroupCommand>(&message))
         return m_groups.command(sender, *group, now);
+    if (auto const* const guild = std::get_if<msg::GuildCommand>(&message))
+        return m_guilds.command(sender, *guild, now);
     auto const& addon = as<msg::AddonSend>(message);
     if (addon.type == msg::ChatType::whisper)
         return addon_whisper(sender, addon);
@@ -527,6 +535,8 @@ void Chat::unavailable(ProcessId relay, Message const& message)
         return; // its player asked for nothing
     if (auto const* const group = std::get_if<msg::GroupCommand>(&message))
         return m_groups.unavailable({relay, session_of(message)}, group->verb);
+    if (auto const* const guild = std::get_if<msg::GuildCommand>(&message))
+        return m_guilds.unavailable({relay, session_of(message)}, guild->verb);
     notice(msg::Route{relay, session_of(message)}, msg::SystemKind::chat_unavailable);
 }
 

@@ -6,12 +6,14 @@
 #include <cm/link/Tls.h>
 #include <cm/link/msg/SocialContacts.h>
 #include <cm/link/msg/SocialGroup.h>
+#include <cm/link/msg/SocialGuild.h>
 #include <cm/link/msg/SocialMap.h>
 #include <cm/link/msg/SocialStore.h>
 
 #include <boost/asio/steady_timer.hpp>
 #include <boost/json/array.hpp>
 
+#include <array>
 #include <chrono>
 #include <map>
 #include <set>
@@ -111,7 +113,13 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
             at = std::make_unique<Realm>(id, distributor, accounts, options.limits);
             at->channels.set_resuming(relay_links <= 1);
             at->people.set_store([this](msg::ContactWrite const& wanted, auto done) { return write(wanted, std::move(done)); });
-            at->groups.set_store([this](msg::GroupEdit const& wanted, auto done) { return edit(wanted, "a group", std::move(done)); });
+            at->groups.set_store([this](msg::GroupEdit const& wanted, auto done) { return ask_store(wanted, "a group", std::move(done)); });
+            at->guilds.set_store([this](msg::GuildEdit const& wanted, auto done) { return ask_store(wanted, "a guild", std::move(done)); },
+                [this](msg::GuildLogQuery const& wanted, auto done) { return ask_store(wanted, "the log of a guild", std::move(done)); });
+            at->guilds.set_map([this, id](Player const& player, std::uint32_t guild, std::uint8_t rank) {
+                if (map && !map->notify(msg::PlayerGuild{.realm = id, .character = player.guid, .guild = guild, .rank = rank}))
+                    map->close(); // it must know
+            });
             if (store && store->connection())
             {
                 at->people.contacts().connected();
@@ -226,6 +234,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         ask<msg::ChannelCommand>([](Chat& chat, msg::ChannelCommand message) { chat.on_channel(relay_id, std::move(message), Clock::now()); });
         ask<msg::ContactCommand>([](Chat& chat, msg::ContactCommand message) { chat.on_contact(relay_id, std::move(message), Clock::now()); });
         ask<msg::GroupCommand>([](Chat& chat, msg::GroupCommand message) { chat.on_group(relay_id, std::move(message), Clock::now()); });
+        ask<msg::GuildCommand>([](Chat& chat, msg::GuildCommand message) { chat.on_guild(relay_id, std::move(message), Clock::now()); });
         ask<msg::WhoQuery>([](Chat& chat, msg::WhoQuery message) { chat.on_who(relay_id, std::move(message), Clock::now()); });
     }
 
@@ -290,6 +299,8 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
             auto const taken = its.presence.resync(map_id, hello.players, now, changes);
             its.apply(changes, now);
             (void)answer.reply({static_cast<std::uint32_t>(taken)});
+            for (auto const& one : hello.players)
+                its.guilds.tell_map(std::array{Guid{one.character}});
             self->load();
             self->pump();
         });
@@ -463,9 +474,9 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         return true;
     }
 
-    // Of a group or a guild: decided by the store.
+    // Of a group or a guild.
     template <class Edit>
-    bool edit(Edit const& wanted, std::string_view what, std::function<void(std::optional<typename Edit::Reply>)> done)
+    bool ask_store(Edit const& wanted, std::string_view what, std::function<void(std::optional<typename Edit::Reply>)> done)
     {
         auto const to = store ? store->connection() : nullptr;
         if (!to)
@@ -475,7 +486,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
             if (!self || self->stopped)
                 return;
             if (!answer)
-                self->log.warning("the store did not change {}: {}", what, answer.error().message);
+                self->log.warning("the store did not answer about {}: {}", what, answer.error().message);
             done(answer ? std::optional{*answer} : std::nullopt);
             self->pump();
         });
@@ -507,7 +518,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
             players += here;
             its_realms.push_back(json::object{{"realm", number(id)}, {"players", here}, {"channels", number(one->channels.channel_count())},
                 {"whispers", number(one->chat.counters().whispers)}, {"channel_messages", number(one->channels.counters().messages)},
-                {"groups", number(one->mirrors.groups())}, {"game_channels", one->channels.data() != nullptr}});
+                {"groups", number(one->mirrors.groups())}, {"guilds", number(one->mirrors.guilds())}, {"game_channels", one->channels.data() != nullptr}});
         }
         std::int64_t waiting = 0;
         std::int64_t dropped = 0;
