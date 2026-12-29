@@ -6,6 +6,7 @@
 #include <cm/supervise/Platform.h>
 #include <cm/supervise/PortFile.h>
 #include <cm/supervise/Process.h>
+#include <cm/supervise/SupervisedLink.h>
 
 #include <boost/asio/ip/address.hpp>
 #include <boost/asio/post.hpp>
@@ -157,7 +158,9 @@ Supervisor::Supervisor(const asio::any_io_executor& executor, ChildStore& store,
                        SupervisorOptions options, StatusHandler on_status)
     : m_executor(executor), m_store(store), m_key(std::move(key)), m_options(std::move(options)),
       m_log(m_options.log != nullptr ? *m_options.log : default_log()), m_on_status(std::move(on_status)),
-      m_authority(std::make_shared<ChildAuthority>(m_log)), m_timer(executor)
+      m_watch(std::make_shared<WatchClock>(3 * m_options.tick + milliseconds{50})),
+      // A launched process has its token as long as it has to connect.
+      m_authority(std::make_shared<ChildAuthority>(m_log, [watch = m_watch] { return watch->now(); })), m_timer(executor)
 {
     if (m_options.launch_flag.empty())
         m_options.launch_flag = m_options.role == link::PeerRole::supervisor ? "--supervised" : "--node";
@@ -317,7 +320,7 @@ void Supervisor::retry_listen(Clock::time_point now)
         // The processes waiting for it come back from now on: their time to do so starts now.
         for (auto& [id, child] : m_children)
             if (child.alive && !child.link && child.silence_deadline)
-                child.silence_deadline = now + settings.freeze_timeout;
+                child.silence_deadline = watch_time() + settings.freeze_timeout;
         return;
     }
     if (m_port_deadline && now >= *m_port_deadline)
@@ -352,7 +355,7 @@ void Supervisor::retry_listen(Clock::time_point now)
             if (child.alive && !child.link && child.stop == StopKind::none)
                 // Following the port file: their time to come back starts now. Else frozen in this tick: stopped
                 // (killed), then handled as a failure.
-                child.silence_deadline = follow ? now + window : now;
+                child.silence_deadline = follow ? watch_time() + window : watch_time();
         return;
     }
     if (now >= m_next_port_log)
@@ -378,7 +381,7 @@ void Supervisor::restore()
         m_log.error("store: cannot read the processes to re-adopt: {}", records.error().message);
         return;
     }
-    auto const now = Clock::now();
+    auto const now = watch_time();
     for (auto const& record : *records)
     {
         auto const id = record.id;
@@ -616,7 +619,7 @@ cm::expected<void, std::string> Supervisor::launch(Child& child)
         return cm::unexpected(launched.error());
     }
 
-    auto const now = Clock::now();
+    auto const now = watch_time();
     child.record.pid = launched->pid;
     child.record.process_tag = launched->tag;
     child.record.keys.clear();
@@ -676,6 +679,7 @@ void Supervisor::on_accept(std::shared_ptr<link::Connection> connection)
     if (child.link && child.link != connection)
         child.link->close(); // a stale link: its close is ignored below (not the current one)
     child.link = connection;
+    child.heard = {};
     child.connect_deadline.reset();
     child.silence_deadline.reset();
 
@@ -699,7 +703,7 @@ void Supervisor::on_accept(std::shared_ptr<link::Connection> connection)
     m_log.info("{}: connected, key {}", child_name(child.record), key.to_string());
     if (child.stop != StopKind::none)
     {
-        auto const left = child.kill_at ? std::chrono::duration_cast<milliseconds>(*child.kill_at - Clock::now())
+        auto const left = child.kill_at ? std::chrono::duration_cast<milliseconds>(*child.kill_at - watch_time())
                                         : m_options.settings.stop_grace;
         send_stop(child, std::max(left, milliseconds{0}));
     }
@@ -756,7 +760,10 @@ void Supervisor::on_link_closed(std::uint64_t id, const link::Connection* connec
                    std::format("frozen: silent for {} ms", m_options.settings.freeze_timeout.count()));
         return;
     }
-    child.silence_deadline = Clock::now() + m_options.settings.freeze_timeout;
+    child.silence_deadline = watch_time() + m_options.settings.freeze_timeout;
+    // It left because nobody answered: it may wait for an answer to an attempt made meanwhile, then pause before the next one.
+    if (auto const held = m_watch->held_until(); held && Clock::now() - *held < m_options.settings.freeze_timeout)
+        *child.silence_deadline += m_server.timing.handshake_timeout + SupervisedLink::Options{}.max_delay;
     child.detail = clip("lost its link to its supervisor (" + error.message + "): waiting for it to reconnect");
     m_log.warning("{}: {}", child_name(child.record), child.detail);
     report(child);
@@ -795,10 +802,10 @@ void Supervisor::begin_stop(std::uint64_t id, StopKind kind, milliseconds grace,
     }
     child.state = ProcessState::stopping;
     // A second order shortens the grace, never extends it.
-    auto const deadline = Clock::now() + grace;
+    auto const deadline = watch_time() + grace;
     if (!already || deadline < *child.kill_at)
         child.kill_at = deadline;
-    auto const left = std::chrono::duration_cast<milliseconds>(*child.kill_at - Clock::now());
+    auto const left = std::chrono::duration_cast<milliseconds>(*child.kill_at - watch_time());
     m_log.info("{}: stopping, {} ms of grace ({})", child_name(child.record), left.count(), child.detail);
     if (child.link)
         send_stop(child, std::max(left, milliseconds{0}));
@@ -941,6 +948,7 @@ void Supervisor::arm()
 void Supervisor::tick()
 {
     auto const now = Clock::now();
+    auto const seen = watch_time();
     auto const& settings = m_options.settings;
     retry_listen(now);
     std::vector<std::uint64_t> ids;
@@ -972,7 +980,7 @@ void Supervisor::tick()
             on_exit(id, check.exit_code);
             continue;
         }
-        if (child.kill_at && now >= *child.kill_at)
+        if (child.kill_at && seen >= *child.kill_at)
         {
             m_log.warning("{}: no clean stop within the grace, killing pid {}", child_name(child.record),
                           child.record.pid);
@@ -981,7 +989,7 @@ void Supervisor::tick()
             child.kill_at.reset();
             continue;
         }
-        if (child.stop == StopKind::none && child.link && now - child.link->last_received() > settings.freeze_timeout)
+        if (child.stop == StopKind::none && child.link && silence_of(child, seen) > settings.freeze_timeout)
         {
             // Silent but still linked: the stop order can reach it (a process that is only slow stops cleanly).
             begin_stop(id, StopKind::frozen, settings.stop_grace,
@@ -992,10 +1000,10 @@ void Supervisor::tick()
             continue;
         if (!m_listener)
             continue; // the supervisor waits for its port: being away is not the child's fault
-        if (child.connect_deadline && now >= *child.connect_deadline)
+        if (child.connect_deadline && seen >= *child.connect_deadline)
             begin_stop(id, StopKind::frozen, settings.stop_grace,
                        std::format("frozen: not connected {} ms after its launch", settings.connect_timeout.count()));
-        else if (child.silence_deadline && now >= *child.silence_deadline)
+        else if (child.silence_deadline && seen >= *child.silence_deadline)
             begin_stop(id, StopKind::frozen, settings.stop_grace,
                        std::format("frozen: not back on its link within {} ms", settings.freeze_timeout.count()));
     }
@@ -1004,6 +1012,16 @@ void Supervisor::tick()
         m_next_sample = now + settings.memory_sample;
         sample_memory();
     }
+}
+
+Supervisor::Clock::duration Supervisor::silence_of(Child& child, Clock::time_point seen) const
+{
+    if (auto const heard = child.link->last_received(); heard != child.heard)
+    {
+        child.heard = heard;
+        child.silent_since = seen - std::min<Clock::duration>(Clock::now() - heard, m_options.tick);
+    }
+    return seen - child.silent_since;
 }
 
 void Supervisor::sample_memory()

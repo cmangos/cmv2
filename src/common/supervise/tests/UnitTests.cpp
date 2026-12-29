@@ -14,6 +14,7 @@
 #include <cm/supervise/Profiles.h>
 #include <cm/supervise/Records.h>
 #include <cm/supervise/Settings.h>
+#include <cm/supervise/WatchClock.h>
 #include <cm/supervise/Watchdog.h>
 #include <cm/test/Server.h>
 #include <cm/test/TempDir.h>
@@ -402,6 +403,27 @@ BOOST_AUTO_TEST_CASE(a_watch_that_ends_is_forgotten)
     BOOST_TEST(watchdog.check()->name == "moved");
     target = Watchdog::Watch{};
     BOOST_TEST(!watchdog.check().has_value());
+}
+
+// Between two looks, it goes on by a step at most; never back.
+BOOST_AUTO_TEST_CASE(the_clock_of_a_supervisor_stops_while_it_is_held)
+{
+    using namespace std::chrono_literals;
+    WatchClock::Clock::time_point const start{100s};
+    WatchClock clock{300ms, start};
+    BOOST_TEST((clock.now(start + 100ms) == start + 100ms));
+    BOOST_TEST((clock.now(start + 400ms) == start + 400ms)); // a step
+    BOOST_TEST(!clock.held_until().has_value());
+    BOOST_TEST((clock.now(start + 10'400ms) == start + 700ms)); // held for 10 s
+    BOOST_TEST((clock.held_until().value() == start + 10'400ms));
+    BOOST_TEST((clock.now(start + 10'500ms) == start + 800ms));
+    BOOST_TEST((clock.now(start + 10'450ms) == start + 800ms));
+    // Always late: it goes on all the same.
+    auto real = start + 11s;
+    auto const before = clock.now(real);
+    for (int i = 0; i < 10; ++i)
+        static_cast<void>(clock.now(real += 1s));
+    BOOST_TEST((clock.now(real) - before == 3s));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

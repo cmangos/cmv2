@@ -33,6 +33,9 @@
 //               process.connect_timeout_ms of its launch, or not back within process.freeze_timeout_ms after losing
 //               its link, or `not_ready` with cause `stuck` (its watchdog) → frozen: stopped (graceful, then
 //               killed) and reported; then handled like any failure.
+//               These delays run while the supervisor watches (WatchClock.h): the time its own thread was held is not a
+//               silence of theirs. A process that lost it meanwhile has the time of an attempt under way, and of the
+//               pause after it, on top of the freeze timeout.
 //   stop        ordered (stop_child, stop_all): ProcessStop on its link with the grace that is left (at least 1 ms),
 //               killed after the grace; never restarted, even across a restart of the supervisor.
 //   failure     an end that was not ordered: Restart::never → reported `crashed` and forgotten; Restart::on_failure →
@@ -70,6 +73,7 @@
 #include <cm/supervise/Platform.h>
 #include <cm/supervise/Records.h>
 #include <cm/supervise/Settings.h>
+#include <cm/supervise/WatchClock.h>
 
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/steady_timer.hpp>
@@ -225,6 +229,8 @@ public:
     // Every child's status, as last reported.
     [[nodiscard]] std::vector<link::msg::ProcessStatus> statuses() const;
     [[nodiscard]] std::optional<link::msg::ProcessStatus> status(std::uint64_t id) const;
+    // The time its processes are given, on its own clock (WatchClock.h): for the delays of who gives the orders.
+    [[nodiscard]] Clock::time_point watch_time() { return m_watch->now(); }
     // The port of its supervision link; 0 while it waits for its port (see the top).
     [[nodiscard]] std::uint16_t port() const noexcept;
     [[nodiscard]] bool listening() const noexcept { return m_listener != nullptr; }
@@ -252,6 +258,8 @@ private:
         bool killed = false; // the supervisor killed it
         StopKind stop = StopKind::none;
         std::shared_ptr<link::Connection> link;
+        Clock::time_point heard;        // what the link says it last received, when it was last looked at...
+        Clock::time_point silent_since; // ...and since when that is so (watch_time, as the three below)
         std::optional<Clock::time_point> connect_deadline; // launched, never connected yet
         std::optional<Clock::time_point> silence_deadline; // lost its link: must be back by then
         std::optional<Clock::time_point> kill_at;          // stopping: the end of the grace
@@ -281,6 +289,7 @@ private:
     void remove(std::uint64_t id);
     void save(const Child& child);
     void report(Child& child);
+    [[nodiscard]] Clock::duration silence_of(Child& child, Clock::time_point seen) const;
     [[nodiscard]] link::msg::ProcessStatus status_of(const Child& child) const;
     void arm();
     void tick();
@@ -292,6 +301,7 @@ private:
     SupervisorOptions m_options;
     cm::log::Log& m_log;
     StatusHandler m_on_status;
+    std::shared_ptr<WatchClock> m_watch;
     std::shared_ptr<ChildAuthority> m_authority;
     std::shared_ptr<link::Listener> m_listener;
     link::TlsContext m_tls;

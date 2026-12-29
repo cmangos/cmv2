@@ -525,6 +525,80 @@ BOOST_FIXTURE_TEST_CASE(a_frozen_service_is_killed_and_restarted, World)
     BOOST_TEST(!alive(*started));
 }
 
+// Its thread held (a disk that blocks, a machine that slept), the supervisor heard nobody: its delay is not the silence of its
+// services, nor their time to come back.
+BOOST_FIXTURE_TEST_CASE(what_the_supervisor_did_not_hear_is_not_a_silence, World)
+{
+    auto const dir = data_dir();
+    allow("store", ProcessKind::store, dir);
+    start_supervisor(link::PeerRole::supervisor);
+    auto const from = mark();
+    BOOST_REQUIRE(start(1, "store", 0, Restart::on_failure).has_value());
+    auto const ready = wait_status(1, from, state_is(ProcessState::ready));
+    BOOST_REQUIRE(ready.has_value());
+    auto const held = mark();
+    std::this_thread::sleep_for(2'500ms); // more than twice the silence that is a freeze
+    run_for(500ms);
+    for (int i = 0; i < 3; ++i)
+    {
+        std::this_thread::sleep_for(900ms); // the service gives the link up, and comes back as soon as it is answered
+        auto const from_here = mark();
+        BOOST_TEST(wait_status(1, from_here, [](const ProcessStatus& status) { return contains(status.detail, "lost its link"); }).has_value());
+        std::this_thread::sleep_for(1'500ms); // held again just then: longer than it has to come back
+        run_for(500ms);
+    }
+    run_for(1'500ms);
+    std::string told;
+    for (auto i = held; i < statuses.size(); ++i)
+        told += std::string{link::to_string(statuses[i].state)} + " (" + statuses[i].detail + "); ";
+    BOOST_TEST(supervisor->status(1)->pid == ready->pid, told);
+    BOOST_TEST((supervisor->status(1)->state == ProcessState::ready), told);
+    BOOST_TEST(!contains(told, "frozen"), told);
+}
+
+// It was held long enough for a service to give up and pause before it tries again: the pause may be longer than a freeze.
+BOOST_FIXTURE_TEST_CASE(a_service_that_pauses_after_the_supervisor_was_held_is_waited_for, World)
+{
+    auto const dir = data_dir();
+    allow("store", ProcessKind::store, dir);
+    touch(dir / "slow_return");
+    start_supervisor(link::PeerRole::supervisor);
+    auto const from = mark();
+    BOOST_REQUIRE(start(1, "store", 0, Restart::on_failure).has_value());
+    auto const ready = wait_status(1, from, state_is(ProcessState::ready));
+    BOOST_REQUIRE(ready.has_value());
+    auto const held = mark();
+    std::this_thread::sleep_for(800ms);
+    BOOST_TEST(wait_status(1, held, [](const ProcessStatus& status) { return contains(status.detail, "lost its link"); }).has_value());
+    auto const lost = mark();
+    auto const next = wait_status(1, lost, [](const ProcessStatus&) { return true; });
+    BOOST_REQUIRE(next.has_value());
+    BOOST_TEST((next->state == ProcessState::ready), next->detail);
+    BOOST_TEST(next->pid == ready->pid);
+}
+
+// A supervisor that is always late still sees a freeze.
+BOOST_FIXTURE_TEST_CASE(a_late_supervisor_still_kills_what_is_frozen, World)
+{
+    auto const dir = data_dir();
+    allow("store", ProcessKind::store, dir);
+    touch(dir / "freeze_once"); // for 20 s
+    start_supervisor(link::PeerRole::supervisor);
+    auto const from = mark();
+    auto const first = start(1, "store", 0, Restart::on_failure);
+    BOOST_REQUIRE(first.has_value());
+    BOOST_REQUIRE(wait_status(1, from, state_is(ProcessState::ready)).has_value());
+    auto const frozen_at = std::chrono::steady_clock::now();
+    while (alive(*first) && std::chrono::steady_clock::now() - frozen_at < 15s)
+    {
+        std::this_thread::sleep_for(400ms);
+        run_for(30ms);
+    }
+    BOOST_TEST(!alive(*first));
+    auto const back = wait_status(1, from, [&](const ProcessStatus& status) { return status.state == ProcessState::ready && status.pid != *first; });
+    BOOST_TEST(back.has_value());
+}
+
 // A working thread that stops showing life makes the service frozen, though its link still beats.
 BOOST_FIXTURE_TEST_CASE(a_stuck_thread_freezes_the_service, World)
 {

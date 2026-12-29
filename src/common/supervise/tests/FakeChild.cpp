@@ -9,6 +9,7 @@
 //   freeze_once   once ready: removes the file, then blocks its only thread (no heartbeat) for 20 s, exits with 5
 //   stuck_once    once ready: removes the file; its worker thread stops petting its watchdog (limit 200 ms): the
 //                 link reports it stuck; the process itself still answers (a clean stop works)
+//   slow_return   a lost link is made again after a few seconds (4 s at most), as a real service that found nobody for a while
 //   ignore_stop   ProcessStop is acknowledged, then ignored
 //   grow_mb       300 ms after it is ready: allocates and touches as many megabytes as the file says
 // It appends its pid to `pids`, writes its key fingerprint to `key.<pid>`, its launch block to `block.<pid>` and the
@@ -110,6 +111,8 @@ int main(int argc, char** argv)
     cm::supervise::SupervisedLink::Options options;
     options.first_delay = 50ms;
     options.max_delay = 250ms;
+    if (has(data / "slow_return"))
+        options.first_delay = options.max_delay = 4s;
     options.software = "fake child";
     options.timing.missed_heartbeats = 10;
     // An attempt to a port another program holds (a supervisor that moved) gives up well before orphan_timeout.
