@@ -127,13 +127,14 @@ inline constexpr SettingDef login_per_address_per_minute{.key = "login.per_addre
 inline constexpr SettingDef login_exempt_loopback{.key = "login.exempt_loopback",
     .type = SettingType::boolean,
     .default_value = "true",
-    .description = "Connections from this machine (127.0.0.0/8, ::1) skip the per-address limits (load tests, a "
-                   "proxy in front of the port); login.max_pending still applies"};
+    .description = "Connections from this machine (127.0.0.0/8, ::1) skip the per-address limits and the automatic bans of "
+                   "addresses (load tests, a proxy in front of the port); login.max_pending still applies"};
 
 inline constexpr SettingDef wrong_pass_max_count{.key = "wrong_pass.max_count",
     .type = SettingType::integer,
-    .default_value = "0",
-    .description = "Wrong passwords in a row before an automatic ban (0: never)",
+    .default_value = "10",
+    .description = "Wrong passwords (or authenticator codes) from one address before an automatic ban, whatever the accounts "
+                   "(0: never); each counts for as long as a ban lasts, 10 minutes at least",
     .min = 0,
     .max = 1000};
 
@@ -147,7 +148,8 @@ inline constexpr SettingDef wrong_pass_ban_time{.key = "wrong_pass.ban_time_s",
 inline constexpr SettingDef wrong_pass_ban_type{.key = "wrong_pass.ban_type",
     .type = SettingType::text,
     .default_value = "ip",
-    .description = "What an automatic ban closes: ip or account",
+    .description = "What an automatic ban closes: ip, the address they came from (an IPv6 /64), or account, after as many in a row "
+                   "on it: anyone can then close the account of another player",
     .choices = ban_targets};
 
 inline constexpr SettingDef game_address{.key = "game.address",

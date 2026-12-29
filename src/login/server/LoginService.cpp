@@ -620,6 +620,8 @@ void LoginService::Impl::on_login_event(LoginEvent const& event)
     auto const& failed = std::get<LoginFailed>(event);
     if (failed.reason == FailReason::wrong_password)
         return; // said by the other event
+    if (failed.reason == FailReason::unknown_account) // guessed too, and counted: or a ban would tell which accounts exist
+        wrong_password({.account_id = 0, .account = failed.account, .ip = failed.ip}, now);
     bool const noise = failed.reason == FailReason::timeout || failed.reason == FailReason::malformed ||
                        failed.reason == FailReason::unexpected_command;
     log.print(noise ? Level::debug : Level::info, "refused {} from {}: {}", failed.account.empty() ? "?" : failed.account, failed.ip,
@@ -628,7 +630,7 @@ void LoginService::Impl::on_login_event(LoginEvent const& event)
 
 void LoginService::Impl::succeeded(LoginSucceeded const& login_now, std::int64_t now)
 {
-    accounts.login_succeeded(login_now.account_id);
+    accounts.login_succeeded(login_now.account_id, login_now.ip);
     store::Job job;
     job.bytes = 128;
     job.body = [event = login_now, now](store::Database& on) { return db::record_login(on, event, now); };
@@ -644,17 +646,27 @@ void LoginService::Impl::succeeded(LoginSucceeded const& login_now, std::int64_t
 void LoginService::Impl::wrong_password(WrongPassword const& wrong, std::int64_t now)
 {
     auto const outcome = accounts.wrong_password(wrong.account_id, wrong.ip, now, net_policy);
+    if (wrong.account_id != 0)
+        log.info("wrong password for {} from {} ({} in a row)", wrong.account, wrong.ip, outcome.in_a_row);
+    else if (outcome.ban == AppliedEvent::Ban::none)
+        return; // nothing to write
     store::Job job;
     job.bytes = 128;
     job.body = [id = wrong.account_id, ip = wrong.ip, outcome, now](store::Database& on) -> Disk::Status {
-        auto const counted = on.exec("UPDATE account SET failed_logins = ?1 WHERE account_id = ?2", outcome.failed_logins, id);
-        if (!counted)
-            return cm::unexpected(counted.error());
-        auto const reason = std::format("{} wrong passwords in a row", outcome.in_a_row);
+        int known = 0;
+        if (id != 0)
+        {
+            auto const counted = on.exec("UPDATE account SET failed_logins = ?1 WHERE account_id = ?2", outcome.failed_logins, id);
+            if (!counted)
+                return cm::unexpected(counted.error());
+            known = *counted;
+        }
         if (outcome.ban == AppliedEvent::Ban::ip) // never shortens one in place
-            return db::ban_address(on, ip, now, outcome.expires_at, automatic_ban_author, reason, false).transform([](auto const&) {});
-        if (outcome.ban == AppliedEvent::Ban::account && *counted != 0)
-            return db::add_account_ban(on, id, now, outcome.expires_at, automatic_ban_author, reason).transform([](auto const&) {});
+            return db::ban_address(on, ip, now, outcome.expires_at, automatic_ban_author,
+                std::format("{} wrong passwords from it", outcome.from_address), false).transform([](auto const&) {});
+        if (outcome.ban == AppliedEvent::Ban::account && known != 0)
+            return db::add_account_ban(on, id, now, outcome.expires_at, automatic_ban_author,
+                std::format("{} wrong passwords in a row", outcome.in_a_row)).transform([](auto const&) {});
         return {};
     };
     job.done = [this, pending = outcome.pending](store::JobResult const& result) {
@@ -665,10 +677,9 @@ void LoginService::Impl::wrong_password(WrongPassword const& wrong, std::int64_t
                 store::describe(result.status.error()));
     };
     disk->post(std::move(job));
-    log.info("wrong password for {} from {} ({} in a row)", wrong.account, wrong.ip, outcome.in_a_row);
     if (outcome.ban != AppliedEvent::Ban::none)
-        log.warning("{} {} is banned for {} s", outcome.ban == AppliedEvent::Ban::ip ? "address" : "account",
-            outcome.ban == AppliedEvent::Ban::ip ? wrong.ip : wrong.account, net_policy.ban_time.count());
+        log.warning("{} {} is banned for {} s: too many wrong passwords", outcome.ban == AppliedEvent::Ban::ip ? "address" : "account",
+            outcome.ban == AppliedEvent::Ban::ip ? db::banned_range(wrong.ip) : wrong.account, net_policy.ban_time.count());
 }
 
 // Every minute: what has expired goes, from memory and from the database.

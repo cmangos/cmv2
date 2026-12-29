@@ -331,7 +331,7 @@ BOOST_AUTO_TEST_CASE(empty_table_gives_the_documented_defaults)
     BOOST_TEST(!login.hide_offline_realms);
 
     auto const policy = wrong_pass_policy(*settings);
-    BOOST_TEST(policy.max_count == 0u);
+    BOOST_TEST(policy.max_count == 10u);
     BOOST_TEST(policy.ban_time.count() == 600);
     BOOST_TEST((policy.target == WrongPassPolicy::Target::ip));
 }

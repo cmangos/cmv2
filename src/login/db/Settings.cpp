@@ -37,6 +37,7 @@ WrongPassPolicy wrong_pass_policy(store::Settings const& settings)
     WrongPassPolicy out;
     // Range checked by the definition (0..1000).
     out.max_count = static_cast<std::uint32_t>(settings.integer(setting::wrong_pass_max_count));
+    out.exempt_loopback = settings.boolean(setting::login_exempt_loopback);
     out.ban_time = std::chrono::seconds{settings.integer(setting::wrong_pass_ban_time)};
     out.target = settings.text(setting::wrong_pass_ban_type) == "account" ? WrongPassPolicy::Target::account
                                                                           : WrongPassPolicy::Target::ip;

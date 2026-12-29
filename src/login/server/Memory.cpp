@@ -17,6 +17,15 @@ bool in_force(std::optional<std::int64_t> expires_at, std::int64_t now) noexcept
     return !expires_at || *expires_at > now;
 }
 
+// How long a wrong password counts against its address: the time of a ban, within these.
+constexpr std::chrono::seconds shortest_memory{600};
+constexpr std::chrono::seconds longest_memory{86400};
+
+bool is_loopback(std::string_view ip) noexcept
+{
+    return ip == "::1" || ip.starts_with("127.");
+}
+
 std::size_t heap_of(std::string const& text) noexcept
 {
     // Short strings live inside the object.
@@ -35,6 +44,7 @@ void AccountMemory::load(std::vector<db::AccountImage> accounts, std::vector<db:
     m_failed.clear();
     m_ip_bans.clear();
     m_pending.clear();
+    m_tries.clear();
     m_names.reserve(accounts.size());
     for (auto& account : accounts)
         put(std::move(account));
@@ -114,28 +124,54 @@ cm::expected<bool, StoreError> AccountMemory::is_ip_banned(std::string_view ip, 
 AccountMemory::WrongPassword AccountMemory::wrong_password(
     std::uint32_t account_id, std::string const& ip, std::int64_t now, WrongPassPolicy const& policy)
 {
+    auto const range = db::banned_range(ip);
     std::lock_guard const lock{m_mutex};
-    auto& count = m_failed[account_id];
-    ++count;
     WrongPassword out;
-    out.failed_logins = count;
-    out.in_a_row = count;
-    if (policy.max_count == 0 || count < policy.max_count)
+    if (account_id != 0)
+        out.failed_logins = out.in_a_row = ++m_failed[account_id];
+    if (policy.max_count == 0)
         return out;
-    out.failed_logins = 0;
-    count = 0;
+    if (policy.target == WrongPassPolicy::Target::account)
+    {
+        if (account_id == 0 || out.in_a_row < policy.max_count)
+            return out;
+        out.failed_logins = 0;
+        m_failed[account_id] = 0;
+        out.ban = AppliedEvent::Ban::account;
+    }
+    else
+    {
+        if (policy.exempt_loopback && is_loopback(range))
+            return out;
+        // As long as a ban lasts: who waits between two tries does not get more of them than who is banned.
+        auto const remembered = std::clamp(policy.ban_time, shortest_memory, longest_memory);
+        auto& tries = m_tries[range];
+        std::erase_if(tries, [now](Try const& one) { return one.forgotten_at <= now; });
+        tries.push_back({account_id, now + remembered.count()});
+        out.from_address = static_cast<std::uint32_t>(tries.size());
+        if (out.from_address < policy.max_count)
+            return out;
+        m_tries.erase(range);
+        out.ban = AppliedEvent::Ban::ip;
+    }
     out.expires_at = now + policy.ban_time.count();
     out.pending = m_next_pending++;
-    out.ban = policy.target == WrongPassPolicy::Target::ip ? AppliedEvent::Ban::ip : AppliedEvent::Ban::account;
-    m_pending.push_back(PendingBan{out.pending, out.ban, account_id, db::banned_range(ip), out.expires_at});
+    m_pending.push_back(PendingBan{out.pending, out.ban, account_id, range, out.expires_at});
     return out;
 }
 
-void AccountMemory::login_succeeded(std::uint32_t account_id)
+void AccountMemory::login_succeeded(std::uint32_t account_id, std::string_view ip)
 {
+    auto const range = db::banned_range(ip);
     std::lock_guard const lock{m_mutex};
     if (auto const it = m_failed.find(account_id); it != m_failed.end())
         it->second = 0;
+    if (auto const it = m_tries.find(range); it != m_tries.end())
+    {
+        std::erase_if(it->second, [account_id](Try const& one) { return one.account_id == account_id; });
+        if (it->second.empty())
+            m_tries.erase(it);
+    }
 }
 
 void AccountMemory::merge_ip_ban(std::string const& ip, std::optional<std::int64_t> expires_at)
@@ -192,6 +228,10 @@ void AccountMemory::purge(std::int64_t now)
     std::lock_guard const lock{m_mutex};
     std::erase_if(m_ip_bans, [now](auto const& item) { return !in_force(item.second, now); });
     std::erase_if(m_pending, [now](PendingBan const& ban) { return ban.expires_at <= now; });
+    std::erase_if(m_tries, [now](auto& item) {
+        std::erase_if(item.second, [now](Try const& one) { return one.forgotten_at <= now; });
+        return item.second.empty();
+    });
     for (auto& [name, account] : m_accounts)
         std::erase_if(account.bans, [now](AccountBan const& ban) { return !in_force(ban.expires_at, now); });
 }

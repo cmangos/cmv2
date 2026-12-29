@@ -147,10 +147,11 @@ public:
         ok("account.create", std::move(more));
     }
     // How far this client gets.
-    TcpLogin login(std::uint16_t build, std::string const& name, std::string const& password, ProofOptions const& options = {}) const
+    TcpLogin login(std::uint16_t build, std::string const& name, std::string const& password, ProofOptions const& options = {},
+        std::string const& from = {}) const
     {
         static std::uint64_t seed = 0;
-        Wire wire{port()};
+        Wire wire{port(), from};
         TestClient client{build, name, password, ++seed};
         auto out = tcp_login(wire, client, options);
         m_in = out.in(client);
@@ -292,6 +293,42 @@ BOOST_AUTO_TEST_CASE(wrong_passwords_end_in_a_ban)
     server.stop();
     server.start();
     BOOST_TEST((server.answer("brute", "brute") == AuthResult::suspended));
+}
+
+// With nothing set: ten wrong passwords from one address, on accounts that are there or not, and it is out. The accounts are not:
+// their players come from elsewhere.
+BOOST_AUTO_TEST_CASE(who_guesses_passwords_is_out_and_not_the_players)
+{
+    Server server{{{"login.exempt_loopback", "false"}}};
+    server.start().account("ann");
+    server.account("ben");
+    auto const from = [&](std::string const& address, std::string const& name, std::string const& password) {
+        return server.login(12340, name, password, {}, address).answer();
+    };
+    std::array<std::string, 3> const names{"ann", "ben", "nobody"};
+    for (std::size_t i = 0; i < 9; ++i)
+        BOOST_TEST((from("127.0.0.1", names.at(i % 3), "guess") == AuthResult::unknown_account));
+    BOOST_TEST((from("127.0.0.1", "ben", "ben") == AuthResult::success)); // that of the guesser, who hopes it starts again
+    for (std::size_t i = 0; i < 4; ++i)
+        BOOST_TEST((from("127.0.0.1", names.at((i % 2) * 2), "guess") == AuthResult::unknown_account));
+    BOOST_TEST(eventually([&] { return from("127.0.0.1", "ann", "ann") == AuthResult::no_access; }));
+    BOOST_TEST(server.becomes("SELECT count(*) FROM ip_ban WHERE ip = '127.0.0.1' AND expires_at IS NOT NULL", 1));
+#ifndef __APPLE__ // it has one local address
+    for (auto const& name : {"ann", "ben"})
+        BOOST_TEST((from("127.0.0.3", name, name) == AuthResult::success));
+#endif
+    BOOST_TEST(server.value("SELECT count(*) FROM account_ban") == 0);
+    BOOST_TEST(server.log().contains("address 127.0.0.1 is banned for 600 s"));
+}
+
+// This machine is never closed out, when it skips the other limits: behind a proxy on it, everyone comes from it.
+BOOST_AUTO_TEST_CASE(this_machine_is_not_banned)
+{
+    Server server;
+    server.start().account("ann");
+    for (int i = 0; i < 12; ++i)
+        BOOST_TEST((server.answer("ann", "guess") == AuthResult::unknown_account));
+    BOOST_TEST((server.answer("ann", "ann") == AuthResult::success));
 }
 
 BOOST_AUTO_TEST_CASE(an_authenticator_is_asked_for)
@@ -779,12 +816,14 @@ BOOST_AUTO_TEST_CASE(memory_follows_the_login_and_durable_writes)
 
     WrongPassPolicy const policy{.max_count = 3, .ban_time = std::chrono::seconds{60}, .target = WrongPassPolicy::Target::ip};
     auto first = memory.wrong_password(2, "10.0.0.9", 1000, policy);
-    BOOST_TEST(first.failed_logins == 2U);
+    BOOST_TEST(first.failed_logins == 2U); // one was stored
+    BOOST_TEST(first.from_address == 1U);
     BOOST_TEST((first.ban == AppliedEvent::Ban::none));
+    BOOST_TEST((memory.wrong_password(2, "10.0.0.9", 1000, policy).ban == AppliedEvent::Ban::none)); // 3 on BOB, 2 from there
     auto banned = memory.wrong_password(2, "10.0.0.9", 1000, policy);
     BOOST_TEST((banned.ban == AppliedEvent::Ban::ip));
-    BOOST_TEST(banned.failed_logins == 0U);
-    BOOST_TEST(banned.in_a_row == 3U);
+    BOOST_TEST(banned.from_address == 3U);
+    BOOST_TEST(banned.failed_logins == 4U); // not a ban of the account: it is still not known whether its player came back
     // Pending: in force at once, before its write.
     BOOST_TEST(memory.is_ip_banned("10.0.0.9", 1000).value());
     BOOST_TEST(memory.pending_bans() == 1U);
@@ -819,13 +858,58 @@ BOOST_AUTO_TEST_CASE(memory_follows_the_login_and_durable_writes)
     memory.apply(deleted);
     BOOST_TEST(!memory.find_account("BOB", 1000).value().has_value());
     BOOST_TEST(!memory.is_ip_banned("10.0.0.1", 1000).value());
-    memory.login_succeeded(2);
+    memory.login_succeeded(2, "10.0.0.8");
     BOOST_TEST(memory.size() == 1U);
     (void)memory.wrong_password(1, "10.0.0.8", 1000, policy);
     BOOST_TEST(memory.failed_logins(1) == 1U);
-    memory.login_succeeded(1);
+    memory.login_succeeded(1, "10.0.0.8");
     BOOST_TEST(memory.failed_logins(1) == 0U);
     BOOST_TEST(memory.bytes() > 0U);
+}
+
+// What is tried from an address counts together, whatever the accounts; what others do elsewhere does not.
+BOOST_AUTO_TEST_CASE(wrong_passwords_are_counted_by_address)
+{
+    AccountMemory memory;
+    memory.load({db::AccountImage{account(1, "ALICE"), 0}, db::AccountImage{account(2, "BOB"), 0}}, {});
+    WrongPassPolicy const policy{.max_count = 3, .ban_time = std::chrono::seconds{900}, .target = WrongPassPolicy::Target::ip};
+    auto const bans = [&](std::uint32_t id, std::string const& ip, std::int64_t now) {
+        return memory.wrong_password(id, ip, now, policy).ban != AppliedEvent::Ban::none;
+    };
+    // Two passwords on an account from anywhere else change nothing for its player.
+    BOOST_TEST(!bans(1, "10.0.0.1", 1000));
+    BOOST_TEST(!bans(1, "10.0.0.2", 1000));
+    BOOST_TEST(!bans(1, "10.0.0.3", 1000));
+    BOOST_TEST(!memory.is_ip_banned("10.0.0.3", 1000).value());
+    BOOST_TEST(memory.find_account("ALICE", 1000).value()->bans.empty());
+    // One on each account, one on a name nobody has.
+    BOOST_TEST(!bans(1, "10.0.0.4", 1000));
+    BOOST_TEST(!bans(2, "10.0.0.4", 1000));
+    BOOST_TEST(bans(0, "10.0.0.4", 1000));
+    BOOST_TEST(memory.is_ip_banned("10.0.0.4", 1899).value());
+    BOOST_TEST(!memory.is_ip_banned("10.0.0.4", 1900).value());
+    // A login forgets those of its account only: an account of one's own does not wipe out the others.
+    BOOST_TEST(!bans(1, "10.0.0.5", 1000));
+    BOOST_TEST(!bans(2, "10.0.0.5", 1000));
+    memory.login_succeeded(2, "10.0.0.5");
+    BOOST_TEST(!bans(2, "10.0.0.5", 1000));
+    memory.login_succeeded(2, "10.0.0.5");
+    BOOST_TEST(!bans(1, "10.0.0.5", 1000));
+    BOOST_TEST(bans(1, "10.0.0.5", 1000));
+    // A player who mistypes now and then is never banned; one address of a /64 counts for all.
+    BOOST_TEST(!bans(1, "10.0.0.6", 1000));
+    BOOST_TEST(!bans(1, "10.0.0.6", 1500));
+    BOOST_TEST(!bans(1, "10.0.0.6", 1900)); // the first is forgotten
+    BOOST_TEST(bans(1, "10.0.0.6", 2399));
+    BOOST_TEST(!bans(1, "2001:db8:7:7::1", 1000));
+    BOOST_TEST(!bans(1, "2001:db8:7:7::2", 1000));
+    BOOST_TEST(bans(1, "2001:db8:7:7::3", 1000));
+    // This machine, when it is exempt.
+    auto exempt = policy;
+    exempt.exempt_loopback = true;
+    for (int i = 0; i < 9; ++i)
+        BOOST_TEST((memory.wrong_password(1, "127.0.0.1", 1000, exempt).ban == AppliedEvent::Ban::none));
+    BOOST_TEST((memory.wrong_password(1, "10.0.0.7", 1000, exempt).from_address == 1U));
 }
 
 BOOST_AUTO_TEST_CASE(an_ipv6_ban_closes_a_whole_range)

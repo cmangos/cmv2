@@ -49,19 +49,21 @@ public:
     [[nodiscard]] cm::expected<bool, StoreError> is_ip_banned(std::string_view ip, std::int64_t now) override;
     [[nodiscard]] std::optional<AccountRecord> find_by_id(std::uint32_t id, std::int64_t now);
 
-    // A wrong password: the counter goes up; at the policy's count the address or the account is banned at once
-    // (pending until ban_written) and the counter starts again.
+    // A wrong password or code: the counters go up (that of the account, that of the address); at the policy's count the address
+    // or the account is banned at once (pending until ban_written) and its counter starts again. Account 0: there is none of this
+    // name.
     struct WrongPassword
     {
-        std::uint32_t failed_logins = 0; // after this one (0 when it banned)
-        std::uint32_t in_a_row = 0;      // counting this one (before a ban resets it)
+        std::uint32_t failed_logins = 0; // of the account, after this one (0 when it was banned)
+        std::uint32_t in_a_row = 0;      // of the account, counting this one (before a ban resets it)
+        std::uint32_t from_address = 0;  // from this address, counting this one; 0: not counted
         AppliedEvent::Ban ban = AppliedEvent::Ban::none;
         std::int64_t expires_at = 0; // of the ban
         std::uint64_t pending = 0;   // the ban, for ban_written
     };
     [[nodiscard]] WrongPassword wrong_password(
         std::uint32_t account_id, std::string const& ip, std::int64_t now, WrongPassPolicy const& policy);
-    void login_succeeded(std::uint32_t account_id);
+    void login_succeeded(std::uint32_t account_id, std::string_view ip);
     // The write of a pending ban is over: durable (it stays), or failed (it goes).
     void ban_written(std::uint64_t pending, bool durable);
 
@@ -87,6 +89,12 @@ private:
         std::int64_t expires_at = 0;
     };
 
+    struct Try // a wrong password
+    {
+        std::uint32_t account_id = 0;
+        std::int64_t forgotten_at = 0;
+    };
+
     void put(db::AccountImage image); // under the lock
     void erase(std::uint32_t id);     // under the lock
     void merge_ip_ban(std::string const& ip, std::optional<std::int64_t> expires_at); // never shortens
@@ -96,6 +104,7 @@ private:
     std::unordered_map<std::uint32_t, std::string> m_names;       // id → name
     std::unordered_map<std::uint32_t, std::uint32_t> m_failed;    // id → wrong passwords in a row
     std::map<std::string, std::optional<std::int64_t>, std::less<>> m_ip_bans; // durable; nothing: permanent
+    std::map<std::string, std::vector<Try>, std::less<>> m_tries; // by range (db::banned_range)
     std::vector<PendingBan> m_pending;
     std::uint64_t m_next_pending = 1;
 };

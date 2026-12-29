@@ -154,8 +154,11 @@ public:
     }
 };
 
-// Automatic ban after too many wrong passwords (kept from realmd: WrongPass.MaxCount, BanTime, BanType). Counted
-// only on a wrong password of an existing account; reset by a successful login.
+// Automatic ban after too many wrong passwords or codes.
+//   ip       those that came from one address (an IPv6 /64), whatever the accounts, also those that do not exist: who tries two
+//            passwords on each account is stopped too. A login forgets those of its own account only: who has one account cannot
+//            wipe out what they tried on the others. Each is forgotten after a while.
+//   account  those of one account, from anywhere, until a login succeeds: anyone can then close the account of another player.
 struct WrongPassPolicy
 {
     enum class Target : std::uint8_t
@@ -167,6 +170,7 @@ struct WrongPassPolicy
     std::uint32_t max_count = 0; // 0: never ban
     std::chrono::seconds ban_time{600};
     Target target = Target::ip;
+    bool exempt_loopback = false; // never ban this machine: a proxy on it would close the door to everyone
 };
 
 } // namespace cm::login
