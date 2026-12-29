@@ -20,10 +20,13 @@
 #include <cm/admin/Commands.h>
 #include <cm/admin/Dispatcher.h>
 #include <cm/admin/Services.h>
+#include <cm/crypto/Random.h>
+#include <cm/crypto/Srp6.h>
 #include <cm/link/test/Ports.h>
 #include <cm/log/Log.h>
 #include <cm/paths/Paths.h>
 #include <cm/store/Database.h>
+#include <cm/store/Units.h>
 #include <cm/supervise/Platform.h>
 #include <cm/supervise/Process.h>
 #include <cm/test/Lazy.h>
@@ -38,6 +41,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdlib>
 #include <format>
 #include <fstream>
 #include <functional>
@@ -76,7 +80,10 @@ constexpr std::array show_args{
     ArgSpec{.name = "name", .type = ArgType::text, .help = "character name", .required = true, .positional = true}};
 constexpr std::array seal_args{
     ArgSpec{.name = "password", .type = ArgType::password, .help = "the vault's password", .required = true}};
-constexpr std::array<CommandSpec, 3> store_own{{
+constexpr std::array erase_args{
+    ArgSpec{.name = "number", .type = ArgType::integer, .help = "its number", .required = true, .positional = true}, cm::admin::confirmation};
+constexpr std::array<CommandSpec, 4> store_own{{
+    {"char.erase", "erase a character for good", erase_args, true},
     {"char.show", "show a character", show_args, false},
     {"char.list", "list the characters", {}, false},
     {"store.seal", "seal the vault", seal_args, true},
@@ -137,6 +144,9 @@ std::unique_ptr<FakeService> fake_store(fs::path const& data)
     });
     store->add("char.list", [](Args const&, Caller const&) -> Result {
         return json::object{{"characters", json::array{json::object{{"name", "Maria"}, {"level", 70}}, json::object{{"name", "Bob"}, {"level", 1}}}}};
+    });
+    store->add("char.erase", [](Args const& args, Caller const&) -> Result {
+        return json::object{{"erased", args.required_boolean("yes") ? args.required_integer("number") : 0}};
     });
     store->add("store.seal", [](Args const& args, Caller const&) -> Result {
         return json::object{{"length", static_cast<std::int64_t>(args.required_text("password").size())}};
@@ -355,6 +365,10 @@ BOOST_AUTO_TEST_CASE(each_command_goes_to_its_service)
     BOOST_TEST(server.run({"store", "seal", "--json"}, "s3cret\r\n").data().at("length").as_int64() == 6);
     server.refused(2, {"store", "seal"}, "no password on stdin");
     BOOST_TEST(server.run({"store", "seal", "--password", "hush", "--json"}).data().at("length").as_int64() == 4);
+
+    // What cannot be undone is asked for; there is nobody to ask here.
+    server.refused(2, {"char", "erase", "12"}, "this cannot be undone: add --yes");
+    BOOST_TEST(server.run({"char", "erase", "12", "--yes", "--json"}).data().at("erased").as_int64() == 12);
 
     // One that does not run is named; the others answer.
     server.refused(3, {"account", "list"}, "login is not running");
@@ -722,6 +736,153 @@ BOOST_AUTO_TEST_CASE(a_service_that_dies_costs_no_character_and_makes_none_twice
                 BOOST_TEST((again.remove(again.list().value().back().guid) == ResponseCode::CHAR_DELETE_SUCCESS));
             }
         }
+}
+
+// The trash is emptied while the services are killed, at another moment each time. An account never goes before its characters, all of
+// them go in the end, and what somebody else had sent them comes back to him once.
+BOOST_AUTO_TEST_CASE(accounts_are_erased_whatever_falls)
+{
+    namespace vault = cm::vault;
+    namespace store = cm::store;
+    constexpr int each_round = 5;
+    constexpr int characters = 6; // of each account, on each of two realms
+    auto const* const given = std::getenv("CM_ERASE_ROUNDS");
+    int const rounds = given != nullptr ? std::atoi(given) : 6;
+    Server const server;
+    (void)choose_ports(server);
+    auto const count = [&](std::string const& file, std::string const& sql) {
+        auto db = store::Database::open(server.data / file, {.create = false});
+        BOOST_REQUIRE(db.has_value());
+        auto const found = db->scalar_int64(sql);
+        BOOST_REQUIRE_MESSAGE(found, (found ? std::string{} : store::describe(found.error())));
+        return found->value_or(-1);
+    };
+    {
+        Running centre{server.with_data({}), server.dir};
+        StopAtTheEnd const at_the_end{server};
+        BOOST_TEST_REQUIRE(eventually([&] { return server.run({"status", "--service", "login", "--json"}).code == 0; }));
+        BOOST_TEST_REQUIRE(eventually([&] { return server.run({"realm", "create", "Beside", "--id", "7", "--database", "beside.db"}).code == 0; }));
+    }
+    int const accounts = rounds * each_round;
+    {
+        auto login = cm::login::db::open_database(server.data / "login.db", "test", 0);
+        BOOST_REQUIRE(login.has_value());
+        cm::crypto::SeededRandom random{5};
+        auto const made = login->db.transaction([&]() -> cm::expected<void, store::Error> {
+            for (int account = 1; account <= accounts + 1; ++account)
+            {
+                std::string const name = std::format("P{}", account);
+                auto const credentials = cm::crypto::srp6::make_credentials(name, name, random).value();
+                auto const done = login->db.exec("INSERT INTO account (account_id, username, salt, verifier, created_at) VALUES (?, ?, ?, ?, 0)", account, name,
+                    credentials.salt, credentials.verifier);
+                if (!done)
+                    return cm::unexpected(done.error());
+            }
+            return {};
+        });
+        BOOST_REQUIRE(made.has_value());
+    }
+    auto const letters = [](std::int64_t n) {
+        std::string out;
+        for (int i = 0; i < 4; ++i, n /= 26)
+            out += static_cast<char>('a' + n % 26);
+        return out;
+    };
+    for (auto const& [file, realm] : std::array<std::pair<std::string, int>, 2>{{{"store.db", 1}, {"beside.db", 7}}})
+    {
+        auto opened = vault::open_database(server.data / file, "test", 1);
+        BOOST_REQUIRE(opened.has_value());
+        auto& db = opened->db;
+        auto const made = db.transaction([&]() -> cm::expected<void, store::Error> {
+            auto const one = [&](int account, std::string const& name) {
+                vault::Character wanted;
+                wanted.realm = realm;
+                wanted.account = account;
+                wanted.name = name;
+                return vault::create_character(db, wanted, {}, 1).value().id;
+            };
+            auto const keeper = one(accounts + 1, "Keeper");
+            std::int64_t n = 1000;
+            for (int account = 1; account <= accounts; ++account)
+                for (int i = 0; i < characters; ++i)
+                {
+                    auto const who = one(account, "Z" + letters(account * characters + i));
+                    ++n; // to be paid for: still the keeper's
+                    for (auto const& done : {db.exec("INSERT INTO item_holder (holder_kind, holder_id, realm_id) VALUES (2, ?, ?)", n, realm),
+                             db.exec("INSERT INTO mail (mail_id, realm_id, receiver_id, sender_kind, sender_character_id, cod, deliver_at, expire_at) VALUES "
+                                     "(?, ?, ?, 0, ?, 5, 1, 4000000000)",
+                                 n, realm, who, keeper),
+                             db.exec("INSERT INTO item (holder_kind, holder_id, realm_id, container, slot, item_id, entry, stack_count) VALUES (2, ?, ?, 0, 0, ?, 25, 1)",
+                                 n, realm, n)})
+                        if (!done)
+                            return cm::unexpected(done.error());
+                }
+            return {};
+        });
+        BOOST_REQUIRE_MESSAGE(made, (made ? std::string{} : store::describe(made.error())));
+    }
+
+    Running centre{server.with_data({}), server.dir};
+    auto const screen = cm::test::lazy([&] { return centre.shown(); });
+    StopAtTheEnd const at_the_end{server};
+    auto const pid = [&](std::string const& service) {
+        auto const now = server.run({"status", "--service", service, "--json"});
+        return now.code == 0 ? now.data().at("pid").as_int64() : 0;
+    };
+    // The accounts first: one that is not there any more has no character left anywhere.
+    auto const none_before_its_characters = [&] {
+        std::vector<std::int64_t> there;
+        {
+            auto db = store::Database::open(server.data / "login.db", {.create = false});
+            BOOST_REQUIRE(store::each_row(db->query("SELECT account_id FROM account"), [&](store::Statement const& row) { there.push_back(row.int64(0)); }).has_value());
+        }
+        for (auto const* const file : {"store.db", "beside.db"})
+        {
+            auto db = store::Database::open(server.data / file, {.create = false});
+            BOOST_REQUIRE(store::each_row(db->query("SELECT DISTINCT account_id FROM character_identity"), [&](store::Statement const& row) {
+                BOOST_TEST(std::ranges::contains(there, row.int64(0)), "account " << row.int64(0) << " is gone, not its characters in " << file);
+            }).has_value());
+        }
+    };
+    BOOST_TEST_REQUIRE(eventually([&] { return pid("login") != 0 && pid("store") != 0; }), screen);
+    for (int round = 0; round < rounds; ++round)
+    {
+        std::string const victim = round % 3 == 2 ? "store" : "login";
+        int const wait_ms = 1 + (round * 7) % 60;
+        BOOST_TEST_CONTEXT(victim << " killed " << wait_ms << " ms later, round " << round)
+        {
+            for (int i = 1; i <= each_round; ++i)
+                BOOST_TEST_REQUIRE(eventually([&] { return server.run({"account", "delete", std::format("P{}", round * each_round + i)}).code == 0; }), screen);
+            auto const before = pid(victim);
+            BOOST_TEST_REQUIRE(before != 0);
+            BOOST_TEST_REQUIRE(server.run({"account", "empty_trash", "--count", std::to_string(each_round), "--yes"}).code == 0, screen);
+            std::this_thread::sleep_for(std::chrono::milliseconds{wait_ms});
+            platform::kill_process(static_cast<platform::Pid>(before));
+            none_before_its_characters();
+            auto const left = count("login.db", "SELECT count(*) FROM account WHERE is_erasing = 1");
+            auto const played = count("beside.db", "SELECT count(*) FROM character_identity") - 1 - (rounds - round - 1) * each_round * characters;
+            BOOST_TEST_MESSAGE(std::format("{} fell after {} ms: {} accounts and {} characters were left", victim, wait_ms, left, played));
+            BOOST_TEST_REQUIRE(eventually([&] {
+                if (given != nullptr)
+                    (void)server.run({"service", "resume"}); // more falls than a supervisor takes
+                auto const now = pid(victim);
+                return now != 0 && now != before;
+            }), screen);
+            BOOST_TEST_REQUIRE(eventually([&] {
+                none_before_its_characters();
+                return count("login.db", "SELECT count(*) FROM account") == accounts + 1 - (round + 1) * each_round;
+            }), screen);
+            none_before_its_characters();
+        }
+    }
+    for (auto const* const file : {"store.db", "beside.db"})
+    {
+        BOOST_TEST(count(file, "SELECT count(*) FROM character_identity") == 1); // the keeper
+        BOOST_TEST(count(file, "SELECT count(*) FROM mail m JOIN character_identity i ON i.character_id = m.receiver_id WHERE m.is_returned = 1 AND m.cod = 0") ==
+            accounts * characters);
+        BOOST_TEST(count(file, "SELECT count(*) FROM item") == accounts * characters);
+        BOOST_TEST(count(file, "SELECT count(*) FROM item_holder") == accounts * characters + 1);
+    }
 }
 
 // Players walk, talk to the server and leave, and each program is killed meanwhile, at another moment each time. What was sent and
