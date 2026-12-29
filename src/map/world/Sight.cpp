@@ -1,0 +1,194 @@
+// SPDX-License-Identifier: MIT
+#include "map/world/Sight.h"
+
+#include "game/client/packets/Update.h"
+#include "map/Version.h"
+#include "map/world/Moves.h"
+#include "map/world/Shared.h"
+
+#include <algorithm>
+#include <utility>
+
+namespace cm::map::world
+{
+
+using client::Opcode;
+using link::Expansion;
+
+namespace
+{
+
+constexpr std::size_t creations_per_update = 64;
+
+void see(MapCopy& m, Link const& who, Link const& what)
+{
+    auto& sight = m.registry().get<Sight>(who.entity);
+    insert(sight.seen, what);
+    sight.appeared.push_back(what);
+    insert(m.registry().get<Seen>(what.entity).by, who);
+}
+
+void forget(MapCopy& m, Link const& who, Link const& what)
+{
+    auto& sight = m.registry().get<Sight>(who.entity);
+    erase(sight.seen, what.guid);
+    erase(m.registry().get<Seen>(what.entity).by, who.guid);
+    if (std::erase_if(sight.appeared, [&](Link const& one) { return one.guid == what.guid; }) == 0) // else its client never knew
+        sight.gone.push_back(what.guid);
+}
+
+void look(MapCopy& m, Link const& self)
+{
+    auto& r = m.registry();
+    auto const& rules = m.shared().rules;
+    auto const& here = m.place(self.entity);
+    m.looked(self.entity);
+    auto const too_far = [&](std::vector<Link> const& all) {
+        std::vector<Link> out;
+        for (auto const& one : all)
+            if (!within(m.place(one.entity), here, rules.lost))
+                out.push_back(one);
+        return out;
+    };
+    auto const* const mine = r.try_get<Sight>(self.entity); // nothing: it looks at nothing
+    auto const& by = r.get<Seen>(self.entity).by;
+    if (mine != nullptr)
+        for (auto const& one : too_far(mine->seen))
+            forget(m, self, one);
+    for (auto const& one : too_far(by))
+        forget(m, one, self);
+    // Most of a crowd is known already: that is read in its own lists, without a look at the others'.
+    m.around(here, rules.seen, [&](Link const& near) {
+        if (near.entity == self.entity)
+            return;
+        if (mine != nullptr && !contains(mine->seen, near.guid))
+            see(m, self, near);
+        if (!contains(by, near.guid) && r.all_of<Sight>(near.entity))
+            see(m, near, self);
+    });
+}
+
+void look_around(MapCopy& m)
+{
+    for (auto const& one : m.take_movers())
+        look(m, one);
+}
+
+// How it is now, for one who comes to see it. Only the players are told of yet.
+template <Expansion E>
+void write_creation(MapCopy const& m, Link const& what, Bytes& body)
+{
+    client::write_create_player_block<E>(body, what.guid, motion_now(m, what.entity), client::Movement{}.speeds);
+    client::write_values(body, m.fields(what.entity).all(false));
+}
+
+template <Expansion E>
+void tell_sight(MapCopy const& m, entt::entity who, std::vector<Link> const& appeared, std::vector<std::uint64_t> const& gone)
+{
+    std::size_t told = 0;
+    do
+    {
+        auto const now = std::min(creations_per_update, appeared.size() - told);
+        bool const with_gone = told == 0 && !gone.empty();
+        Bytes body;
+        client::write_update_head<E>(body, static_cast<std::uint32_t>(now + (with_gone ? 1 : 0)));
+        if (with_gone)
+            client::write_out_of_range_block<E>(body, gone);
+        for (std::size_t i = 0; i < now; ++i)
+            write_creation<E>(m, appeared[told + i], body);
+        told += now;
+        m.send(who, Opcode::SMSG_UPDATE_OBJECT, std::move(body));
+    } while (told < appeared.size());
+}
+
+void tell_sights(MapCopy& m)
+{
+    in_version(m.shared().version, [&]<Expansion E>() {
+        for (auto&& [who, sight] : m.registry().view<Sight>().each())
+        {
+            if (sight.gone.empty() && sight.appeared.empty())
+                continue;
+            tell_sight<E>(m, who, sight.appeared, sight.gone);
+            sight.appeared.clear();
+            sight.gone.clear();
+        }
+    });
+}
+
+void tell_fields(MapCopy& m)
+{
+    for (auto const& one : m.take_changed())
+    {
+        auto const& fields = m.fields(one.entity);
+        auto const write = [&](bool mine) {
+            Bytes body;
+            in_version(m.shared().version, [&]<Expansion E>() { client::write_values_head<E>(body, one.guid); });
+            client::write_values(body, fields.changes(mine));
+            return body;
+        };
+        if (m.registry().all_of<Client>(one.entity))
+            m.send(one.entity, Opcode::SMSG_UPDATE_OBJECT, write(true));
+        if (fields.changed_for_others())
+            if (auto to = watchers(m, one.entity, false); !to.empty())
+                m.send(std::move(to), Opcode::SMSG_UPDATE_OBJECT, write(false));
+        m.told(one.entity);
+    }
+}
+
+void tell(MapCopy& m)
+{
+    tell_sights(m);
+    tell_fields(m); // to those who were just told of them too
+}
+
+} // namespace
+
+std::vector<std::uint64_t> watchers(MapCopy const& m, entt::entity of, bool itself)
+{
+    auto const& r = m.registry();
+    auto const guid = m.ref(of).guid;
+    auto const& by = r.get<Seen>(of).by;
+    std::vector<std::uint64_t> out;
+    out.reserve(by.size() + 1);
+    if (auto const* const client = itself ? r.try_get<Client>(of) : nullptr)
+        out.push_back(client->session);
+    for (auto const& one : by)
+        if (std::ranges::find(r.get<Sight>(one.entity).appeared, guid, &Link::guid) == r.get<Sight>(one.entity).appeared.end())
+            out.push_back(r.get<Client>(one.entity).session);
+    return out;
+}
+
+void create_self(MapCopy& m, entt::entity entity)
+{
+    auto const& place = m.place(entity);
+    client::Movement at;
+    at.time_ms = m.now_ms();
+    at.x = place.x;
+    at.y = place.y;
+    at.z = place.z;
+    at.orientation = place.orientation;
+    Bytes body;
+    in_version(m.shared().version, [&]<Expansion E>() { client::write_create_self_head<E>(body, m.ref(entity).guid, at); });
+    client::write_values(body, m.fields(entity).all(true));
+    m.send(entity, Opcode::SMSG_UPDATE_OBJECT, std::move(body));
+    m.told(entity);
+}
+
+void forget_all(MapCopy& m, entt::entity entity)
+{
+    auto& r = m.registry();
+    Link const self{m.ref(entity).guid, entity};
+    for (auto const& one : std::vector{r.get<Seen>(entity).by})
+        forget(m, one, self);
+    if (auto const* const sight = r.try_get<Sight>(entity))
+        for (auto const& one : sight->seen)
+            erase(r.get<Seen>(one.entity).by, self.guid);
+}
+
+void sight(Subjects& to)
+{
+    to.step(Step::sight, &look_around);
+    to.step(Step::send, &tell);
+}
+
+} // namespace cm::map::world

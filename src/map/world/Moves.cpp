@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: MIT
+#include "map/world/Moves.h"
+
+#include "game/client/packets/MoveOrders.h"
+#include "map/Version.h"
+#include "map/world/Clocks.h"
+#include "map/world/Emotes.h"
+#include "map/world/Orders.h"
+#include "map/world/Shared.h"
+#include "map/world/Sight.h"
+
+#include <algorithm>
+#include <utility>
+
+namespace cm::map::world
+{
+
+namespace f = client::move_flag;
+using client::MovementInfo;
+using client::Opcode;
+using link::Expansion;
+
+namespace
+{
+
+constexpr std::uint32_t moves_per_second = 200; // more than any hand can do, or any mouse
+constexpr std::int32_t most_ahead_ms = 500;     // of our clock: a client whose clock runs
+
+struct Pace // of its movements
+{
+    std::int64_t second = 0;
+    std::uint32_t moves = 0;
+};
+
+void tell_moved(MapCopy& m, entt::entity who, MovementInfo const& info, Opcode opcode)
+{
+    auto to = watchers(m, who, false);
+    if (to.empty())
+        return;
+    Bytes body;
+    in_version(m.shared().version, [&]<Expansion E>() { client::write_moved<E>(body, m.ref(who).guid, info); });
+    m.send(std::move(to), opcode, std::move(body));
+}
+
+std::optional<MovementInfo> read_move(MapCopy& m, entt::entity who, std::span<const std::uint8_t> body)
+{
+    auto const guid = m.ref(who).guid;
+    auto& pace = m.registry().get<Pace>(who);
+    auto const second = std::chrono::duration_cast<std::chrono::seconds>(m.now().time_since_epoch()).count();
+    if (std::exchange(pace.second, second) != second)
+        pace.moves = 0;
+    if (++pace.moves > moves_per_second)
+    {
+        if (pace.moves == moves_per_second + 1)
+            m.shared().handlers.flooded(static_cast<Guid>(guid), "too many movements");
+        return std::nullopt;
+    }
+    auto const read = client::read_client_movement(body);
+    // 3.3.5a says whom it moves: nobody else than itself here.
+    if (!read || (client::since(Expansion::wotlk) ? read->guid != guid : read->guid != 0) || stands_rooted(m, who))
+        return std::nullopt;
+    return read->movement;
+}
+
+template <bool relayed>
+void on_move(MapCopy& m, entt::entity who, Packet const& packet)
+{
+    if (auto const info = read_move(m, who, packet.body))
+        move(m, who, *info, client::find_opcode(packet.number).value(), relayed);
+}
+
+// What its client did not simulate, a slow image: the others' clients must not play it.
+void on_time_skipped(MapCopy& m, entt::entity who, Packet const& packet)
+{
+    auto const skipped = client::read_time_skipped(packet.body);
+    auto& motion = m.registry().get<Motion>(who);
+    if (!skipped || skipped->guid != m.ref(who).guid || !motion.moved)
+        return;
+    // No more than the time that went by.
+    auto const room = static_cast<std::int32_t>(m.now_ms() + static_cast<std::uint32_t>(most_ahead_ms) - motion.told_ms);
+    if (room <= 0 || skipped->ms == 0)
+        return;
+    auto const ms = std::min(skipped->ms, static_cast<std::uint32_t>(room));
+    motion.told_ms += ms;
+    auto to = watchers(m, who, false);
+    if (to.empty())
+        return;
+    Bytes told;
+    client::write_time_skipped_told(told, {.guid = skipped->guid, .ms = ms});
+    m.send(std::move(to), Opcode::MSG_MOVE_TIME_SKIPPED, std::move(told));
+}
+
+void enter(MapCopy& m, entt::entity who)
+{
+    auto const& place = m.place(who);
+    Motion motion;
+    motion.last.x = place.x;
+    motion.last.y = place.y;
+    motion.last.z = place.z;
+    motion.last.orientation = place.orientation;
+    motion.told_ms = m.now_ms();
+    motion.ground = place;
+    m.registry().emplace<Motion>(who, motion);
+    m.registry().emplace<Pace>(who);
+}
+
+// Where it stands on the ground.
+void save(MapCopy const& m, entt::entity who, Character& rows)
+{
+    auto const& ground = m.registry().get<Motion>(who).ground;
+    rows.place.map_id = static_cast<std::int32_t>(m.key().map);
+    rows.place.pos_x = ground.x;
+    rows.place.pos_y = ground.y;
+    rows.place.pos_z = ground.z;
+    rows.place.orientation = m.place(who).orientation;
+}
+
+} // namespace
+
+MovementInfo motion_now(MapCopy const& m, entt::entity who)
+{
+    auto const& motion = m.registry().get<Motion>(who);
+    auto out = motion.last;
+    out.time = motion.told_ms + static_cast<std::uint32_t>(std::max(static_cast<std::int32_t>(m.now_ms() - motion.told_ms), 0));
+    if (!motion.moved)
+        out.flags = 0;
+    return out;
+}
+
+void move(MapCopy& m, entt::entity who, MovementInfo info, Opcode told, bool relayed)
+{
+    auto& motion = m.registry().get<Motion>(who);
+    if (motion.moved && static_cast<std::int32_t>(info.time - motion.last.time) < 0)
+        return; // older than the last one
+    // Nothing carries anyone here.
+    info.flags &= ~f::on_transport;
+    info.transport = {};
+
+    Place const place{info.x, info.y, info.z, info.orientation};
+    m.put(who, place);
+    if ((info.flags & (f::falling | f::falling_far)) == 0)
+        motion.ground = place;
+    // Up from its seat, and no more dancing.
+    constexpr auto steps = f::forward | f::backward | f::strafe_left | f::strafe_right | f::falling | f::ascending | f::descending;
+    if ((info.flags & steps) != 0)
+    {
+        stand(m, who, 0);
+        m.set(who, client::Field::UNIT_NPC_EMOTESTATE, 0, m.by(who));
+    }
+
+    // Its time on our clock. The difference is taken again only when it stood: changed on its way, its others would see it jump.
+    auto const now = m.now_ms();
+    if (!motion.moved || motion.still)
+        motion.delta = measured_delta(m, who).value_or(now - info.time);
+    auto time = info.time + motion.delta;
+    if (static_cast<std::int32_t>(time - now) > most_ahead_ms)
+        time = now;
+    if (static_cast<std::int32_t>(time - motion.told_ms) <= 0)
+        time = motion.told_ms + 1;
+    motion.last = info;
+    motion.moved = true;
+    motion.told_ms = time;
+    if (!relayed)
+        return;
+    motion.still = (info.flags & f::in_motion) == 0;
+    info.time = time;
+    tell_moved(m, who, info, told);
+}
+
+void halt(MapCopy& m, entt::entity who)
+{
+    auto info = motion_now(m, who);
+    info.flags = (info.flags & ~(f::in_motion | f::falling_far)) | f::root;
+    info.jump_xy_speed = 0;
+    auto& motion = m.registry().get<Motion>(who);
+    motion.last.flags = info.flags;
+    motion.told_ms = info.time;
+    motion.still = true;
+    tell_moved(m, who, info, Opcode::MSG_MOVE_ROOT);
+}
+
+void moves(Subjects& to)
+{
+    for (auto const& one : client::move_opcodes())
+        to.packet(one.opcode, one.relayed ? &on_move<true> : &on_move<false>);
+    to.packet(Opcode::CMSG_MOVE_TIME_SKIPPED, &on_time_skipped);
+    to.enters(&enter);
+    to.saves(&save);
+}
+
+} // namespace cm::map::world

@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: MIT
+#include "map/world/Logout.h"
+
+#include "game/client/packets/MoveOrders.h"
+#include "game/client/packets/World.h"
+#include "map/world/Emotes.h"
+#include "map/world/Moves.h"
+#include "map/world/Orders.h"
+#include "map/world/Shared.h"
+
+namespace cm::map::world
+{
+
+namespace f = client::move_flag;
+using client::Field;
+using client::Opcode;
+
+namespace
+{
+
+constexpr std::uint32_t frozen = 0x00040000; // UNIT_FIELD_FLAGS, while it logs out
+constexpr std::uint32_t logging_out = 0x04;  // PLAYER_FIELD_BYTES, likewise, since 2.4.3
+
+struct Leaving
+{
+    std::uint64_t deadline = 0;
+};
+
+void leave(MapCopy& m, entt::entity who, Deadline const& deadline)
+{
+    if (auto const* const leaving = m.registry().try_get<Leaving>(who); leaving != nullptr && leaving->deadline == deadline.number)
+        m.shared().leaving.push_back(static_cast<Guid>(m.ref(who).guid));
+}
+
+void mark(MapCopy& m, entt::entity who, Field field, std::uint32_t bit, bool on)
+{
+    auto const before = m.get(who, field);
+    m.set(who, field, on ? before | bit : before & ~bit, m.by(who));
+}
+
+void on_logout(MapCopy& m, entt::entity who, Packet const& /*empty*/)
+{
+    auto& r = m.registry();
+    auto const flags = r.get<Motion>(who).last.flags;
+    if ((flags & (f::falling | f::falling_far)) != 0)
+        return m.send(who, Opcode::SMSG_LOGOUT_RESPONSE, client::write_logout_response(1, false)); // not in the air
+    bool const at_once = r.get<Client>(who).account.security >= game_master;
+    m.send(who, Opcode::SMSG_LOGOUT_RESPONSE, client::write_logout_response(0, at_once));
+    bool const already = is_leaving(m, who);
+    if (at_once || !already)
+        r.emplace_or_replace<Leaving>(who, m.later(at_once ? m.now() : m.now() + m.shared().rules.logout, who, &leave));
+    if (at_once || already)
+        return;
+    if (stand_state(m, who) == 0 && (flags & (f::in_motion | f::swimming)) == 0)
+        stand(m, who, 1);
+    m.send(who, Opcode::SMSG_STANDSTATE_UPDATE, client::write_stand_state_update(stand_state(m, who)));
+    order_root(m, who, true);
+    mark(m, who, Field::UNIT_FIELD_FLAGS, frozen, true);
+    if (client::since(link::Expansion::tbc))
+        mark(m, who, Field::PLAYER_FIELD_BYTES, logging_out, true);
+}
+
+void on_cancel(MapCopy& m, entt::entity who, Packet const& /*empty*/)
+{
+    if (m.registry().remove<Leaving>(who) != 0)
+    {
+        order_root(m, who, false);
+        stand(m, who, 0);
+        m.send(who, Opcode::SMSG_STANDSTATE_UPDATE, client::write_stand_state_update(0));
+        mark(m, who, Field::UNIT_FIELD_FLAGS, frozen, false);
+        if (client::since(link::Expansion::tbc))
+            mark(m, who, Field::PLAYER_FIELD_BYTES, logging_out, false);
+    }
+    m.send(who, Opcode::SMSG_LOGOUT_CANCEL_ACK, {});
+}
+
+} // namespace
+
+bool is_leaving(MapCopy const& m, entt::entity who)
+{
+    return m.registry().all_of<Leaving>(who);
+}
+
+void logout(Subjects& to)
+{
+    to.packet(Opcode::CMSG_LOGOUT_REQUEST, &on_logout);
+    to.packet(Opcode::CMSG_LOGOUT_CANCEL, &on_cancel);
+}
+
+} // namespace cm::map::world

@@ -5,6 +5,9 @@
 //   the first     a few players come in, walk, see each other and no more, talk, sit, leave. Everything sent is in data/sent_<version>.txt
 //   the second    sixteen players do anything for ten minutes. A digest of what each was sent, every five seconds, in the same file
 //
+// Recorded before the world was made of entities; one thing changed since: who loses sight of a player in the very turn it is found not to say
+// it stands (Orders.cpp) is told that it does, whatever their numbers. Four packets of the 95 000 of the second play.
+//
 // To record them again, when what is sent is meant to change: CM_RECORD=1, then read the difference.
 #define BOOST_TEST_MODULE map_sent
 #include <boost/test/included/unit_test.hpp>

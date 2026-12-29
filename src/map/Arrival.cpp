@@ -100,16 +100,17 @@ std::uint32_t last_level()
 
 // --- Fields ---
 
-void Fields::set(Field field, std::uint32_t value, std::uint16_t offset)
+bool Fields::set(Field field, std::uint32_t value, std::uint16_t offset)
 {
     auto const slot = client::slot(field);
     if (!slot || offset >= std::max<std::uint16_t>(slot->size, 1))
-        return;
+        return false;
     auto const at = static_cast<std::uint16_t>(slot->position + offset);
     auto& one = m_values.try_emplace(at, Value{0, client::shown(field)}).first->second;
     if (std::exchange(one.value, value) == value)
-        return;
+        return false;
     m_changed.insert(at);
+    return true;
 }
 
 void Fields::set_float(Field field, float value)

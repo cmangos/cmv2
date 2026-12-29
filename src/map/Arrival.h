@@ -28,7 +28,8 @@ class Fields
 {
 public:
     // A field its version does not have is not kept.
-    void set(client::Field field, std::uint32_t value, std::uint16_t offset = 0);
+    // False: it was so already.
+    bool set(client::Field field, std::uint32_t value, std::uint16_t offset = 0);
     void set_float(client::Field field, float value);
     void set_guid(client::Field field, std::uint64_t guid);
     [[nodiscard]] std::uint32_t get(client::Field field) const;

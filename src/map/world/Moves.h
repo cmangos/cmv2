@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: MIT
+// How the players move. A movement is told to those who see it as soon as it is read, at the time its client gave, brought to our clock: the
+// others' clients replay the time between two movements, not the time they come. The difference between the two clocks is taken again only
+// while the player stands.
+#pragma once
+
+#include "game/client/packets/Movement.h"
+#include "map/world/MapCopy.h"
+
+namespace cm::map::world
+{
+
+struct Motion
+{
+    client::MovementInfo last; // at its client's time
+    bool moved = false;        // it said one
+    bool still = true;
+    std::uint32_t delta = 0;   // our clock less its client's
+    std::uint32_t told_ms = 0; // the time of the last one, as the others know it
+    Place ground;              // where it last stood on it: it is saved there
+};
+
+// As one who comes now must know it: its last movement, on the same clock as those that follow.
+[[nodiscard]] client::MovementInfo motion_now(MapCopy const& m, entt::entity who);
+// What its client says it does, checked. Told to the others as `told`, or not.
+void move(MapCopy& m, entt::entity who, client::MovementInfo info, client::Opcode told, bool relayed);
+// It stands where its last movement put it, whatever its client says.
+void halt(MapCopy& m, entt::entity who);
+
+} // namespace cm::map::world
