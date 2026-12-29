@@ -230,6 +230,10 @@ std::optional<ChatPacket> render(lm::SystemEvent const& event)
         return ChatPacket{Opcode::SMSG_NOTIFICATION, client::write_notification("You do not know that language.")};
     case lm::SystemKind::chat_unavailable:
         return chat_unavailable();
+    case lm::SystemKind::not_in_group:
+        if (auto const type = client_type(event.chat); type && client::present(Opcode::SMSG_CHAT_NOT_IN_PARTY))
+            return ChatPacket{Opcode::SMSG_CHAT_NOT_IN_PARTY, client::write_chat_not_in_party(*type)};
+        return std::nullopt;
     }
     return std::nullopt;
 }

@@ -9,7 +9,7 @@
 //   whisper     to the receiver, back to its author, then what the receiver says when it is away. An add-on's likewise, but neither
 //               mute nor language counts, and nothing comes back
 //   groups      party, raid, guild, officers: who is in it, and what each may hear or say, come from the store (Mirrors.h). Not in one,
-//               or without the right: nothing, for its client knows it too. A raid warning is not heard in a battle. In the
+//               or without the right: nothing, for its client knows it too; but 3.3.5a's is told that it is in none. A raid warning is not heard in a battle. In the
 //               language it is spoken in; in a channel, the one all understand
 //   ignored     who ignores the author hears nothing of it (People.h). Of a whisper, its author has its own line back, then is told so
 //

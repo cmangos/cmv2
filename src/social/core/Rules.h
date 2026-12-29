@@ -49,6 +49,8 @@ struct RealmRules
     }
     // One who has a group already hears that somebody tried to invite it. Only 3.3.5a's client has the words.
     [[nodiscard]] bool tells_who_has_a_group() const noexcept { return expansion == link::Expansion::wotlk; }
+    // Who speaks to a group it is not in is told so, an add-on too. Only 3.3.5a's client has the words.
+    [[nodiscard]] bool tells_who_has_no_group() const noexcept { return expansion == link::Expansion::wotlk; }
     // Below this level, nobody is invited to a raid who does not let himself be. 0: whatever its level.
     [[nodiscard]] std::uint8_t raid_level() const noexcept { return expansion == link::Expansion::wotlk ? 10 : 0; }
 };

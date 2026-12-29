@@ -162,7 +162,7 @@ constexpr std::array<Reader, 101> readers{
     },
     [](Body b) -> std::size_t { return read_chat_line(Opcode::SMSG_MESSAGECHAT, b) ? 1 : 0; },
     [](Body b) -> std::size_t { return read_chat_line(Opcode::SMSG_GM_MESSAGECHAT, b) ? 1 : 0; },
-    [](Body b) -> std::size_t { return read_chat_player_not_found(b) || read_chat_restricted(b) ? 1 : 0; },
+    [](Body b) -> std::size_t { return read_chat_player_not_found(b) || read_chat_restricted(b) || read_chat_not_in_party(b) ? 1 : 0; },
     [](Body b) { return again(b, read_text_emote, write_text_emote_request); },
     &only<read_text_emote_line>,
     [](Body b) -> std::size_t { return read_emote(b) || read_emote_played(b) || read_stand_state(b) ? 1 : 0; },

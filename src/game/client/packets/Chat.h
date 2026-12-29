@@ -19,6 +19,8 @@
 //   SMSG_CHAT_WRONG_FACTION     empty: "You can only whisper to members of your alliance."
 //   SMSG_CHAT_RESTRICTED        u8 kind (ChatRestriction): the client's own text, in its language; 1.12.1: empty, and one
 //                               text for all: write_chat_refusal says the kind there otherwise
+//   SMSG_CHAT_NOT_IN_PARTY      3.3.5a: u32 the type of what was said: "You aren't in a party." of a party's, "You are not in a raid." of a
+//                               raid's, its leader's and its warnings
 //   SMSG_NOTIFICATION           cstring text (a line in the middle of the screen, in English)
 //   CMSG_TEXT_EMOTE             u32 text emote (EmotesText), u32 sound index (-1: none), u64 target
 //   SMSG_TEXT_EMOTE             u64 sender, u32 text emote, u32 sound index, u32 n, the target's name (n with its NUL;
@@ -142,6 +144,8 @@ struct ChatRead
 // SMSG_NOTIFICATION with a text of ours.
 [[nodiscard]] ChatPacket write_chat_refusal(ChatRestriction kind);
 [[nodiscard]] cm::expected<ChatRestriction, std::string> read_chat_restricted(std::span<const std::uint8_t> body);
+[[nodiscard]] std::vector<std::uint8_t> write_chat_not_in_party(ChatType said);
+[[nodiscard]] cm::expected<ChatType, std::string> read_chat_not_in_party(std::span<const std::uint8_t> body); // a test's client
 [[nodiscard]] std::vector<std::uint8_t> write_notification(std::string_view text);
 [[nodiscard]] cm::expected<std::string, std::string> read_notification(std::span<const std::uint8_t> body);
 

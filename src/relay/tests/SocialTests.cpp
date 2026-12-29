@@ -251,6 +251,23 @@ BOOST_AUTO_TEST_CASE(the_services_events_as_the_client_shows_them)
     BOOST_TEST((language->opcode == Opcode::SMSG_NOTIFICATION));
 }
 
+BOOST_AUTO_TEST_CASE(who_is_in_no_group_is_told_so_in_3_3_5a)
+{
+    using Bytes = std::vector<std::uint8_t>;
+    auto const told = [](msg::ChatType type) { return render(msg::SystemEvent{{1}, msg::SystemKind::not_in_group, {}, 0, type}); };
+    for (auto const version : {Expansion::classic, Expansion::tbc})
+    {
+        VersionOf const scope{version};
+        BOOST_TEST(!told(msg::ChatType::party).has_value());
+    }
+    VersionOf const scope{Expansion::wotlk};
+    BOOST_TEST((told(msg::ChatType::party).value().opcode == Opcode::SMSG_CHAT_NOT_IN_PARTY));
+    BOOST_TEST((told(msg::ChatType::party)->body == Bytes{2, 0, 0, 0})); // as the official servers
+    BOOST_TEST((told(msg::ChatType::raid)->body == Bytes{3, 0, 0, 0}));
+    BOOST_TEST((told(msg::ChatType::raid_leader)->body == Bytes{0x27, 0, 0, 0}));
+    BOOST_TEST((client::read_chat_not_in_party(told(msg::ChatType::raid)->body).value() == ChatType::CHAT_MSG_RAID));
+}
+
 // 1.12.1 says one thing for every refusal: what it is, it is told in words.
 BOOST_AUTO_TEST_CASE(what_each_client_is_told_of_a_refusal)
 {

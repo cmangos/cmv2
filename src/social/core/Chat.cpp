@@ -488,6 +488,9 @@ std::vector<msg::Route> Chat::hearers_in_group(Player const& sender, msg::ChatTy
 {
     auto const* const group = m_mirrors.group_of(sender.guid);
     auto const* const self = group != nullptr ? group->member(sender.guid) : nullptr;
+    bool const to_a_raid = type == msg::ChatType::raid || type == msg::ChatType::raid_leader;
+    if (m_rules.tells_who_has_no_group() && (self == nullptr || (to_a_raid && !group->raid)))
+        m_distributor.deliver(Level::system, msg::SystemEvent{{}, msg::SystemKind::not_in_group, {}, 0, type}, sender.route);
     if (self == nullptr)
     {
         ++m_counters.no_group;
@@ -527,7 +530,7 @@ std::vector<msg::Route> Chat::hearers_in_group(Player const& sender, msg::ChatTy
 
 void Chat::notice(msg::Route const& to, msg::SystemKind kind, std::string name, std::uint32_t remaining_ms)
 {
-    m_distributor.deliver(Level::system, msg::SystemEvent{{}, kind, std::move(name), remaining_ms}, to);
+    m_distributor.deliver(Level::system, msg::SystemEvent{{}, kind, std::move(name), remaining_ms, {}}, to);
 }
 
 void Chat::unavailable(ProcessId relay, Message const& message)

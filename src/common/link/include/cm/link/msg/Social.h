@@ -288,6 +288,7 @@ enum class SystemKind : std::uint8_t
     muted,              // the account is muted: `remaining_ms` left
     language_not_known, // the character does not speak the language it used
     chat_unavailable,   // the social service could not take the message (its session not known in time): try again
+    not_in_group,       // what it said to `chat`, a party or a raid, was heard by nobody: it is in none (3.3.5a)
 };
 
 // the social service → relay (stream): a notice for `sessions`.
@@ -300,13 +301,15 @@ struct SystemEvent
     SystemKind kind = SystemKind::player_not_found;
     std::string name;               // player_not_found: the name asked
     std::uint32_t remaining_ms = 0; // muted: how long (a duration)
+    ChatType chat = ChatType::party; // not_in_group
 
     static void fields(auto& self, auto& io)
     {
         io.list(self.sessions, max_recipients);
-        io.enumeration(self.kind, SystemKind::chat_unavailable);
+        io.enumeration(self.kind, SystemKind::not_in_group);
         io.string(self.name, max_chat_target);
         io.u32(self.remaining_ms);
+        io.enumeration(self.chat, ChatType::channel);
     }
     friend bool operator==(SystemEvent const&, SystemEvent const&) = default;
 };
@@ -500,6 +503,7 @@ using SocialRelayFamily = TypeList<SocialPlayer, SocialPlayers, SocialPlayerGone
     case msg::SystemKind::muted: return "muted";
     case msg::SystemKind::language_not_known: return "language_not_known";
     case msg::SystemKind::chat_unavailable: return "chat_unavailable";
+    case msg::SystemKind::not_in_group: return "not_in_group";
     }
     return "?";
 }

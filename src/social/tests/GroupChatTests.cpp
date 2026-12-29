@@ -474,6 +474,47 @@ BOOST_FIXTURE_TEST_CASE(in_a_party_raid_chat_is_refused_and_raid_warnings_follow
     BOOST_TEST(chat().counters().refused == 2u); // the raid chat, then this one
 }
 
+// 3.3.5a's client may think that it is in a group still; its add-ons do. The others are told nothing.
+BOOST_FIXTURE_TEST_CASE(who_speaks_to_a_group_it_is_not_in, Fixture)
+{
+    come(5007, "Alone", relay_a, 7);
+    serve();
+    auto const told = [&] {
+        std::vector<msg::ChatType> out;
+        for (auto const& one : a->all<msg::SystemEvent>())
+        {
+            BOOST_TEST((one.kind == msg::SystemKind::not_in_group));
+            BOOST_TEST(one.sessions == Sessions{7});
+            out.push_back(one.chat);
+        }
+        return out;
+    };
+    auto const speak = [&] {
+        for (auto const type : {msg::ChatType::party, msg::ChatType::raid, msg::ChatType::raid_leader, msg::ChatType::guild})
+            say(5007, type, "anyone?");
+        chat().on_addon(relay_a, msg::AddonSend{7, 5107, 5007, msg::ChatType::raid, {}, raw("DBM\tpull")}, now);
+    };
+    for (auto const version : {link::Expansion::classic, link::Expansion::tbc})
+    {
+        realm->rules.expansion = version;
+        speak();
+        BOOST_TEST(told().empty());
+    }
+    realm->rules.expansion = link::Expansion::wotlk;
+    speak();
+    BOOST_TEST((told() == std::vector{msg::ChatType::party, msg::ChatType::raid, msg::ChatType::raid_leader, msg::ChatType::raid}));
+    // In a party, there is no raid either; what a raid's member may not say is refused in silence.
+    a->sent.clear();
+    say(bob, msg::ChatType::raid_leader, "no");
+    BOOST_TEST(a->sent.empty());
+    store.groups[1] = group(1, 2, false, lea, {{lea, 0, 0}, {bob, 0, 0}});
+    std::vector<Guid> ready;
+    realm->mirrors.apply(msg::GroupChanged{1, 1, 2, msg::GroupChange::raid, 0, 0, 0, false}, ready);
+    say(bob, msg::ChatType::raid, "a raid?");
+    BOOST_REQUIRE(a->all<msg::SystemEvent>().size() == 1u);
+    BOOST_TEST((a->all<msg::SystemEvent>()[0].chat == msg::ChatType::raid));
+}
+
 BOOST_FIXTURE_TEST_CASE(guild_and_officer_chat_follow_the_ranks_rights, Fixture)
 {
     say(bob, msg::ChatType::guild, "g1", 7);

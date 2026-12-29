@@ -304,6 +304,23 @@ cm::expected<ChatRestriction, std::string> read_chat_restricted(std::span<const 
     return static_cast<ChatRestriction>(body[0]);
 }
 
+std::vector<std::uint8_t> write_chat_not_in_party(ChatType said)
+{
+    bytes::Writer w{4};
+    w.u32(wire(said).value_or(0));
+    return std::move(w).take();
+}
+
+cm::expected<ChatType, std::string> read_chat_not_in_party(std::span<const std::uint8_t> body)
+{
+    bytes::Reader r{body};
+    auto const number = r.u32();
+    auto const type = number <= 0xFF ? find_chat_type(static_cast<std::uint8_t>(number)) : std::nullopt;
+    if (!r.ok() || !r.at_end() || !type)
+        return cm::unexpected(std::string{"SMSG_CHAT_NOT_IN_PARTY: not one type"});
+    return *type;
+}
+
 std::vector<std::uint8_t> write_notification(std::string_view text)
 {
     bytes::Writer w{text.size() + 1};
