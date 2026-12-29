@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "vault/db/Screen.h"
 
+#include "vault/db/Several.h"
+
 #include <cm/store/Units.h>
 
 #include <algorithm>
@@ -63,9 +65,35 @@ cm::expected<std::vector<msg::CharacterSummary>, store::Error> screen_of(store::
     if (!all)
         return cm::unexpected(all.error());
     std::vector<msg::CharacterSummary> out;
+    std::vector<std::uint32_t> shown;
     for (auto const& one : *all)
         if (out.size() < msg::max_screen_characters)
+        {
             out.push_back(summary_of(one));
+            shown.push_back(out.back().identity.guid);
+        }
+    auto const of = [&](store::Statement const& row) -> msg::CharacterSummary& {
+        return *std::ranges::find(out, static_cast<std::uint32_t>(row.int64(0)), [](auto const& one) { return one.identity.guid; });
+    };
+    auto const hidden = of_several(db,
+        "SELECT i.character_id, s.helm_hidden, s.cloak_hidden FROM character_identity i JOIN character_sheet s ON s.character_id = i.character_id "
+        "WHERE i.realm_id = ? AND i.character_id IN ",
+        "", realm, shown, [&](store::Statement const& row) {
+            of(row).display_flags = (row.int64(1) != 0 ? msg::display::hide_helm : 0U) | (row.int64(2) != 0 ? msg::display::hide_cloak : 0U);
+        });
+    if (!hidden)
+        return cm::unexpected(hidden.error());
+    auto const worn = of_several(db,
+        "SELECT i.character_id, o.equip_slot, o.display_id, o.inventory_type, o.enchant_visual FROM character_identity i JOIN character_outfit o ON "
+        "o.character_id = i.character_id WHERE i.realm_id = ? AND i.character_id IN ",
+        " ORDER BY i.character_id, o.equip_slot", realm, shown, [&](store::Statement const& row) {
+            auto& outfit = of(row).outfit;
+            if (row.int64(1) < static_cast<std::int64_t>(msg::max_outfit_slots) && outfit.size() < msg::max_outfit_slots)
+                outfit.push_back({static_cast<std::uint8_t>(row.int64(1)), static_cast<std::uint32_t>(row.int64(2)), static_cast<std::uint8_t>(row.int64(3)),
+                    static_cast<std::uint32_t>(row.int64(4))});
+        });
+    if (!worn)
+        return cm::unexpected(worn.error());
     return out;
 }
 

@@ -16,8 +16,8 @@
 //
 // Who quits the game leaves its party with its last write, in the versions where it does (Groups.h).
 //
-// To keep one more table: describe it (schema/character/), create it (Database.cpp), write and read it here, in put_changes(),
-// put_all() and read_rows() (Items.h has those of the items). Until then a write that carries it is refused: nothing is dropped without a word.
+// To keep one more table: describe it (schema/character/), create it (Database.cpp), and list it in CM_VAULT_OWN_ROWS (OwnRows.h; Items.h
+// has those of the items). Until then a write that carries it is refused: nothing is dropped without a word.
 #pragma once
 
 #include "vault/db/Leases.h"

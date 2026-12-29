@@ -262,9 +262,9 @@ BOOST_AUTO_TEST_CASE(what_it_cannot_hold_sets_it_aside)
             BOOST_TEST((put_back(*db, 3, maria).error().why == Why::not_aside));
         }
     };
-    auto spell = write(maria, 0, 0, 1);
-    spell.difference.changes.character_spell.put = {{.spell_id = 133}};
-    refused(spell, "character_spell: the store has no table for it yet");
+    auto quest = write(maria, 0, 0, 1);
+    quest.difference.changes.character_quest_done.put = {{.quest_id = 133}};
+    refused(quest, "character_quest_done: the store has no table for it yet");
     auto item = whole(maria, 0, 0, 1);
     item.difference.state.item.emplace_back().item_id = 7;
     refused(item, "item 7: it does not exist, and this map was not given this number");
@@ -335,7 +335,7 @@ BOOST_AUTO_TEST_CASE(the_refusal_of_one_is_a_gap_for_the_other)
     // What Bob cannot hold: he is set aside, not her.
     auto const again = taken(maria);
     auto wrong = write(bob, b, 4, 100);
-    wrong.difference.changes.character_spell.put = {{.spell_id = 133}};
+    wrong.difference.changes.character_quest_done.put = {{.quest_id = 133}};
     answers = together({write(maria, again, 1, 300), wrong});
     BOOST_TEST((answers[0].verdict == Verdict::gap));
     BOOST_TEST((answers[1].verdict == Verdict::invalid));
@@ -408,6 +408,15 @@ BOOST_AUTO_TEST_CASE(the_tables_hold_what_travels)
                 BOOST_REQUIRE_MESSAGE(here_too != nullptr, column.name);
                 BOOST_TEST(here_too->is_nullable == column.nullable, column.name);
                 BOOST_TEST((here_too->type == store::ColumnType::real) == (column.type == gen::WireType::f64), column.name);
+                BOOST_TEST((here_too->type == store::ColumnType::text) == (column.type == gen::WireType::text), column.name);
+                BOOST_TEST((here_too->type == store::ColumnType::blob) == (column.type == gen::WireType::bits), column.name);
+                BOOST_TEST(here_too->length == column.max_length, column.name);
+                // What travels can be written: a bound here alone would set aside a character that is well.
+                if (here_too->type == store::ColumnType::integer && column.type != gen::WireType::u64)
+                {
+                    BOOST_TEST(here_too->min.value_or(column.min) <= column.min, column.name);
+                    BOOST_TEST(here_too->max.value_or(column.max) >= column.max, column.name);
+                }
             }
             // The others are the key, and what the store alone writes.
             for (auto const& column : table->columns)
@@ -417,7 +426,7 @@ BOOST_AUTO_TEST_CASE(the_tables_hold_what_travels)
                     domain->name << "." << column.name << " does not travel");
         }
     }
-    BOOST_TEST(kept == 7U);
+    BOOST_TEST(kept == 23U);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

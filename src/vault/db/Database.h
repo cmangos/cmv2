@@ -13,6 +13,16 @@
 //   reserved_name        the names nobody takes on a realm
 //   character_place      where it is, and where it comes back if its map falls (the entrance of the instance it is in)
 //   character_progress   its level, its money, its time played
+//   character_sheet      its powers, its home, its rest, what it chose, what it was given at its start; no row: it never played since
+//                        this table exists
+//   character_outfit     what the character screen shows of its equipment
+//   character_bits       the places it explored and the titles it has, a bit each
+//   character_spell      its spells; character_spell_cooldown those it waits for, character_talent and character_glyph its talents,
+//                        character_skill its skills (character_skill_forgotten: what they were), character_action its bars
+//   character_aura       what works on it still, character_aura_effect how much
+//   character_reputation where it stands with the factions
+//   character_corpse     where it died, until it is back
+//   character_equipment_set, character_equipment_set_item   what it puts on at once
 //   character_lease      which map holds it, under which epoch, up to which numbered write (Leases.h, Saves.h); no row: none ever did
 //   item_holder          what can have items: a character, a mail (Items.h)
 //   item                 one row for each item there is, wherever it is; item_enchantment, item_spell_charge, item_gift (what it was
@@ -30,7 +40,7 @@
 //   high_mark            the next number of what has one: items, mails, texts (Ids.h)
 //   id_reserve           the numbers given to a map for the items it will make
 //
-// Each table has one writer: the map that holds the character writes its place, its progress and its items (schema/character/
+// Each table has one writer: the map that holds the character writes all of its rows and its items (OwnRows.h; schema/character/
 // describes what travels: a column there and here), the store the rest. What a mail does goes through the store: it alone writes the
 // money and the items of the character then (Economy.h).
 //

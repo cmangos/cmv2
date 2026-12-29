@@ -3,6 +3,7 @@
 #include "vault/db/Screen.h"
 
 #include "vault/db/Database.h"
+#include "vault/db/OwnRows.h"
 
 #include <cm/test/Server.h>
 #include <cm/test/TempDir.h>
@@ -16,6 +17,7 @@
 using namespace cm;
 using namespace cm::vault;
 namespace msg = cm::link::msg;
+namespace gen = cm::link::msg::gen;
 
 namespace
 {
@@ -173,6 +175,37 @@ BOOST_FIXTURE_TEST_CASE(a_name_is_changed_when_it_was_asked_for, Screen)
     BOOST_TEST((remove(id) == msg::DeleteResult::ok));
     BOOST_TEST((rename(id, "Lea").result == msg::RenameResult::not_found));
     BOOST_TEST((ask_for_a_name(*db, 1, id).error().why == Refusal::Why::not_found));
+}
+
+// What its map wrote of it, each with its own.
+BOOST_FIXTURE_TEST_CASE(they_are_shown_dressed, Screen)
+{
+    auto const maria = create(wanted("Maria")).character;
+    auto const naked = create(wanted("Zoe")).character;
+    auto const bob = create(wanted("Bob")).character;
+    gen::CharacterRows hers;
+    hers.character_place.emplace();
+    hers.character_progress.emplace();
+    hers.character_sheet.emplace().helm_hidden = true;
+    hers.character_outfit = {{.equip_slot = 0, .display_id = 15288, .inventory_type = 1, .enchant_visual = 0},
+        {.equip_slot = 15, .display_id = 70000, .inventory_type = 17, .enchant_visual = 3789}, {.equip_slot = 300, .display_id = 1, .inventory_type = 1}};
+    gen::CharacterRows his = hers;
+    his.character_sheet->helm_hidden = false;
+    his.character_sheet->cloak_hidden = true;
+    his.character_outfit = {{.equip_slot = 4, .display_id = 7, .inventory_type = 5, .enchant_visual = 0}};
+    BOOST_REQUIRE(write_own_rows(*db, maria, hers).has_value());
+    BOOST_REQUIRE(write_own_rows(*db, bob, his).has_value());
+
+    auto const shown = all();
+    BOOST_REQUIRE(shown.size() == 3U);
+    BOOST_TEST(shown[0].identity.guid == maria);
+    BOOST_TEST((shown[0].outfit == std::vector<msg::OutfitSlot>{{0, 15288, 1, 0}, {15, 70000, 17, 3789}})); // no screen has a place 300
+    BOOST_TEST(shown[0].display_flags == msg::display::hide_helm);
+    BOOST_TEST(shown[1].identity.guid == naked);
+    BOOST_TEST(shown[1].outfit.empty());
+    BOOST_TEST(shown[1].display_flags == 0U);
+    BOOST_TEST((shown[2].outfit == std::vector<msg::OutfitSlot>{{4, 7, 5, 0}}));
+    BOOST_TEST(shown[2].display_flags == msg::display::hide_cloak);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

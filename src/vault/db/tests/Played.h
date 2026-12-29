@@ -51,6 +51,7 @@ struct Play : Game
         auto& place = out.difference.state.character_place.emplace();
         place.map_id = 1;
         place.pos_x = 2.5;
+        out.difference.state.character_sheet.emplace();
         out.difference.changes = {};
         return out;
     }

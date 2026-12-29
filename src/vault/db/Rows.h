@@ -8,11 +8,13 @@
 #include <cm/store/Error.h>
 #include <cm/store/Units.h>
 
+#include <bit>
 #include <cstdint>
 #include <format>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <vector>
 
 namespace cm::vault::rows
 {
@@ -29,6 +31,16 @@ using Done = cm::expected<void, store::Error>;
     return out;
 }
 
+// A 64-bit GUID is kept bit for bit: the databases have no unsigned number of that size.
+template <class T>
+Done bind_one(store::Statement& statement, int parameter, T const& value)
+{
+    if constexpr (std::is_same_v<T, std::uint64_t>)
+        return statement.bind_value(parameter, std::bit_cast<std::int64_t>(value));
+    else
+        return statement.bind_value(parameter, value);
+}
+
 // Its values, in the order of columns_of(), from the parameter `first` on (the first of a statement is 1).
 template <class Row>
 Done bind(store::Statement& statement, int first, Row const& row)
@@ -36,7 +48,7 @@ Done bind(store::Statement& statement, int first, Row const& row)
     Done bound;
     row.visit([&](std::uint16_t column, auto const& value) {
         if (bound)
-            bound = statement.bind_value(column + first, value);
+            bound = bind_one(statement, column + first, value);
     });
     return bound;
 }
@@ -53,6 +65,13 @@ void read_value(store::Statement const& row, int column, T& out)
     }
     else if constexpr (std::is_same_v<T, double>)
         out = row.real(column);
+    else if constexpr (std::is_same_v<T, std::string>)
+        out = row.text(column);
+    else if constexpr (std::is_same_v<T, std::vector<std::uint8_t>>)
+    {
+        auto const bytes = row.blob(column);
+        out.assign(bytes.begin(), bytes.end());
+    }
     else
         out = static_cast<T>(row.int64(column));
 }

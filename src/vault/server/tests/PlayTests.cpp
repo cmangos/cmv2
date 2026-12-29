@@ -566,16 +566,16 @@ BOOST_AUTO_TEST_CASE(what_a_character_cannot_hold_sets_it_aside)
     BOOST_REQUIRE(p.a.settled());
     p.loop.call([&] {
         msg::CharacterWrite wrong{maria, epoch, 2, {}};
-        wrong.difference.changes.character_spell.put = {{.spell_id = 133}};
+        wrong.difference.changes.character_quest_done.put = {{.quest_id = 133}};
         (void)p.a.outbox->write<msg::CharacterWrite>(maria, epoch, [&](Seq seq) { wrong.seq = seq; return wrong; });
     });
     BOOST_REQUIRE(p.loop.until([&] { return !p.a.refused.empty(); }));
     BOOST_TEST((std::get<1>(p.a.refused.front()) == link::WriteRefusal::invalid));
-    BOOST_TEST(std::get<2>(p.a.refused.front()).contains("character_spell"));
+    BOOST_TEST(std::get<2>(p.a.refused.front()).contains("character_quest_done"));
     BOOST_TEST((p.login.reserve(maria, 12, 1) == msg::ReserveResult::quarantined));
     auto const says = [](json::value const& answer, std::string const& what) { return std::string{answer.at(what).as_string()}; };
-    BOOST_TEST(says(p.server.ok("char.show", {{"character", "Maria"}, {"realm", 1}}), "set_aside").contains("character_spell"));
-    BOOST_TEST(says(p.server.ok("char.resume", {{"character", "Maria"}, {"realm", 1}}), "was_set_aside").contains("character_spell"));
+    BOOST_TEST(says(p.server.ok("char.show", {{"character", "Maria"}, {"realm", 1}}), "set_aside").contains("character_quest_done"));
+    BOOST_TEST(says(p.server.ok("char.resume", {{"character", "Maria"}, {"realm", 1}}), "was_set_aside").contains("character_quest_done"));
     p.enter(maria, 12, p.b, map_b);
     BOOST_TEST((p.b.state(maria) == World::State{1, 1000}));
 

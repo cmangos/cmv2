@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // A character is erased: nothing of it is left anywhere, nothing of the others is lost or made, and what still names it does no harm.
 #include "Bags.h"
+#include "Own.h"
 
 #include "vault/db/Auctions.h"
 #include "vault/db/Contacts.h"
@@ -33,12 +34,28 @@ namespace
 // One of the first list has to be emptied by erase_character, or to be in `stays`; and Everything below has to write it.
 std::map<std::string, std::string> const names_a_character{
     {"auction", "seller_id bidder_id"},
+    {"character_action", "character_id"},
+    {"character_aura", "character_id"},
+    {"character_aura_effect", "character_id"},
+    {"character_bits", "character_id"},
     {"character_contact", "character_id contact_id"},
+    {"character_corpse", "character_id"},
+    {"character_equipment_set", "character_id"},
+    {"character_equipment_set_item", "character_id"},
+    {"character_glyph", "character_id"},
     {"character_identity", "character_id"},
     {"character_lease", "character_id"},
     {"character_name", "character_id"},
+    {"character_outfit", "character_id"},
     {"character_place", "character_id"},
     {"character_progress", "character_id"},
+    {"character_reputation", "character_id"},
+    {"character_sheet", "character_id"},
+    {"character_skill", "character_id"},
+    {"character_skill_forgotten", "character_id"},
+    {"character_spell", "character_id"},
+    {"character_spell_cooldown", "character_id"},
+    {"character_talent", "character_id"},
     {"guild", "leader_id"},
     {"guild_event", "actor_id target_id"},
     {"guild_member", "character_id"},
@@ -50,12 +67,29 @@ std::map<std::string, std::string> const names_a_character{
 };
 std::map<std::string, std::string> const names_none{
     {"auction", "auction_id holder_kind realm_id house start_bid buyout current_bid deposit cut_permille expire_at money_delay mail_stays row_version"},
+    {"character_action", "spec button action_id action_type"},
+    {"character_aura", "aura_index spell_id caster_guid item_id stack_count charges max_duration_ms remaining_ms"},
+    {"character_aura_effect", "aura_index effect_index base_points periodic_time_ms"},
     {"character_contact", "is_friend is_ignored"},
+    {"character_corpse", "corpse_id map_id instance_id corpse_type phase_mask created_at"},
+    {"character_equipment_set", "set_index set_id ignore_mask"},
+    {"character_equipment_set_item", "set_index equip_slot item_id"},
+    {"character_glyph", "spec glyph_slot glyph_id"},
     {"character_identity", "realm_id account_id race class gender skin face hair_style hair_color facial_style created_at deleted_at must_rename"},
     {"character_lease", "epoch last_seq needs_full process_id granted_at set_aside_at"},
     {"character_name", "realm_id"},
+    {"character_outfit", "equip_slot display_id inventory_type enchant_visual"},
     {"character_place", "map_id zone_id instance_id return_map_id"},
     {"character_progress", "level xp money health played_total played_level logout_at"},
+    {"character_reputation", "faction_id standing flags"},
+    {"character_sheet", "mana rage energy runic_power home_map_id home_zone_id is_resting chosen_title watched_faction ammo_entry bank_bag_slots action_bars_shown "
+                        "helm_hidden cloak_hidden spec_count active_spec talent_reset_cost talent_reset_at dungeon_difficulty raid_difficulty "
+                        "outfit_given spells_given"},
+    {"character_skill", "skill_id skill_value skill_max"},
+    {"character_skill_forgotten", "skill_id skill_value"},
+    {"character_spell", "spell_id active disabled"},
+    {"character_spell_cooldown", "spell_id item_entry category_id remaining_ms category_remaining_ms saved_at"},
+    {"character_talent", "spec talent_id talent_rank"},
     {"guild", "guild_id realm_id created_at row_version"},
     {"guild_event", "guild_id event_id event_kind new_rank happened_at"},
     {"guild_member", "guild_id rank_index joined_at"},
@@ -180,7 +214,13 @@ struct Everything : Bags
     // What every table can hold of her.
     void fill()
     {
-        (void)taken(vera); // she played once
+        // She played once, and has something in every table that her map writes: in 1.12.1 for the one that no other version has.
+        msg::WriteEntry played{vera, taken(vera), 1, {}};
+        grow(played.difference.state, vera, 100, link::Expansion::wotlk);
+        played.difference.changes = msg::rows::difference({}, played.difference.state);
+        played.difference.state = {};
+        BOOST_REQUIRE((one(played).verdict == Verdict::applied));
+        must("INSERT INTO character_skill_forgotten (character_id, skill_id, skill_value) VALUES (?, 1, 2)", vera);
         must("UPDATE character_lease SET process_id = NULL WHERE character_id = ?", vera);
         for (auto const& [who, whom] : {std::pair{vera, bob}, {bob, vera}, {cid, vera}})
             must("INSERT INTO character_contact (character_id, contact_id, is_friend) VALUES (?, ?, 1)", who, whom);

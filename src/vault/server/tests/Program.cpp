@@ -109,6 +109,8 @@ int run_map(fs::path const& dir, std::string const& id)
         {port_of(text_of(dir / "port")), key_of(dir / "store.key").fingerprint(), link::Transport::automatic}, std::move(events),
         {.window = 16, .resend_after = 500ms}};
 
+    world.grows = link::Expansion::classic;
+
     std::mt19937 random{static_cast<unsigned>(std::stoul(id))};
     boost::asio::steady_timer turn{loop.io};
     bool over = false; // on the loop

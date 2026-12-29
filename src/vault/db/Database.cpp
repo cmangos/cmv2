@@ -245,6 +245,92 @@ std::vector<Operation> erasing()
     return out;
 }
 
+// What its map writes of a character: the same columns and the same bounds as in schema/character/.
+std::vector<Operation> sheet()
+{
+    auto const some = [](std::string name) { return integer(std::move(name)).nullable().at_least(0); };
+    auto const count = [](std::string name) { return integer(std::move(name)).at_least(0).default_value(0); };
+    auto table_of_it = table("character_sheet",
+        {character_ref(), some("mana"), some("rage"), some("energy"), some("runic_power"), some("home_map_id"), some("home_zone_id"),
+            real("home_x").nullable(), real("home_y").nullable(), real("home_z").nullable(), real("rest_bonus").default_value(0.0),
+            yes_or_no("is_resting"), count("chosen_title"), integer("watched_faction").nullable(), integer("ammo_entry").nullable(),
+            count("bank_bag_slots"), byte("action_bars_shown").default_value(0), yes_or_no("helm_hidden"), yes_or_no("cloak_hidden"),
+            integer("spec_count").at_least(1).default_value(1), count("active_spec"), count("talent_reset_cost"),
+            integer("talent_reset_at").nullable(), count("dungeon_difficulty"), count("raid_difficulty"), yes_or_no("outfit_given"),
+            yes_or_no("spells_given")});
+    table_of_it.check("(home_map_id IS NULL) = (home_zone_id IS NULL)")
+        .check("(home_map_id IS NULL) = (home_x IS NULL)")
+        .check("(home_map_id IS NULL) = (home_y IS NULL)")
+        .check("(home_map_id IS NULL) = (home_z IS NULL)");
+    std::vector<Operation> out;
+    out.push_back(create_table(std::move(table_of_it)));
+    return out;
+}
+
+std::vector<Operation> own_rows()
+{
+    constexpr std::uint32_t most_bits = 8192; // bytes
+    auto const owner = [] {
+        auto column = integer("character_id");
+        column.references("character_identity", "character_id", OnDelete::cascade);
+        return column;
+    };
+    auto const from_0 = [](std::string name) { return integer(std::move(name)).at_least(0); };
+    auto const zero = [](std::string name) { return integer(std::move(name)).default_value(0); };
+    std::vector<Operation> out;
+    auto const add = [&out](std::string name, std::vector<Column> columns, std::initializer_list<std::string_view> key) {
+        auto one = table(std::move(name), std::move(columns));
+        one.primary_key(key);
+        out.push_back(create_table(std::move(one)));
+    };
+    auto const add_child = [&out](std::string name, std::vector<Column> columns, std::initializer_list<std::string_view> key, std::string parent,
+                               std::initializer_list<std::string_view> parent_key) {
+        auto one = table(std::move(name), std::move(columns));
+        one.primary_key(key).references(parent_key, std::move(parent), parent_key, OnDelete::cascade);
+        out.push_back(create_table(std::move(one)));
+    };
+
+    add("character_outfit", {owner(), from_0("equip_slot"), integer("display_id"), integer("inventory_type"), zero("enchant_visual")},
+        {"character_id", "equip_slot"});
+    out.push_back(create_table(table("character_bits",
+        {character_ref(), blob("explored_areas", most_bits), blob("known_titles", most_bits)})));
+
+    add("character_spell", {owner(), integer("spell_id"), yes_or_no("active").default_value(1), yes_or_no("disabled")}, {"character_id", "spell_id"});
+    add("character_talent", {owner(), from_0("spec").default_value(0), integer("talent_id"), from_0("talent_rank")},
+        {"character_id", "spec", "talent_id"});
+    add("character_glyph", {owner(), from_0("spec"), from_0("glyph_slot"), integer("glyph_id")}, {"character_id", "spec", "glyph_slot"});
+    add("character_spell_cooldown",
+        {owner(), integer("spell_id"), zero("item_entry"), zero("category_id"), integer("remaining_ms"), zero("category_remaining_ms"),
+            integer("saved_at")},
+        {"character_id", "spell_id"});
+    // The caster is a GUID, bit for bit: a number below 0 may be one.
+    add("character_aura",
+        {owner(), integer("aura_index"), integer("spell_id"), integer("caster_guid"), integer("item_id").nullable(),
+            integer("stack_count").default_value(1), zero("charges"), integer("max_duration_ms"), integer("remaining_ms")},
+        {"character_id", "aura_index"});
+    add_child("character_aura_effect",
+        {integer("character_id"), integer("aura_index"), from_0("effect_index"), zero("base_points"), zero("periodic_time_ms")},
+        {"character_id", "aura_index", "effect_index"}, "character_aura", {"character_id", "aura_index"});
+
+    add("character_skill", {owner(), integer("skill_id"), integer("skill_value"), integer("skill_max")}, {"character_id", "skill_id"});
+    add("character_skill_forgotten", {owner(), integer("skill_id"), integer("skill_value")}, {"character_id", "skill_id"});
+    add("character_reputation", {owner(), integer("faction_id"), integer("standing"), zero("flags")}, {"character_id", "faction_id"});
+    add("character_action", {owner(), from_0("spec").default_value(0), from_0("button"), integer("action_id"), integer("action_type")},
+        {"character_id", "spec", "button"});
+
+    add("character_equipment_set",
+        {owner(), from_0("set_index"), integer("set_id").unique(), text("name", 31), text("icon_name", 100), zero("ignore_mask")},
+        {"character_id", "set_index"});
+    add_child("character_equipment_set_item", {integer("character_id"), integer("set_index"), from_0("equip_slot"), integer("item_id")},
+        {"character_id", "set_index", "equip_slot"}, "character_equipment_set", {"character_id", "set_index"});
+
+    out.push_back(create_table(table("character_corpse",
+        {character_ref(), integer("corpse_id").unique(), integer("map_id"), integer("instance_id").nullable(), real("pos_x"), real("pos_y"),
+            real("pos_z"), real("orientation"), integer("corpse_type"),
+            integer("phase_mask").between(0, std::numeric_limits<std::uint32_t>::max()).default_value(1), integer("created_at")})));
+    return out;
+}
+
 std::vector<Migration> migrations()
 {
     std::vector<Operation> first;
@@ -292,7 +378,8 @@ std::vector<Migration> migrations()
             integer("set_aside_at").nullable(), text("set_aside_why", limits::text).nullable()})));
     second.push_back(add_column("character_identity", integer("must_rename").between(0, 1).default_value(0)));
     return {{1, "realms, characters, names", std::move(first)}, {2, "who holds a character", std::move(second)}, {3, "items", items()}, {4, "mail", mail()},
-        {5, "friends and ignored", contacts()}, {6, "groups", groups()}, {7, "guilds", guilds()}, {8, "auctions", auctions()}, {9, "to erase characters", erasing()}};
+        {5, "friends and ignored", contacts()}, {6, "groups", groups()}, {7, "guilds", guilds()}, {8, "auctions", auctions()}, {9, "to erase characters", erasing()},
+        {10, "the sheet of a character", sheet()}, {11, "spells, talents, skills, what a character is", own_rows()}};
 }
 
 } // namespace

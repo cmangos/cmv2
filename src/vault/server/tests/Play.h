@@ -3,6 +3,7 @@
 // lives on the thread of a Loop; what is asked of them from another one waits for its answer.
 #pragma once
 
+#include "../../db/tests/Own.h"
 #include "vault/db/Saves.h"
 
 #include <cm/link/Command.h>
@@ -346,7 +347,11 @@ public:
             if (loaded)
             {
                 if (loaded->result == msg::LoadResult::ok)
-                    peer.loop.call([&] { players[character] = {.epoch = epoch, .rows = std::move(loaded->image.rows), .written = {}, .trades = {}, .last = {}}; });
+                    peer.loop.call([&] {
+                        auto& player = players[character] = {.epoch = epoch, .rows = std::move(loaded->image.rows), .written = {}, .trades = {}, .last = {}};
+                        if (!player.rows.character_sheet) // as a map does: with its first write
+                            player.rows.character_sheet.emplace();
+                    });
                 return loaded->result;
             }
             if (std::chrono::steady_clock::now() >= end)
@@ -376,12 +381,17 @@ public:
 
     // --- On the loop ---
 
+    std::optional<link::Expansion> grows{}; // all else that a map writes follows its experience then (Own.h)
+
+
     void change(std::uint32_t character)
     {
         auto const at = players.find(character);
         if (at == players.end() || at->second.last || at->second.acts)
             return;
-        ++at->second.rows.character_progress->xp;
+        auto const xp = ++at->second.rows.character_progress->xp;
+        if (grows)
+            grow(at->second.rows, character, xp, *grows);
         write(character, at->second, false);
     }
     // Something of a character's things changes: one is found, moved to another place, thrown away. `any`: which.

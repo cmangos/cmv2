@@ -4,6 +4,7 @@
 //
 //   nothing lost      what a map was told to be on the disk is there
 //   nothing invented  each character is as a map wrote it, under the number that the disk says
+//   nothing torn      its spells, its auras... all of its rows are those of the same write, column by column
 //   nothing twice     the money of all of them together never changes, nor what they have of treasures, though it goes from one to
 //                     another all the time, in trades, by mail and at the auction house
 //   one name          an administrator renames them meanwhile: each has the last name that was confirmed, or the one that was asked,
@@ -65,6 +66,7 @@ struct OnDisk
 {
     Lease lease;
     World::State state;
+    gen::CharacterRows own; // but its place and its progress
 };
 
 // The administrator, on a thread of its own: names given at random, among fewer than are needed.
@@ -237,7 +239,10 @@ struct Bench : Game
         for (auto const one : all)
         {
             auto const read = find_character(*db, 1, one).value();
-            out[one] = {find_lease(*db, one).value(), {read.xp, read.money, words_of(read_items(*db, {HolderKind::character, one, 1})->item)}};
+            out[one] = {find_lease(*db, one).value(), {read.xp, read.money, words_of(read_items(*db, {HolderKind::character, one, 1})->item)}, {}};
+            BOOST_REQUIRE(read_own_rows(*db, one, out[one].own).has_value());
+            out[one].own.character_place.reset();
+            out[one].own.character_progress.reset();
         }
         return out;
     }
@@ -257,6 +262,13 @@ struct Bench : Game
                 bool const fresh = now_there.lease.last_seq == 0 || now_there.lease.epoch == 1;
                 bool written = fresh && now_there.state == made_as.at(character);
                 BOOST_TEST(!now_there.lease.set_aside);
+                // Every other table says the same moment as its experience, to the last column.
+                gen::CharacterRows grown;
+                if (now_there.state.xp != 0)
+                    grow(grown, character, now_there.state.xp, link::Expansion::classic);
+                else if (now_there.own.character_sheet)
+                    grown.character_sheet.emplace(); // the one it is given
+                BOOST_TEST((now_there.own == grown), character << ": its rows are not those of its experience " << now_there.state.xp);
                 for (auto const& line : lines)
                 {
                     bool const this_one = fresh ? line.epoch < now_there.lease.epoch

@@ -4,7 +4,7 @@
 #include "vault/db/Groups.h"
 #include "vault/db/Items.h"
 #include "vault/db/Mail.h"
-#include "vault/db/Rows.h"
+#include "vault/db/OwnRows.h"
 
 #include <cm/link/DurableInbox.h>
 #include <cm/link/msg/RowOps.h>
@@ -24,7 +24,6 @@ namespace cm::vault
 
 namespace msg = link::msg;
 namespace gen = link::msg::gen;
-using rows::Done;
 using store::Error;
 
 namespace
@@ -32,55 +31,10 @@ namespace
 
 // --- Rows ---
 
-// The one row a character has in a table, written whole. The columns the store keeps there stay as they are.
-template <class Row>
-Done put_row(store::Database& db, gen::RowDomain const& domain, std::int64_t character, Row const& row)
+cm::expected<void, Error> read_all(store::Database& db, Holder const& character, gen::CharacterRows& out)
 {
-    auto statement = db.query(store::Database::upsert_sql(db.engine(), domain.name, "character_id", rows::columns_of(domain)), character);
-    if (!statement)
-        return cm::unexpected(std::move(statement).error());
-    if (auto const bound = rows::bind(*statement, 2, row); !bound)
-        return bound;
-    return statement->run().transform([](int) {});
-}
-
-template <class Row>
-Done read_row(store::Database& db, gen::RowDomain const& domain, std::int64_t character, std::optional<Row>& out)
-{
-    return store::each_row(
-        db.query(std::format("SELECT {} FROM {} WHERE character_id = ?", rows::columns_of(domain), domain.name), character),
-        [&](store::Statement const& row) { rows::read(row, out.emplace()); });
-}
-
-template <class Row>
-Done put_change(store::Database& db, gen::RowDomain const& domain, std::int64_t character, gen::OneChange<Row> const& change)
-{
-    // Its deletion is refused before (msg::check): every character has it.
-    return change.op == gen::OneOp::put ? put_row(db, domain, character, change.row) : Done{};
-}
-
-Done put_changes(store::Database& db, std::int64_t character, gen::CharacterChanges const& changes)
-{
-    if (auto const place = put_change(db, gen::character_place_domain, character, changes.character_place); !place)
-        return place;
-    return put_change(db, gen::character_progress_domain, character, changes.character_progress);
-}
-
-// Every character has these two. Its items are written after, with those of the others (write_items).
-Done put_all(store::Database& db, std::int64_t character, gen::CharacterRows const& rows)
-{
-    if (rows.character_place)
-        if (auto const place = put_row(db, gen::character_place_domain, character, *rows.character_place); !place)
-            return place;
-    return rows.character_progress ? put_row(db, gen::character_progress_domain, character, *rows.character_progress) : Done{};
-}
-
-Done read_rows(store::Database& db, Holder const& character, gen::CharacterRows& out)
-{
-    if (auto const place = read_row(db, gen::character_place_domain, character.id, out.character_place); !place)
-        return place;
-    if (auto const progress = read_row(db, gen::character_progress_domain, character.id, out.character_progress); !progress)
-        return progress;
+    if (auto const own = read_own_rows(db, character.id, out); !own)
+        return own;
     auto items = read_items(db, character);
     if (!items)
         return cm::unexpected(items.error());
@@ -92,9 +46,9 @@ Done read_rows(store::Database& db, Holder const& character, gen::CharacterRows&
 
 constexpr bool is_kept(std::uint8_t domain)
 {
-    constexpr std::array kept{gen::domain::character_place, gen::domain::character_progress, gen::domain::item,
-        gen::domain::item_enchantment, gen::domain::item_spell_charge, gen::domain::item_gift, gen::domain::item_loot};
-    return std::ranges::find(kept, domain) != kept.end();
+#define CM_VAULT_IS(table) domain == gen::domain::table ||
+    return CM_VAULT_OWN_ROWS(CM_VAULT_IS) CM_LINK_ITEM_DOMAINS(CM_VAULT_IS) false;
+#undef CM_VAULT_IS
 }
 
 // --- What a write may carry ---
@@ -275,8 +229,8 @@ cm::expected<std::vector<Answer>, Undone> save_all(store::Database& db, News& ne
         auto const& write = writes[i];
         if (auto why = wrong_with(write.difference, map.expansion); !why.empty())
             return undone(i, std::move(why));
-        auto put = write.difference.full_state ? put_all(db, write.character, write.difference.state)
-                                               : put_changes(db, write.character, write.difference.changes);
+        auto put = write.difference.full_state ? write_own_rows(db, write.character, write.difference.state)
+                                               : write_own_changes(db, write.character, write.difference.changes);
         if (put && write.difference.logout)
             put = db.exec("UPDATE character_progress SET logout_at = ? WHERE character_id = ?", now, write.character).transform([](int) {});
         if (!put && put.error().kind == store::ErrorKind::constraint)
@@ -441,7 +395,7 @@ cm::expected<msg::CharacterImageReply, Error> load(store::Database& db, MapOf co
         return answer(msg::LoadResult::stale_epoch);
     if (lease->process != map.process || epoch != lease->epoch)
         return answer(msg::LoadResult::not_holder);
-    if (auto const rows = read_rows(db, {HolderKind::character, character, map.realm}, out.image.rows); !rows)
+    if (auto const rows = read_all(db, {HolderKind::character, character, map.realm}, out.image.rows); !rows)
         return cm::unexpected(rows.error());
     auto const letters = mail_summary(db, character, now);
     if (!letters)
