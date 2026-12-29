@@ -35,6 +35,7 @@
 #include <cm/link/msg/SocialPeople.h>
 #include <cm/link/msg/SocialStore.h>
 #include <cm/link/msg/Supervision.h>
+#include <cm/link/msg/World.h>
 
 #include <algorithm>
 #include <array>
@@ -51,6 +52,7 @@ using Families = TypeList<msg::ControlFamily,     // 0x00xx: link control and ac
                           msg::RealmFamily,       // 0x0Bxx: realms (RealmSettings for now)
                           msg::PlacementFamily,   // 0x0Bxx: placement, map leases, directory, transfers (L10, L11)
                           msg::CentrePeersFamily, // 0x0Cxx: the login service -> the store: peer registry, sessions, deaths
+                          msg::WorldFamily,       // 0x0Dxx: playing: relay <-> map, the worlds a map has
                           msg::StoreLeaseFamily,  // 0x10xx: character leases, loads in rows, refusals (map <-> the store)
                           msg::StoreWriteFamily,  // 0x11xx: character writes (map -> the store)
                           msg::StoreIdFamily,     // 0x12xx: durable identifiers (map -> the store)
