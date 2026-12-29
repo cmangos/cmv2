@@ -30,7 +30,7 @@ using admin::Service;
 namespace
 {
 
-constexpr std::string_view service_choices = "supervisor|login|store|social|web|relay";
+constexpr std::string_view service_choices = "supervisor|login|store|social|web|relay|map";
 constexpr int help_width = 28;
 
 std::string option_name(std::string_view name)
@@ -150,10 +150,10 @@ cm::expected<CommandTable, std::string> fetch_table(Service service, Options con
 }
 
 constexpr std::string_view general_usage = R"(usage: cm [--data <dir>] [--logs <dir>]
-         the whole server: starts the login service, the store, the social service, the relay and the web page, and watches
+         the whole server: starts the login service, the store, the social service, the map, the relay and the web page, and watches
          them.
          Ctrl-C, or cm stop from elsewhere, stops everything in order
-       cm login|store|social|web|relay [--data <dir>]
+       cm login|store|social|web|relay|map [--data <dir>]
          one of its services, alone
        cm status [--json]
          every service in one view
@@ -168,7 +168,7 @@ Options:
   --data <dir>      its databases, keys, sockets and logs (default: the folder data, beside the program).
                     A relative folder is read from the folder of the program, never from the current one
   --logs <dir>      where the logs go from now on (default: logs, in the data)
-  --service <name>  the service meant, for the commands every service has: supervisor, login, store, social, relay
+  --service <name>  the service meant, for the commands every service has: supervisor, login, store, social, relay, map
                     or web
   --json            the reply as one JSON line, for scripts
   --version, --help
@@ -328,7 +328,7 @@ int run_stop(std::span<const std::string> words, Options const& options)
     if (options.json)
         say(stdout, "{}", answer->line);
     else
-        say(stdout, "stopping the server on {}: relay, social, login, store, web in this order, each with {} s to end; then the supervisor (pid {})",
+        say(stdout, "stopping the server on {}: relay, map, social, login, store, web in this order, each with {} s to end; then the supervisor (pid {})",
             cm::paths::to_utf8(options.data_dir), integer("grace_s", 0), pid);
     auto const until = std::chrono::steady_clock::now() + deadline;
     while (tag && supervise::platform::process_tag(pid) == tag)

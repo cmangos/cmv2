@@ -67,7 +67,7 @@ public:
         if (m_console)
             centre.unfollow_logs(*m_console);
         m_console = centre.follow_logs({admin::Service::store, admin::Service::login, admin::Service::social,
-                                             admin::Service::relay, admin::Service::web}, level,
+                                             admin::Service::map, admin::Service::relay, admin::Service::web}, level,
             [this](supervise::LogEvent const& event) {
                 show(event);
                 return true;

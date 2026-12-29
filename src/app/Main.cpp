@@ -6,6 +6,7 @@
 #include "cli/Cli.h"
 #include "cli/Terminal.h"
 #include "login/server/LoginService.h"
+#include "map/MapService.h"
 #include "relay/RelayService.h"
 #include "vault/server/VaultService.h"
 #include "web/server/WebService.h"
@@ -50,6 +51,7 @@ int run(std::vector<std::string> const& arguments)
         case cm::link::ProcessKind::store: return cm::vault::run_store(options);
         case cm::link::ProcessKind::web: return cm::web::run_web(options);
         case cm::link::ProcessKind::relay: return cm::relay::run_relay(options);
+        case cm::link::ProcessKind::map: return cm::map::run_map(options);
         default: return cm::centre::run_service(options);
         }
     }

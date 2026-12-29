@@ -250,7 +250,7 @@ public:
     bool all_ready()
     {
         auto const all = services();
-        return all.size() == 5 &&
+        return all.size() == 6 &&
                std::ranges::all_of(all, [](auto const& entry) { return entry.second.at("state").as_string() == "ready"; });
     }
     // Ready, and the reset that began it is over.
@@ -372,6 +372,7 @@ BOOST_AUTO_TEST_CASE(starts_in_order_restarts_a_killed_service)
     BOOST_TEST(block.extra_value("social_key").value_or("") == key(CentreKey::social));
     BOOST_TEST(block.extra_value("web_key").value_or("") == key(CentreKey::web));
     BOOST_TEST(block.extra_value("relay_key").value_or("") == key(CentreKey::relay));
+    BOOST_TEST(block.extra_value("map_key").value_or("") == key(CentreKey::map));
 
     // The social service, the real one, answers on its own socket.
     auto const social_status = cm::admin::ask(centre.data(), cm::admin::Service::social, {1, "status", {}}, 5s);
@@ -440,8 +441,8 @@ BOOST_AUTO_TEST_CASE(three_falls_of_the_store_halt_the_centre_until_resume)
     }
     BOOST_TEST_REQUIRE(eventually([&] {
         auto const all = centre.services();
-        return all.size() == 5 && std::ranges::all_of(all, [](auto const& entry) {
-            return entry.first == "web" || entry.first == "relay" || (entry.second.at("pid").as_int64() == 0 && entry.second.at("held").as_bool());
+        return all.size() == 6 && std::ranges::all_of(all, [](auto const& entry) {
+            return entry.first == "web" || entry.first == "relay" || entry.first == "map" || (entry.second.at("pid").as_int64() == 0 && entry.second.at("held").as_bool());
         });
     }), centre.log());
     auto const halted = centre.ok("status").at("reset");
@@ -543,7 +544,7 @@ BOOST_AUTO_TEST_CASE(the_levels_of_the_logs_change_at_once)
     BOOST_TEST(centre.service_pid("store") == store); // no restart
 
     auto const all = centre.ok("log.status").at("processes").as_array();
-    BOOST_TEST_REQUIRE(all.size() == 6U);
+    BOOST_TEST_REQUIRE(all.size() == 7U);
     for (auto const& entry : all)
         BOOST_TEST(entry.at("ok").as_bool(), entry.at("process").as_string().c_str());
 
@@ -928,6 +929,8 @@ BOOST_AUTO_TEST_CASE(a_database_of_before_the_web_page_learns_of_it)
     BOOST_TEST((*db)->database_of("web").value() == "web.db");
     BOOST_TEST_REQUIRE((*db)->set_hold("web", true).has_value());
     BOOST_TEST((*db)->holds().value().size() == 2U);
+    BOOST_TEST((*db)->set_hold("map", true).has_value()); // later than the page too
+    BOOST_TEST_REQUIRE((*db)->set_hold("map", false).has_value());
     cm::supervise::Profile profile;
     profile.name = "web";
     profile.kind = cm::link::ProcessKind::web;

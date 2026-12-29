@@ -32,8 +32,8 @@ using link::ProcessState;
 namespace
 {
 
-constexpr std::array<ProcessKind, 5> centre_kinds{
-    ProcessKind::login, ProcessKind::store, ProcessKind::social, ProcessKind::web, ProcessKind::relay};
+constexpr std::array<ProcessKind, 6> centre_kinds{
+    ProcessKind::login, ProcessKind::store, ProcessKind::social, ProcessKind::web, ProcessKind::relay, ProcessKind::map};
 
 // Standard input to its end, at most max_launch_block bytes (one more tells it is too long).
 cm::expected<std::string, std::string> read_stdin()
@@ -82,7 +82,7 @@ std::string_view key_line(ProcessKind kind) noexcept
     case ProcessKind::social: return centre_lines::social_key;
     case ProcessKind::web: return centre_lines::web_key;
     case ProcessKind::relay: return centre_lines::relay_key;
-    case ProcessKind::map: return {};
+    case ProcessKind::map: return centre_lines::map_key;
     }
     return {};
 }

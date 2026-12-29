@@ -427,7 +427,7 @@ BOOST_AUTO_TEST_CASE(mistakes_about_the_logs_are_named)
 {
     Server const server;
     for (auto const& [words, why] : std::vector<std::pair<Words, std::string>>{{{"log"}, "level, status or follow?"},
-             {{"log", "burn"}, "log burn"}, {{"log", "level"}, "target is missing"}, {{"log", "level", "map", "info"}, "unknown target 'map'"},
+             {{"log", "burn"}, "log burn"}, {{"log", "level"}, "target is missing"}, {{"log", "level", "node", "info"}, "unknown target 'node'"},
              {{"log", "level", "store"}, "which level?"}, {{"log", "level", "store", "loud"}, "unknown level 'loud'"},
              {{"log", "level", "store", "info", "debug"}, "'debug'"}, {{"log", "level", "store", "info", "--for"}, "takes a duration"},
              {{"log", "level", "store", "info", "--for", "0"}, "at least 1 s"}, {{"log", "level", "store", "info", "--for=8d"}, "at most 7 days"},
@@ -460,20 +460,20 @@ BOOST_AUTO_TEST_CASE(a_whole_server_from_its_start_to_its_stop)
     };
     auto const ready = [&] {
         auto const all = services();
-        return all.size() == 5 && std::ranges::all_of(all, [](auto const& one) { return one.second.at("state").as_string() == "ready"; });
+        return all.size() == 6 && std::ranges::all_of(all, [](auto const& one) { return one.second.at("state").as_string() == "ready"; });
     };
     BOOST_TEST_REQUIRE(eventually(ready), screen);
     StopAtTheEnd const at_the_end{server};
 
     auto const status = server.ok({"status"});
-    for (auto const* line : {"supervisor  running, cm ", "login       running, cm ", "store       running, cm ", "social      running, cm ", "web         running, cm ", "relay       running, cm "})
+    for (auto const* line : {"supervisor  running, cm ", "login       running, cm ", "store       running, cm ", "social      running, cm ", "web         running, cm ", "relay       running, cm ", "map         running, cm "})
         BOOST_TEST(status.contains(line), status);
     BOOST_TEST(server.ok({"service", "list"}).starts_with("service  state"));
     BOOST_TEST(server.ok({"help"}).contains("service restart"));
 
     Running follow{server.with_data({"log", "follow", "all", "--level", "debug"}), server.dir};
     auto const followed = cm::test::lazy([&] { return follow.shown(); });
-    for (auto const* name : {"supervisor  -- followed", "login       -- followed", "store       -- followed", "social      -- followed", "web         -- followed", "relay       -- followed"})
+    for (auto const* name : {"supervisor  -- followed", "login       -- followed", "store       -- followed", "social      -- followed", "web         -- followed", "relay       -- followed", "map         -- followed"})
         BOOST_TEST_REQUIRE(eventually([&] { return follow.shown().contains(name); }), followed);
 
     // Held, then back.
@@ -493,7 +493,7 @@ BOOST_AUTO_TEST_CASE(a_whole_server_from_its_start_to_its_stop)
     BOOST_TEST(server.ok({"log", "level", "store", "detail", "--keep"}).contains("kept"));
     BOOST_TEST(server.ok({"log", "level", "store", "configured"}).contains("store       info        info        -"));
     auto const all = server.ok({"log", "status"});
-    BOOST_TEST(std::ranges::count(all, '\n') == 7, all);
+    BOOST_TEST(std::ranges::count(all, '\n') == 8, all);
 
     (void)server.ok({"setting", "set", "restart.delay_max_ms", "1500", "--service", "supervisor"});
     BOOST_TEST(server.ok({"setting", "get", "restart.delay_max_ms", "--service", "supervisor"}).contains("1500"));
@@ -757,7 +757,7 @@ BOOST_AUTO_TEST_CASE(the_page_shows_the_server_as_it_lives)
         return one.at("answer").as_string() == "fresh" && one.contains("state") && one.at("state").as_string() == "ready";
     };
     auto const all_run = [&](json::object const& map) {
-        return map.at("supervisor").at("answer").as_string() == "fresh" && runs(map, "login") && runs(map, "store") && runs(map, "social") && runs(map, "relay") && runs(map, "web");
+        return map.at("supervisor").at("answer").as_string() == "fresh" && runs(map, "login") && runs(map, "store") && runs(map, "social") && runs(map, "relay") && runs(map, "map") && runs(map, "web");
     };
     auto const first = live.map_where([&](json::object const& map) { return all_run(map) && map.at("login_store").as_string() == "up" && map.at("databases").as_array().size() == 5; });
     BOOST_TEST_REQUIRE(first.has_value(), screen);

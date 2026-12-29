@@ -140,10 +140,10 @@ enum class ProcessOrderCode : std::uint16_t
     return kind == ProcessKind::relay || kind == ProcessKind::map;
 }
 
-// The centre's services run under the supervisor. The relay is one of them too: there, it serves every realm.
+// The centre's services run under the supervisor. The relay and the map are of them too: there, each serves every realm.
 [[nodiscard]] constexpr bool is_centre_kind(ProcessKind kind) noexcept
 {
-    return kind != ProcessKind::map;
+    return kind <= ProcessKind::web; // all of them today
 }
 
 [[nodiscard]] constexpr std::string_view to_string(ProcessKind kind) noexcept

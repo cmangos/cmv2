@@ -26,7 +26,7 @@
 //
 // Supervised: the launch block (LaunchInfo.h) is read from standard input to its end. Besides the usual lines, the supervisor
 // writes the centre's own:
-//     login_key, store_key, social_key, web_key, relay_key <fingerprint> the client key of each service
+//     login_key, store_key, social_key, web_key, relay_key, map_key <fingerprint> the client key of each service
 //     database <text>            where its database is: a file, absolute, or the address of one on a server (to_text)
 //     log_dir <text>             the directory of its log file
 // (the two texts encoded by encode_text, LaunchInfo.h: any path, any password; the block never reaches a command line). A line
@@ -79,6 +79,7 @@ inline constexpr std::string_view store_key = "store_key";
 inline constexpr std::string_view social_key = "social_key";
 inline constexpr std::string_view relay_key = "relay_key";
 inline constexpr std::string_view web_key = "web_key";
+inline constexpr std::string_view map_key = "map_key";
 inline constexpr std::string_view reset = "centre_reset";
 // Where the service keeps its database and its log: Storage.
 inline constexpr std::string_view database = "database";
@@ -132,7 +133,7 @@ class ServiceRuntime
 public:
     struct Options
     {
-        link::ProcessKind kind = link::ProcessKind::login; // login, store, social, web or relay
+        link::ProcessKind kind = link::ProcessKind::login; // login, store, social, web, relay or map
         std::filesystem::path data_dir;                    // <data>/keys/ is there
         bool supervised = false;                           // started with --supervised: the block is on stdin
         std::string software = "cm";                       // in Hello to the supervisor

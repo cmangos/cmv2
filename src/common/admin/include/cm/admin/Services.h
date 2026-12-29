@@ -32,10 +32,11 @@ enum class Service : std::uint8_t
     social,     // chat channels, presence, queues
     web,        // the administration page
     relay,      // the door of the game: the clients, from the choice of a realm on
+    map,        // the worlds the players are in
 };
 
-inline constexpr std::array<Service, 6> all_services{
-    Service::supervisor, Service::login, Service::store, Service::social, Service::web, Service::relay};
+inline constexpr std::array<Service, 7> all_services{
+    Service::supervisor, Service::login, Service::store, Service::social, Service::web, Service::relay, Service::map};
 
 // "login": the word the command line takes (`--service login`, `service restart login`), and that a log shows.
 [[nodiscard]] constexpr std::string_view to_string(Service service) noexcept
@@ -54,6 +55,8 @@ inline constexpr std::array<Service, 6> all_services{
         return "web";
     case Service::relay:
         return "relay";
+    case Service::map:
+        return "map";
     }
     return "?";
 }

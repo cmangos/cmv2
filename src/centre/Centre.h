@@ -3,11 +3,11 @@
 // --supervised`).
 //
 //   start      finds again what still runs (cm::supervise), then starts what is missing in order: the store, the login service,
-//              the social service, the relay, the web page, each once the one before is ready (or settled, or after service.start_wait_s); a service an
+//              the social service, the map, the relay, the web page, each once the one before is ready (or settled, or after service.start_wait_s); a service an
 //              operator stopped (`cm service stop`) stays stopped
 //   watch      a crash or a freeze (silence, or the service's watchdog): stopped, then restarted with growing delays; given up
 //              after restart.max_failures within restart.window_s (`cm service start` tries again)
-//   shutdown   `cm stop`, Ctrl-C, a closed window: the relay, then the social service, then the login service, then the store, then the web page (it shows the others
+//   shutdown   `cm stop`, Ctrl-C, a closed window: the relay, then the map, then the social service, then the login service, then the store, then the web page (it shows the others
 //              stop), each told to stop
 //              (it drains) and given service.stop_grace_s before it is killed; then the supervisor ends. Holds are kept
 //   crash      a supervisor that dies leaves its services running; the next one finds them again
@@ -62,18 +62,19 @@ namespace cm::centre
 {
 
 // The services, in the order they are started.
-inline constexpr std::array<link::ProcessKind, 5> start_order{link::ProcessKind::store, link::ProcessKind::login,
-    link::ProcessKind::social, link::ProcessKind::relay, link::ProcessKind::web};
-// Stopped and started again with the store. The relay holds the players' connections and nothing else: it waits for the others.
+inline constexpr std::array<link::ProcessKind, 6> start_order{link::ProcessKind::store, link::ProcessKind::login,
+    link::ProcessKind::social, link::ProcessKind::map, link::ProcessKind::relay, link::ProcessKind::web};
+// Stopped and started again with the store. The relay holds the players' connections and nothing else: it waits for the others. The
+// map lets its players go when the store comes back, and goes on.
 [[nodiscard]] constexpr bool is_reset_with_the_store(link::ProcessKind kind) noexcept
 {
-    return kind != link::ProcessKind::web && kind != link::ProcessKind::relay;
+    return kind != link::ProcessKind::web && kind != link::ProcessKind::relay && kind != link::ProcessKind::map;
 }
 
-// The place of a service in a table of the services: login 0, store 1, social 2, web 3, relay 4.
+// The place of a service in a table of the services: login 0, store 1, social 2, web 3, relay 4, map 5.
 [[nodiscard]] constexpr std::size_t index_of(link::ProcessKind kind) noexcept
 {
-    return kind == link::ProcessKind::web ? 3 : kind == link::ProcessKind::relay ? 4 : static_cast<std::size_t>(kind);
+    return kind == link::ProcessKind::web ? 3 : kind == link::ProcessKind::relay ? 4 : kind == link::ProcessKind::map ? 5 : static_cast<std::size_t>(kind);
 }
 
 // The events of a service kept for `status` (its starts and ends since the supervisor started).
@@ -85,7 +86,7 @@ inline constexpr std::chrono::seconds store_fall_window{600};
 // A reset: how long the social service and the login service have to end before they are killed.
 inline constexpr std::chrono::seconds reset_grace{5};
 
-// The child id the supervisor gives a service: fixed (login 1, store 2, social 3, web 4, relay 5).
+// The child id the supervisor gives a service: fixed (login 1, store 2, social 3, web 4, relay 5, map 6).
 [[nodiscard]] constexpr std::uint64_t service_id(link::ProcessKind kind) noexcept
 {
     return index_of(kind) + 1;

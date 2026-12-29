@@ -1,0 +1,516 @@
+// SPDX-License-Identifier: MIT
+#include "map/Map.h"
+
+#include <cm/link/PeerAuthority.h>
+#include <cm/link/Tls.h>
+
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/steady_timer.hpp>
+#include <boost/json/array.hpp>
+
+#include <format>
+#include <utility>
+
+namespace cm::map
+{
+
+namespace asio = boost::asio;
+namespace json = boost::json;
+namespace msg = link::msg;
+using msg::WorldEnterResult;
+using msg::WorldLeftReason;
+using namespace std::chrono_literals;
+
+namespace
+{
+
+using RealmId = std::uint8_t;
+
+struct Realm
+{
+    msg::WorldRealm about;
+    std::unique_ptr<World> world;
+    std::shared_ptr<Keeper> keeper;
+    std::map<Guid, std::uint64_t> sessions; // of those in the world, or on their way out
+};
+
+struct Session
+{
+    RealmId realm = 0;
+    Guid guid = 0;
+    std::uint64_t epoch = 0;
+    bool in_world = false; // else it is being loaded
+};
+
+} // namespace
+
+struct Map::Impl : std::enable_shared_from_this<Impl>
+{
+    Impl(asio::io_context& given_io, cm::log::Log& given_log, std::shared_ptr<Tables const> given_tables, MapOptions given)
+        : io(given_io), log(given_log), tables(std::move(given_tables)), options(std::move(given)), turn_timer(io), stop_timer(io)
+    {
+    }
+
+    asio::io_context& io;
+    cm::log::Log& log;
+    std::shared_ptr<Tables const> tables;
+    MapOptions options;
+    std::shared_ptr<link::Reconnector> login;
+    std::shared_ptr<link::Listener> listener;
+    std::shared_ptr<link::Connection> relay; // the last one that came
+    std::map<RealmId, Realm> realms;
+    std::map<std::uint64_t, Session> sessions; // of the relay
+    std::optional<msg::WorldsHosted> told;
+    std::string last_error;
+    asio::steady_timer turn_timer;
+    asio::steady_timer stop_timer;
+    std::function<void()> stopped; // set: it stops
+    Clock::time_point stop_until;
+    std::uint64_t entered = 0;
+    bool ended = false;
+
+    cm::expected<void, std::string> open()
+    {
+        boost::system::error_code not_an_address;
+        auto const address = asio::ip::make_address(options.listen, not_an_address);
+        if (not_an_address)
+            return cm::unexpected(options.listen + " is not an address");
+        auto tls = link::make_tls_context(options.key);
+        auto server_tls = link::make_tls_context(options.server_key);
+        if (!tls || !server_tls)
+            return cm::unexpected("TLS: " + (tls ? server_tls : tls).error().message);
+        auto authority = std::make_shared<link::PeerAuthority>();
+        authority->pin_centre(options.relay, link::PeerRole::relay, 1, "relay");
+        link::ServerOptions server;
+        server.name = "map";
+        server.role = link::PeerRole::map;
+        server.software = options.store.software;
+        server.transport = options.store.transport;
+        std::weak_ptr<Impl> const weak = weak_from_this();
+        auto listening = link::Listener::listen(io.get_executor(), *server_tls, {address, 0}, std::move(authority), std::move(server),
+            [weak](std::shared_ptr<link::Connection> connection) {
+                if (auto const self = weak.lock(); self && !self->stopped)
+                    self->accept(std::move(connection));
+                else
+                    connection->close();
+            });
+        if (!listening)
+            return cm::unexpected("no port for the relay: " + listening.error().message);
+        listener = std::move(*listening);
+
+        link::Reconnector::Options wanted;
+        wanted.client.host = options.login.host;
+        wanted.client.port = options.login.port;
+        wanted.client.server_key = options.store.centre_key;
+        wanted.client.name = "map";
+        wanted.client.software = options.store.software;
+        wanted.client.server_role = link::PeerRole::login;
+        wanted.client.role = link::PeerRole::map;
+        wanted.client.transport = options.store.transport;
+        login = link::Reconnector::create(io.get_executor(), std::move(*tls), std::move(wanted));
+        login->on_connected([weak](std::shared_ptr<link::Connection> const& connection) {
+            auto const self = weak.lock();
+            if (!self || self->ended)
+                return;
+            self->last_error.clear();
+            self->log.info("connected to the login service ({})", connection->local() ? "same machine" : "network");
+            connection->on<msg::WorldRealms>([weak](msg::WorldRealms const& now) {
+                if (auto const there = weak.lock(); there && !there->stopped)
+                    there->take_realms(now);
+            });
+            self->told.reset();
+            self->tell_worlds();
+        });
+        login->on_disconnected([weak](link::Error const& error) {
+            if (auto const self = weak.lock(); self && !self->ended)
+                self->log.warning("the login service is gone: {}. Those who play go on, nobody comes in", error.message);
+        });
+        login->on_failed([weak](link::Error const& error, std::chrono::milliseconds) {
+            auto const self = weak.lock();
+            if (self && !self->ended && std::exchange(self->last_error, error.message) != error.message)
+                self->log.print(cm::log::Level::detail, "the login service cannot be reached yet: {}", error.message);
+        });
+        login->start();
+        turn();
+        return {};
+    }
+
+    // --- The worlds ---
+
+    void take_realms(msg::WorldRealms const& now)
+    {
+        for (auto const& one : now.realms)
+        {
+            auto const at = realms.find(one.realm);
+            if (at != realms.end() && at->second.about.expansion == one.expansion)
+            {
+                at->second.about = one;
+                continue;
+            }
+            if (at != realms.end())
+                close_world(one.realm);
+            open_world(one);
+        }
+        std::vector<RealmId> gone;
+        for (auto const& [id, realm] : realms)
+            if (std::ranges::find(now.realms, id, &msg::WorldRealm::realm) == now.realms.end())
+                gone.push_back(id);
+        for (auto const id : gone)
+            close_world(id);
+        tell_worlds();
+        if (options.on_worlds)
+            options.on_worlds();
+    }
+
+    void open_world(msg::WorldRealm const& about)
+    {
+        auto const id = about.realm;
+        std::weak_ptr<Impl> const weak = weak_from_this();
+        auto keeper = Keeper::open(io, log, about.name, options.store,
+            {.state = [weak, id](Guid guid) -> std::optional<Character> {
+                 auto const self = weak.lock();
+                 auto const at = self ? self->realms.find(id) : std::map<RealmId, Realm>::iterator{};
+                 return self && at != self->realms.end() ? at->second.world->state(guid, Clock::now()) : std::nullopt;
+             },
+                .wanted =
+                    [weak, id](Guid guid, WorldLeftReason why) {
+                        if (auto const self = weak.lock())
+                            self->out(id, guid, why);
+                    },
+                .left =
+                    [weak, id](Guid guid, WorldLeftReason why) {
+                        if (auto const self = weak.lock())
+                            self->has_left(id, guid, why);
+                    },
+                .on_ready =
+                    [weak] {
+                        if (auto const self = weak.lock())
+                            self->tell_worlds();
+                    }});
+        if (!keeper)
+            return log.error("no world for {}: {}", about.name, keeper.error());
+        auto& realm = realms[id];
+        realm.about = about;
+        realm.keeper = std::move(*keeper);
+        realm.world = std::make_unique<World>(about.expansion, tables, log,
+            World::Handlers{.send = [this](std::span<const std::uint64_t> to, client::Opcode opcode, Bytes const& body) { send(to, opcode, body); },
+                .logged_out = [this, id](Guid guid) { out(id, guid, WorldLeftReason::logout); },
+                .flooded =
+                    [this, id](Guid guid, std::string_view why) {
+                        log.warning("character {} is put out: {}", guid, why);
+                        asio::post(io, [weak = weak_from_this(), id, guid] { // not from within its packet
+                            if (auto const self = weak.lock())
+                                self->out(id, guid, WorldLeftReason::returned);
+                        });
+                    }},
+            options.rules);
+        log.info("a world for {} ({})", about.name, link::to_string(about.expansion));
+        if (auto const& lacks = tables->why_not(about.expansion); !lacks.empty())
+            log.warning("{}: no animation for the emotes, and what is ours alone is known of the races: {}", about.name, lacks);
+    }
+
+    // Its realm is gone, and its characters with it.
+    void close_world(RealmId id)
+    {
+        auto const at = realms.find(id);
+        log.info("the world of {} is closed", at->second.about.name);
+        auto const its = at->second.sessions;
+        at->second.keeper->stop();
+        for (auto const& [guid, session] : its)
+            has_left(id, guid, WorldLeftReason::lost);
+        std::erase_if(sessions, [id](auto const& one) { return one.second.realm == id; });
+        realms.erase(at);
+    }
+
+    void tell_worlds()
+    {
+        auto const to = login ? login->connection() : nullptr;
+        if (!to)
+            return;
+        msg::WorldsHosted now;
+        now.port = listener->local_endpoint().port();
+        for (auto const& [id, realm] : realms)
+            now.worlds.push_back({.realm = id, .key = realm.keeper->key().digest(), .ready = realm.keeper->ready() && !stopped,
+                .players = static_cast<std::uint32_t>(realm.world->size())});
+        if (told == now)
+            return;
+        if (to->notify(now))
+            told = std::move(now);
+        else
+            to->close();
+    }
+
+    void turn()
+    {
+        auto const now = Clock::now();
+        for (auto& [id, realm] : realms)
+        {
+            realm.world->turn(now);
+            realm.keeper->turn(now);
+        }
+        tell_worlds();
+        turn_timer.expires_after(options.turn);
+        turn_timer.async_wait([weak = weak_from_this()](boost::system::error_code const& error) {
+            if (auto const self = weak.lock(); self && !error && !self->ended)
+                self->turn();
+        });
+    }
+
+    // --- The relay ---
+
+    void accept(std::shared_ptr<link::Connection> connection)
+    {
+        if (relay)
+        {
+            relay->close(); // it came again before the end of its old link was seen
+            relay_is_gone();
+        }
+        relay = std::move(connection);
+        log.info("the relay is connected ({})", relay->local() ? "same machine" : "network");
+        std::weak_ptr<Impl> const weak = weak_from_this();
+        std::weak_ptr<link::Connection> const which = relay;
+        relay->on<msg::WorldEnter>([weak, which](msg::WorldEnter const& wanted, link::Responder<msg::WorldEnter> const& answer) {
+            if (auto const self = weak.lock(); self && self->relay == which.lock())
+                self->enter(wanted, answer);
+        });
+        relay->on<msg::WorldLeave>([weak, which](msg::WorldLeave const& gone) {
+            if (auto const self = weak.lock(); self && self->relay == which.lock())
+                self->client_is_gone(gone.session);
+        });
+        relay->on<msg::ClientPacket>([weak, which](msg::ClientPacket const& packet) {
+            if (auto const self = weak.lock(); self && self->relay == which.lock())
+                self->packet(packet);
+        });
+        relay->on_close([weak, which](link::Error const& error) {
+            auto const self = weak.lock();
+            if (!self || self->relay != which.lock())
+                return;
+            self->relay.reset();
+            if (!self->ended)
+                self->log.warning("the relay is gone: {}. Its {} players are written and leave", error.message, self->sessions.size());
+            self->relay_is_gone();
+        });
+    }
+
+    void relay_is_gone()
+    {
+        auto const all = std::exchange(sessions, {});
+        for (auto const& [id, session] : all)
+            if (session.in_world)
+                out(session.realm, session.guid, WorldLeftReason::returned);
+    }
+
+    void send(std::span<const std::uint64_t> to, client::Opcode opcode, Bytes const& body)
+    {
+        auto const number = client::wire(opcode);
+        if (!relay || !number)
+            return;
+        if (auto const sent = relay->notify(msg::ServerPacket{.sessions = {to.begin(), to.end()}, .number = *number, .body = body}); !sent)
+        {
+            // Lost, its clients would not see what is there: the link starts again.
+            log.warning("the relay does not take the packets of the game any more: {}", sent.error().message);
+            relay->close();
+        }
+    }
+
+    // --- A player ---
+
+    void enter(msg::WorldEnter const& wanted, link::Responder<msg::WorldEnter> const& answer)
+    {
+        auto const say = [answer](WorldEnterResult result) { (void)answer.reply({result}); };
+        auto const at = realms.find(wanted.realm);
+        if (stopped || at == realms.end())
+            return say(WorldEnterResult::unavailable);
+        client_is_gone(wanted.session); // asked again: its client dropped what it was sent the first time, it comes in anew
+        sessions[wanted.session] = {.realm = wanted.realm, .guid = wanted.character, .epoch = wanted.epoch, .in_world = false};
+        at->second.keeper->load(wanted.character, wanted.epoch, [weak = weak_from_this(), wanted, say](cm::expected<Character, WorldEnterResult> loaded) {
+            auto const self = weak.lock();
+            if (!self)
+                return;
+            auto const session = self->sessions.find(wanted.session);
+            bool const waits = session != self->sessions.end() && session->second.epoch == wanted.epoch;
+            auto const its = self->realms.find(wanted.realm);
+            if (!loaded || its == self->realms.end())
+            {
+                if (waits)
+                    self->sessions.erase(session);
+                return say(loaded ? WorldEnterResult::unavailable : loaded.error());
+            }
+            auto& realm = its->second;
+            if (!waits || self->stopped) // its client went away: it was here all the same
+            {
+                realm.keeper->leave(wanted.character, WorldLeftReason::returned);
+                return say(WorldEnterResult::unavailable);
+            }
+            self->log.info("{} comes into the world of {}", loaded->identity.name, realm.about.name);
+            say(WorldEnterResult::ok); // the relay hears it before the first packet
+            session->second.in_world = true;
+            realm.sessions[wanted.character] = wanted.session;
+            ++self->entered;
+            auto const race = loaded->identity.race;
+            if (!realm.world->enter(wanted.session, std::move(*loaded), wanted.account, Clock::now()))
+            {
+                self->log.error("character {} cannot come in: its race, {}, is not known", wanted.character, race);
+                self->out(wanted.realm, wanted.character, WorldLeftReason::returned);
+            }
+        });
+    }
+
+    void client_is_gone(std::uint64_t id)
+    {
+        auto const at = sessions.find(id);
+        if (at == sessions.end())
+            return;
+        auto const session = at->second;
+        sessions.erase(at);
+        if (session.in_world)
+            out(session.realm, session.guid, WorldLeftReason::returned);
+    }
+
+    void packet(msg::ClientPacket const& packet)
+    {
+        auto const at = sessions.find(packet.session);
+        if (at == sessions.end() || !at->second.in_world)
+            return;
+        if (auto const realm = realms.find(at->second.realm); realm != realms.end())
+            realm->second.world->packet(at->second.guid, packet.number, packet.body, Clock::now());
+    }
+
+    // Written for the last time, then nowhere in the world. Its client hears of it once that is on the disk.
+    void out(RealmId id, Guid guid, WorldLeftReason why)
+    {
+        auto const at = realms.find(id);
+        if (at == realms.end())
+            return;
+        at->second.keeper->leave(guid, why);
+        at->second.world->remove(guid);
+    }
+
+    void has_left(RealmId id, Guid guid, WorldLeftReason why)
+    {
+        auto const at = realms.find(id);
+        if (at == realms.end())
+            return;
+        auto& realm = at->second;
+        realm.world->remove(guid);
+        auto const its = realm.sessions.find(guid);
+        if (its == realm.sessions.end())
+            return;
+        auto const session = its->second;
+        realm.sessions.erase(its);
+        log.info("character {} is out of the world of {}: {}", guid, realm.about.name, link::to_string(why));
+        auto const its_client = sessions.find(session);
+        if (its_client == sessions.end() || !its_client->second.in_world || its_client->second.realm != id || its_client->second.guid != guid)
+            return; // gone, or on its way in again meanwhile
+        sessions.erase(its_client);
+        if (relay && !relay->notify(msg::WorldLeft{.session = session, .reason = why}))
+            relay->close();
+    }
+
+    // --- The end ---
+
+    void stop(std::chrono::milliseconds within, std::function<void()> done)
+    {
+        stopped = std::move(done);
+        stop_until = Clock::now() + within;
+        for (auto& [id, realm] : realms)
+        {
+            auto const all = realm.sessions;
+            for (auto const& [guid, session] : all)
+                out(id, guid, WorldLeftReason::stopping);
+        }
+        tell_worlds();
+        wait_for_the_store();
+    }
+
+    void wait_for_the_store()
+    {
+        std::size_t waiting = 0;
+        for (auto const& [id, realm] : realms)
+            waiting += realm.keeper->waiting();
+        if (waiting != 0 && Clock::now() < stop_until)
+        {
+            stop_timer.expires_after(20ms);
+            return stop_timer.async_wait([weak = weak_from_this()](boost::system::error_code const& error) {
+                if (auto const self = weak.lock(); self && !error)
+                    self->wait_for_the_store();
+            });
+        }
+        if (waiting != 0)
+            log.error("{} last writes did not reach the store in time: what they had is lost", waiting);
+        end();
+        if (auto const done = std::exchange(stopped, [] {}))
+            done();
+    }
+
+    void end()
+    {
+        if (std::exchange(ended, true))
+            return;
+        turn_timer.cancel();
+        stop_timer.cancel();
+        if (listener)
+            listener->stop();
+        if (relay)
+            relay->goodbye(link::GoodbyeReason::shutdown, "the map stops");
+        for (auto& [id, realm] : realms)
+            realm.keeper->stop();
+        if (login)
+            login->stop(link::GoodbyeReason::shutdown, "the map stops", 2s);
+    }
+
+    [[nodiscard]] json::object status() const
+    {
+        json::array worlds;
+        std::int64_t players = 0;
+        for (auto const& [id, realm] : realms)
+        {
+            auto const inside = static_cast<std::int64_t>(realm.world->size());
+            players += inside;
+            json::object row{{"realm", std::int64_t{id}}, {"name", realm.about.name}, {"expansion", static_cast<std::int64_t>(realm.about.expansion)},
+                {"store", realm.keeper->ready() ? "connected" : "not connected"}, {"players", inside},
+                {"writes_waiting", static_cast<std::int64_t>(realm.keeper->waiting())}};
+            if (auto const& lacks = tables->why_not(realm.about.expansion); !lacks.empty())
+                row["lacks"] = lacks;
+            worlds.push_back(std::move(row));
+        }
+        return {{"login", login->connection() ? "connected" : "not connected"}, {"relay", relay ? "connected" : "not connected"},
+            {"port", std::int64_t{listener->local_endpoint().port()}}, {"players", players}, {"entered", static_cast<std::int64_t>(entered)},
+            {"worlds", std::move(worlds)}};
+    }
+};
+
+Map::Map(std::shared_ptr<Impl> impl) : m_impl(std::move(impl)) {}
+
+Map::~Map() // NOLINT(bugprone-exception-escape): a link that cannot be closed is the end
+{
+    m_impl->end();
+}
+
+cm::expected<std::unique_ptr<Map>, std::string> Map::open(
+    asio::io_context& io, cm::log::Log& log, std::shared_ptr<Tables const> tables, MapOptions options)
+{
+    auto impl = std::make_shared<Impl>(io, log, std::move(tables), std::move(options));
+    if (auto const opened = impl->open(); !opened)
+        return cm::unexpected(opened.error());
+    return std::unique_ptr<Map>{new Map(std::move(impl))};
+}
+
+void Map::set_tables(std::shared_ptr<Tables const> tables)
+{
+    m_impl->tables = std::move(tables);
+    for (auto& [id, realm] : m_impl->realms)
+        realm.world->set_tables(m_impl->tables);
+}
+
+json::object Map::status() const
+{
+    return m_impl->status();
+}
+
+void Map::stop(std::chrono::milliseconds within, std::function<void()> done)
+{
+    m_impl->stop(within, std::move(done));
+}
+
+} // namespace cm::map

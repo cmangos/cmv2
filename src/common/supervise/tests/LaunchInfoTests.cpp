@@ -102,17 +102,18 @@ BOOST_AUTO_TEST_CASE(a_centre_service_has_no_realm_and_one_identity)
 }
 
 // Under the supervisor, one for every realm; under a node, one for a realm.
-BOOST_AUTO_TEST_CASE(a_relay_is_of_the_centre_or_of_a_realm)
+BOOST_AUTO_TEST_CASE(a_relay_or_a_map_is_of_the_centre_or_of_a_realm)
 {
     auto info = sample_info();
-    info.identities = {{link::ProcessKind::relay, local_invitation(new_fingerprint())}};
-    for (std::uint8_t const realm : {std::uint8_t{0}, std::uint8_t{3}})
-    {
-        info.realm = realm;
-        auto const text = info.to_string();
-        BOOST_REQUIRE(text.has_value());
-        BOOST_TEST(LaunchInfo::parse(*text).has_value());
-    }
+    for (auto const kind : {link::ProcessKind::relay, link::ProcessKind::map})
+        for (std::uint8_t const realm : {std::uint8_t{0}, std::uint8_t{3}})
+        {
+            info.identities = {{kind, local_invitation(new_fingerprint())}};
+            info.realm = realm;
+            auto const text = info.to_string();
+            BOOST_REQUIRE(text.has_value());
+            BOOST_TEST(LaunchInfo::parse(*text).has_value());
+        }
 }
 
 BOOST_AUTO_TEST_CASE(two_identities_of_a_game_process)
@@ -163,7 +164,7 @@ BOOST_AUTO_TEST_CASE(unknown_keys_are_kept_and_order_is_free)
 BOOST_AUTO_TEST_CASE(missing_repeated_or_invalid_keys_are_refused)
 {
     auto const text = *sample_info().to_string();
-    for (auto const key : {"process", "realm", "profile", "identity", "login", "store", "social", "centre_key"})
+    for (auto const key : {"process", "profile", "identity", "login", "store", "social", "centre_key"})
     {
         auto const without = LaunchInfo::parse(remove_line(text, std::string{key} + " "));
         BOOST_TEST_INFO(key);

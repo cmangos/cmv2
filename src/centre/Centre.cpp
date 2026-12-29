@@ -31,7 +31,7 @@ constexpr auto tick = 250ms;
 // After the grace, cm::supervise kills: a little longer to see the end before the next service is told.
 constexpr auto kill_margin = 5s;
 
-constexpr std::array<ProcessKind, 5> stop_order{ProcessKind::relay, ProcessKind::social, ProcessKind::login, ProcessKind::store, ProcessKind::web};
+constexpr std::array<ProcessKind, 6> stop_order{ProcessKind::relay, ProcessKind::map, ProcessKind::social, ProcessKind::login, ProcessKind::store, ProcessKind::web};
 // In start_order, the first one the store does not take with it.
 constexpr std::size_t first_beside_the_game = 3;
 static_assert(!is_reset_with_the_store(start_order[first_beside_the_game]) && is_reset_with_the_store(start_order[first_beside_the_game - 1]));
@@ -41,10 +41,10 @@ std::string_view name_of(ProcessKind kind) noexcept
     return link::to_string(kind);
 }
 
-// The relay writes nothing.
+// The relay writes nothing, the map only through the store.
 bool has_a_database(ProcessKind kind) noexcept
 {
-    return kind != ProcessKind::relay;
+    return kind != ProcessKind::relay && kind != ProcessKind::map;
 }
 
 std::int64_t to_unix(std::chrono::system_clock::time_point at)
@@ -63,7 +63,7 @@ admin::Service service_of(ProcessKind kind) noexcept
     case ProcessKind::social: return admin::Service::social;
     case ProcessKind::web: return admin::Service::web;
     case ProcessKind::relay: return admin::Service::relay;
-    case ProcessKind::map: break;
+    case ProcessKind::map: return admin::Service::map;
     }
     return admin::Service::supervisor;
 }
@@ -238,7 +238,7 @@ cm::expected<void, std::string> Centre::start()
     if (m_halted)
     {
         m_start_next = first_beside_the_game;
-        m_log.error("the centre is halted: the store fell {} times within {} s (era {}); every service but the relay and the web page stays "
+        m_log.error("the centre is halted: the store fell {} times within {} s (era {}); every service but the map, the relay and the web page stays "
                     "stopped until `cm service resume`",
                     max_store_falls, store_fall_window.count(), m_era);
     }
@@ -488,10 +488,10 @@ json::object Centre::shutdown(std::function<void()> done)
     m_shutdown->done = std::move(done);
     m_reset.reset(); // a reset in progress ends here
     m_start_next = start_order.size(); // nothing more is started
-    m_log.info("ordered stop: relay, social, login, store, web, each with {} s to drain and end; then the supervisor",
+    m_log.info("ordered stop: relay, map, social, login, store, web, each with {} s to drain and end; then the supervisor",
                m_stop_grace.count());
     if (m_options.notify != nullptr)
-        m_options.notify->stopping("stopping the services: relay, social, login, store, web");
+        m_options.notify->stopping("stopping the services: relay, map, social, login, store, web");
     std::weak_ptr<Centre> weak = weak_from_this();
     asio::post(m_executor, [weak] {
         if (auto self = weak.lock())
@@ -993,7 +993,7 @@ void Centre::halt(std::uint64_t era)
             if (auto stopped = m_supervisor->stop_child(service_id(kind), link::StopMode::graceful, reset_grace);
                 !stopped)
                 m_log.warning("{}: {}", name_of(kind), stopped.error().detail);
-    m_log.error("HALT: the store fell {} times within {} s (era {}): every service but the relay and the web page is stopped and stays stopped; the "
+    m_log.error("HALT: the store fell {} times within {} s (era {}): every service but the map, the relay and the web page is stopped and stays stopped; the "
                 "realms are offline. Find the cause, then `cm service resume`",
                 m_falls.size(), store_fall_window.count(), era);
     tell_manager();

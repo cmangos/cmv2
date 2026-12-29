@@ -216,7 +216,7 @@ BOOST_AUTO_TEST_CASE(targets)
 {
     BOOST_TEST(json::serialize(cli::parse_log_target("all").value()) == "{}");
     BOOST_TEST(json::serialize(cli::parse_log_target("store").value()) == R"({"process":"store"})");
-    BOOST_TEST(cli::parse_log_target("map").error().contains("unknown target 'map'"));
+    BOOST_TEST(cli::parse_log_target("node").error().contains("unknown target 'node'"));
 }
 
 BOOST_AUTO_TEST_CASE(followed_lines_cannot_fake_others)

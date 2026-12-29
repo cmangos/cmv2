@@ -29,6 +29,7 @@ std::string_view key_file_name(CentreKey key) noexcept
     case CentreKey::social: return "social.key";
     case CentreKey::web: return "web.key";
     case CentreKey::relay: return "relay.key";
+    case CentreKey::map: return "map.key";
     }
     return "unknown.key";
 }
@@ -52,7 +53,7 @@ std::optional<CentreKey> client_key_of(link::ProcessKind kind) noexcept
     case link::ProcessKind::social: return CentreKey::social;
     case link::ProcessKind::web: return CentreKey::web;
     case link::ProcessKind::relay: return CentreKey::relay;
-    case link::ProcessKind::map: return std::nullopt;
+    case link::ProcessKind::map: return CentreKey::map;
     }
     return std::nullopt;
 }

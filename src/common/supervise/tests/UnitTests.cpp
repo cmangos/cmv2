@@ -162,7 +162,7 @@ BOOST_AUTO_TEST_CASE(bad_profiles_are_refused)
     std::ofstream{file} << "data";
     auto const map = link::ProcessKind::map;
     BOOST_TEST(!make_profile("bad name", map, cm::paths::executable(), dir.path(), link::Expansion::tbc).has_value());
-    BOOST_TEST(!make_profile("main", map, cm::paths::executable(), dir.path()).has_value()); // which expansion?
+    BOOST_TEST(make_profile("main", map, cm::paths::executable(), dir.path()).has_value()); // of the centre: it serves every realm
     BOOST_TEST(make_profile("main", map, cm::paths::executable(), dir.path(), link::Expansion::wotlk).has_value());
     BOOST_TEST(!make_profile("tbc", map, dir.path() / "missing", dir.path()).has_value());
     BOOST_TEST(!make_profile("tbc", map, file, dir.path()).has_value());

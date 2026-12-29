@@ -90,11 +90,11 @@ BOOST_AUTO_TEST_CASE(what_is_not_understood_is_an_error_that_names_it)
         std::string named;
     };
     for (auto const& [arguments, named] : std::vector<Case>{{{"--fly"}, "'--fly'"}, {{"--version", "now"}, "'--version'"},
-             {{"login", "store"}, "'store'"}, {{"map"}, "'map'"}, {{""}, "''"}, {{"--data"}, "--data needs"}, {{"--data="}, "--data needs"},
+             {{"login", "store"}, "'store'"}, {{"maps"}, "'maps'"}, {{""}, "''"}, {{"--data"}, "--data needs"}, {{"--data="}, "--data needs"},
              {{"--logs", ""}, "--logs needs"}, {{"--data", "a", "--data", "b"}, "twice"}, {{"--supervised"}, "--supervised"},
              {{"store", "--logs", "x"}, "--logs"},
              {{"status", "--logs", "x"}, "--logs"}, {{"status", "--supervised"}, "--supervised"}, {{"--json"}, "--json"},
-             {{"store", "--json"}, "--json"}, {{"--service", "login"}, "--service"}, {{"status", "--service", "map"}, "'map'"},
+             {{"store", "--json"}, "--json"}, {{"--service", "login"}, "--service"}, {{"status", "--service", "node"}, "'node'"},
              {{"status", "--service"}, "--service needs"}, {{"--", "status"}, "'--'"}})
     {
         auto const answer = ask<Answer>(arguments);

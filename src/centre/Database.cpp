@@ -55,8 +55,11 @@ std::vector<store::Migration> migrations()
     }});
     auto service_or_relay = text("service", 16);
     service_or_relay.one_of({"login", "store", "social", "web", "relay"}).primary_key();
+    auto service_or_map = text("service", 16);
+    service_or_map.one_of({"login", "store", "social", "web", "relay", "map"}).primary_key();
     return {{1, "the supervisor's tables", std::move(first)}, {2, "the web page is a service", std::move(web)},
-        {3, "the relay is a service", {change_column("service_hold", std::move(service_or_relay))}}};
+        {3, "the relay is a service", {change_column("service_hold", std::move(service_or_relay))}},
+        {4, "the map is a service", {change_column("service_hold", std::move(service_or_map))}}};
 }
 
 } // namespace
