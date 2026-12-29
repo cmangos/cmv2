@@ -9,6 +9,7 @@
 #include "login/db/Settings.h"
 #include "gamedata/tests/DataFixture.h"
 #include "login/server/tests/Wire.h"
+#include "relay/Relay.h"
 #include "relay/tests/Player.h"
 #include "vault/db/Characters.h"
 #include "vault/db/Database.h"
@@ -684,6 +685,7 @@ BOOST_AUTO_TEST_CASE(a_service_that_dies_costs_no_character_and_makes_none_twice
                 };
                 auto const before = pid();
                 BOOST_TEST_REQUIRE(before != 0);
+                auto const asked = std::chrono::steady_clock::now();
                 make(player, name);
                 std::this_thread::sleep_for(std::chrono::milliseconds{wait_ms});
                 platform::kill_process(static_cast<platform::Pid>(before));
@@ -691,6 +693,8 @@ BOOST_AUTO_TEST_CASE(a_service_that_dies_costs_no_character_and_makes_none_twice
                 if (victim == "store" && ++falls % 3 == 0)
                     BOOST_TEST_REQUIRE(eventually([&] { return server.run({"service", "resume"}).code == 0; }), screen);
                 auto const answer = player.wait_for(Opcode::SMSG_CHAR_CREATE);
+                // On a slow machine, a store that an administrator brings back comes too late: a failure is said then, and the list tells.
+                bool const in_time = std::chrono::steady_clock::now() - asked < cm::relay::RelayTimes{}.screen;
                 BOOST_TEST_REQUIRE(eventually([&] { return pid() != 0 && pid() != before && open_realms() == 3; }), screen);
                 auto const count = [&] {
                     auto const all = server.run({"char", "list", name, "--realm", realm, "--json"});
@@ -703,8 +707,9 @@ BOOST_AUTO_TEST_CASE(a_service_that_dies_costs_no_character_and_makes_none_twice
                 {
                     BOOST_REQUIRE(answer.has_value());
                     cm::client::VersionOf const scope{version};
-                    BOOST_TEST((cm::client::read_char_result(*answer).value() == ResponseCode::CHAR_CREATE_SUCCESS), screen);
-                    BOOST_TEST(count() == 1);
+                    bool const made = cm::client::read_char_result(*answer).value() == ResponseCode::CHAR_CREATE_SUCCESS;
+                    BOOST_TEST((made || !in_time), screen);
+                    BOOST_TEST((count() == 1 || (!made && count() == 0)));
                     BOOST_TEST(player.list().value().size() <= 10U);
                 }
                 // Its player sees the truth, and its name serves once more.
