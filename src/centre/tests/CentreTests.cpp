@@ -954,6 +954,7 @@ BOOST_AUTO_TEST_CASE(a_database_that_takes_nothing_does_not_hold_the_supervision
     after["social"] = before.at("social");
     BOOST_TEST((after == before), centre.log()); // the others saw nothing
     BOOST_TEST(centre.screen().contains("supervisor.db takes nothing now"));
+    BOOST_TEST(centre.screen().contains("the disk has not taken for 5 s that it runs")); // it was awaited, not for ever
 
     BOOST_TEST_REQUIRE(db->execute_script("ROLLBACK").has_value());
     BOOST_TEST(eventually([&] { return centre.command("service.stop", {{"service", "web"}}).has_value(); }), centre.log());
