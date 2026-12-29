@@ -13,6 +13,13 @@ target_include_directories(cm_map PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(cm_map PUBLIC cm::admin cm::centre cm::game_client cm::gamedata cm::link cm::log cm::supervise PRIVATE cm::paths cm_warnings)
 
 cm_add_test(cm_map_world_tests DOMAINS map SOURCES tests/WorldTests.cpp LIBS cm::map)
+# What the clients are sent, compared to what they were: tests/data.
+cm_add_test(cm_map_sent_tests DOMAINS map SOURCES tests/SentTests.cpp LIBS cm::map)
+if(TARGET cm_map_sent_tests)
+    target_compile_definitions(cm_map_sent_tests PRIVATE CM_SENT="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+endif()
+# How long a turn takes when 500 players stand in one place.
+cm_add_test(cm_map_crowd_tests DOMAINS map SOURCES tests/CrowdTests.cpp LIBS cm::map)
 cm_add_test(cm_map_keeper_tests DOMAINS map SOURCES tests/KeeperTests.cpp LIBS cm::map cm::link)
 # With real login, store and relay services, each on its thread, that fall and come back.
 cm_add_test(cm_map_play_tests DOMAINS map relay SOURCES tests/PlayTests.cpp TIMEOUT 300
