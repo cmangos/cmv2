@@ -9,6 +9,7 @@
 #include <cm/link/Text.h>
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 
 namespace cm::map
@@ -157,6 +158,35 @@ std::optional<link::msg::GameFacts> World::facts(Guid guid) const
     for (std::size_t i = 0; i < client::languages.size(); ++i)
         if ((p.languages >> i & 1U) != 0 && client::languages[i].id != client::language_universal && client::languages[i].id != client::language_addon)
             out.languages.push_back(client::languages[i].id);
+    return out;
+}
+
+std::optional<World::Afar> World::afar(Guid guid) const
+{
+    auto const at = m_players.find(guid);
+    if (at == m_players.end())
+        return std::nullopt;
+    VersionOf const scope{m_version};
+    namespace stat = link::msg::member_stat;
+    auto const& p = at->second;
+    Afar out;
+    auto& stats = out.stats;
+    stats.mask = stat::health | stat::max_health | stat::power_type | stat::power | stat::max_power | stat::level | stat::zone | stat::position;
+    stats.health = p.fields.get(Field::UNIT_FIELD_HEALTH);
+    stats.max_health = p.fields.get(Field::UNIT_FIELD_MAXHEALTH);
+    stats.power_type = static_cast<std::uint8_t>(p.fields.get(Field::UNIT_FIELD_BYTES_0) >> 24U);
+    using Pair = std::pair<Field, Field>;
+    auto const [power, max_power] = stats.power_type == 1   ? Pair{Field::UNIT_FIELD_POWER2, Field::UNIT_FIELD_MAXPOWER2}
+                                    : stats.power_type == 3 ? Pair{Field::UNIT_FIELD_POWER4, Field::UNIT_FIELD_MAXPOWER4}
+                                    : stats.power_type == 6 ? Pair{Field::UNIT_FIELD_POWER7, Field::UNIT_FIELD_MAXPOWER7}
+                                                            : Pair{Field::UNIT_FIELD_POWER1, Field::UNIT_FIELD_MAXPOWER1};
+    stats.power = p.fields.get(power);
+    stats.max_power = p.fields.get(max_power);
+    stats.level = static_cast<std::uint8_t>(std::clamp<std::int64_t>(p.character.progress.level, 1, 255));
+    stats.zone = p.zone;
+    stats.x = std::round(p.place.x); // the clients know no better
+    stats.y = std::round(p.place.y);
+    out.seen_by.assign(p.seen.begin(), p.seen.end());
     return out;
 }
 

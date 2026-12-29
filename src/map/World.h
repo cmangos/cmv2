@@ -19,6 +19,7 @@
 #include "map/Tables.h"
 
 #include <cm/link/msg/Session.h>
+#include <cm/link/msg/SocialGroup.h>
 #include <cm/link/msg/SocialMap.h>
 #include <cm/log/Log.h>
 
@@ -82,6 +83,13 @@ public:
     void named(client::NameAnswer const& who);
     // What the others know of it from afar.
     [[nodiscard]] std::optional<link::msg::GameFacts> facts(Guid guid) const;
+    // What those of its group are shown who do not see it here: `seen_by` do.
+    struct Afar
+    {
+        link::msg::MemberStats stats;
+        std::vector<Guid> seen_by;
+    };
+    [[nodiscard]] std::optional<Afar> afar(Guid guid) const;
     [[nodiscard]] std::size_t size() const noexcept { return m_players.size(); }
     [[nodiscard]] link::Expansion version() const noexcept { return m_version; }
     void set_tables(std::shared_ptr<Tables const> tables) { m_tables = std::move(tables); }

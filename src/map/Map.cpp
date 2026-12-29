@@ -8,6 +8,7 @@
 #include <boost/asio/steady_timer.hpp>
 #include <boost/json/array.hpp>
 
+#include <algorithm>
 #include <format>
 #include <utility>
 
@@ -25,6 +26,7 @@ namespace
 {
 
 using RealmId = std::uint8_t;
+constexpr auto stats_every = 5s; // told of the players, to those of their groups who do not see them
 constexpr std::uint64_t relay_id = 1; // there is one: the social service names it so too
 
 struct Realm
@@ -34,6 +36,7 @@ struct Realm
     std::shared_ptr<Keeper> keeper;
     std::map<Guid, std::uint64_t> sessions; // of those in the world, or on their way out
     std::map<Guid, std::uint64_t> here;     // epochs, of those the social service is told of
+    std::map<Guid, msg::MemberStats> afar;  // how it was told that they are
 };
 
 struct Session
@@ -70,6 +73,7 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
     std::function<void()> stopped; // set: it stops
     Clock::time_point stop_until;
     std::uint64_t entered = 0;
+    Clock::time_point next_stats{};
     bool ended = false;
 
     cm::expected<void, std::string> open()
@@ -156,7 +160,7 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
             if (!self || self->ended)
                 return;
             self->log.info("connected to the social service ({})", connection->local() ? "same machine" : "network");
-            for (auto const& [id, realm] : self->realms)
+            for (auto& [id, realm] : self->realms)
                 self->tell_realm(connection, id, realm);
         });
         social->on_disconnected([weak](link::Error const& error) {
@@ -166,9 +170,10 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
         social->start();
     }
 
-    void tell_realm(std::shared_ptr<link::Connection> const& to_whom, RealmId id, Realm const& realm)
+    void tell_realm(std::shared_ptr<link::Connection> const& to_whom, RealmId id, Realm& realm)
     {
         tell_channels(to_whom, id, realm);
+        realm.afar.clear();
         msg::SocialHello hello{.realm = id, .players = {}};
         for (auto const& [guid, epoch] : realm.here)
             if (auto one = presence(realm, guid, epoch))
@@ -224,6 +229,28 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
             return;
         tell_social(msg::PlayerLeft{.realm = id, .character = guid, .epoch = at->second, .reason = msg::LeaveReason::logout});
         realm.here.erase(at);
+        realm.afar.erase(guid);
+    }
+
+    // How they are, when it changed. Lost, it is said again with the next change.
+    void tell_afar(RealmId id, Realm& realm) const
+    {
+        auto const to_whom = social ? social->connection() : nullptr;
+        if (!to_whom)
+            return;
+        for (auto const& [guid, epoch] : realm.here)
+        {
+            auto now = realm.world->afar(guid);
+            if (!now)
+                continue;
+            auto const [last, is_new] = realm.afar.try_emplace(guid);
+            if (!is_new && last->second == now->stats)
+                continue;
+            last->second = now->stats;
+            now->seen_by.resize(std::min(now->seen_by.size(), msg::max_group_members));
+            (void)to_whom->notify(
+                msg::GroupMemberStats{.realm = id, .character = guid, .epoch = epoch, .stats = std::move(now->stats), .served = std::move(now->seen_by)});
+        }
     }
 
     void changed(RealmId id, Guid guid)
@@ -361,7 +388,11 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
         {
             realm.world->turn(now);
             realm.keeper->turn(now);
+            if (now >= next_stats)
+                tell_afar(id, realm);
         }
+        if (now >= next_stats)
+            next_stats = now + stats_every;
         tell_worlds();
         turn_timer.expires_after(options.turn);
         turn_timer.async_wait([weak = weak_from_this()](boost::system::error_code const& error) {
