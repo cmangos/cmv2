@@ -818,6 +818,28 @@ BOOST_FIXTURE_TEST_CASE(an_ordered_stop_survives_a_restart_of_the_supervisor, Wo
     BOOST_TEST(records().children()->empty());
 }
 
+// Told to stop, it ended, and its supervisor went before it had noted that end: it stays stopped.
+BOOST_FIXTURE_TEST_CASE(a_child_that_ended_as_ordered_while_its_supervisor_was_away_is_not_brought_back, World)
+{
+    allow("store", ProcessKind::store, data_dir());
+    start_supervisor(link::PeerRole::supervisor);
+    auto const from = mark();
+    auto const pid = start(1, "store", 0, Restart::on_failure);
+    BOOST_REQUIRE(pid.has_value());
+    BOOST_REQUIRE(wait_status(1, from, state_is(ProcessState::ready)).has_value());
+    stop_supervisor();
+    kill_child(*pid);
+    auto kept = records().children().value().front();
+    kept.stop_ordered = true;
+    BOOST_REQUIRE(records().put_child(kept).has_value());
+    auto const back = mark();
+    start_supervisor(link::PeerRole::supervisor);
+    run_for(500ms); // a failure would be restarted after 50 ms
+    BOOST_REQUIRE(statuses.size() == back + 1);
+    BOOST_TEST((statuses.back().state == ProcessState::stopped));
+    BOOST_TEST(records().children().value().empty());
+}
+
 BOOST_FIXTURE_TEST_CASE(stop_all_stops_every_child, World)
 {
     auto const dir = data_dir();

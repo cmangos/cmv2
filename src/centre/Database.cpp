@@ -207,8 +207,8 @@ cm::expected<void, std::string> ChildrenWrittenLater::load(store::Database& from
         static_cast<void>(m_now.put_profile(one));
     for (auto const& one : *children)
         static_cast<void>(m_now.put_child(one));
-    if (*port)
-        static_cast<void>(m_now.set_listen_port(**port));
+    if (auto const& kept = *port; kept.has_value())
+        static_cast<void>(m_now.set_listen_port(*kept));
     return {};
 }
 

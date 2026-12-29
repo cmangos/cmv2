@@ -404,6 +404,16 @@ void Supervisor::restore()
         {
             child.record.pid = 0;
             child.record.keys.clear();
+            if (record.stop_ordered)
+            {
+                // Its end was ordered: it is not brought back.
+                child.state = ProcessState::stopped;
+                child.detail = "ended as ordered, while its supervisor was away";
+                m_log.info("{}: {}", child_name(record), child.detail);
+                report(child);
+                remove(id);
+                continue;
+            }
             fail(id, "ended while its supervisor was away (" + describe_exit(check.exit_code, false) + ")");
             continue;
         }
