@@ -238,7 +238,7 @@ std::optional<ContactSession::Request> ContactSession::answered(lm::ContactEvent
 {
     using R = lm::ContactResult;
     using V = lm::ContactVerb;
-    if (event.kind == lm::ContactEventKind::status)
+    if (event.kind != lm::ContactEventKind::list && event.kind != lm::ContactEventKind::result)
         return std::nullopt;
     auto const fits = [&](Request const& request) {
         auto const verb = request.verb;
@@ -412,6 +412,12 @@ std::vector<ChatPacket> render(lm::ContactEvent const& event, ContactSession& se
     case lm::ContactEventKind::status:
         for (auto const& contact : event.contacts)
             out.push_back(friend_status(about(contact.online ? FriendResult::online : FriendResult::offline, contact)));
+        return out;
+    case lm::ContactEventKind::moved:
+    case lm::ContactEventKind::away:
+        if (client::since(link::Expansion::wotlk)) // the others would say that something went wrong
+            for (auto const& contact : event.contacts)
+                out.push_back(friend_status(about(event.kind == lm::ContactEventKind::moved ? FriendResult::moved : FriendResult::away, contact)));
         return out;
     case lm::ContactEventKind::result:
         if (auto packet = render_result(event, session.answered(event)))

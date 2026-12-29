@@ -87,7 +87,8 @@ public:
     // ---- Presence ----
     // In the world (a login, a move, a resync): its list asked if not held. `login`: its friends' holders are told.
     void entered(Guid guid, bool login);
-    // Its facts did: a game master who hides or shows itself comes and goes for its friends.
+    // Its facts did: a game master who hides or shows itself comes and goes for its friends, and in 3.3.5a they learn where anyone goes, and
+    // that it is away.
     void changed(Guid guid);
     // Gone from the world (its friends' holders told), its list dropped.
     void offline(Guid guid);
@@ -105,6 +106,10 @@ private:
         AccountId account = 0;
         link::Faction faction = link::Faction::alliance;
         bool gm_visible = true;
+        std::uint32_t zone = 0;
+        bool afk = false;
+        bool dnd = false;
+        friend bool operator==(Seen const&, Seen const&) = default;
     };
 
     [[nodiscard]] link::msg::Contact view(Player const& holder, link::msg::StoredContact const& row) const;
@@ -120,7 +125,7 @@ private:
     [[nodiscard]] bool shown(Player const& viewer, Guid guid, Seen const& it, Together what) const;
     // Those in the world who have it as a friend, and to whom it is shown; in order.
     [[nodiscard]] std::vector<Guid> who_see(Guid guid, Seen const& it) const;
-    void tell_friends(Guid guid, bool online, std::vector<Guid> const& holders);
+    void tell_friends(Guid guid, link::msg::ContactEventKind what, bool online, std::vector<Guid> const& holders);
 
     RealmId m_realm;
     Distributor& m_distributor;

@@ -17,7 +17,7 @@
 //   CMSG_DEL_FRIEND        u64 GUID; CMSG_DEL_IGNORE: the same; CMSG_SET_CONTACT_NOTES (2.4.3 and later): u64 GUID,
 //                          cstring note (never answered)
 //   SMSG_FRIEND_STATUS     u8 result (FriendResult), u64 GUID; added: cstring note (2.4.3 and later); online, or added
-//                          online: u8 status, u32 zone, u32 level, u32 class
+//                          online: u8 status, u32 zone, u32 level, u32 class; 3.3.5a: away: u8 status; moved: u32 zone
 //   SMSG_MOTD              2.4.3 and later: u32 n, n cstring lines (the client reads 99 bytes of each: motd_lines cuts
 //                          them); 1.12.1 has none: system lines
 //   SMSG_SERVER_MESSAGE    u32 message (the client's ServerMessages; 3: the text as it is), cstring text (the client
@@ -102,13 +102,13 @@ inline constexpr std::uint32_t muted = 4; // the voice chat's
 inline constexpr std::uint32_t all = 7;   // the official servers' at each login, even when a list is empty
 } // namespace contact_lists
 
-// A friend's status (AFK and DND in the place of online).
+// A friend's status, in bits: it plays, it is away, it is busy.
 namespace friend_presence
 {
 inline constexpr std::uint8_t offline = 0;
 inline constexpr std::uint8_t online = 1;
-inline constexpr std::uint8_t afk = 2;
-inline constexpr std::uint8_t dnd = 4;
+inline constexpr std::uint8_t afk = 1 | 2;
+inline constexpr std::uint8_t dnd = 1 | 4;
 } // namespace friend_presence
 
 struct ContactLine
@@ -175,7 +175,9 @@ enum class FriendResult : std::uint8_t
     ignore_already = 14, // "X is already being ignored."
     ignore_added = 15,   // "X is now being ignored."
     ignore_removed = 16, // "X is no longer being ignored."
-    error = 0xFF,        // "Unknown friend response from server.": past those that any version knows (26 and 27 are a friend's news in 3.3.5a)
+    away = 26,           // 3.3.5a: nothing said, its status changes in the list
+    moved = 27,          // 3.3.5a: likewise, its zone
+    error = 0xFF,        // "Unknown friend response from server.": past those that any version knows
 };
 struct FriendStatus
 {

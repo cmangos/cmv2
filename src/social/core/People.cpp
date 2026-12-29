@@ -283,7 +283,7 @@ void People::entered(Guid guid, bool login)
     {
         auto const now = seen(*player);
         m_seen[guid] = now;
-        tell_friends(guid, true, who_see(guid, now));
+        tell_friends(guid, msg::ContactEventKind::status, true, who_see(guid, now));
     }
     else
         changed(guid);
@@ -299,22 +299,31 @@ void People::changed(Guid guid)
     if (is_new) // it played already, before we did
         return;
     auto const before = std::exchange(at->second, now);
-    if (before.gm_visible == now.gm_visible)
+    if (before == now)
         return;
     auto const saw = who_see(guid, before);
     auto const see = who_see(guid, now);
+    if (m_rules.tells_where_friends_are())
+    {
+        std::vector<Guid> still;
+        std::ranges::set_intersection(see, saw, std::back_inserter(still));
+        if (before.zone != now.zone)
+            tell_friends(guid, msg::ContactEventKind::moved, true, still);
+        if (before.afk != now.afk || before.dnd != now.dnd)
+            tell_friends(guid, msg::ContactEventKind::away, true, still);
+    }
     std::vector<Guid> come;
     std::ranges::set_difference(see, saw, std::back_inserter(come));
     std::vector<Guid> gone;
     std::ranges::set_difference(saw, see, std::back_inserter(gone));
-    tell_friends(guid, true, come);
-    tell_friends(guid, false, gone);
+    tell_friends(guid, msg::ContactEventKind::status, true, come);
+    tell_friends(guid, msg::ContactEventKind::status, false, gone);
 }
 
 void People::offline(Guid guid)
 {
     if (auto const last = m_seen.extract(guid); !last.empty())
-        tell_friends(guid, false, who_see(guid, last.mapped()));
+        tell_friends(guid, msg::ContactEventKind::status, false, who_see(guid, last.mapped()));
     m_contacts.offline(guid);
 }
 
@@ -326,7 +335,8 @@ void People::gone(msg::ContactGone const& gone)
 
 People::Seen People::seen(Player const& player)
 {
-    return {.account = player.account, .faction = player.facts.faction, .gm_visible = player.facts.gm_visible};
+    auto const& facts = player.facts;
+    return {.account = player.account, .faction = facts.faction, .gm_visible = facts.gm_visible, .zone = facts.zone, .afk = facts.afk, .dnd = facts.dnd};
 }
 
 std::vector<Guid> People::who_see(Guid guid, Seen const& it) const
@@ -339,7 +349,7 @@ std::vector<Guid> People::who_see(Guid guid, Seen const& it) const
     return out;
 }
 
-void People::tell_friends(Guid guid, bool online, std::vector<Guid> const& holders)
+void People::tell_friends(Guid guid, msg::ContactEventKind what, bool online, std::vector<Guid> const& holders)
 {
     if (holders.empty())
         return;
@@ -372,7 +382,7 @@ void People::tell_friends(Guid guid, bool online, std::vector<Guid> const& holde
         return;
     m_counters.statuses += to.size();
     msg::ContactEvent out;
-    out.kind = msg::ContactEventKind::status;
+    out.kind = what;
     out.contacts.push_back(std::move(about));
     m_distributor.deliver(Level::system, Event{std::move(out)}, to);
 }

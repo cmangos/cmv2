@@ -331,6 +331,35 @@ BOOST_AUTO_TEST_CASE(a_who_is_translated)
                        .index() == 0U);
 }
 
+BOOST_AUTO_TEST_CASE(a_friend_s_news_as_3_3_5a_shows_them)
+{
+    using Bytes = std::vector<std::uint8_t>;
+    using K = msg::ContactEventKind;
+    msg::Contact bob;
+    bob.guid = 42;
+    bob.online = true;
+    bob.zone = 4613;
+    auto const told = [&](K kind) {
+        ContactSession session;
+        return render(msg::ContactEvent{{1}, kind, {}, {}, {bob}}, session);
+    };
+    for (auto const version : {Expansion::classic, Expansion::tbc})
+    {
+        VersionOf const scope{version};
+        BOOST_TEST(told(K::moved).empty());
+        BOOST_TEST(told(K::away).empty());
+    }
+    VersionOf const scope{Expansion::wotlk};
+    BOOST_TEST((told(K::moved).at(0).body == Bytes{27, 42, 0, 0, 0, 0, 0, 0, 0, 0x05, 0x12, 0, 0}));
+    BOOST_TEST((told(K::away).at(0).body == Bytes{26, 42, 0, 0, 0, 0, 0, 0, 0, 1}));
+    bob.afk = true;
+    BOOST_TEST((told(K::away).at(0).body == Bytes{26, 42, 0, 0, 0, 0, 0, 0, 0, 3}));
+    bob.afk = false;
+    bob.dnd = true;
+    BOOST_TEST((told(K::away).at(0).body == Bytes{26, 42, 0, 0, 0, 0, 0, 0, 0, 5}));
+    BOOST_TEST(client::read_friend_status(told(K::moved).at(0).body)->zone == 4613U);
+}
+
 BOOST_AUTO_TEST_CASE(a_session_asks_so_often_and_no_more)
 {
     PeopleLimits limits;

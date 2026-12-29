@@ -37,6 +37,9 @@ struct RealmRules
     // In a party that is no raid, anyone may send a raid warning.
     [[nodiscard]] bool party_raid_warnings() const noexcept { return expansion == link::Expansion::tbc; }
 
+    // A friend that goes to another zone, or is away, is told of at once. The clients before 3.3.5a learn it with their list.
+    [[nodiscard]] bool tells_where_friends_are() const noexcept { return expansion == link::Expansion::wotlk; }
+
     // --- Groups ---
 
     // Who leaves the game is out of its party until 2.4.3; in 3.3.5a it stays in it, offline. It is the store that does it.

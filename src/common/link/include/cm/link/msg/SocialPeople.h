@@ -144,6 +144,8 @@ enum class ContactEventKind : std::uint8_t
     list,   // `contacts`: the whole list
     status, // `contacts`: one friend that came online (its place) or went offline
     result, // the outcome of a command: `result`, `name`, and the contact concerned in `contacts` when there is one
+    moved,  // `contacts`: one friend online, in another zone (3.3.5a)
+    away,   // `contacts`: one friend online, away, busy, or neither any more (3.3.5a)
 };
 
 // The outcome of a contact command (the game's friend results, in the contract's terms).
@@ -182,7 +184,7 @@ struct ContactEvent
     static void fields(auto& self, auto& io)
     {
         io.list(self.sessions, max_recipients);
-        io.enumeration(self.kind, ContactEventKind::result);
+        io.enumeration(self.kind, ContactEventKind::away);
         io.enumeration(self.result, ContactResult::unavailable);
         io.string(self.name, max_chat_target);
         io.list(self.contacts, max_contacts);

@@ -336,6 +336,10 @@ std::vector<std::uint8_t> write_friend_status(FriendStatus const& status)
         w.u32(status.level);
         w.u32(status.class_id);
     }
+    else if (since(Expansion::wotlk) && status.result == FriendResult::away)
+        w.u8(status.status);
+    else if (since(Expansion::wotlk) && status.result == FriendResult::moved)
+        w.u32(status.zone);
     return std::move(w).take();
 }
 
@@ -354,6 +358,10 @@ cm::expected<FriendStatus, std::string> read_friend_status(std::span<const std::
         status.level = r.u32();
         status.class_id = r.u32();
     }
+    else if (since(Expansion::wotlk) && status.result == FriendResult::away)
+        status.status = r.u8();
+    else if (since(Expansion::wotlk) && status.result == FriendResult::moved)
+        status.zone = r.u32();
     return done(r, std::move(status), "SMSG_FRIEND_STATUS");
 }
 

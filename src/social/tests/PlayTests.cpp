@@ -166,6 +166,18 @@ BOOST_AUTO_TEST_CASE(friends)
             SocialBench::add_friend(anna, "Anna");
             BOOST_TEST(SocialBench::friend_status(anna).result == FriendResult::self);
 
+            if (version == Expansion::wotlk)
+            {
+                SocialBench::walk_to(bella, westfall);
+                told = SocialBench::friend_status(anna);
+                BOOST_TEST(told.result == FriendResult::moved);
+                BOOST_TEST(told.zone == westfall);
+                SocialBench::talk(bella, ChatType::CHAT_MSG_AFK, "Tea");
+                told = SocialBench::friend_status(anna);
+                BOOST_TEST(told.result == FriendResult::away);
+                BOOST_TEST(told.status == client::friend_presence::afk);
+            }
+
             PlayBench::log_out(bella);
             told = SocialBench::friend_status(anna);
             BOOST_TEST(told.result == FriendResult::offline);

@@ -312,6 +312,66 @@ BOOST_FIXTURE_TEST_CASE(friends_hear_of_a_login_and_a_logout_never_of_a_move, Fi
     BOOST_TEST(offline.contacts[0].name == "Bob");
 }
 
+// In 3.3.5a, at once; the others' clients learn it when they open their list.
+BOOST_FIXTURE_TEST_CASE(friends_hear_of_a_new_zone_and_of_who_is_away_in_3_3_5a, Fixture)
+{
+    store.rows[4211][4212] = msg::StoredContact{4212, "Bob", link::Faction::alliance, msg::contact_flag::friend_, ""};
+    enter(player(4211, 12, "Maria", {relay_a, 77}));
+    serve_loads();
+    auto bob = player(4212, 13, "Bob", {relay_b, 12});
+    enter(bob);
+    auto const news = [&] {
+        realm->facts(map_1, 4212, 1, bob.facts);
+        auto const out = a->all<msg::ContactEvent>();
+        a->sent.clear();
+        return out;
+    };
+    news();
+    for (auto const version : {link::Expansion::classic, link::Expansion::tbc})
+    {
+        realm->rules.expansion = version;
+        ++bob.facts.zone;
+        bob.facts.afk = !bob.facts.afk;
+        BOOST_TEST(news().empty());
+    }
+    realm->rules.expansion = link::Expansion::wotlk;
+    bob.facts.zone = 40;
+    auto told = news();
+    BOOST_REQUIRE(told.size() == 1u);
+    BOOST_TEST((told[0].kind == msg::ContactEventKind::moved));
+    BOOST_TEST(told[0].sessions == std::vector<std::uint64_t>{77});
+    BOOST_TEST(told[0].contacts.at(0).guid == 4212u);
+    BOOST_TEST(told[0].contacts.at(0).zone == 40u);
+    for (auto const& [afk, dnd] : {std::pair{true, false}, {false, true}, {false, false}})
+    {
+        bob.facts.afk = afk;
+        bob.facts.dnd = dnd;
+        told = news();
+        BOOST_REQUIRE(told.size() == 1u);
+        BOOST_TEST((told[0].kind == msg::ContactEventKind::away));
+        BOOST_TEST(told[0].contacts.at(0).afk == afk);
+        BOOST_TEST(told[0].contacts.at(0).dnd == dnd);
+    }
+    ++bob.facts.level; // nothing of these
+    BOOST_TEST(news().empty());
+    // To another map: where it is then.
+    leave(map_1, 4212, 1, msg::LeaveReason::transfer_out);
+    bob.facts.zone = 14;
+    bob.epoch = 2;
+    World::enter(map_2, bob, false);
+    BOOST_REQUIRE(a->all<msg::ContactEvent>().size() == 1u);
+    BOOST_TEST(last_contact(*a).contacts.at(0).zone == 14u);
+    // Hidden, it goes nowhere.
+    a->sent.clear();
+    set_account(13, 2);
+    bob.facts.gm_visible = false;
+    realm->facts(map_2, 4212, 2, bob.facts);
+    a->sent.clear();
+    bob.facts.zone = 12;
+    realm->facts(map_2, 4212, 2, bob.facts);
+    BOOST_TEST(a->sent.empty());
+}
+
 BOOST_FIXTURE_TEST_CASE(ignores_apply_to_whispers_and_a_game_master_is_never_ignored, Fixture)
 {
     store.rows[4212][4211] = msg::StoredContact{4211, "Maria", link::Faction::alliance, msg::contact_flag::ignored, ""};
