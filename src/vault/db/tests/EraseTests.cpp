@@ -251,21 +251,21 @@ BOOST_AUTO_TEST_CASE(every_column_that_may_name_a_character_is_known)
     BOOST_REQUIRE(model.has_value());
     auto const with = columns_in(names_a_character);
     auto const without = columns_in(names_none);
-    std::set<std::string> there;
+    std::set<std::string> found;
     for (auto const& table : model->tables)
         for (auto const& column : table.columns)
         {
             if (column.type != store::ColumnType::integer)
                 continue;
             auto const name = table.name + "." + column.name;
-            there.insert(name);
+            found.insert(name);
             BOOST_TEST((with.contains(name) != without.contains(name)), name << ": does it name a character? See the lists above");
             if (column.reference && column.reference->table == "character_identity")
                 BOOST_TEST(with.contains(name), name);
         }
     for (auto const* list : {&with, &without})
         for (auto const& name : *list)
-            BOOST_TEST(there.contains(name), name << " is gone: take it out of the lists");
+            BOOST_TEST(found.contains(name), name << " is gone: take it out of the lists");
 }
 
 BOOST_FIXTURE_TEST_CASE(nothing_is_left_in_any_table, Everything)
