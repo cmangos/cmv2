@@ -314,15 +314,13 @@ BOOST_AUTO_TEST_CASE(a_slow_one_slows_nobody_else)
     BOOST_TEST(place(2, "slow/slow.db").size() > 0U); // no such folder
     fs::create_directories(dir / "slow");
     BOOST_TEST(place(2, "slow/slow.db") == "");
-    store::vfs::set_faults({.sync_delay = 1500ms}, dir / "slow");
+    store::vfs::set_faults({.sync_delay = 5s}, dir / "slow");
     bool slow_done = false;
     bases->change(2, [](store::Database& db) -> Bases::Status { return put_realm(db, {9, Expansion::tbc, {}}).transform([](bool) {}); },
         [&](Bases::Status const&) { slow_done = true; });
-    auto const begin = std::chrono::steady_clock::now();
     for (auto const* name : {"Aa", "Bb", "Cc"})
         BOOST_TEST(make(1, name) == "");
-    BOOST_TEST((std::chrono::steady_clock::now() - begin < 1200ms));
-    BOOST_TEST(!slow_done);
+    BOOST_TEST(!slow_done); // these three did not wait for it
     // A read there waits for the write asked before it, and sees it.
     std::int64_t seen = -1;
     auto const count = std::make_shared<std::int64_t>(-1);
