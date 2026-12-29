@@ -22,7 +22,7 @@ jobs:
   tests:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 90 # all of it compiled again takes half an hour, more with the sanitizers and on Windows
     strategy:
       fail-fast: false
       matrix:
@@ -44,7 +44,8 @@ jobs:
         run: brew install ninja ccache boost openssl@3 sqlite libpq
       - name: What was compiled before
         if: runner.os != 'Windows'
-        uses: actions/cache@v6
+        id: compiled
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/ccache
@@ -62,8 +63,17 @@ jobs:
       - name: Build
         run: cmake --build build/${{ matrix.preset }} --config Release --parallel 4
       - name: What was compiled again
-        if: runner.os != 'Windows'
+        if: always() && runner.os != 'Windows'
         run: ccache -s
+      # Also when something failed or took too long: the next one begins from there.
+      - name: Keep what was compiled
+        if: always() && runner.os != 'Windows'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cache/ccache
+            ~/Library/Caches/ccache
+          key: ${{ steps.compiled.outputs.cache-primary-key }}-${{ github.run_attempt }}
       - name: Test
         run: ctest --test-dir build/${{ matrix.preset }} -C Release --output-on-failure --parallel 3
         env:
@@ -137,13 +147,14 @@ jobs:
   static-analysis:
     name: Static analysis (${{ matrix.part }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: # by halves, the second one being all that is not in the first
+      matrix: # in three, the last one being all that is not in the others
         include:
           - { part: "common, login", files: "(common|login)/" }
-          - { part: "the rest",      files: "(?!common/|login/)" }
+          - { part: "the game",      files: "(game|gamedata|map|relay|social)/" }
+          - { part: "the rest",      files: "(?!common/|login/|game/|gamedata/|map/|relay/|social/)" }
     steps:
       - uses: actions/checkout@v7
       - name: Libraries
