@@ -81,6 +81,8 @@ public:
     [[nodiscard]] std::uint32_t account(Guid guid) const;
     // Its name, empty when there is no such character: a client takes it out of its lists then. Never say so without knowing.
     void named(client::NameAnswer const& who);
+    // 0: none.
+    void set_guild(Guid guid, std::uint32_t guild, std::uint8_t rank);
     // What the others know of it from afar.
     [[nodiscard]] std::optional<link::msg::GameFacts> facts(Guid guid) const;
     // What those of its group are shown who do not see it here: `seen_by` do.

@@ -859,6 +859,43 @@ BOOST_DATA_TEST_CASE(what_is_known_of_it_from_afar, boost::unit_test::data::make
     BOOST_TEST(now.away_message.empty());
 }
 
+// Above its head for the others, and what its own client looks at before it shows anything of a guild.
+BOOST_DATA_TEST_CASE(its_guild_shows, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.enter(2);
+    play.turn();
+    play.world->set_guild(1, 11, 3);
+    play.world->set_guild(99, 11, 3); // nobody
+    play.turn();
+    for (Guid const who : {1U, 2U})
+    {
+        BOOST_TEST(play.known(who).value(1, Field::PLAYER_GUILDID) == 11U);
+        BOOST_TEST(play.known(who).value(1, Field::PLAYER_GUILDRANK) == 3U);
+    }
+    play.world->set_guild(1, 0, 0);
+    play.turn();
+    BOOST_TEST(play.known(2).value(1, Field::PLAYER_GUILDID) == 0U);
+}
+
+BOOST_DATA_TEST_CASE(how_it_is_from_afar, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.enter(2);
+    play.turn();
+    auto const first = play.world->afar(1).value();
+    BOOST_TEST(first.stats.max_health > 0U);
+    BOOST_TEST(first.stats.health == first.stats.max_health);
+    BOOST_TEST(first.stats.level == 1);
+    BOOST_TEST(first.stats.zone == 12U);
+    BOOST_TEST(first.stats.x == std::round(home_x));
+    BOOST_TEST((first.stats.mask & link::msg::member_stat::online) == 0U); // the social service knows that
+    BOOST_TEST((first.seen_by == std::vector<Guid>{2}));
+    BOOST_TEST(!play.world->afar(3).has_value());
+}
+
 BOOST_DATA_TEST_CASE(away_shows_with_its_lines, boost::unit_test::data::make(versions), version)
 {
     Play play{version};

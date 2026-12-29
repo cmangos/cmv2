@@ -160,6 +160,13 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
             if (!self || self->ended)
                 return;
             self->log.info("connected to the social service ({})", connection->local() ? "same machine" : "network");
+            connection->on<msg::PlayerGuild>([weak](msg::PlayerGuild const& its) {
+                auto const there = weak.lock();
+                if (!there || there->ended)
+                    return;
+                if (auto const at = there->realms.find(its.realm); at != there->realms.end())
+                    at->second.world->set_guild(its.character, its.guild, its.rank);
+            });
             for (auto& [id, realm] : self->realms)
                 self->tell_realm(connection, id, realm);
         });

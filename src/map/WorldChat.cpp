@@ -161,6 +161,16 @@ std::optional<link::msg::GameFacts> World::facts(Guid guid) const
     return out;
 }
 
+void World::set_guild(Guid guid, std::uint32_t guild, std::uint8_t rank)
+{
+    auto const at = m_players.find(guid);
+    if (at == m_players.end())
+        return;
+    VersionOf const scope{m_version};
+    at->second.fields.set(Field::PLAYER_GUILDID, guild);
+    at->second.fields.set(Field::PLAYER_GUILDRANK, rank);
+}
+
 std::optional<World::Afar> World::afar(Guid guid) const
 {
     auto const at = m_players.find(guid);
