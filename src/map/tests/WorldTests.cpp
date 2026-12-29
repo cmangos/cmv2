@@ -713,8 +713,14 @@ BOOST_DATA_TEST_CASE(a_language_it_does_not_know_is_refused, boost::unit_test::d
     play.enter(Play::character(2, home_x, home_y, 2)); // an orc
     play.talk(1, ChatType::CHAT_MSG_SAY, client::language_orcish, "Lok'tar!");
     play.talk(1, ChatType::CHAT_MSG_SAY, 99, "?");
+    play.talk(1, ChatType::CHAT_MSG_SAY, client::language_universal, "Do you all understand?");
     BOOST_TEST(play.lines(2).empty());
-    BOOST_TEST(play.heard(1, Opcode::SMSG_NOTIFICATION).size() == 2U);
+    BOOST_TEST(play.heard(1, Opcode::SMSG_NOTIFICATION).size() == 3U);
+    play.enter(Play::character(4), {.account = 4, .security = 1, .expansion = version, .mute_remaining_s = 0, .flags = 0});
+    play.talk(4, ChatType::CHAT_MSG_SAY, client::language_universal, "I do.");
+    BOOST_TEST(play.lines(2).size() == 1U);
+    play.told.clear();
+    play.remove(4);
     play.talk(2, ChatType::CHAT_MSG_SAY, client::language_orcish, "Lok'tar!");
     BOOST_TEST(play.lines(1).size() == 1U); // and its client makes nothing of it
     // What one does: its side reads it, the other sees only that it does something, and its client says so.

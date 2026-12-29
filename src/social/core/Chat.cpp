@@ -80,8 +80,6 @@ msg::ChatEventType event_type(msg::ChatType type, bool leads)
 
 bool speaks(msg::GameFacts const& facts, std::uint32_t language)
 {
-    if (language == 0) // universal: everyone
-        return true;
     if (facts.language_forced && facts.forced_language == language)
         return true;
     return std::ranges::find(facts.languages, language) != facts.languages.end();
@@ -339,7 +337,8 @@ bool Chat::may_speak(Player const& sender, std::uint32_t language, Clock::time_p
         notice(sender.route, msg::SystemKind::muted, {}, static_cast<std::uint32_t>(std::min<std::int64_t>(left, 0xFFFFFFFF)));
         return false;
     }
-    if (!speaks(sender.facts, language))
+    // The one that all understand is no player's: no client sends it for what is said.
+    if (language == 0 ? account.security == 0 : !speaks(sender.facts, language))
     {
         ++m_counters.language;
         notice(sender.route, msg::SystemKind::language_not_known);

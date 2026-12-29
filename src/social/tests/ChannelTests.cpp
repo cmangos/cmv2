@@ -86,7 +86,7 @@ struct Fixture : World
         command(guid, Verb::join, {0, 0, std::move(name)}, {}, std::move(password));
     }
 
-    void say(std::uint32_t guid, msg::ChannelRef channel, std::string text, std::uint32_t language = 0)
+    void say(std::uint32_t guid, msg::ChannelRef channel, std::string text, std::uint32_t language = 7)
     {
         auto const* p = realm->presence.find(guid);
         chat->on_chat(p->route.relay,

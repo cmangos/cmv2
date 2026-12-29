@@ -574,7 +574,7 @@ BOOST_FIXTURE_TEST_CASE(a_message_waits_for_its_sender_s_mirrors, Fixture)
     realm->mirrors.apply(msg::GroupChanged{1, 1, 3, msg::GroupChange::joined, 5009, 1, 0, false}, ready);
     come(5009, "Hal", relay_b, 9);
     say(5009, msg::ChatType::raid, "first");
-    chat().on_chat(relay_b, msg::ChatSend{9, 100 + 5009, 5009, msg::ChatType::whisper, 0, 0, "Lea", "second"}, now);
+    chat().on_chat(relay_b, msg::ChatSend{9, 100 + 5009, 5009, msg::ChatType::whisper, 7, 0, "Lea", "second"}, now);
     BOOST_TEST(chat().waiting() == 2u);
     chat().entered(std::vector<Guid>{5009}, now); // presence again, mirrors still out: both wait
     BOOST_TEST(chat().waiting() == 2u);

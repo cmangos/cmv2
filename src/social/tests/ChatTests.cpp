@@ -25,7 +25,7 @@ struct Fixture : World
     }
 
     static msg::ChatSend whisper(std::uint64_t session, std::uint32_t account, std::uint32_t guid, std::string to,
-                                 std::string text, std::uint32_t language = 0)
+                                 std::string text, std::uint32_t language = 7)
     {
         return msg::ChatSend{session, account, guid, msg::ChatType::whisper, language, 0, std::move(to), std::move(text)};
     }
@@ -110,10 +110,18 @@ BOOST_FIXTURE_TEST_CASE(a_muted_sender_and_a_language_it_does_not_speak, Fixture
     // The mute ends.
     chat.on_chat(relay_a, whisper(77, 12, 4211, "Bob", "hi"), now + 91s);
     BOOST_TEST(b->all<msg::ChatEvent>().size() == 1u);
-    // Orcish (1) is not one of Maria's languages; Common (7) and universal (0) are.
-    chat.on_chat(relay_a, whisper(77, 12, 4211, "Bob", "hi", 1), now + 91s);
-    BOOST_TEST((a->all<msg::SystemEvent>().back().kind == msg::SystemKind::language_not_known));
-    BOOST_TEST(b->all<msg::ChatEvent>().size() == 1u);
+    // Orcish (1) is not one of Maria's languages, Common (7) is. The one that all understand (0) is no player's.
+    for (std::uint32_t const language : {1u, 0u})
+    {
+        a->sent.clear();
+        chat.on_chat(relay_a, whisper(77, 12, 4211, "Bob", "hi", language), now + 91s);
+        BOOST_REQUIRE(a->all<msg::SystemEvent>().size() == 1u);
+        BOOST_TEST((a->all<msg::SystemEvent>()[0].kind == msg::SystemKind::language_not_known));
+        BOOST_TEST(b->all<msg::ChatEvent>().size() == 1u);
+    }
+    set_account(12, 1);
+    chat.on_chat(relay_a, whisper(77, 12, 4211, "Bob", "hi", 0), now + 91s);
+    BOOST_TEST(b->all<msg::ChatEvent>().size() == 2u);
 }
 
 // What the relay says of an account counts from then on.

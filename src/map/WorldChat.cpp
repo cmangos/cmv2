@@ -98,7 +98,9 @@ void World::on_chat(Player& player, std::span<const std::uint8_t> body)
     if (!emote && !yell && said->type != ChatType::CHAT_MSG_SAY)
         return; // not said around it: the relay gives it to the social service
     auto const language = client::language_index(m_version, said->language);
-    if (language == client::languages.size() || (said->language != client::language_universal && (player.languages >> language & 1U) == 0))
+    // The one that all understand is no player's: no client sends it for what is said.
+    bool const universal = said->language == client::language_universal;
+    if (language == client::languages.size() || (universal ? player.account.security == 0 : (player.languages >> language & 1U) == 0))
         return send(player, Opcode::SMSG_NOTIFICATION, client::write_notification("You do not know that language."));
     if (!may_speak(player))
         return;

@@ -146,7 +146,7 @@ struct Fixture : World
     static msg::ChatSend whisper(std::uint64_t session, std::uint32_t account, std::uint32_t guid, std::string to,
                                  std::string text)
     {
-        return msg::ChatSend{session, account, guid, msg::ChatType::whisper, 0, 0, std::move(to), std::move(text)};
+        return msg::ChatSend{session, account, guid, msg::ChatType::whisper, 7, 0, std::move(to), std::move(text)};
     }
     static msg::WhoQuery maria_query()
     {
