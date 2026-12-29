@@ -2,6 +2,7 @@
 #include "web/server/Orders.h"
 
 #include <cm/admin/Socket.h>
+#include <cm/link/Text.h>
 
 #include <boost/asio/async_result.hpp>
 #include <boost/asio/buffer.hpp>
@@ -13,6 +14,7 @@
 #include <boost/asio/use_awaitable.hpp>
 #include <boost/asio/write.hpp>
 #include <boost/json/parse.hpp>
+#include <boost/json/serialize.hpp>
 
 #include <algorithm>
 #include <array>
@@ -37,12 +39,23 @@ struct Allowed
     std::string_view name;
     admin::Service to;
     std::span<const std::string_view> args;
+    bool only_reads = false;
 };
 
 constexpr std::array<std::string_view, 1> of_service{"service"};
 constexpr std::array<std::string_view, 9> of_new_realm{"name", "expansion", "type", "address", "port", "state", "max_players", "allowed_security", "online"};
 constexpr std::array<std::string_view, 9> of_realm{"realm", "name", "type", "address", "port", "state", "max_players", "allowed_security", "online"};
-constexpr std::array<Allowed, 7> allowed{{
+constexpr std::array<std::string_view, 4> of_accounts{"pattern", "only", "limit", "offset"};
+constexpr std::array<std::string_view, 1> of_account{"name"};
+constexpr std::array<std::string_view, 5> of_new_account{"name", "password", "gm", "clients", "email"};
+constexpr std::array<std::string_view, 2> of_password{"name", "password"};
+constexpr std::array<std::string_view, 6> of_account_change{"name", "gm", "clients", "email", "mute", "locked"};
+constexpr std::array<std::string_view, 2> of_authenticator{"name", "enable"};
+constexpr std::array<std::string_view, 2> of_bans{"kind", "limit"};
+constexpr std::array<std::string_view, 3> of_account_ban{"name", "duration", "reason"};
+constexpr std::array<std::string_view, 3> of_address_ban{"ip", "duration", "reason"};
+constexpr std::array<std::string_view, 2> of_lift{"kind", "target"};
+constexpr std::array<Allowed, 17> allowed{{
     {"service.start", admin::Service::supervisor, of_service},
     {"service.stop", admin::Service::supervisor, of_service},
     {"service.restart", admin::Service::supervisor, of_service},
@@ -50,6 +63,16 @@ constexpr std::array<Allowed, 7> allowed{{
     {"service.shutdown", admin::Service::supervisor, {}},
     {"realm.create", admin::Service::login, of_new_realm},
     {"realm.set", admin::Service::login, of_realm},
+    {"account.list", admin::Service::login, of_accounts, true},
+    {"account.show", admin::Service::login, of_account, true},
+    {"account.create", admin::Service::login, of_new_account},
+    {"account.password", admin::Service::login, of_password},
+    {"account.set", admin::Service::login, of_account_change},
+    {"account.totp", admin::Service::login, of_authenticator},
+    {"ban.list", admin::Service::login, of_bans, true},
+    {"ban.account", admin::Service::login, of_account_ban},
+    {"ban.ip", admin::Service::login, of_address_ban},
+    {"ban.lift", admin::Service::login, of_lift},
 }};
 
 Allowed const* find_allowed(std::string_view name) noexcept
@@ -86,11 +109,23 @@ cm::expected<Order, admin::ApiError> read_order(std::string_view body)
         if (one.value().is_structured() || one.value().is_null())
             return no(admin::code::invalid_argument, "an argument is a text, a number, true or false");
     }
-    Order out{.to = found->to, .name = std::string{found->name}, .args = args->get_object()};
+    Order out{.to = found->to, .name = std::string{found->name}, .args = args->get_object(), .only_reads = found->only_reads};
     // Nothing of the page would be left to start it again.
     if (auto const* service = out.args.if_contains("service");
         out.name == "service.stop" && service != nullptr && service->is_string() && service->get_string() == admin::to_string(admin::Service::web))
         return no(admin::code::invalid_argument, "the page cannot stop itself: cm service stop web");
+    // A new one answers its secret, which has no place here.
+    if (auto const* enable = out.args.if_contains("enable"); out.name == "account.totp" && (enable == nullptr || *enable != false))
+        return no(admin::code::invalid_argument, "the page can only remove an authenticator: cm account totp <name> on");
+    return out;
+}
+
+std::string shown(Order const& order)
+{
+    std::string out = order.name;
+    for (auto const& one : order.args)
+        out += std::format(" {}={}", std::string_view{one.key()},
+            one.key() == "password" ? "(not shown)" : link::printable_text(json::serialize(one.value()).substr(0, 64)));
     return out;
 }
 

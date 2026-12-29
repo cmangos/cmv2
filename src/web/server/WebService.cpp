@@ -5,6 +5,7 @@
 #include "web/db/Database.h"
 #include "web/db/Passwords.h"
 #include "web/server/Access.h"
+#include "web/server/LogTail.h"
 #include "web/server/Orders.h"
 #include "web/server/Pages.h"
 #include "web/server/ServerMap.h"
@@ -184,6 +185,7 @@ struct WebService::Impl
     std::unique_ptr<HttpServer> http;
     std::unique_ptr<Watch> watch;
     std::unique_ptr<Orders> orders;
+    std::unique_ptr<LogTail> logs;
     ServerMap map{std::chrono::milliseconds{0}};
 
     // The accounts, as the database has them: changed once a change is durable.
@@ -267,6 +269,7 @@ struct WebService::Impl
     asio::awaitable<HttpReply> login(HttpRequest request);
     asio::awaitable<HttpReply> own_password(HttpRequest request);
     asio::awaitable<HttpReply> order(HttpRequest request);
+    [[nodiscard]] HttpReply log_lines(HttpRequest const& request) const;
     asio::awaitable<std::optional<bool>> is_password(Password kept, std::string password);
 };
 
@@ -316,6 +319,8 @@ cm::expected<void, std::string> WebService::Impl::open()
             http->send(json::serialize(json::object{{"default_password", has_default_password()}, {"map", map.draw(seen)}}));
         });
     orders = std::make_unique<Orders>(io, options.data_dir, options.order_patience);
+    logs = std::make_unique<LogTail>(io,
+        LogTailOptions{.data_dir = options.data_dir, .retry = options.logs_retry, .detail_for = options.logs_detail_for});
     http = std::make_unique<HttpServer>(io, log,
         HttpServer::Handlers{.answer = [this](HttpRequest request) { return answer(std::move(request)); },
             .admit = [this](HttpRequest const& request) { return admit(request); },
@@ -329,6 +334,7 @@ cm::expected<void, std::string> WebService::Impl::open()
     asio::post(io, [this] {
         beat();
         check_files();
+        logs->start();
         open_port();
     });
     return {};
@@ -464,6 +470,7 @@ void WebService::Impl::do_stop()
     api_server->stop();
     watch->stop();
     orders->stop();
+    logs->stop();
     http->stop();
     port_timer.cancel();
     beat_timer.cancel();
@@ -790,7 +797,33 @@ asio::awaitable<HttpReply> WebService::Impl::answer(HttpRequest request)
         co_return co_await own_password(std::move(request));
     if (request.path == "/api/order")
         co_return co_await order(std::move(request));
+    if (request.path == "/api/logs")
+        co_return log_lines(request);
     co_return error_reply(404, "not_found");
+}
+
+// Asked every second by a page that shows them: nothing is logged of it, it would feed itself.
+HttpReply WebService::Impl::log_lines(HttpRequest const& request) const
+{
+    auto const found = sessions.peek(token_in(request), options.clock());
+    if (!found || !accounts.contains(found->account))
+        return error_reply(401, "not_logged_in");
+    error_code error;
+    auto const value = json::parse(request.body, error, {}, {.max_depth = 2});
+    auto const* const given = error ? nullptr : value.if_object();
+    LogTail::Asked asked;
+    if (given == nullptr)
+        return error_reply(400, "bad_request");
+    for (auto const& one : *given)
+        if (one.key() == "detail" && one.value().is_bool())
+            asked.detail = one.value().get_bool();
+        else if ((one.key() == "run" || one.key() == "after") && one.value().is_int64())
+            (one.key() == "run" ? asked.run : asked.after) = one.value().get_int64();
+        else
+            return error_reply(400, "bad_request");
+    HttpReply out;
+    out.body = json::serialize(logs->read(asked));
+    return out;
 }
 
 HttpReply WebService::Impl::file(HttpRequest const& request) const
@@ -958,12 +991,12 @@ asio::awaitable<HttpReply> WebService::Impl::order(HttpRequest request)
         log.warning("the page: an order of {} was not taken: {}", who, wanted.error().message);
         co_return answer(400, wanted.error());
     }
-    std::string what = wanted->name;
-    for (auto const& one : wanted->args)
-        what += std::format(" {}={}", std::string_view{one.key()}, shown(json::serialize(one.value())));
-    log.info("the page: {} asks {}", who, what);
+    auto const what = web::shown(*wanted);
+    bool const only_reads = wanted->only_reads;
+    log.print(only_reads ? Level::debug : Level::info, "the page: {} asks {}", who, what);
     auto const result = co_await orders->give(std::move(*wanted));
-    watch->hurry();
+    if (!only_reads)
+        watch->hurry();
     if (!result)
     {
         auto const& error = result.error();

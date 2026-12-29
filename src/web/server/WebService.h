@@ -11,7 +11,8 @@
 //   - under one of our names (Access.h, is_our_host), and for a request that does something, or a WebSocket, from our own page;
 //   - with an account of the page (its own, nothing to do with those of the players), a password, then a session (Sessions.h).
 //
-// HTTP: GET / and the files of the page; GET /api/session; POST /api/login, /api/logout, /api/password, /api/order; GET /ws, the
+// HTTP: GET / and the files of the page; GET /api/session; POST /api/login, /api/logout, /api/password, /api/order,
+// /api/logs (the last lines of every service, LogTail.h); GET /ws, the
 // WebSocket that is sent the map of the server (ServerMap.h) every two seconds. Nothing else is there.
 #pragma once
 
@@ -61,6 +62,8 @@ struct WebServiceOptions
     std::chrono::milliseconds watch_period{2000};
     std::chrono::milliseconds watch_patience{1000};
     std::chrono::milliseconds order_patience{30000}; // as the command line
+    std::chrono::milliseconds logs_retry{2000};
+    std::chrono::milliseconds logs_detail_for{15000};
     // Whether both ends of a connection are on this machine; empty: is_this_machine. The tests have one machine only.
     std::function<bool(boost::asio::ip::address const& peer, boost::asio::ip::address const& own)> is_here;
     std::function<std::int64_t()> clock; // of the sessions, Unix seconds; empty: that of the system

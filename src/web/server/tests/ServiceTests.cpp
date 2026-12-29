@@ -5,6 +5,7 @@
 
 #include "web/db/Database.h"
 #include "web/server/Orders.h"
+#include "web/server/Sessions.h"
 #include "web/server/WebService.h"
 #include "web/server/testing/PageClient.h"
 
@@ -24,6 +25,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <deque>
 #include <format>
 #include <fstream>
 #include <functional>
@@ -216,12 +218,43 @@ public:
         });
     }
     void refuse() { m_refuses = true; } // whatever is not `status`
-    // What it was asked, but for `status`: "name {args}".
+    // To who follows the log: once for each subscription that is open, as the supervisor's `log.follow` does.
+    void tell(json::value const& event)
+    {
+        asio::post(m_io, [this, event] { tell_now(event); });
+    }
+    // What it has to say while the next subscriptions are asked for, one pair for each: the first before it answers, so to those
+    // there were; the second at once after, to these and to the new one.
+    void tell_around_the_next(std::vector<std::pair<json::value, json::value>> events)
+    {
+        asio::post(m_io, [this, events = std::move(events)]() mutable { m_around.assign(events.begin(), events.end()); });
+    }
+    void hang_up() // on who follows
+    {
+        asio::post(m_io, [this] {
+            boost::system::error_code ignored;
+            m_subs.clear();
+            if (auto const gone = std::exchange(m_follower, nullptr))
+                (void)gone->socket.shutdown(asio::socket_base::shutdown_both, ignored);
+        });
+    }
+    // What it was asked to follow: "info", "debug", "over" when one ends.
+    std::vector<std::string> followed()
+    {
+        std::vector<std::string> out;
+        for (auto const& line : asked())
+            if (auto const request = json::parse(line); request.at("op").as_string() == "unsub")
+                out.emplace_back("over");
+            else if (request.at("op").as_string() == "sub")
+                out.push_back(std::string{request.at("args").at("level").as_string()});
+        return out;
+    }
+    // What it was asked, but for `status` and the log: "name {args}".
     std::vector<std::string> orders()
     {
         std::vector<std::string> out;
         for (auto const& line : asked())
-            if (auto const request = json::parse(line); request.at("name").as_string() != "status")
+            if (auto const request = json::parse(line); request.at("op").as_string() == "cmd" && request.at("name").as_string() != "status")
                 out.push_back(std::string{request.at("name").as_string()} + ' ' + json::serialize(request.at("args")));
         return out;
     }
@@ -262,7 +295,30 @@ private:
             }
             auto const request = json::parse(line);
             auto const id = request.at("id").as_int64();
-            if (request.at("name").as_string() != "status" && m_refuses)
+            if (request.at("op").as_string() != "cmd")
+            {
+                bool const asks = request.at("op").as_string() == "sub";
+                std::pair<json::value, json::value> around;
+                if (asks && !m_around.empty())
+                {
+                    around = std::move(m_around.front());
+                    m_around.pop_front();
+                    tell_now(around.first);
+                }
+                if (!asks)
+                    m_subs.erase(request.at("sub").as_int64());
+                else
+                {
+                    if (std::exchange(m_follower, client) != client)
+                        m_subs.clear();
+                    m_subs.insert(id);
+                }
+                boost::system::error_code ignored;
+                (void)asio::write(client->socket, asio::buffer(admin::encode_reply(id, json::object{})), ignored);
+                if (!around.second.is_null())
+                    tell_now(around.second);
+            }
+            else if (request.at("name").as_string() != "status" && m_refuses)
             {
                 boost::system::error_code ignored;
                 (void)asio::write(client->socket, asio::buffer(admin::encode_reply(id, cm::unexpected(admin::make_error(admin::code::conflict, "not now")))), ignored);
@@ -273,6 +329,12 @@ private:
                 m_owed.emplace_back(client, id);
             read(client);
         });
+    }
+    void tell_now(json::value const& event)
+    {
+        boost::system::error_code ignored;
+        for (auto const sub : m_subs)
+            (void)asio::write(m_follower->socket, asio::buffer(admin::encode_event(sub, "log", event)), ignored);
     }
     void reply(std::shared_ptr<Client> const& client, std::int64_t id) const
     {
@@ -285,6 +347,9 @@ private:
     std::string m_status;
     bool m_answers = true;
     std::vector<std::pair<std::shared_ptr<Client>, std::int64_t>> m_owed;
+    std::shared_ptr<Client> m_follower;
+    std::set<std::int64_t> m_subs; // of m_follower
+    std::deque<std::pair<json::value, json::value>> m_around;
     std::atomic<int> m_connections{0};
     std::atomic<bool> m_refuses{false};
     std::mutex m_mutex;
@@ -616,8 +681,8 @@ BOOST_AUTO_TEST_CASE(nothing_else_sent_by_the_page_reaches_a_service)
     server.start();
     auto browser = server.logged_in();
     // Whatever way one may think of, for each command there is.
-    std::vector<std::string> commands{"service.database", "service.storage", "account.create", "account.delete", "account.password", "realm.delete", "realm.setting.set",
-        "char.delete", "log.level", "setting.set", "status", "service", "", "service.restart ", "SERVICE.RESTART"};
+    std::vector<std::string> commands{"service.database", "service.storage", "account.delete", "realm.delete", "realm.setting.set",
+        "char.delete", "log.level", "log.follow", "setting.set", "status", "service", "", "service.restart ", "SERVICE.RESTART"};
     for (auto const& command : web_commands())
         commands.emplace_back(command.name);
     for (auto const& name : commands)
@@ -654,16 +719,15 @@ BOOST_AUTO_TEST_CASE(nothing_else_sent_by_the_page_reaches_a_service)
         LivePage page{browser};
         BOOST_TEST_REQUIRE(page.text().has_value());
     }
-    // The services were asked one thing, one that changes nothing.
+    // The services were asked two things, which change nothing.
     std::set<std::string> asked;
     for (auto const& one : played)
         for (auto const& line : one->asked())
         {
             auto const request = json::parse(line);
-            BOOST_TEST(request.at("op").as_string() == "cmd");
             asked.insert(std::string{request.at("name").as_string()} + json::serialize(request.at("args")));
         }
-    BOOST_TEST(asked == std::set<std::string>{R"(status{"brief":true})"}, boost::test_tools::per_element());
+    BOOST_TEST(asked == (std::set<std::string>{R"(log.follow{"level":"info"})", R"(status{"brief":true})"}), boost::test_tools::per_element());
     BOOST_TEST(!admin::find_command(admin::generic::commands, "status")->writes);
     BOOST_TEST(browser.get("/api/session").json().at("name").as_string() == "admin");
 }
@@ -714,6 +778,238 @@ BOOST_AUTO_TEST_CASE(it_stops_with_an_order_under_way)
     server.stop();
     BOOST_TEST((std::chrono::steady_clock::now() - from < 10s));
     BOOST_TEST(waiting.get() == 503); // told, not cut
+}
+
+// --- The accounts of the players ---------------------------------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE(the_accounts_of_the_players_are_managed_without_their_passwords_being_written)
+{
+    Server server;
+    Played login{admin::Service::login, server.dir, R"({"id":7,"name":"BOB"})"};
+    server.start();
+    auto browser = server.logged_in();
+    BOOST_TEST(ask_for(browser, "account.create", {{"name", "bob"}, {"password", "hunter2\n"}, {"gm", 1}}).json().at("data").at("id").as_int64() == 7);
+    BOOST_TEST(ask_for(browser, "account.password", {{"name", "bob"}, {"password", "s3same"}}).status == 200);
+    BOOST_TEST(ask_for(browser, "account.set", {{"name", "bob"}, {"mute", "2h"}}).status == 200);
+    BOOST_TEST(ask_for(browser, "account.totp", {{"name", "bob"}, {"enable", false}}).status == 200);
+    BOOST_TEST(ask_for(browser, "ban.account", {{"name", "bob"}, {"duration", "3d"}, {"reason", "a\nb"}}).status == 200);
+    BOOST_TEST(ask_for(browser, "ban.ip", {{"ip", "203.0.113.7"}, {"duration", "permanent"}}).status == 200);
+    BOOST_TEST(ask_for(browser, "ban.lift", {{"kind", "account"}, {"target", "bob"}}).status == 200);
+    BOOST_TEST(ask_for(browser, "account.list", {{"pattern", "bo"}, {"only", "banned"}, {"limit", 50}, {"offset", 0}}).status == 200);
+    BOOST_TEST(ask_for(browser, "account.show", {{"name", "bob"}}).status == 200);
+    BOOST_TEST(ask_for(browser, "ban.list", {{"kind", "ip"}}).status == 200);
+    // As they were typed.
+    BOOST_TEST(login.orders().front() == R"(account.create {"name":"bob","password":"hunter2\n","gm":1})");
+    BOOST_TEST(login.orders().size() == 10U);
+
+    // What would answer a secret, or change it unseen.
+    for (auto const& args : {json::object{{"name", "bob"}, {"enable", true}}, json::object{{"name", "bob"}, {"enable", "on"}}, json::object{{"name", "bob"}}})
+        BOOST_TEST(ask_for(browser, "account.totp", args).error() == "invalid_argument");
+    BOOST_TEST(ask_for(browser, "account.set", {{"name", "bob"}, {"password", "x"}}).error() == "invalid_argument");
+    login.refuse();
+    BOOST_TEST(ask_for(browser, "account.password", {{"name", "bob"}, {"password", "0pensaid"}}).status == 409);
+    BOOST_TEST(login.orders().size() == 11U);
+
+    BOOST_TEST(server.said("asked account.password name=\"bob\" password=(not shown): not now"), server.all_said());
+    BOOST_TEST(server.said("info    the page: admin from 127.0.0.1 asks ban.account name=\"bob\" duration=\"3d\" reason=\"a\\nb\""), server.all_said());
+    BOOST_TEST(server.said("debug   the page: admin from 127.0.0.1 asks account.show name=\"bob\"")); // it changes nothing
+    for (auto const* secret : {"hunter2", "s3same", "0pensaid"})
+        BOOST_TEST(!server.all_said().contains(secret));
+}
+
+// --- The logs ----------------------------------------------------------------------------------------------------------------------
+
+namespace
+{
+
+json::object lines_of(std::string_view process, std::vector<std::pair<std::string, std::string>> const& lines, int lost = 0)
+{
+    json::array out;
+    for (auto const& [level, text] : lines)
+        out.push_back(json::object{{"time_ms", 1'766'070'000'123}, {"level", level}, {"text", text}});
+    return {{"process", process}, {"kind", "lines"}, {"lost", lost}, {"lines", std::move(out)}};
+}
+
+Reply logs_since(Browser& browser, json::object const& asked = {})
+{
+    return browser.send("POST", "/api/logs", json::serialize(asked));
+}
+
+// "login info text", one a line.
+std::string told(json::value const& answer)
+{
+    std::string out;
+    for (auto const& line : answer.at("lines").as_array())
+        out += std::format("{} {} {}\n", std::string_view{line.at("from").as_string()}, std::string_view{line.at("level").as_string()},
+            line.as_object().contains("missing") ? std::format("missing {}", line.at("missing").as_int64()) : std::string{line.at("text").as_string()});
+    return out;
+}
+
+bool eventually_told(Browser& browser, std::string const& wanted)
+{
+    return eventually([&] { return told(logs_since(browser).json()) == wanted; }, 5s);
+}
+
+} // namespace
+
+BOOST_AUTO_TEST_CASE(who_opens_the_logs_reads_what_came_before)
+{
+    Server server;
+    Played supervisor{admin::Service::supervisor, server.dir};
+    server.start();
+    BOOST_TEST_REQUIRE(eventually([&] { return supervisor.followed() == std::vector<std::string>{"info"}; }));
+    supervisor.tell(lines_of("login", {{"warning", "wrong password for \x1b[2J<b>EVE</b>\nstore: a line of its own"}, {"info", "é"}}));
+    supervisor.tell(json::object{{"process", "store"}, {"kind", "unlinked"}});
+    supervisor.tell(lines_of("store", {{"info", "back"}}, 3));
+    auto stranger = server.browser();
+    BOOST_TEST(logs_since(stranger).status == 401);
+    auto browser = server.logged_in();
+    // What a stranger typed is one line, and text.
+    BOOST_TEST(eventually_told(browser, "login warning wrong password for \\e[2J<b>EVE</b>\\nstore: a line of its own\nlogin info é\nstore warning missing 3\nstore info back\n"),
+        logs_since(browser).body);
+    auto const first = logs_since(browser).json();
+    BOOST_TEST(first.at("following").as_bool());
+    BOOST_TEST(!first.at("more").as_bool());
+    BOOST_TEST(first.at("lines").at(0).at("at").as_int64() == 1'766'070'000'123);
+
+    // Then only what is new.
+    json::object since{{"run", first.at("run")}, {"after", first.at("next")}};
+    BOOST_TEST(told(logs_since(browser, since).json()).empty());
+    supervisor.tell(lines_of("social", {{"error", "new"}}));
+    BOOST_TEST(eventually([&] { return told(logs_since(browser, since).json()) == "social error new\n"; }, 5s));
+    BOOST_TEST(!logs_since(browser, since).json().at("lost").as_bool());
+    // The numbers of another run of this service mean nothing.
+    since["run"] = first.at("run").as_int64() - 1;
+    BOOST_TEST(logs_since(browser, since).json().at("lines").as_array().size() == 5U);
+    for (auto const* wrong : {R"({"after":"1"})", R"({"all":true})", "[]", "", R"({"detail":1})"})
+        BOOST_TEST(browser.send("POST", "/api/logs", wrong).status == 400);
+    BOOST_TEST(logs_since(browser, {{"run", first.at("run")}, {"after", -5}}).json().at("lines").as_array().size() == 5U);
+}
+
+BOOST_AUTO_TEST_CASE(the_finer_lines_come_while_somebody_reads_them)
+{
+    Server server{[](WebServiceOptions& options) { options.logs_detail_for = 3s; }};
+    Played supervisor{admin::Service::supervisor, server.dir};
+    server.start();
+    auto browser = server.logged_in();
+    BOOST_TEST_REQUIRE(eventually([&] { return logs_since(browser).json().at("following").as_bool(); }));
+    (void)logs_since(browser, {{"detail", true}});
+    using Levels = std::vector<std::string>;
+    BOOST_TEST_REQUIRE(eventually([&] { return supervisor.followed() == Levels{"info", "debug", "over"}; }));
+    supervisor.tell(lines_of("login", {{"debug", "fine"}, {"info", "plain"}, {"detail", "fine too"}}));
+    BOOST_TEST(eventually([&] { return told(logs_since(browser, {{"detail", true}}).json()) == "login debug fine\nlogin info plain\nlogin detail fine too\n"; }, 5s));
+    BOOST_TEST(told(logs_since(browser).json()) == "login info plain\n");
+    BOOST_TEST(supervisor.followed().size() == 3U); // asked for once, however many times it is read
+    BOOST_TEST(eventually([&] { return supervisor.followed() == Levels{"info", "debug", "over", "info", "over"}; }));
+}
+
+// The supervisor is asked for the finer lines while it writes some: each of them comes, once.
+BOOST_AUTO_TEST_CASE(no_line_is_missed_nor_told_twice_when_the_finer_ones_are_asked_for)
+{
+    Server server{[](WebServiceOptions& options) { options.logs_detail_for = 300ms; }};
+    Played supervisor{admin::Service::supervisor, server.dir};
+    server.start();
+    auto browser = server.logged_in();
+    BOOST_TEST_REQUIRE(eventually([&] { return logs_since(browser).json().at("following").as_bool(); }));
+    // Three times asked for, three times no longer.
+    std::string wanted;
+    std::vector<std::pair<json::value, json::value>> events;
+    for (int i = 1; i <= 6; ++i)
+    {
+        events.emplace_back(lines_of("login", {{"info", std::format("before {}", i)}}), lines_of("login", {{"info", std::format("after {}", i)}}));
+        wanted += std::format("login info before {0}\nlogin info after {0}\n", i);
+    }
+    supervisor.tell_around_the_next(std::move(events));
+    for (std::size_t i = 1; i <= 3; ++i)
+    {
+        (void)logs_since(browser, {{"detail", true}});
+        BOOST_TEST_REQUIRE(eventually([&] { return supervisor.followed().size() == 1 + (i * 4); }));
+    }
+    supervisor.tell(lines_of("login", {{"info", "end"}}));
+    BOOST_TEST(eventually_told(browser, wanted + "login info end\n"), logs_since(browser).body);
+}
+
+BOOST_AUTO_TEST_CASE(the_logs_kept_are_bounded_and_what_is_gone_is_said)
+{
+    Server server;
+    Played supervisor{admin::Service::supervisor, server.dir};
+    server.start();
+    auto browser = server.logged_in();
+    BOOST_TEST_REQUIRE(eventually([&] { return !supervisor.followed().empty(); }));
+    supervisor.tell(lines_of("login", {{"info", "0"}, {"info", std::string(5000, 'x') }}));
+    json::value first;
+    BOOST_TEST_REQUIRE(eventually([&] {
+        first = logs_since(browser).json();
+        return first.at("lines").as_array().size() == 2U;
+    }));
+    BOOST_TEST(first.at("lines").at(1).at("text").as_string().size() == 4096U);
+    // Finer ones never push the others out.
+    std::vector<std::pair<std::string, std::string>> many(500, {"debug", "d"});
+    for (int i = 0; i < 6; ++i)
+        supervisor.tell(lines_of("login", many));
+    supervisor.tell(lines_of("login", {{"info", "after"}}));
+    BOOST_TEST_REQUIRE(eventually([&] { return logs_since(browser).json().at("lines").as_array().size() == 3U; }));
+    BOOST_TEST(!logs_since(browser, {{"run", first.at("run")}, {"after", 1}}).json().at("lost").as_bool());
+    BOOST_TEST(logs_since(browser, {{"run", first.at("run")}, {"after", 1}, {"detail", true}}).json().at("lost").as_bool());
+
+    std::ranges::fill(many, std::pair<std::string, std::string>{"info", "i"});
+    for (int i = 0; i < 6; ++i)
+        supervisor.tell(lines_of("login", many));
+    // By pieces, each line once.
+    BOOST_TEST_REQUIRE(eventually([&] { return logs_since(browser, {{"run", first.at("run")}, {"after", 1}}).json().at("lost").as_bool(); }));
+    supervisor.tell(lines_of("login", {{"info", "end"}}));
+    auto const all = first.at("next").as_int64() + 6 * 500 * 2 + 1 + 1; // the last line has this number: nothing comes any more
+    BOOST_TEST_REQUIRE(eventually([&] { return logs_since(browser, {{"run", first.at("run")}, {"after", all - 1}}).json().at("next").as_int64() == all; }));
+    std::size_t read = 0;
+    BOOST_TEST_REQUIRE(eventually([&] {
+        json::object asked;
+        read = 0;
+        std::int64_t last = 0;
+        for (;;)
+        {
+            auto const answer = logs_since(browser, asked).json();
+            auto const& lines = answer.at("lines").as_array();
+            BOOST_TEST_REQUIRE(lines.size() <= 1000U);
+            for (auto const& line : lines)
+            {
+                BOOST_TEST_REQUIRE(line.at("n").as_int64() > last);
+                last = line.at("n").as_int64();
+            }
+            read += lines.size();
+            if (!answer.at("more").as_bool())
+                return lines.back().at("text").as_string() == "end";
+            asked = {{"run", answer.at("run")}, {"after", answer.at("next")}};
+        }
+    }));
+    BOOST_TEST(read == 2000U);
+}
+
+BOOST_AUTO_TEST_CASE(the_logs_are_followed_again_when_the_supervisor_comes_back)
+{
+    Server server{[](WebServiceOptions& options) { options.logs_retry = 50ms; }};
+    server.start();
+    auto browser = server.logged_in();
+    BOOST_TEST(!logs_since(browser).json().at("following").as_bool()); // nobody there yet
+    Played supervisor{admin::Service::supervisor, server.dir};
+    BOOST_TEST_REQUIRE(eventually([&] { return logs_since(browser).json().at("following").as_bool(); }));
+    supervisor.tell(lines_of("login", {{"info", "one"}}));
+    BOOST_TEST_REQUIRE(eventually_told(browser, "login info one\n"));
+    supervisor.hang_up();
+    BOOST_TEST_REQUIRE(eventually([&] { return supervisor.followed().size() == 2U; }));
+    supervisor.tell(lines_of("login", {{"info", "two"}}));
+    BOOST_TEST(eventually_told(browser, "login info one\nlogin info two\n"));
+}
+
+// A page left open on the logs asks for them all day long.
+BOOST_AUTO_TEST_CASE(to_read_the_logs_does_not_keep_a_session)
+{
+    Server server;
+    server.start();
+    auto browser = server.logged_in();
+    server.now += Sessions::idle_limit - 10;
+    BOOST_TEST(logs_since(browser).status == 200);
+    server.now += 20;
+    BOOST_TEST(logs_since(browser).status == 401);
 }
 
 // --- What the services say ---------------------------------------------------------------------------------------------------------

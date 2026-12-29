@@ -366,6 +366,8 @@ void HttpServer::accept()
         auto const of_this_one = std::ranges::count_if(m_connections, [&](auto const& one) { return one.second->peer() == peer; });
         if (!gone && m_connections.size() < m_limits.connections && static_cast<std::size_t>(of_this_one) < m_limits.per_address)
         {
+            // A reply is written in two times, its head then its body: without this, the second one waits 40 ms for the first.
+            (void)socket.set_option(tcp::no_delay{true}, gone);
             auto const connection = std::make_shared<Connection>(*this, std::move(socket), peer, own);
             m_connections.emplace(connection.get(), connection);
             connection->start();

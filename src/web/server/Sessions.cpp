@@ -87,6 +87,16 @@ std::optional<Session> Sessions::find(std::string_view token, std::int64_t now)
     return session;
 }
 
+std::optional<Session> Sessions::peek(std::string_view token, std::int64_t now) const
+{
+    if (token.size() != 64)
+        return std::nullopt;
+    auto const found = m_sessions.find(link::sha256(token));
+    if (found == m_sessions.end() || is_over(found->second.session, now))
+        return std::nullopt;
+    return found->second.session;
+}
+
 bool Sessions::is_open(Key const& key, std::int64_t now) const
 {
     auto const found = m_sessions.find(key);

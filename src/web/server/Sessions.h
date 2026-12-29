@@ -53,6 +53,8 @@ public:
 
     // The session of a token, used now.
     [[nodiscard]] std::optional<Session> find(std::string_view token, std::int64_t now);
+    // The same for what the page asks by itself, over and over: it is not somebody at work, and does not make the session last.
+    [[nodiscard]] std::optional<Session> peek(std::string_view token, std::int64_t now) const;
     [[nodiscard]] bool is_open(Key const& key, std::int64_t now) const;
 
     void close(Key const& key);

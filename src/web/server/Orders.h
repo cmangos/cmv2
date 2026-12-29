@@ -2,8 +2,8 @@
 // What the page may ask of the services: the orders named here, with the arguments named here, and nothing else, whatever the page
 // sends. The service decides, as for the command line: its answer is the page's.
 //
-// Left to the command line, on purpose: what cannot be undone (delete a realm), and what would let a page choose a file or a
-// server to connect to (where a database is).
+// Left to the command line, on purpose: what cannot be undone (delete a realm, an account), what would let a page choose a file or
+// a server to connect to (where a database is), and what answers a secret (a new authenticator).
 #pragma once
 
 #include <cm/admin/Envelope.h>
@@ -29,7 +29,10 @@ struct Order
     admin::Service to = admin::Service::supervisor;
     std::string name;
     boost::json::object args;
+    bool only_reads = false; // it changes nothing
 };
+// "ban.account name="BOB" duration="3d"", for the log: one line, without the passwords.
+[[nodiscard]] std::string shown(Order const& order);
 // {"name":"service.restart","args":{"service":"login"}}; refused, with why, when it is not one of those above.
 [[nodiscard]] cm::expected<Order, admin::ApiError> read_order(std::string_view body);
 
