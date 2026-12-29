@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""What travels: the two rows every character has, in an image and in a full state. The map writes them whole when they changed."""
+"""What travels: the three rows every character has, in an image and in a full state. The map writes them whole when they changed."""
 from dsl import *
 
 OWNER = dict(ref=ref("character_identity", "character_id"), on_delete=CASCADE)   # gone with the character
@@ -36,3 +36,41 @@ table("character_progress", writer=MAP, diff=ONE, required=True,
             col("played_level", DURATION_S, min=0, default=0, doc="seconds, at this level"),
             col("logout_at", TIME, null=True, writer=STORE)],
       key=["character_id"])
+
+table("character_sheet", writer=MAP, diff=ONE, required=True,
+      doc="What it is and what it chose, beside its level and its money. A character that never played since this table exists "
+          "has none: its map gives it one, all by default, with its first write.",
+      cols=[col("character_id", CHARACTER_ID, **OWNER),
+            # What it has left of each power. Absent: never written, or its class has none.
+            col("mana", I32, null=True, min=0),
+            col("rage", I32, null=True, min=0, doc="as the client counts it: ten times what it shows"),
+            col("energy", I32, null=True, min=0),
+            col("runic_power", I32, null=True, min=0, versions="w", doc="as the client counts it: ten times what it shows"),
+            col("home_map_id", I32, null=True, min=0, content="map", doc="absent: it never chose one, home is where its race starts"),
+            col("home_zone_id", I32, null=True, min=0, content="area"),
+            col("home_x", F64, null=True),
+            col("home_y", F64, null=True),
+            col("home_z", F64, null=True),
+            col("rest_bonus", F64, default=0, doc="the experience that will count double"),
+            col("is_resting", BOOL, default=0, doc="in an inn or a city: it rests faster while it is away"),
+            col("chosen_title", I32, default=0, min=0, versions="t w", doc="the title's bit in known_titles; 0: none"),
+            col("watched_faction", I32, null=True, content="faction", doc="absent: none"),
+            col("ammo_entry", I32, null=True, content="item_template", doc="absent: none"),
+            col("bank_bag_slots", I16, default=0, min=0, doc="those it bought"),
+            col("action_bars_shown", U8, default=0, doc="the client's mask"),
+            col("helm_hidden", BOOL, default=0),
+            col("cloak_hidden", BOOL, default=0),
+            col("spec_count", I16, default=1, min=1, versions="w"),
+            col("active_spec", I16, default=0, min=0, versions="w"),
+            col("talent_reset_cost", I32, default=0, min=0, doc="what the last time cost, in copper: the next one depends on it"),
+            col("talent_reset_at", TIME, null=True, doc="when that was: the price goes down with time"),
+            col("dungeon_difficulty", I16, default=0, min=0, versions="t w", doc="the one it chose; a group has its own"),
+            col("raid_difficulty", I16, default=0, min=0, versions="w"),
+            col("outfit_given", BOOL, default=0,
+                doc="it got what its race and class start with. Written with these items, in the same write: neither twice nor never"),
+            col("spells_given", BOOL, default=0, doc="likewise for the spells and the skills it starts with")],
+      key=["character_id"],
+      rules=[same_null("home_map_id", "home_zone_id"),
+             same_null("home_map_id", "home_x"),
+             same_null("home_map_id", "home_y"),
+             same_null("home_map_id", "home_z")])

@@ -984,7 +984,7 @@ BOOST_AUTO_TEST_CASE(the_groups_and_the_guilds_are_bounded)
 
 BOOST_AUTO_TEST_CASE(one_version)
 {
-    BOOST_TEST(protocol_version == 21);
+    BOOST_TEST(protocol_version == 22);
     BOOST_TEST(msg::Hello{}.version == protocol_version);
     BOOST_TEST(msg::Welcome{}.version == protocol_version);
 }

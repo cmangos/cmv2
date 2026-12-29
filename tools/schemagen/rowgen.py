@@ -420,6 +420,13 @@ def key_struct(d):
     for k in d.key:
         L += column_lines(d.col(k), "        ")
     L.append("    }")
+    L.append("    // f(wire column index of the row, value) for every column of the key.")
+    L.append("    template <class F>")
+    L.append("    void visit(F&& f) const")
+    L.append("    {")
+    for k in d.key:
+        L.append(f"        f(std::uint16_t{{{[c.name for c in d.cols].index(k)}}}, {k});")
+    L.append("    }")
     L.append(f"    friend auto operator<=>({d.cpp}Key const&, {d.cpp}Key const&) = default;")
     L.append(f"    friend bool operator==({d.cpp}Key const&, {d.cpp}Key const&) = default;")
     L.append("};")

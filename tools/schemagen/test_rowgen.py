@@ -52,7 +52,7 @@ def main():
     ds = rowgen.domains(model.load())
     by = {d.name: d for d in ds}
     check("the rows every character has come first", [d.name for d in ds if d.t.required]
-          == [d.name for d in ds][:2] == ["character_place", "character_progress"])
+          == [d.name for d in ds][:3] == ["character_place", "character_progress", "character_sheet"])
     check("the ids follow the order of application", [d.id for d in ds] == list(range(1, len(ds) + 1)))
     check("parents before children", all(d.parent is None or d.parent.id < d.id for d in ds))
     check("the progress carries no column the store writes",

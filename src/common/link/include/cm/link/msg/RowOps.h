@@ -29,6 +29,7 @@ namespace cm::link::msg::rows
 #define CM_LINK_ROW_DOMAINS(X)                                                                                         \
     X(character_place)                                                                                                 \
     X(character_progress)                                                                                              \
+    X(character_sheet)                                                                                                 \
     X(character_outfit)                                                                                                \
     X(character_bits)                                                                                                  \
     X(character_quest_done)                                                                                            \

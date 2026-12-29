@@ -234,7 +234,8 @@ BOOST_AUTO_TEST_CASE(the_registry_by_version)
         }
     }
     for (auto const* domain : gen::all_row_domains)
-        BOOST_TEST(domain->required == (domain == &gen::character_place_domain || domain == &gen::character_progress_domain));
+        BOOST_TEST(domain->required == (domain == &gen::character_place_domain || domain == &gen::character_progress_domain ||
+                                          domain == &gen::character_sheet_domain));
 
     auto const has = [](Expansion expansion, std::string_view name) {
         return std::ranges::any_of(gen::row_domains(expansion),

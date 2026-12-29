@@ -98,9 +98,8 @@ table("character_glyph", max_rows=32, writer=MAP, diff=ROWS, versions="w",
       key=["character_id", "spec", "glyph_slot"])
 
 table("character_spell_cooldown", max_rows=1024, writer=MAP, diff=SET,
-      doc="Durations are what the map sent (a time remaining, never an instant between "
-          "processes); saved_at is the store's clock, so that the map can count the time spent offline if its "
-          "rule says so.",
+      doc="Durations are times that remain; saved_at is when that was so, by the clock of the map that wrote it: the next one can "
+          "count the time spent away if its rule says so.",
       cols=[col("character_id", CHARACTER_ID, **OWNER),
             col("spell_id", I32, content="spell"),
             col("item_entry", I32, default=0, content="item_template"),
@@ -213,7 +212,7 @@ table("character_criteria_progress", max_rows=32768, writer=MAP, diff=ROWS, vers
       key=["character_id", "criteria_id"])
 
 table("character_equipment_set", max_rows=16, writer=MAP, diff=SET, versions="w",
-      doc="set_id: the id the client knows, durable, from the map's id reserve (kind equipment_set), never reused. "
+      doc="set_id: the id the client knows, durable, unique among all characters and never reused. "
           "Replaced as a set: set_id is UNIQUE outside the key, and two sets exchanging their index would be refused "
           "one row after the other.",
       cols=[col("character_id", CHARACTER_ID, **OWNER),
