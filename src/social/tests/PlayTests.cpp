@@ -51,6 +51,57 @@ BOOST_AUTO_TEST_CASE(two_players_whisper)
     }
 }
 
+// Around it, by the map, and from afar: while it plays, after the map fell, and until it is let speak again.
+BOOST_AUTO_TEST_CASE(who_is_silenced)
+{
+    SocialBench bench;
+    auto const version = Expansion::wotlk;
+    auto& anna = bench.in_world(version, "Anna");
+    auto& bella = bench.in_world(version, "Bella");
+    auto const silence = [&](std::string const& how_long) {
+        bench.ok("account.set", {{"name", PlayBench::account_of(version, "Anna")}, {"mute", how_long}});
+        // Said to the relay when their link is back, for all who play.
+        bench.stop_login();
+        bench.start_login();
+        bench.wait_for_worlds();
+    };
+    // What it says is heard, or is refused to it: the same answer, whichever way it goes.
+    auto const speaks = [&](ChatType type, std::string const& text, std::string const& to = {}) {
+        VersionOf const scope{version};
+        std::this_thread::sleep_for(150ms); // not so fast that it is silenced for that
+        SocialBench::talk(anna, type, text, to);
+        for (;;)
+        {
+            auto const next = anna.next(40s);
+            BOOST_REQUIRE(next.has_value());
+            if (next->opcode == client::wire(Opcode::SMSG_CHAT_RESTRICTED))
+                return false;
+            if (next->opcode == client::wire(Opcode::SMSG_MESSAGECHAT))
+                if (auto const line = client::read_chat_line(Opcode::SMSG_MESSAGECHAT, next->body); line && line->text == text)
+                    return true;
+        }
+    };
+    BOOST_TEST(speaks(ChatType::CHAT_MSG_SAY, "one"));
+    silence("1h");
+    BOOST_REQUIRE(eventually([&] { return !speaks(ChatType::CHAT_MSG_SAY, "two"); }));
+    BOOST_TEST(!speaks(ChatType::CHAT_MSG_YELL, "three"));
+    BOOST_REQUIRE(eventually([&] { return !speaks(ChatType::CHAT_MSG_WHISPER, "four", "Bella"); }));
+
+    bench.kill_map();
+    BOOST_TEST(anna.comes_out());
+    BOOST_TEST(bella.comes_out());
+    bench.start_map();
+    bench.wait_for_worlds();
+    bench.enter(anna);
+    bench.enter(bella);
+    BOOST_TEST(!speaks(ChatType::CHAT_MSG_SAY, "five"));
+
+    silence("off");
+    BOOST_REQUIRE(eventually([&] { return speaks(ChatType::CHAT_MSG_SAY, "six"); }));
+    BOOST_TEST(speaks(ChatType::CHAT_MSG_YELL, "seven"));
+    BOOST_REQUIRE(eventually([&] { return speaks(ChatType::CHAT_MSG_WHISPER, "eight", "Bella"); }));
+}
+
 BOOST_AUTO_TEST_CASE(who_is_there)
 {
     SocialBench bench;

@@ -45,6 +45,8 @@ struct Session
     Guid guid = 0;
     std::uint64_t epoch = 0;
     bool in_world = false; // else it is being loaded
+    msg::AccountFact account;
+    Clock::time_point account_at;
 };
 
 } // namespace
@@ -429,6 +431,19 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
             if (auto const self = weak.lock(); self && self->relay == which.lock())
                 self->client_is_gone(gone.session);
         });
+        relay->on<msg::WorldAccount>([weak, which](msg::WorldAccount const& changed) {
+            auto const self = weak.lock();
+            if (!self || self->relay != which.lock())
+                return;
+            auto const at = self->sessions.find(changed.session);
+            if (at == self->sessions.end())
+                return;
+            auto& session = at->second;
+            session.account = changed.account;
+            session.account_at = Clock::now();
+            if (auto const realm = self->realms.find(session.realm); session.in_world && realm != self->realms.end())
+                realm->second.world->set_account(session.guid, session.account, session.account_at);
+        });
         relay->on<msg::ClientPacket>([weak, which](msg::ClientPacket const& packet) {
             if (auto const self = weak.lock(); self && self->relay == which.lock())
                 self->packet(packet);
@@ -474,7 +489,7 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
         if (stopped || at == realms.end())
             return say(WorldEnterResult::unavailable);
         client_is_gone(wanted.session); // asked again: its client dropped what it was sent the first time, it comes in anew
-        sessions[wanted.session] = {.realm = wanted.realm, .guid = wanted.character, .epoch = wanted.epoch, .in_world = false};
+        sessions[wanted.session] = {.realm = wanted.realm, .guid = wanted.character, .epoch = wanted.epoch, .in_world = false, .account = wanted.account, .account_at = Clock::now()};
         at->second.keeper->load(wanted.character, wanted.epoch, [weak = weak_from_this(), wanted, say](cm::expected<Character, WorldEnterResult> loaded) {
             auto const self = weak.lock();
             if (!self)
@@ -501,7 +516,11 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
             ++self->entered;
             auto const race = loaded->identity.race;
             if (realm.world->enter(wanted.session, std::move(*loaded), wanted.account, Clock::now()))
+            {
+                // As it is now: it may have changed while its character was read.
+                realm.world->set_account(wanted.character, session->second.account, session->second.account_at);
                 self->came_in(wanted.realm, realm, wanted.character, wanted.epoch);
+            }
             else
             {
                 self->log.error("character {} cannot come in: its race, {}, is not known", wanted.character, race);

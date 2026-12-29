@@ -6,6 +6,7 @@
 #include "relay/Channels.h"
 #include "relay/Chat.h"
 #include "relay/People.h"
+#include "relay/Social.h"
 
 #include "game/client/Languages.h"
 #include "game/client/Version.h"
@@ -141,6 +142,16 @@ BOOST_AUTO_TEST_CASE(the_eleventh_message_in_a_second_silences_ten_seconds)
     BOOST_TEST(guard.silent(t0 + 951ms)->count() == 10);
     BOOST_TEST(guard.silent(t0 + 10s)->count() == 1);
     BOOST_TEST(!guard.silent(t0 + 950ms + 10s).has_value());
+}
+
+// Nobody says when a silence is over.
+BOOST_AUTO_TEST_CASE(a_silence_counts_down)
+{
+    KnownAccount known;
+    known.fact.mute_remaining_s = 60;
+    BOOST_TEST(known.now(known.at + 1500ms).mute_remaining_s == 59u);
+    BOOST_TEST(known.now(known.at + 60s).mute_remaining_s == 0u);
+    BOOST_TEST(known.now(known.at + 1h).mute_remaining_s == 0u);
 }
 
 BOOST_AUTO_TEST_CASE(the_window_slides_across_the_clocks_seconds)

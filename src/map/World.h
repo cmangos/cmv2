@@ -72,6 +72,8 @@ public:
     // False: its race is not known. Its client is told all it needs.
     bool enter(std::uint64_t session, Character character, link::msg::AccountFact const& account, Clock::time_point now);
     void remove(Guid guid);
+    // Silenced from now on, or no more.
+    void set_account(Guid guid, link::msg::AccountFact const& account, Clock::time_point now);
     // A packet of its client.
     void packet(Guid guid, std::uint16_t number, std::span<const std::uint8_t> body, Clock::time_point now);
     void turn(Clock::time_point now);
@@ -127,6 +129,7 @@ private:
         std::uint64_t session = 0;
         Character character; // as it was given
         link::msg::AccountFact account;
+        Clock::time_point account_at; // its silence counts from there
         Clock::time_point entered;
         link::Faction side = link::Faction::alliance;
         std::uint32_t languages = 0;

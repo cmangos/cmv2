@@ -68,7 +68,7 @@ void World::system_line(Player const& player, std::string_view text) const
 
 bool World::may_speak(Player const& player) const
 {
-    auto const left = std::chrono::seconds{player.account.mute_remaining_s} - (m_now - player.entered);
+    auto const left = std::chrono::seconds{player.account.mute_remaining_s} - (m_now - player.account_at);
     if (player.account.mute_remaining_s == 0 || left <= left.zero())
         return true;
     auto const refusal = client::write_chat_refusal(client::ChatRestriction::squelched);

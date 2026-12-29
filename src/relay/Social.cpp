@@ -52,7 +52,7 @@ struct Session
     Expansion version = Expansion::classic;
     std::uint8_t realm = 0;
     std::uint32_t character = 0;
-    msg::AccountFact account;
+    KnownAccount account;
     bool in_world = false; // else on its way
     bool shown = false;    // its client has its own character
     std::vector<ChatPacket> held; // until then
@@ -226,14 +226,14 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
 
     [[nodiscard]] static msg::SocialPlayer player(std::uint64_t id, Session const& session)
     {
-        return {.session = id, .realm = session.realm, .character = session.character, .account = session.account};
+        return {.session = id, .realm = session.realm, .character = session.character, .account = session.account.now()};
     }
 
     [[nodiscard]] static msg::ChannelCommand make_command(std::uint64_t id, Session const& session, msg::ChannelVerb verb, msg::ChannelRef channel)
     {
         msg::ChannelCommand out;
         out.session = id;
-        out.account = session.account.account;
+        out.account = session.account.fact.account;
         out.character = session.character;
         out.verb = verb;
         out.channel = std::move(channel);
@@ -244,7 +244,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
     [[nodiscard]] static Command of_session(std::uint64_t id, Session const& session, Command command)
     {
         command.session = id;
-        command.account = session.account.account;
+        command.account = session.account.fact.account;
         command.character = session.character;
         return command;
     }
@@ -441,7 +441,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
                 session.contacts.list_asked(now);
                 msg::ContactCommand list;
                 list.session = id;
-                list.account = session.account.account;
+                list.account = session.account.fact.account;
                 list.character = session.character;
                 (void)give(list);
                 ++asked;
@@ -491,7 +491,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
 
     // --- What a client says ---
 
-    [[nodiscard]] static bool game_master(Session const& session) noexcept { return session.account.security > 0; }
+    [[nodiscard]] static bool game_master(Session const& session) noexcept { return session.account.fact.security > 0; }
 
     void send(std::uint64_t id, ChatPacket const& packet) const { to_client(id, packet.opcode, packet.body); }
 
@@ -550,7 +550,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
             return;
         msg::ChatSend out;
         out.session = id;
-        out.account = session.account.account;
+        out.account = session.account.fact.account;
         out.character = session.character;
         out.type = *type;
         out.language = said.language;
@@ -578,7 +578,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         auto const tab = said.text.find('\t');
         msg::AddonSend out;
         out.session = id;
-        out.account = session.account.account;
+        out.account = session.account.fact.account;
         out.character = session.character;
         out.type = *type;
         if (*type == msg::ChatType::whisper)
@@ -725,7 +725,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         auto request = people_request(opcode, body, session.contacts, game_master(session));
         auto const ask = [&](auto& message) {
             message.session = id;
-            message.account = session.account.account;
+            message.account = session.account.fact.account;
             message.character = session.character;
             session.asked = Clock::now();
             if (give(message))
@@ -766,7 +766,7 @@ void Social::comes(std::uint64_t id, Expansion version, std::uint8_t realm, std:
     session.version = version;
     session.realm = realm;
     session.character = character;
-    session.account = account;
+    session.account = {.fact = account};
     session.channels = ChannelTable{character};
     m_impl->tell(msg::SocialPlayers{.full = false, .players = {Impl::player(id, session)}});
 }
@@ -811,7 +811,7 @@ void Social::account(std::uint64_t id, msg::AccountFact const& account)
     auto const at = m_impl->sessions.find(id);
     if (at == m_impl->sessions.end() || at->second.gone)
         return;
-    at->second.account = account;
+    at->second.account = {.fact = account};
     m_impl->tell(msg::SocialPlayers{.full = false, .players = {Impl::player(id, at->second)}});
 }
 

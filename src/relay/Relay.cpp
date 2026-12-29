@@ -140,7 +140,7 @@ struct Client
     msg::SessionOpen session;
     std::vector<std::uint8_t> addons;
     std::vector<std::uint8_t> key; // of its login, once it proved it
-    msg::AccountFact account;
+    KnownAccount account;
     std::optional<client::HeaderCrypt> crypt;
     client::Decoder decoder{client::Sender::client, max_body};
     std::array<std::uint8_t, 4096> buffer{};
@@ -385,7 +385,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         hello.capacity = realms.max_clients;
         for (auto const& [id, c] : clients)
             if (c->has_session())
-                hello.sessions.push_back({.session = id, .realm = c->realm.realm, .account = c->account.account, .character = c->character});
+                hello.sessions.push_back({.session = id, .realm = c->realm.realm, .account = c->account.fact.account, .character = c->character});
         served.reset();
         connection->request(hello, [weak, connection_of = std::weak_ptr{connection}](cm::expected<msg::RelayWelcome, link::Error> const& welcome) {
             auto const self = weak.lock();
@@ -414,16 +414,23 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         login_link.reset();
     }
 
+    // Not of one that is still being opened: the answer that opens it has them too, and is the last word for now.
     void take_facts(std::vector<msg::AccountFact> const& facts)
     {
         for (auto const& fact : facts)
-            for (auto const& one : clients)
-                if (one.second->has_session() && one.second->account.account == fact.account)
-                {
-                    one.second->account = fact;
-                    if (social)
-                        social->account(one.first, fact);
-                }
+            for (auto const& [id, c] : clients)
+            {
+                if (!c->has_session() || c->account.fact.account != fact.account)
+                    continue;
+                c->account = {.fact = fact};
+                if (c->state == State::screen)
+                    continue; // told when it goes in
+                if (social)
+                    social->account(id, fact);
+                // What is said around goes by the map.
+                if (auto const world = map ? map->connection() : nullptr; world && !world->notify(msg::WorldAccount{.session = id, .account = fact}))
+                    world->close();
+            }
     }
 
     void on_kick(msg::Kick const& kick)
@@ -431,7 +438,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         std::vector<ClientPtr> out;
         // One that is being opened too: it is held at the login service already.
         for (auto const& [id, c] : clients)
-            if ((c->has_session() || c->state == State::opening) && (kick.session == id || (kick.session == 0 && c->account.account == kick.account)))
+            if ((c->has_session() || c->state == State::opening) && (kick.session == id || (kick.session == 0 && c->account.fact.account == kick.account)))
                 out.push_back(c);
         for (auto const& c : out)
         {
@@ -931,7 +938,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                     c->key = answer->session_key;
                 if (!answer || answer->verdict == msg::SessionVerdict::unavailable)
                     return again();
-                c->account.account = answer->account;
+                c->account.fact.account = answer->account;
                 auto const waited = Clock::now() - c->since;
                 if (waited >= self->options.times.answer)
                     return self->session_opened(c, *answer);
@@ -975,8 +982,8 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         c->state = State::screen;
         not_early(*c);
         c->since = c->heard = c->active = Clock::now();
-        c->account = answer.facts;
-        c->account.account = answer.account;
+        c->account = {.fact = answer.facts};
+        c->account.fact.account = answer.account;
         log.info("{} from {} is at the characters of {}", c->session.account, c->address, c->realm.name);
         if (!c->addons.empty())
         {
@@ -1026,7 +1033,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             return again();
         c->list_asked = true;
         to->request(
-            msg::CharacterList{.session = c->id, .realm = c->realm.realm, .account = c->account.account},
+            msg::CharacterList{.session = c->id, .realm = c->realm.realm, .account = c->account.fact.account},
             [weak = weak_from_this(), c, again, writes = c->writes](cm::expected<msg::CharacterListReply, link::Error> const& answer) {
                 c->list_asked = false;
                 auto const self = weak.lock();
@@ -1079,7 +1086,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             return answer(c, Opcode::SMSG_CHAR_CREATE, ResponseCode::CHAR_CREATE_ERROR);
         if (c->write)
             return answer(c, Opcode::SMSG_CHAR_CREATE, ResponseCode::CHAR_CREATE_ERROR);
-        auto const start = creation ? creation->check(*c->version, *wanted, c->account.expansion) : cm::unexpected(ResponseCode::CHAR_CREATE_DISABLED);
+        auto const start = creation ? creation->check(*c->version, *wanted, c->account.fact.expansion) : cm::unexpected(ResponseCode::CHAR_CREATE_DISABLED);
         if (!start)
             return answer(c, Opcode::SMSG_CHAR_CREATE, start.error());
         auto request = to_create(*wanted);
@@ -1087,7 +1094,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         request.start = start->place;
         if (!link::code_points(request.name) || request.name.size() > msg::max_name_bytes)
             return answer(c, Opcode::SMSG_CHAR_CREATE, ResponseCode::CHAR_NAME_INVALID_CHARACTER);
-        if (!may_create(c->account.account))
+        if (!may_create(c->account.fact.account))
         {
             log.info("{} makes too many characters", c->session.account);
             return answer(c, Opcode::SMSG_CHAR_CREATE, ResponseCode::CHAR_CREATE_ERROR);
@@ -1136,7 +1143,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         request.key = keys.next();
         request.session = c->id;
         request.realm = c->realm.realm;
-        request.account = c->account.account;
+        request.account = c->account.fact.account;
         ++c->writes;
         c->write = Write{.asked = std::move(request), .until = Clock::now() + options.times.screen};
         ask_write(c);
@@ -1189,7 +1196,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             log.info("{} made {} on {}", c->session.account, asked.name, c->realm.name);
         }
         else if (done)
-            creations[c->account.account].left += 1; // it was refused: it counts for nothing
+            creations[c->account.fact.account].left += 1; // it was refused: it counts for nothing
         answer(c, Opcode::SMSG_CHAR_CREATE, done ? create_code(*done) : ResponseCode::CHAR_CREATE_ERROR);
     }
 
@@ -1371,7 +1378,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         if (!world)
             return again();
         c->epoch = epoch;
-        world->request(msg::WorldEnter{.session = c->id, .realm = c->realm.realm, .character = c->character, .epoch = epoch, .account = c->account},
+        world->request(msg::WorldEnter{.session = c->id, .realm = c->realm.realm, .character = c->character, .epoch = epoch, .account = c->account.now()},
             [weak = weak_from_this(), c, its = c->entries, again](cm::expected<msg::WorldEntered, link::Error> const& entered) {
                 auto const self = weak.lock();
                 if (!self || self->stopped || c->state != State::entering || c->entries != its)
@@ -1418,7 +1425,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         c->character = known->first;
         c->enter_until = Clock::now() + options.times.screen;
         if (social)
-            social->comes(c->id, *c->version, c->realm.realm, c->character, c->account);
+            social->comes(c->id, *c->version, c->realm.realm, c->character, c->account.now());
         enter_world(c);
     }
 

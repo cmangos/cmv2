@@ -749,6 +749,25 @@ BOOST_AUTO_TEST_CASE(one_that_is_muted_says_nothing_until_then)
     BOOST_TEST(play.lines(2).size() == 1U);
 }
 
+// While it plays: both ways, and from when it was said.
+BOOST_AUTO_TEST_CASE(one_is_silenced_and_speaks_again_while_it_plays)
+{
+    Play play{Expansion::wotlk};
+    play.enter(1);
+    play.enter(2);
+    play.now += 1h;
+    link::msg::AccountFact account{.account = 1, .security = 0, .expansion = Expansion::wotlk, .mute_remaining_s = 60, .flags = 0};
+    play.world->set_account(1, account, play.now);
+    play.world->set_account(99, account, play.now); // nobody
+    play.now += 59s;
+    play.talk(1, ChatType::CHAT_MSG_YELL, client::language_common, "hey");
+    BOOST_TEST(play.lines(2).empty());
+    account.mute_remaining_s = 0;
+    play.world->set_account(1, account, play.now);
+    play.talk(1, ChatType::CHAT_MSG_YELL, client::language_common, "hey");
+    BOOST_TEST(play.lines(2).size() == 1U);
+}
+
 BOOST_DATA_TEST_CASE(an_emote_is_played_and_named, boost::unit_test::data::make(versions), version)
 {
     Play play{version};

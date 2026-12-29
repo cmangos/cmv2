@@ -6,7 +6,7 @@
 //   map → the login service   WorldsHosted (state): its port, and which worlds can be entered. The store is told their keys
 //                             (PeerRegistry), the relay their port (ProcessDirectory)
 //   relay → map               WorldEnter → WorldEntered: a character that was given to this world (WorldEntry), for a client;
-//                             ClientPacket; WorldLeave: its client is gone, or must go
+//                             ClientPacket; WorldLeave: its client is gone, or must go; WorldAccount: what changed of its account
 //   map → relay               ServerPacket: one packet of the game, for one client or several; WorldLeft: a player is out, its
 //                             character written
 //
@@ -141,6 +141,23 @@ struct WorldLeave
     friend bool operator==(WorldLeave const&, WorldLeave const&) = default;
 };
 
+// Relay → map (state): the account of who comes in, or plays, changed: it is silenced, or speaks again.
+struct WorldAccount
+{
+    static constexpr Opcode opcode{0x0D15};
+    static constexpr MessageClass message_class = MessageClass::state;
+
+    std::uint64_t session = 1;
+    AccountFact account;
+
+    static void fields(auto& self, auto& io)
+    {
+        io.u64(self.session, limits::min_key, limits::max_key);
+        io.object(self.account);
+    }
+    friend bool operator==(WorldAccount const&, WorldAccount const&) = default;
+};
+
 struct ClientPacket
 {
     static constexpr Opcode opcode{0x0D12};
@@ -202,7 +219,7 @@ struct WorldLeft
 };
 
 using WorldFamily = TypeList<WorldRealm, WorldRealms, HostedWorld, WorldsHosted, WorldEntered, WorldEnter, WorldLeave, ClientPacket,
-                             ServerPacket, WorldLeft>;
+                             ServerPacket, WorldLeft, WorldAccount>;
 
 } // namespace msg
 

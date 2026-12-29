@@ -19,6 +19,7 @@
 #include <boost/json/object.hpp>
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -30,6 +31,23 @@ namespace cm::relay
 
 // What each version's client calls the channels of the game; nothing: its data are not there.
 using ChannelNames = std::array<std::optional<gamedata::GameChannels>, link::expansion_count>;
+
+// An account as it was told, some time ago: a silence counts down meanwhile, and nobody says when it is over.
+struct KnownAccount
+{
+    using Clock = std::chrono::steady_clock;
+
+    link::msg::AccountFact fact;
+    Clock::time_point at = Clock::now();
+
+    [[nodiscard]] link::msg::AccountFact now(Clock::time_point when = Clock::now()) const
+    {
+        auto out = fact;
+        auto const gone = std::chrono::duration_cast<std::chrono::seconds>(when - at).count();
+        out.mute_remaining_s = gone >= out.mute_remaining_s ? 0 : out.mute_remaining_s - static_cast<std::uint32_t>(gone);
+        return out;
+    }
+};
 
 class Social
 {

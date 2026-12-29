@@ -275,6 +275,9 @@ public:
     std::size_t challenge_size = 0;
     Bytes last_session; // CMSG_AUTH_SESSION as it was sent
 
+    // Whatever comes next.
+    [[nodiscard]] std::optional<client::Packet> next(std::chrono::milliseconds timeout) { return packet(timeout); }
+
 private:
     static bool named(client::Packet const& packet, Opcode opcode) { return packet.opcode == client::wire(opcode); }
     std::optional<client::Packet> packet(std::chrono::milliseconds timeout)

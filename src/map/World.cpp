@@ -119,6 +119,7 @@ bool World::enter(std::uint64_t session, Character character, link::msg::Account
     auto& p = m_players[who.guid];
     p.session = session;
     p.account = account;
+    p.account_at = now;
     p.entered = now;
     p.side = race->side;
     p.languages = languages_of(who.race);
@@ -146,6 +147,15 @@ bool World::enter(std::uint64_t session, Character character, link::msg::Account
     tell_after(p.character, tell);
     ask_clock(p);
     return true;
+}
+
+void World::set_account(Guid guid, link::msg::AccountFact const& account, Clock::time_point now)
+{
+    auto const at = m_players.find(guid);
+    if (at == m_players.end())
+        return;
+    at->second.account = account;
+    at->second.account_at = now;
 }
 
 void World::create(Player& player)
