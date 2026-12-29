@@ -120,6 +120,45 @@ BOOST_AUTO_TEST_CASE(names_that_go_out)
     BOOST_TEST(making.noted("2 left aside"));
 }
 
+// The faces and the classes, cut out of the pictures where the client has them side by side.
+BOOST_AUTO_TEST_CASE(of_the_races_and_the_classes)
+{
+    std::string const where = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-";
+    // Each square has its own color: its column, its row; those of `none` are empty.
+    auto const sheet = [](std::uint32_t width, std::uint32_t columns, std::vector<std::pair<std::uint32_t, std::uint32_t>> const& none) {
+        Blp blp;
+        blp.width = width;
+        blp.height = 256;
+        for (std::uint32_t y = 0; y < 256; ++y)
+            for (std::uint32_t x = 0; x < width; ++x)
+            {
+                bool const drawn = x / 64 < columns && std::ranges::find(none, std::pair{x / 64, y / 64}) == none.end();
+                std::uint8_t const alpha = drawn ? 255 : 0;
+                blp.data.insert(blp.data.end(), {0, static_cast<std::uint8_t>(y / 64 * 50), static_cast<std::uint8_t>(x / 64 * 50), alpha}); // blue first
+            }
+        return make_blp(std::move(blp));
+    };
+    for (bool const old : {true, false})
+    {
+        Client client{old ? link::Expansion::classic : link::Expansion::tbc};
+        tables(client, {}, {});
+        client.put(pictures_of(client.expansion), where + "Races.blp", old ? sheet(256, 4, {}) : sheet(512, 5, {}));
+        client.put(pictures_of(client.expansion), where + "Classes.blp", sheet(256, 4, {{1, 2}, {2, 2}, {3, 2}}));
+        Making making{client};
+        auto const files = made(make_icons(making.context()));
+        BOOST_TEST(files.size() == (old ? 16U : 20U) + 9U + 1U);
+        auto const has = [&](std::string const& name) { return std::ranges::contains(files, "icons/" + name + ".png"); };
+        BOOST_TEST(has("player_race_11_1") == !old); // a race of 2.4.3
+        BOOST_TEST(!has("player_class_6"));          // a class of 3.3.5a: nothing at its place
+        auto const color = [&](std::string const& name) { return at(read_png(making.out("icons/" + name + ".png")).image, 40, 20); };
+        BOOST_TEST((color("player_race_1_0") == Rgba{0, 0, 0, 255}));
+        BOOST_TEST((color("player_race_4_0") == Rgba{150, 0, 0, 255}));
+        BOOST_TEST((color("player_race_2_1") == Rgba{150, 150, 0, 255})); // the last of the last row
+        BOOST_TEST((color("player_class_2") == Rgba{0, 100, 0, 255}));
+        BOOST_TEST((color("player_class_9") == Rgba{150, 50, 0, 255}));
+    }
+}
+
 BOOST_AUTO_TEST_CASE(those_that_lack)
 {
     Client client{link::Expansion::tbc};

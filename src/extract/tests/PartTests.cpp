@@ -143,7 +143,7 @@ BOOST_AUTO_TEST_CASE(the_format_of_a_part)
     for (auto const& one : done)
         BOOST_TEST(one.up_to_date == (one.part != "icons"), one.part);
     BOOST_TEST(b.icons == 2);
-    says(text_of(b.made(Expansion::tbc) / "icons/manifest.txt"), "\nformat 2\n");
+    says(text_of(b.made(Expansion::tbc) / "icons/manifest.txt"), std::format("\nformat {}\n", parts::icons.format + 1));
 }
 
 BOOST_AUTO_TEST_CASE(a_part_that_fails_does_not_stop_the_others)

@@ -8,6 +8,7 @@ export interface Character {
   level: number;
   race: number;
   class: number;
+  gender: 'male' | 'female';
   money: number;
   played: number;
   zone: number;

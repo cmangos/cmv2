@@ -5,6 +5,8 @@
 
 #include <cm/paths/Paths.h>
 
+#include <array>
+#include <cstdint>
 #include <format>
 #include <map>
 #include <system_error>
@@ -71,6 +73,29 @@ struct Wanted
         aside.push_back(std::move(source));
     }
 };
+
+// Pictures drawn side by side in one of the client's, 64 x 64 each, by rows; what each is, empty when there is none.
+constexpr std::uint32_t cell = 64;
+struct Sheet
+{
+    std::string_view source;
+    std::string_view prefix;
+    std::array<std::array<std::string_view, 5>, 4> names;
+};
+constexpr std::array<Sheet, 2> sheets{{
+    {R"(Interface\Glues\CharacterCreate\UI-CharacterCreate-Races.blp)", "player_race_",
+        {{{"1_0", "3_0", "7_0", "4_0", "11_0"}, {"6_0", "5_0", "8_0", "2_0", "10_0"}, {"1_1", "3_1", "7_1", "4_1", "11_1"}, {"6_1", "5_1", "8_1", "2_1", "10_1"}}}},
+    {R"(Interface\Glues\CharacterCreate\UI-CharacterCreate-Classes.blp)", "player_class_",
+        {{{"1", "8", "4", "11", ""}, {"3", "7", "5", "9", ""}, {"2", "6", "", "", ""}, {"", "", "", "", ""}}}},
+}};
+
+bool empty(Image const& image)
+{
+    for (std::size_t i = 3; i < image.pixels.size(); i += 4)
+        if (image.pixels[i] != 0)
+            return false;
+    return true;
+}
 
 struct Made
 {
@@ -154,6 +179,39 @@ PartResult make_icons(PartContext const& context, IconOptions const& options)
             continue;
         index += (files.empty() ? "" : ",\n") + made[i].entry;
         files.push_back("icons/" + icons[i].first + ".png");
+    }
+    // A version that has not a race or a class has nothing at its place.
+    for (auto const& sheet : sheets)
+    {
+        if (!client.has(sheet.source))
+            continue;
+        auto const bytes = client.read(sheet.source);
+        auto const image = bytes ? read_blp(*bytes) : cm::unexpected(bytes.error());
+        if (!image)
+        {
+            if (context.note)
+                context.note(std::format("icons: left aside: {}: {}", sheet.source, image.error()));
+            continue;
+        }
+        for (std::uint32_t row = 0; row < sheet.names.size(); ++row)
+            for (std::uint32_t column = 0; column < sheet.names[row].size(); ++column)
+            {
+                auto const x = column * cell;
+                auto const y = row * cell;
+                if (sheet.names[row][column].empty() || x + cell > image->width || y + cell > image->height)
+                    continue;
+                Image one{cell, cell};
+                lay(one, *image, x + cell, y + cell, -std::int64_t{x}, -std::int64_t{y});
+                auto const name = std::string{sheet.prefix} + std::string{sheet.names[row][column]};
+                if (empty(one) || wanted.icons.contains(name))
+                    continue;
+                one = scaled(std::move(one), options.scale);
+                index += (files.empty() ? "" : ",\n") + std::format(R"({{"name":{},"image":{},"width":{},"height":{},"source":{}}})", json_text(name),
+                                                            json_text(name + ".png"), one.width, one.height, json_text(sheet.source));
+                if (auto done = write_png(dir / (name + ".png"), one, options.colors); !done)
+                    return cm::unexpected(std::move(done.error()));
+                files.push_back("icons/" + name + ".png");
+            }
     }
     if (context.note)
     {

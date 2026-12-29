@@ -18,6 +18,8 @@ struct IconOptions
 
 // icons/<name>.png: the icons of the spells and of the items. The name is that of the client's file, lower case, without its
 // directory; what is not a letter, a digit, '-' or '_' becomes '_'.
+// icons/player_race_<race>_<0: male, 1: female>.png, icons/player_class_<class>.png: those of the screen where a character is made, by
+// their numbers in the client.
 // icons/index.json: {"icons": [{"name", "image", "width", "height", "source"}]}, `source` being the client's file.
 [[nodiscard]] PartResult make_icons(PartContext const& context);
 [[nodiscard]] PartResult make_icons(PartContext const& context, IconOptions const& options);

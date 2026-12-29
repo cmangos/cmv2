@@ -37,7 +37,7 @@
   <div class="cards">
     {#each of.characters as one (one.id)}
       <article class={{ gone: one.deleted_at }} style:--class={class_colors[one.class] ?? '#a8a2b6'}>
-        <header><Badge {one} {names} />
+        <header><Badge one={{ ...one, gender: one.gender === 'female' ? 1 : 0 }} {names} />
           {#if one.deleted_at}<b class="left" title={when(one.erase_at)}>{t('char.left', { time: timeLeft(one) })}</b>{:else if one.in_world}<State tone="ok" state="char.playing" />{/if}</header>
         <dl>
           <div><dt>{t('world.where')}</dt><dd>{names.zone(one.zone)}</dd></div>

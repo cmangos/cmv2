@@ -1028,9 +1028,10 @@ json::object GameData::state() const
         }
         else
             for (auto const& part : {parts::icons, parts::maps})
-                // Maps of an older cm_extract are shown all the same: what they lack is said where it matters (the atlas).
+                // Those of an older cm_extract are shown all the same: what the maps lack is said where it matters (the atlas), and a
+                // player without a face shows its level.
                 if (std::error_code error; !extract::find_part(m_root, version, part) &&
-                    (part.name != parts::maps.name || !fs::exists(m_root / link::to_string(version) / part.place / "index.json", error)))
+                    !fs::exists(m_root / link::to_string(version) / part.place / "index.json", error))
                     one[part.name == parts::icons.name ? "no_icons" : "no_maps"] = extract::command_for(m_root, version, part);
         out.push_back(std::move(one));
     }
