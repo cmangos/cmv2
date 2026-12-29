@@ -243,6 +243,7 @@ BOOST_AUTO_TEST_CASE(loot_assistants_roles_and_subgroups)
     BOOST_TEST((edit(move).result == GroupResult::ok));
     BOOST_TEST((run(group, GroupOp::assistant, bob, cid).result == GroupResult::not_leader));
     BOOST_TEST((run(group, GroupOp::subgroup, cid, bob).result == GroupResult::not_leader));
+    BOOST_TEST((run(group, GroupOp::remove, bob, ana).result == GroupResult::not_leader)); // not the leader
     auto const role = [&](std::uint32_t actor, std::uint32_t target, std::uint8_t which, bool on = true) {
         auto wanted = command(group, GroupOp::role, actor, target);
         wanted.flags = which;

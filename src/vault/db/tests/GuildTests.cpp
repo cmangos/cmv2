@@ -390,8 +390,13 @@ BOOST_AUTO_TEST_CASE(a_deleted_character_leaves_its_guild)
     BOOST_TEST(after.members.size() == 2U);
     BOOST_TEST(same(follow(before, news.guilds), after));
     BOOST_TEST(news.guilds.back().actor == 0U);
-    // The last one: no guild any more, its name is free.
+    // The rank comes before the time.
+    auto const eva = one("Eva");
+    join(guild, dan, eva, 2);
     BOOST_REQUIRE(delete_character(*db, news, 3, dan, now).has_value());
+    BOOST_TEST(as_it_is(guild)->leader == eva);
+    // The last one: no guild any more, its name is free.
+    BOOST_REQUIRE(delete_character(*db, news, 3, eva, now).has_value());
     BOOST_TEST(as_it_is(guild)->leader == cid);
     BOOST_REQUIRE(delete_character(*db, news, 3, cid, now).has_value());
     BOOST_TEST((news.guilds.back().change == GuildChange::disbanded));
