@@ -105,7 +105,6 @@
   header { display: flex; align-items: center; gap: 14px; padding: 18px; background: linear-gradient(120deg, color-mix(in srgb, var(--own) 30%, var(--surface)), var(--surface) 75%); }
   header > div { flex: 1; min-width: 0; color: var(--text-2); }
   h2 { font-size: 21px; line-height: 1.2; margin: 0; color: var(--text); overflow-wrap: anywhere; }
-  .tile { width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; flex: none; color: var(--own); background: color-mix(in srgb, var(--own) 20%, transparent); }
   .body { flex: 1; display: flex; flex-direction: column; padding: 14px 18px 18px; }
   .load { display: flex; justify-content: space-between; gap: 12px; }
   .gauge { height: 10px; margin: 6px 0 14px; border-radius: 5px; background: var(--surface-hover); overflow: hidden; }

@@ -17,7 +17,7 @@ The plan:
 | Starts its services, watches them, restarts one that falls, stops everything in order | done |
 | Command line: status, settings, logs followed live | done |
 | Login: the 1.12.1, 2.4.3 and 3.3.5a clients log in and see the realms; accounts, bans, authenticator codes | done |
-| Administration page: a living map of the server, its services and its realms managed from there | done |
+| Administration page: a living map of the server; its services, its realms and the accounts of the players managed from there; its logs; the data of the game | done |
 | `cm_extract`: what the server needs of your own client (tables and texts, icons, painted maps; the terrain later) | done |
 | Characters: made, listed, renamed and deleted from the game, with the three clients | done |
 | Characters: kept, and saved while they are played: nothing lost, nothing twice, whatever falls | done |
@@ -90,8 +90,9 @@ cm_extract --client /games/wotlk --locale frFR                         for a cli
 ## The administration page
 
 `cm` serves it on http://127.0.0.1:8090/: every service, its database, the links between them, as they live. From there, one
-starts, restarts and stops the services, and makes, changes, locks and closes the realms; who asked what is in the log of `cm
-web`. The first account is `admin`, password `cmangos`. Until this password is changed (on the page, or `cm web account
+starts, restarts and stops the services, makes, changes, locks and closes the realms, makes, changes and bans the accounts of the
+players; who asked what is in the log of `cm web`. The last lines of every log are there to read, and the data of the game (spells,
+items, zones, talents...) once `cm_extract` has taken them from your client. The first account is `admin`, password `cmangos`. Until this password is changed (on the page, or `cm web account
 password admin`), the page opens on the machine of the server only.
 
 ```

@@ -7,6 +7,9 @@
   import { t, type Key } from './lib/i18n.svelte.ts';
   import { keep, kept } from './lib/storage.ts';
   import Login from './lib/Login.svelte';
+  import Accounts from './accounts/Accounts.svelte';
+  import Logs from './logs/Logs.svelte';
+  import Data from './data/Data.svelte';
   import { order, said } from './lib/orders.svelte.ts';
   import PasswordDialog from './lib/PasswordDialog.svelte';
   import { logout, server, start } from './lib/server.svelte.ts';
@@ -19,11 +22,13 @@
   import Realms from './realms/Realms.svelte';
 
   // The screen is in the address: back, a bookmark and a reload find it again.
-  const screens = ['overview', 'realms'] as const;
+  const screens = ['overview', 'realms', 'accounts', 'logs', 'data'] as const;
   type Screen = (typeof screens)[number];
-  const asked = (): Screen => screens.find((one) => location.hash === `#${one}`) ?? 'overview';
+  const asked = (): Screen => screens.find((one) => location.hash.slice(1).split('/')[0] === one) ?? 'overview';
   let screen = $state<Screen>(asked());
   let making = $state(false); // a realm
+  let registering = $state(false); // an account
+  let paused = $state(false); // the logs
   let stopping = $state(false); // asked: the whole server
 
   let selected = $state('store');
@@ -45,6 +50,7 @@
       changing = false;
       changed = false;
       making = false;
+      registering = false;
       stopping = false;
       said.text = '';
     }
@@ -60,7 +66,7 @@
   const was_stopping = $derived(map?.supervisor.state === 'stopping');
   const reset = $derived(map?.supervisor.reset);
 
-  const soon: [string, Key][] = [['accounts', 'nav.accounts'], ['logs', 'nav.logs']];
+  const soon: [string, Key][] = [];
 </script>
 
 <svelte:window onhashchange={() => (screen = asked())} />
@@ -73,10 +79,12 @@
   <div class={["page", { narrow }]}>
   <nav aria-label={t('nav.label')}>
     <div class="brand"><img src="/icon.svg" alt="" width="52" height="52" /><div class="word"><b>CMaNGOSv2</b><span>{t('app.brand')}</span></div></div>
+    <h2 class="word">{t('nav.control')}</h2>
     {#each screens as one (one)}
+      {#if one === 'data'}<h2 class="word">{t('nav.game')}</h2>{/if}
       <a href="#{one}" aria-current={screen === one ? 'page' : undefined} title={t(`nav.${one}`)}><Icon of={one} /><span class="word">{t(`nav.${one}`)}</span>{#if one === 'realms' && map?.realms}<em class="word">{map.realms.length}</em>{/if}</a>
     {/each}
-    <h2 class="word">{t('nav.soon')}</h2>
+    {#if soon.length}<h2 class="word">{t('nav.soon')}</h2>{/if}
     {#each soon as [icon, name] (name)}<span class="soon" title="{t(name)} · {t('nav.soon')}"><Icon of={icon} /><span class="word">{t(name)}</span></span>{/each}
     <span class="grow"></span>
     <div class="choice"><Choices /></div>
@@ -107,7 +115,8 @@
       {/if}
       <p class="live {server.live}" role="status"><i></i>{t(server.live === 'on' ? 'live.on' : server.live === 'connecting' ? 'live.connecting' : 'live.off')}</p>
       {#if screen === 'realms'}<button class="primary" disabled={stale || !map?.realms} onclick={() => (making = true)}><Icon of="add" size={18} />{t('realm.new')}</button>
-      {:else}<button class="red" disabled={stale || was_stopping || map?.supervisor.answer !== 'fresh'} onclick={() => (stopping = true)}><Icon of="power" size={18} />{t('do.shutdown')}</button>{/if}
+      {:else if screen === 'accounts'}<button class="primary" disabled={stale} onclick={() => (registering = true)}><Icon of="add" size={18} />{t('player.new')}</button>
+      {:else if screen === 'overview'}<button class="red" disabled={stale || was_stopping || map?.supervisor.answer !== 'fresh'} onclick={() => (stopping = true)}><Icon of="power" size={18} />{t('do.shutdown')}</button>{/if}
     </header>
     {#if changed}<div class="banner ok" role="status"><p>{t('password.done')}</p><button onclick={() => (changed = false)}>{t('detail.close')}</button></div>{/if}
     {#if server.live === 'off' && map}
@@ -123,6 +132,12 @@
 
     {#if map && screen === 'realms'}
       <Realms {map} live={!stale} bind:making />
+    {:else if map && screen === 'accounts'}
+      <Accounts {map} live={!stale} bind:making={registering} />
+    {:else if screen === 'logs'}
+      <Logs live={!stale} bind:paused />
+    {:else if screen === 'data'}
+      <Data live={!stale} />
     {:else if drawing && chosen}
       <div class={["figures", { stale }]}>
         <div class="figure login"><span><Icon of="clients" size={24} /></span><div><b>{count(map?.clients?.open)}</b>{t('figure.connected')}</div></div>
@@ -229,8 +244,10 @@
   @media (max-width: 1100px) { .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 800px) {
     .page { grid-template-columns: minmax(0, 1fr); align-content: start; }
-    nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 14px 16px; }
-    nav h2, .soon, .fold { display: none; }
+    nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 14px 16px; flex-flow: row wrap; align-items: center; }
+    nav h2, .soon, .fold, nav .grow { display: none; }
+    .brand { width: 100%; padding-bottom: 6px; }
+    nav a { padding: 8px 12px; }
     main { padding: 16px; }
     .bar .grow { display: none; }
     .notice > div { right: auto; left: 0; }

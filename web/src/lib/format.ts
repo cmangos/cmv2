@@ -46,3 +46,19 @@ export function when(unix: number | undefined): string {
 export function clock(ms: number): string {
   return new Date(ms).toLocaleTimeString(language.code);
 }
+
+// "12 minutes ago", "yesterday"; the date once it is old.
+export function ago(unix: number | null | undefined, now = Date.now()): string {
+  if (!unix) return none;
+  const seconds = Math.max(0, now / 1000 - unix);
+  const words = new Intl.RelativeTimeFormat(language.code, { numeric: 'auto' });
+  if (seconds < 60) return words.format(0, 'second');
+  if (seconds < 3600) return words.format(-Math.floor(seconds / 60), 'minute');
+  if (seconds < 86400) return words.format(-Math.floor(seconds / 3600), 'hour');
+  if (seconds < 7 * 86400) return words.format(-Math.floor(seconds / 86400), 'day');
+  return day(unix);
+}
+
+export function day(unix: number | undefined): string {
+  return unix ? new Date(unix * 1000).toLocaleDateString(language.code, { dateStyle: 'medium' }) : none;
+}

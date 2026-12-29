@@ -36,6 +36,8 @@
   --own-web: #f08fc0;
   --own-relay: #7fd3e6;
   --own-clients: #f4f2f8;
+  --own-items: #ffc24d;
+  --own-factions: #ff8a8a;
 }
 :root[data-theme='light'] {
   --bg: #f4f2f8;
@@ -68,6 +70,8 @@
   --own-web: #b02f74;
   --own-relay: #0e7490;
   --own-clients: #3d3947;
+  --own-items: #946000;
+  --own-factions: #c62f36;
 }
 
 /* A service has its color everywhere. */
@@ -78,6 +82,13 @@
 .web { --own: var(--own-web); }
 .relay { --own: var(--own-relay); }
 .clients { --own: var(--own-clients); }
+/* So has a kind of things of the game. */
+.spells { --own: var(--own-store); }
+.items { --own: var(--own-items); }
+.creatures { --own: var(--own-social); }
+.zones { --own: var(--own-supervisor); }
+.factions { --own: var(--own-factions); }
+.talents { --own: var(--own-login); }
 .panel { background: var(--surface); border-radius: 16px; padding: 18px; }
 .panel h2 { font-size: 18px; margin: 0 0 12px; }
 
@@ -124,3 +135,38 @@ input:disabled { opacity: 0.6; }
 .banner p { margin: 0; flex: 1; }
 .banner button { flex: none; }
 .banner svg { flex: none; }
+
+/* A few values to choose from, all in sight. */
+.chip { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 99px; font-size: 15px; font-weight: 600; }
+a.chip { border: 1px solid var(--line-strong); background: var(--surface); color: inherit; text-decoration: none; }
+a.chip:hover { background: var(--surface-hover); }
+a.chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.chip:is([aria-checked='true'], [aria-pressed='true'], [aria-current]) { background: color-mix(in srgb, var(--accent) 26%, var(--surface)); border-color: var(--accent); }
+.chips, .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tools { gap: 10px 14px; }
+.search { display: flex; align-items: center; gap: 9px; flex: 1 1 260px; max-width: 460px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--muted); }
+.search:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+.search input { height: 42px; padding: 0; border: 0; background: none; color: var(--text); outline: none; }
+label.check { display: flex; align-items: center; gap: 9px; font-weight: 500; cursor: pointer; }
+.check input { width: 19px; height: 19px; accent-color: var(--accent-strong); }
+.tile { width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; flex: none; color: var(--own); background: color-mix(in srgb, var(--own) 20%, transparent); }
+.tag { display: inline-block; font-size: 14px; font-weight: 600; border-radius: 7px; padding: 2px 9px; background: var(--surface-hover); white-space: nowrap; }
+.tag.gm { background: color-mix(in srgb, var(--accent) 24%, var(--surface)); color: var(--accent); }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; color: var(--muted); font-weight: 600; font-size: 14px; padding: 10px 14px; }
+td { padding: 10px 14px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+tbody tr:hover { background: var(--surface-hover); }
+tbody tr.on { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); }
+button.name { padding: 0; border: 0; background: none; font-weight: 700; text-align: left; }
+@media (max-width: 800px) { .far { display: none; } }
+
+/* A sheet about one thing. */
+.sheet header { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
+.sheet header h2 { margin: 0; font-size: 25px; line-height: 1.15; overflow-wrap: anywhere; }
+.sheet header span { color: var(--muted); }
+.sheet h3 { margin: 20px 0 8px; font-size: 15px; font-weight: 600; color: var(--muted); }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.facts > div { padding: 10px 13px; border-radius: 12px; background: var(--surface-hover); color: var(--muted); font-size: 14px; }
+.facts b { display: block; font-size: 17px; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; }
+.quote { margin: 0 0 10px; padding: 12px 16px; border-left: 4px solid var(--own, var(--accent)); border-radius: 10px; background: var(--surface-dim); font-size: 16.5px; color: var(--text-2); white-space: pre-line; overflow-wrap: anywhere; }
+.links { display: flex; flex-wrap: wrap; gap: 8px; }

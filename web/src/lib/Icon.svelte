@@ -24,6 +24,21 @@
   import Power from '@lucide/svelte/icons/power';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Square from '@lucide/svelte/icons/square';
+  import Bird from '@lucide/svelte/icons/bird';
+  import Copy from '@lucide/svelte/icons/copy';
+  import Cross from '@lucide/svelte/icons/cross';
+  import Flag from '@lucide/svelte/icons/flag';
+  import Gem from '@lucide/svelte/icons/gem';
+  import GitFork from '@lucide/svelte/icons/git-fork';
+  import Globe from '@lucide/svelte/icons/globe';
+  import Layers from '@lucide/svelte/icons/layers';
+  import MapPicture from '@lucide/svelte/icons/map';
+  import PawPrint from '@lucide/svelte/icons/paw-print';
+  import Sparkles from '@lucide/svelte/icons/sparkles';
+  import Ban from '@lucide/svelte/icons/ban';
+  import Pause from '@lucide/svelte/icons/pause';
+  import Search from '@lucide/svelte/icons/search';
+  import UserRound from '@lucide/svelte/icons/user-round';
   import Users from '@lucide/svelte/icons/users';
 
   let { of, size = 22 }: { of: string; size?: number } = $props();
@@ -33,6 +48,8 @@
     overview: LayoutDashboard, realms: Castle, accounts: Users, logs: ScrollText, arrivals: Activity, memory: MemoryStick, logout: LogOut, password: KeyRound,
     reduce: PanelLeftClose, widen: PanelLeftOpen,
     start: Play, restart: RefreshCw, stop: Square, power: Power, add: Plus, edit: Pencil, lock: Lock, unlock: LockOpen,
+    search: Search, ban: Ban, account: UserRound, pause: Pause, authenticator: ShieldCheck,
+    data: Globe, spells: Sparkles, items: Gem, creatures: PawPrint, zones: MapPicture, factions: Flag, talents: GitFork, skill: Layers, copy: Copy, flight: Bird, graveyard: Cross,
   };
   const Picture = $derived(icons[of as keyof typeof icons] ?? Server);
 </script>
