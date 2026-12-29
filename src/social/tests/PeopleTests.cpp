@@ -365,6 +365,30 @@ BOOST_FIXTURE_TEST_CASE(ignores_apply_to_whispers_and_a_game_master_is_never_ign
     BOOST_TEST(b->all<msg::ChatEvent>().back().text == "gm here");
 }
 
+// 1.12.1's client shows it whoever invites, the others hide it themselves. Its author is not told.
+BOOST_FIXTURE_TEST_CASE(who_ignores_is_not_invited_to_a_channel, Fixture)
+{
+    store.rows[4212][4211] = msg::StoredContact{4211, "Maria", link::Faction::alliance, msg::contact_flag::ignored, ""};
+    enter(player(4211, 12, "Maria", {relay_a, 77}));
+    enter(player(4212, 13, "Bob", {relay_b, 12}));
+    serve_loads();
+    auto const ask = [&](msg::ChannelVerb verb, std::string who) {
+        chat.on_channel(relay_a, msg::ChannelCommand{77, 12, 4211, verb, {0, 0, "Tea"}, std::move(who), {}, 0}, now);
+        return a->all<msg::ChannelEvent>().back().kind;
+    };
+    for (auto const version : {link::Expansion::classic, link::Expansion::tbc, link::Expansion::wotlk})
+    {
+        realm->rules.expansion = version;
+        ask(msg::ChannelVerb::join, {});
+        BOOST_TEST((ask(msg::ChannelVerb::invite, "bob") == msg::ChannelEventKind::player_invited));
+        BOOST_TEST(b->all<msg::ChannelEvent>().empty());
+    }
+    set_account(12, 2); // a game master is heard
+    ask(msg::ChannelVerb::invite, "bob");
+    BOOST_REQUIRE(b->all<msg::ChannelEvent>().size() == 1u);
+    BOOST_TEST((b->all<msg::ChannelEvent>()[0].kind == msg::ChannelEventKind::invite));
+}
+
 BOOST_FIXTURE_TEST_CASE(a_deleted_or_renamed_contact_changes_the_lists_held, Fixture)
 {
     store.rows[4211][4214] = msg::StoredContact{4214, "Offline", link::Faction::alliance, msg::contact_flag::friend_, ""};

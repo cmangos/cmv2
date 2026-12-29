@@ -712,9 +712,13 @@ void Channels::moderate(Player const& sender, msg::ChannelCommand const& command
             return refuse(sender, at, Kind::player_invite_banned, name);
         if (channel->key.team != 0 && team_of(*target) != channel->key.team)
             return refuse(sender, at, Kind::invite_wrong_faction);
-        auto invite = event(Kind::invite, at);
-        invite.player = msg::ChannelMember{sender.guid, sender.facts.name, 0};
-        tell(*target, std::move(invite));
+        // Who ignores it sees nothing, and it is not told. The clients since 2.4.3 hide it by themselves, 1.12.1's does not.
+        if (!m_ignores || m_accounts.get(sender.account).security > 0 || !m_ignores(target->guid, sender.guid))
+        {
+            auto invite = event(Kind::invite, at);
+            invite.player = msg::ChannelMember{sender.guid, sender.facts.name, 0};
+            tell(*target, std::move(invite));
+        }
         auto out = event(Kind::player_invited, at);
         out.name = target->facts.name;
         return tell(sender, std::move(out));
