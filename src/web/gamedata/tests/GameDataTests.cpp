@@ -368,6 +368,12 @@ BOOST_AUTO_TEST_CASE(the_atlas)
         BOOST_TEST(all == cm::test::members_of(CM_PAGE_TYPES, "Atlas"), boost::test_tools::per_element());
     }
     BOOST_TEST(atlas("classic").at("continents").at(0).at("moved").as_array().empty());
+    // Those of an older cm_extract: shown, and what to type to have the grids.
+    put(data.root() / "wotlk" / "worldmap" / "index.json", maps + "}");
+    BOOST_TEST(named(atlas("wotlk").at("continents").at(0).at("zones")) == "Amber Vale, Ambermoor");
+    BOOST_TEST(atlas("wotlk").at("redo").as_string().ends_with("--only maps"));
+    auto const state = ask(data.root(), R"({"what":"state"})");
+    BOOST_TEST(!state.at("versions").at(2).as_object().contains("no_maps"));
     // A grid that is damaged is none; so are maps that are.
     for (auto const* wrong : {"[100,15]", "[100,17]", "[100]", "[100,-1,100,17]", R"(["a",16])", "4", "[100,9000000000]"})
     {
