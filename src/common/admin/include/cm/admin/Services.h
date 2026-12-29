@@ -81,7 +81,7 @@ struct Domain
     std::string_view summary;         // for the command line's help
 };
 
-inline constexpr std::array<Domain, 17> domains{{
+inline constexpr std::array<Domain, 18> domains{{
     {"account", Reach::one, Service::login, "accounts: create, change, show, list, delete"},
     {"ban", Reach::one, Service::login, "bans of accounts and addresses"},
     {"realm", Reach::one, Service::login, "realms and their game settings"},
@@ -90,6 +90,7 @@ inline constexpr std::array<Domain, 17> domains{{
     {"placement", Reach::one, Service::login, "which process hosts which map"},
     {"session", Reach::one, Service::login, "players in game, account locks"},
     {"char", Reach::one, Service::store, "characters"},
+    {"guild", Reach::one, Service::store, "guilds"},
     {"store", Reach::one, Service::store, "the vault: its database, its leases"},
     {"channel", Reach::one, Service::social, "chat channels"},
     {"social", Reach::one, Service::social, "presence, groups, queues"},
