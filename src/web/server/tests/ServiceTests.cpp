@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <ctime>
 #include <deque>
 #include <format>
 #include <fstream>
@@ -502,12 +503,17 @@ BOOST_AUTO_TEST_CASE(a_wrong_password_and_an_unknown_name_look_the_same)
     server.start();
     auto browser = server.browser();
     using Clock = std::chrono::steady_clock;
+    std::string times; // of each, and of the processor: for a failure
     auto const took = [&](std::string const& name) {
         auto const from = Clock::now();
+        auto const work = std::clock();
         auto const reply = browser.login(name, "not this one");
         BOOST_TEST(reply.status == 401);
         BOOST_TEST(reply.body == R"({"error":"wrong_name_or_password"})");
-        return Clock::now() - from;
+        auto const time = Clock::now() - from;
+        times += std::format("{} {} ms ({} of work); ", name == "admin" ? "known" : "unknown", std::chrono::duration_cast<std::chrono::milliseconds>(time).count(),
+            (std::clock() - work) * 1000 / CLOCKS_PER_SEC);
+        return time;
     };
     // The quickest of each: the least disturbed one.
     auto known = Clock::duration::max();
@@ -517,8 +523,8 @@ BOOST_AUTO_TEST_CASE(a_wrong_password_and_an_unknown_name_look_the_same)
         known = std::min(known, took("admin"));
         unknown = std::min(unknown, took("nobody\nadmin logged in\x1B[2J"));
     }
-    BOOST_TEST((unknown * 2 > known));
-    BOOST_TEST((known * 2 > unknown));
+    BOOST_TEST((unknown * 2 > known), times);
+    BOOST_TEST((known * 2 > unknown), times);
     // On one line of the log, whatever it was.
     auto const all = server.all_said();
     BOOST_TEST(all.contains("nobody\\nadmin logged in\\e"), all);
