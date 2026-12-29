@@ -7,10 +7,14 @@
 #include "Wire.h"
 #include "login/db/Database.h"
 #include "login/db/Settings.h"
+#include "login/protocol/SessionProof.h"
 #include "login/server/LoginService.h"
 
 #include <cm/admin/Client.h>
 #include <cm/crypto/Totp.h>
+#include <cm/link/Reconnector.h>
+#include <cm/link/Tls.h>
+#include <cm/link/msg/Session.h>
 #include <cm/link/test/Ports.h>
 #include <cm/log/Log.h>
 #include <cm/store/Database.h>
@@ -18,6 +22,9 @@
 #include <cm/test/Lazy.h>
 #include <cm/test/TempDir.h>
 
+#include <boost/asio/executor_work_guard.hpp>
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
 #include <boost/json/serialize.hpp>
 
 #include <algorithm>
@@ -27,6 +34,7 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -1000,6 +1008,211 @@ BOOST_AUTO_TEST_CASE(realms_as_the_store_says)
     BOOST_TEST(memory.character_count(7, 2) == 1);
     memory.set_counts({}, true);
     BOOST_TEST(memory.character_count(7, 2) == 0);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+// --- The relay ---
+
+namespace
+{
+
+namespace msg = cm::link::msg;
+
+// Its link to the login service, and what it is told of the accounts. It can fall, with its players or without.
+class RelaySide
+{
+public:
+    RelaySide(std::uint16_t port, cm::link::KeyPair key, cm::link::Fingerprint const& centre) : m_port(port), m_key(std::move(key)), m_centre(centre) { start(); }
+    ~RelaySide()
+    {
+        stop();
+        m_work.reset();
+        m_thread.join();
+    }
+    RelaySide(RelaySide const&) = delete;
+    RelaySide& operator=(RelaySide const&) = delete;
+
+    void start()
+    {
+        cm::link::Reconnector::Options options;
+        options.client.host = "127.0.0.1";
+        options.client.port = m_port;
+        options.client.server_key = m_centre;
+        options.client.name = "relay";
+        options.client.software = "test";
+        options.client.server_role = cm::link::PeerRole::login;
+        options.client.role = cm::link::PeerRole::relay;
+        options.client.transport = cm::link::Transport::network;
+        options.first_delay = 10ms;
+        options.max_delay = 100ms;
+        call([&] {
+            m_link = cm::link::Reconnector::create(m_io.get_executor(), cm::link::make_tls_context(m_key).value(), std::move(options));
+            m_link->on_connected([this](std::shared_ptr<cm::link::Connection> const& connection) { came(connection); });
+            m_link->start();
+        });
+    }
+    void stop()
+    {
+        call([&] {
+            m_welcomed = false;
+            if (!m_link)
+                return;
+            auto const connection = m_link->connection();
+            m_link->stop();
+            if (connection)
+                connection->abort();
+            m_link.reset();
+        });
+    }
+    bool welcomed()
+    {
+        return eventually([this] { return call([this] { return m_welcomed; }); });
+    }
+
+    msg::SessionOpened open(std::uint64_t session, std::uint8_t realm, TestClient const& client, std::uint32_t seed)
+    {
+        auto const proof = make_session_proof(client.account(), client.session_key(), seed, 1);
+        auto const answer = ask(msg::SessionOpen{.session = session, .realm = realm, .client_family = std::string{*client_family_of(client.build())}, .build = client.build(),
+            .account = client.account(), .address = "192.0.2.1", .locale = "enUS", .proof = {proof.begin(), proof.end()}});
+        if (answer.verdict == msg::SessionVerdict::ok)
+            call([&] { m_sessions.push_back({session, realm, answer.account, 0}); });
+        return answer;
+    }
+    // How long an account is silenced for, as it was told last; and how many times it was told.
+    std::pair<std::uint32_t, std::size_t> mute_of(std::uint32_t account)
+    {
+        return call([&] {
+            std::pair<std::uint32_t, std::size_t> out;
+            for (auto const& one : m_facts)
+                if (one.account == account)
+                    out = {one.mute_remaining_s, out.second + 1};
+            return out;
+        });
+    }
+
+private:
+    void came(std::shared_ptr<cm::link::Connection> const& connection)
+    {
+        connection->on<msg::AccountFacts>([this](msg::AccountFacts const& facts) { m_facts.insert(m_facts.end(), facts.accounts.begin(), facts.accounts.end()); });
+        connection->on<msg::RelayRealms>([weak = std::weak_ptr{connection}](msg::RelayRealms const& realms) {
+            msg::RelayServes serves;
+            for (auto const& one : realms.realms)
+                serves.realms.push_back({one.realm, {}});
+            if (auto const to = weak.lock())
+                (void)to->notify(serves);
+        });
+        connection->request(msg::RelayHello{.capacity = 100, .sessions = m_sessions}, [this](cm::expected<msg::RelayWelcome, cm::link::Error> const& welcome) {
+            if (!welcome)
+                return;
+            m_facts.insert(m_facts.end(), welcome->facts.begin(), welcome->facts.end());
+            m_welcomed = true;
+        });
+    }
+    template <class F>
+    auto call(F f) -> std::invoke_result_t<F&>
+    {
+        std::packaged_task<std::invoke_result_t<F&>()> task{std::move(f)};
+        auto result = task.get_future();
+        boost::asio::post(m_io, [&task] { task(); });
+        return result.get();
+    }
+    template <class T>
+    typename T::Reply ask(T const& wanted)
+    {
+        auto const promise = std::make_shared<std::promise<cm::expected<typename T::Reply, cm::link::Error>>>();
+        auto answer = promise->get_future();
+        call([&] {
+            auto const connection = m_link->connection();
+            BOOST_REQUIRE(connection != nullptr);
+            connection->request(wanted, [promise](auto reply) { promise->set_value(std::move(reply)); }, 10s);
+        });
+        auto got = answer.get();
+        BOOST_REQUIRE_MESSAGE(got, (got ? std::string{} : got.error().message));
+        return *got;
+    }
+
+    std::uint16_t m_port;
+    cm::link::KeyPair m_key;
+    cm::link::Fingerprint m_centre;
+    boost::asio::io_context m_io{1};
+    std::optional<boost::asio::executor_work_guard<boost::asio::io_context::executor_type>> m_work{m_io.get_executor()};
+    // On its thread.
+    std::shared_ptr<cm::link::Reconnector> m_link;
+    std::vector<msg::RelaySession> m_sessions;
+    std::vector<msg::AccountFact> m_facts;
+    bool m_welcomed = false;
+    std::thread m_thread{[this] { m_io.run(); }};
+};
+
+struct WithRelay
+{
+    cm::link::KeyPair centre = cm::link::KeyPair::generate().value();
+    cm::link::KeyPair relay_key = cm::link::KeyPair::generate().value();
+    std::uint16_t door = cm::link::test::pick_port();
+    Server server{{}, [this](LoginServiceOptions& options) {
+                      options.relay = RelayDoorOptions{.listen = {boost::asio::ip::address_v4::loopback(), door}, .key = centre, .relay = relay_key.fingerprint(), .map = {},
+                          .software = "test", .transport = cm::link::Transport::network};
+                  }};
+    std::optional<RelaySide> relay;
+
+    WithRelay()
+    {
+        server.start();
+        relay.emplace(door, relay_key, centre.fingerprint());
+        BOOST_REQUIRE(relay->welcomed());
+    }
+    // Logged in, with the key it proves itself with to the relay.
+    TestClient logged_in(std::uint16_t build, std::string const& name) const
+    {
+        Wire wire{server.port()};
+        TestClient client{build, name, name, 77};
+        BOOST_REQUIRE(tcp_login(wire, client).in(client));
+        return client;
+    }
+};
+
+} // namespace
+
+BOOST_FIXTURE_TEST_SUITE(the_relay, WithRelay)
+
+BOOST_AUTO_TEST_CASE(a_player_is_silenced_while_he_plays)
+{
+    server.ok("realm.create", {{"name", "One"}, {"expansion", "wotlk"}});
+    server.account("bob");
+    server.account("eve");
+    auto const bob = relay->open(1, 1, logged_in(12340, "bob"), 5);
+    auto const eve = relay->open(2, 1, logged_in(12340, "eve"), 5);
+    BOOST_REQUIRE((bob.verdict == msg::SessionVerdict::ok));
+    BOOST_TEST(bob.facts.mute_remaining_s == 0U);
+    auto const hears = [&](std::uint32_t least, std::uint32_t most) {
+        return eventually([&] {
+            auto const [left, times] = relay->mute_of(bob.account);
+            return times > 0 && left >= least && left <= most;
+        });
+    };
+    server.ok("account.set", {{"name", "bob"}, {"mute", "2h"}});
+    BOOST_TEST(hears(7100, 7200));
+    server.ok("account.set", {{"name", "bob"}, {"mute", "off"}});
+    BOOST_TEST(hears(0, 0));
+    BOOST_TEST(relay->mute_of(eve.account).second == 0U); // nothing changed of her
+    // While its link is down, then while the login service is: it knows as soon as it is back.
+    relay->stop();
+    server.ok("account.set", {{"name", "bob"}, {"mute", "1h"}});
+    relay->start();
+    BOOST_REQUIRE(relay->welcomed());
+    BOOST_TEST(hears(3500, 3600));
+    server.ok("account.set", {{"name", "bob"}, {"mute", "off"}});
+    BOOST_TEST(hears(0, 0));
+    server.ok("account.set", {{"name", "bob"}, {"mute", "3h"}});
+    BOOST_TEST(hears(10700, 10800));
+    relay->stop();
+    server.stop();
+    server.start();
+    relay->start();
+    BOOST_REQUIRE(relay->welcomed());
+    server.ok("account.set", {{"name", "bob"}, {"mute", "off"}});
+    BOOST_TEST(hears(0, 0));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

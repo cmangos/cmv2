@@ -19,20 +19,30 @@ namespace
 // Going back to the list of realms and in again is one proof: nobody does it that often with one login.
 constexpr std::size_t max_proofs = 512;
 
+// Longer than a relay holds the answer that opens a session.
+constexpr std::int64_t opening_takes = 2;
+
 bool is_banned(AccountRecord const& account, std::int64_t now)
 {
     return std::ranges::any_of(account.bans, [now](AccountBan const& ban) { return !ban.expires_at || *ban.expires_at > now; });
 }
 
+Sessions::Stated stated(AccountRecord const& account, std::int64_t now)
+{
+    return {.security = std::min(account.gm_level, link::limits::max_security),
+        .muted_until = account.muted_until.value_or(0) > now ? account.muted_until : std::nullopt, .flags = account.flags};
+}
+
 msg::AccountFact facts_of(AccountRecord const& account, std::int64_t now)
 {
+    auto const known = stated(account, now);
     msg::AccountFact out;
     out.account = account.id;
-    out.security = std::min(account.gm_level, link::limits::max_security);
+    out.security = known.security;
     out.expansion = link::last_expansion;
-    if (account.muted_until && *account.muted_until > now)
-        out.mute_remaining_s = static_cast<std::uint32_t>(std::min<std::int64_t>(*account.muted_until - now, UINT32_MAX));
-    out.flags = account.flags;
+    if (known.muted_until)
+        out.mute_remaining_s = static_cast<std::uint32_t>(std::min<std::int64_t>(*known.muted_until - now, UINT32_MAX));
+    out.flags = known.flags;
     return out;
 }
 
@@ -122,28 +132,35 @@ Sessions::Opening Sessions::open(std::uint64_t relay, msg::SessionOpen const& as
     if (again)
         return out;
     given.proofs.insert(proof);
-    m_held.insert_or_assign(id, Held{.id = id, .account = known.id, .name = known.name, .family = asked.client_family, .realm = asked.realm, .security = answer.facts.security, .proof = proof});
-    m_by_account.insert_or_assign(known.id, id);
+    hold({.id = id, .account = known.id, .name = known.name, .family = asked.client_family, .realm = asked.realm, .security = answer.facts.security, .proof = proof});
     return out;
+}
+
+void Sessions::hold(Held held)
+{
+    let_go(held.id); // the same number, of another account: of a relay that began again
+    m_by_account.insert_or_assign(held.account, held.id);
+    m_held.insert_or_assign(held.id, std::move(held));
+}
+
+std::optional<Sessions::Held> Sessions::let_go(Id id)
+{
+    auto const held = m_held.extract(id);
+    if (!held)
+        return std::nullopt;
+    m_by_account.erase(held.mapped().account);
+    return std::move(held.mapped());
 }
 
 bool Sessions::close(Id id)
 {
-    auto const held = m_held.find(id);
-    if (held == m_held.end())
-        return false;
-    m_by_account.erase(held->second.account);
-    m_held.erase(held);
-    return true;
+    return let_go(id).has_value();
 }
 
 void Sessions::forget(Id id)
 {
-    auto const* const held = find(id);
-    if (held == nullptr)
-        return;
-    m_given[held->account].proofs.erase(held->proof);
-    close(id);
+    if (auto const gone = let_go(id))
+        m_given[gone->account].proofs.erase(gone->proof);
 }
 
 std::optional<msg::KickReason> Sessions::why_not(std::uint32_t account, std::int64_t now) const
@@ -183,8 +200,7 @@ std::vector<std::uint64_t> Sessions::adopt(std::uint64_t relay, std::vector<msg:
             continue;
         }
         auto const family = realm->builds.empty() ? std::nullopt : client_family_of(realm->builds.front());
-        m_held.insert_or_assign(id, Held{.id = id, .account = one.account, .name = known->name, .family = family.value_or(""), .realm = one.realm, .security = facts_of(*known, now).security});
-        m_by_account.insert_or_assign(one.account, id);
+        hold({.id = id, .account = one.account, .name = known->name, .family = family.value_or(""), .realm = one.realm, .security = facts_of(*known, now).security});
     }
     return refused;
 }
@@ -210,10 +226,42 @@ Sessions::Held const* Sessions::find(Id id) const
     return held == m_held.end() ? nullptr : &held->second;
 }
 
-msg::AccountFact Sessions::facts(std::uint32_t account, std::int64_t now) const
+msg::AccountFact Sessions::tell(Id id, Tells when, std::int64_t now)
 {
-    auto const known = m_accounts.find_by_id(account, now);
-    return known ? facts_of(*known, now) : msg::AccountFact{};
+    auto const held = m_held.find(id);
+    if (held == m_held.end())
+        return {};
+    auto const known = m_accounts.find_by_id(held->second.account, now);
+    if (!known)
+        return {};
+    auto const now_so = stated(*known, now);
+    held->second.told = now_so;
+    held->second.security = now_so.security;
+    if (when == Tells::opening)
+        held->second.deaf_until = now + opening_takes;
+    return facts_of(*known, now);
+}
+
+std::vector<msg::AccountFact> Sessions::changed(std::int64_t now)
+{
+    std::vector<msg::AccountFact> out;
+    for (auto& [id, held] : m_held)
+    {
+        if (!held.told || held.deaf_until > now) // seen at a later look
+            continue;
+        auto const known = m_accounts.find_by_id(held.account, now);
+        if (!known || stated(*known, now) == *held.told)
+            continue;
+        // A silence that ran out by itself: the relay counted it too.
+        if (auto one = *held.told; one.muted_until && *one.muted_until <= now)
+            if (one.muted_until.reset(); one == stated(*known, now))
+            {
+                held.told = one;
+                continue;
+            }
+        out.push_back(tell(id, Tells::later, now));
+    }
+    return out;
 }
 
 } // namespace cm::login

@@ -63,7 +63,7 @@ public:
     RelayDoor& operator=(RelayDoor const&) = delete;
     ~RelayDoor();
 
-    // Now and then: the realms if they changed, the sessions that must end.
+    // Now and then: the realms if they changed, what changed of the accounts that play, the sessions that must end.
     void look();
     // The store is there again: every session.
     void tell_store_all();

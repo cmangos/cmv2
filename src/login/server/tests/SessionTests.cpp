@@ -235,3 +235,43 @@ BOOST_FIXTURE_TEST_CASE(a_relay_brings_its_sessions_back, World)
     BOOST_REQUIRE(ended.size() == 1U);
     BOOST_TEST((ended.front().second == msg::KickReason::banned));
 }
+
+// Silenced while he plays, then free again: the relay hears of it, once, and of nobody else.
+BOOST_FIXTURE_TEST_CASE(what_changes_of_an_account_is_told, World)
+{
+    using Tells = Sessions::Tells;
+    BOOST_TEST((open(asked(1, "BOB", 7, 1)) == Verdict::ok));
+    BOOST_TEST((open(asked(2, "EVE", 8, 1)) == Verdict::ok));
+    auto const mute = [this](std::optional<std::int64_t> until) { change(0, [until](AccountRecord& one) { one.muted_until = until; }); };
+    mute(now + 100); // before the answer that opens the session is gone: it says it
+    BOOST_TEST(sessions.changed(now).empty());
+    BOOST_TEST(sessions.tell({relay, 1}, Tells::opening, now).mute_remaining_s == 100U);
+    BOOST_TEST(sessions.tell({relay, 2}, Tells::opening, now).mute_remaining_s == 0U);
+    BOOST_TEST(sessions.changed(now + 10).empty()); // less is left, and it ends when it was said to
+    mute(now + 500);
+    BOOST_TEST(sessions.changed(now + 1).empty()); // the relay would not hear it yet
+    auto told = sessions.changed(now + 10);
+    BOOST_REQUIRE(told.size() == 1U);
+    BOOST_TEST(told[0].account == 7U);
+    BOOST_TEST(told[0].mute_remaining_s == 490U);
+    BOOST_TEST(sessions.changed(now + 10).empty());
+    mute(std::nullopt);
+    told = sessions.changed(now + 10); // at once: the session is open since long
+    BOOST_REQUIRE(told.size() == 1U);
+    BOOST_TEST(told[0].mute_remaining_s == 0U);
+    // One that runs out by itself: the relay counted it too.
+    mute(now + 20);
+    BOOST_TEST(sessions.changed(now + 11).size() == 1U);
+    BOOST_TEST(sessions.changed(now + 21).empty());
+    mute(now + 40);
+    BOOST_TEST(sessions.changed(now + 22).size() == 1U);
+    // His other rights, and those of who is gone.
+    change(0, [](AccountRecord& one) { one.gm_level = 2; });
+    told = sessions.changed(now + 23);
+    BOOST_REQUIRE(told.size() == 1U);
+    BOOST_TEST(told[0].security == 2);
+    BOOST_TEST(sessions.find({relay, 1})->security == 2);
+    BOOST_TEST(sessions.close({relay, 1}));
+    mute(std::nullopt);
+    BOOST_TEST(sessions.changed(now + 24).empty());
+}

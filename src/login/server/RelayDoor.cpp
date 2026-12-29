@@ -151,7 +151,7 @@ struct RelayDoor::Impl : std::enable_shared_from_this<Impl>
         msg::RelayWelcome out;
         out.unknown = sessions.adopt(relay_id, hello.sessions, handlers.now());
         for (auto const& held : sessions.all())
-            out.facts.push_back(sessions.facts(held.account, handlers.now()));
+            out.facts.push_back(sessions.tell(held.id, Sessions::Tells::later, handlers.now()));
         if (!hello.sessions.empty())
             log.info("the relay brought {} sessions back, {} of them closed", hello.sessions.size(), out.unknown.size());
         tell_store_all();
@@ -192,6 +192,8 @@ struct RelayDoor::Impl : std::enable_shared_from_this<Impl>
                 self->sessions.forget(id);
                 opened.verdict = msg::SessionVerdict::unavailable;
             }
+            else if (self->sessions.find(id) != nullptr) // as they are now, not when it asked
+                opened.facts = self->sessions.tell(id, Sessions::Tells::opening, self->handlers.now());
             (void)answer.reply(opened);
         });
     }
@@ -205,6 +207,21 @@ struct RelayDoor::Impl : std::enable_shared_from_this<Impl>
         table.closed.push_back({.relay = id.relay, .session = id.session});
         handlers.tell_store(table, [](bool) {});
         return true;
+    }
+
+    // Who was silenced while he plays is so at once, and speaks again as soon as he may.
+    void tell_facts()
+    {
+        if (!relay)
+            return;
+        msg::AccountFacts facts{.full = false, .accounts = sessions.changed(handlers.now())};
+        if (facts.accounts.empty())
+            return;
+        if (auto const sent = relay->notify(facts); !sent)
+        {
+            log.warning("the relay was not told of {} accounts: {}; its link starts again", facts.accounts.size(), sent.error().message);
+            relay->close(); // and it is told of all of them
+        }
     }
 
     void kick(Sessions::Held const& held, msg::KickReason why)
@@ -265,6 +282,7 @@ void RelayDoor::look()
     if (m_impl->stopped)
         return;
     m_impl->tell_realms();
+    m_impl->tell_facts();
     for (auto const& [held, why] : m_impl->sessions.ended(m_impl->handlers.now()))
         m_impl->kick(held, why);
 }

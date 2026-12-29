@@ -7,6 +7,7 @@
 //           (one port may serve several versions of the game), and one that was overheard must open nothing
 //   adopt   the sessions a relay had before the login service started again: nobody at the character screen is sent away
 //   ended   what must go: an account that is banned, deleted...
+//   changed what the relay must hear of an account that plays: silenced, no longer silenced...
 //
 // Memory only, no network: the control thread asks (RelayDoor.h).
 #pragma once
@@ -42,6 +43,14 @@ public:
         std::uint64_t session = 0;
         [[nodiscard]] auto operator<=>(Id const&) const = default;
     };
+    // The facts of an account, as they are kept: how long is left to a silence changes all the time, when it ends does not.
+    struct Stated
+    {
+        std::uint8_t security = 0;
+        std::optional<std::int64_t> muted_until; // in force
+        std::uint32_t flags = 0;
+        [[nodiscard]] bool operator==(Stated const&) const = default;
+    };
     struct Held
     {
         Id id;
@@ -51,6 +60,8 @@ public:
         std::uint8_t realm = 0;
         std::uint8_t security = 0;
         Proof proof{};
+        std::optional<Stated> told{}; // to its relay; nothing: its first answer is not gone yet
+        std::int64_t deaf_until = 0;  // the relay holds that answer a moment, and hears of no change meanwhile
     };
     struct Opening
     {
@@ -69,11 +80,19 @@ public:
     [[nodiscard]] std::vector<std::uint64_t> adopt(std::uint64_t relay, std::vector<link::msg::RelaySession> const& declared, std::int64_t now);
     // Those whose account may not play any more, and why.
     [[nodiscard]] std::vector<std::pair<Held, link::msg::KickReason>> ended(std::int64_t now) const;
+    // The facts of the account of a session, to be told to its relay now: in the answer that opens it, or later.
+    enum class Tells : std::uint8_t
+    {
+        opening,
+        later,
+    };
+    [[nodiscard]] link::msg::AccountFact tell(Id id, Tells when, std::int64_t now);
+    // Those that are not what their relay was told: to be told now.
+    [[nodiscard]] std::vector<link::msg::AccountFact> changed(std::int64_t now);
 
     [[nodiscard]] std::vector<Held> all() const;
     [[nodiscard]] std::size_t size() const noexcept { return m_held.size(); }
     [[nodiscard]] Held const* find(Id id) const;
-    [[nodiscard]] link::msg::AccountFact facts(std::uint32_t account, std::int64_t now) const;
 
 private:
     // The proofs an account gave with the key it has now.
@@ -85,6 +104,8 @@ private:
 
     [[nodiscard]] link::msg::SessionVerdict allowed(AccountRecord const& account, link::msg::SessionOpen const& asked, std::int64_t now) const;
     [[nodiscard]] std::optional<link::msg::KickReason> why_not(std::uint32_t account, std::int64_t now) const;
+    void hold(Held held);
+    std::optional<Held> let_go(Id id);
 
     AccountMemory& m_accounts;
     SessionKeyStore const& m_keys;
