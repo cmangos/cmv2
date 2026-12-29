@@ -348,7 +348,7 @@ BOOST_AUTO_TEST_CASE(the_atlas)
         BOOST_TEST(named(east.at("zones")) == "Amber Vale, Ambermoor");
         BOOST_TEST(named(east.at("zones").at(0).at("images"), "image") == "004_f1, 004_f2");
         BOOST_TEST(east.at("zones").at(1).at("map").as_int64() == 530);
-        BOOST_TEST(json::serialize(east.at("grid")) == R"({"side":4,"size":2.665E2,"runs":[300,3,0,3,100,5,0,5]})");
+        BOOST_TEST(json::parse(json::serialize(east.at("grid"))) == json::parse(R"({"side":4,"size":266.5,"runs":[300,3,0,3,100,5,0,5]})"));
         auto const& image = east.at("images").at(0);
         BOOST_TEST((image.at("left").as_double() == 5000 && image.at("right").as_double() == -5000 && image.at("top").as_double() == 5000 && image.at("bottom").as_double() == -5000));
         BOOST_TEST_REQUIRE(east.at("moved").as_array().size() == 1U);
