@@ -115,11 +115,11 @@ void Trash::next()
         if (!erased)
             return not_yet(account, erased.error());
         m_said_no_store = false;
-        remove(account, *erased);
+        remove(account);
     });
 }
 
-void Trash::remove(db::Leaving const& account, std::uint32_t characters)
+void Trash::remove(db::Leaving const& account)
 {
     auto const erased = std::make_shared<bool>(false);
     m_disk.change(
@@ -131,13 +131,13 @@ void Trash::remove(db::Leaving const& account, std::uint32_t characters)
             db::note_account(static_cast<std::uint32_t>(id));
             return {};
         },
-        [this, account, characters, erased](Disk::Status const& status) {
+        [this, account, erased](Disk::Status const& status) {
             if (m_stopped)
                 return;
             if (!status)
                 return not_yet(account, store::describe(status.error()));
             if (*erased)
-                m_log.info("account {} is erased for good, with {} characters", account.name, characters);
+                m_log.info("account {} is erased for good, nothing is left of its characters", account.name);
             {
                 std::lock_guard const lock{m_mutex};
                 m_why.erase(account.id);

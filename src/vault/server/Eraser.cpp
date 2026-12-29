@@ -100,14 +100,15 @@ void Eraser::next(std::shared_ptr<Work> const& work)
             auto const failed = [&](std::string const& reason) {
                 work->answer.done = false;
                 if (work->answer.why_not.empty())
-                    work->answer.why_not = std::format("realm {}: {}", realm, reason);
+                    work->answer.why_not = reason;
                 ++work->at;
                 next(work);
             };
             if (!status)
-                return failed(store::describe(status.error()));
+                return failed(status.error().kind == store::ErrorKind::busy ? status.error().message // it names the realm
+                                                                            : std::format("realm {}: {}", realm, store::describe(status.error())));
             if (result->refused)
-                return failed(why(*result->refused));
+                return failed(std::format("realm {}: {}", realm, why(*result->refused)));
             work->answer.characters += static_cast<std::uint32_t>(result->some.characters);
             if (result->some.characters != 0)
             {

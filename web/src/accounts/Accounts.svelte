@@ -229,7 +229,7 @@
   .list { padding: 4px 0; overflow: hidden; }
   .more { display: block; margin: 12px auto; }
   .hint { margin: 0; }
-  .empty { margin-left: auto; }
+  .empty { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; }
   .shield { color: var(--tone); vertical-align: -4px; margin-left: 6px; }
   tbody tr { cursor: pointer; }
   .last { text-align: right; }

@@ -40,7 +40,7 @@ struct TrashTimes
 class Trash
 {
 public:
-    using Erased = cm::expected<std::uint32_t, std::string>; // how many characters; or why not yet
+    using Erased = cm::expected<void, std::string>; // nothing is left; or why not yet
     struct Handlers
     {
         std::function<std::int64_t()> now;  // Unix time
@@ -67,7 +67,7 @@ private:
 
     void found(std::vector<db::Leaving> leaving);
     void next();
-    void remove(db::Leaving const& account, std::uint32_t characters);
+    void remove(db::Leaving const& account);
     void not_yet(db::Leaving const& account, std::string const& why);
     void end();
 

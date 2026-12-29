@@ -52,8 +52,8 @@ public:
     void place(link::msg::RealmPlace const& wanted, std::function<void(cm::expected<void, std::string>)> done);
     // Which game sessions there are; done(true) once it knows.
     void sessions(link::msg::SessionTable const& table, std::function<void(bool)> done);
-    // Erases the characters of an account on every realm; `done` once: how many, or why not all of them yet, for people.
-    void erase(std::uint32_t account, std::function<void(cm::expected<std::uint32_t, std::string>)> done);
+    // Erases the characters of an account on every realm; `done` once: nothing is left, or why not yet, for people.
+    void erase(std::uint32_t account, std::function<void(cm::expected<void, std::string>)> done);
     // For what else is asked of it (Worlds.h); nothing while it is not there.
     [[nodiscard]] std::shared_ptr<link::Connection> connection() const;
     [[nodiscard]] bool connected() const;

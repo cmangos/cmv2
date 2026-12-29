@@ -1494,7 +1494,7 @@ BOOST_AUTO_TEST_CASE(an_account_is_erased_once_its_characters_are)
     BOOST_TEST(accounts() == 3);
     store->say_no({});
     BOOST_TEST(eventually([&] { return accounts() == 2; }));
-    BOOST_TEST(server.log().contains("account ANN is erased for good, with 2 characters"));
+    BOOST_TEST(server.log().contains("account ANN is erased for good"));
     BOOST_TEST(server.refused("account.show", {{"name", "ann"}}).starts_with("not_found"));
 
     // Its name is free, its number is not.

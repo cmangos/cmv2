@@ -113,7 +113,7 @@ void StoreLink::sessions(msg::SessionTable const& table, std::function<void(bool
     connection->request(table, [done = std::move(done)](cm::expected<msg::SessionTableApplied, link::Error> const& answer) { done(answer.has_value()); });
 }
 
-void StoreLink::erase(std::uint32_t account, std::function<void(cm::expected<std::uint32_t, std::string>)> done)
+void StoreLink::erase(std::uint32_t account, std::function<void(cm::expected<void, std::string>)> done)
 {
     auto const connection = m_impl->reconnector->connection();
     if (!connection)
@@ -124,7 +124,7 @@ void StoreLink::erase(std::uint32_t account, std::function<void(cm::expected<std
                 return done(cm::unexpected("the store service did not answer: " + answer.error().message));
             if (!answer->done)
                 return done(cm::unexpected(answer->why_not));
-            done(answer->characters);
+            done({});
         },
         erase_limit);
 }

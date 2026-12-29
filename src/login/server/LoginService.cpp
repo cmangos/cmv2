@@ -208,7 +208,7 @@ cm::expected<void, std::string> LoginService::Impl::open()
                     if (store_link)
                         store_link->erase(account, std::move(done));
                     else
-                        done(0U); // nobody keeps characters
+                        done({}); // nobody keeps characters
                 }});
     add_commands();
     if (auto const listening = api_server->listen(admin::socket_path(options.data_dir, admin::Service::login)); !listening)

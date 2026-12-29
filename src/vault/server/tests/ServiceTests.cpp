@@ -775,7 +775,7 @@ BOOST_FIXTURE_TEST_CASE(all_the_characters_of_an_account_are_erased, WithLogin)
 
     auto const partly = erase(7);
     BOOST_TEST(!partly.done);
-    BOOST_TEST(partly.why_not.starts_with("realm 5: "), partly.why_not);
+    BOOST_TEST(partly.why_not.starts_with("the database of realm 5: "), partly.why_not);
     BOOST_TEST(partly.characters == 25U);
     BOOST_TEST(counted({{3, 0}, {4, 0}}));
     BOOST_TEST(left("store.db") == 1); // Bea
