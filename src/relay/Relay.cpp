@@ -165,6 +165,7 @@ struct Client
 
     std::uint32_t character = 0; // in the world, or on its way there
     std::uint64_t epoch = 0;     // the last one it was given under
+    bool created = false; // in the world, and its client was given its own character
     Clock::time_point enter_until;
     std::uint64_t entries = 0; // begun: what comes of an older one is not for it any more
 
@@ -1257,6 +1258,11 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                     auto const c = to->second;
                     VersionOf const scope{*c->version};
                     self->send(c, packet.number, packet.body);
+                    if (!c->created && self->social && packet.number == client::wire(Opcode::SMSG_UPDATE_OBJECT))
+                    {
+                        c->created = true;
+                        self->social->is_shown(c->id);
+                    }
                 }
         });
         connection->on<msg::WorldLeft>([weak](msg::WorldLeft const& left) {
@@ -1373,6 +1379,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                 if (!entered || entered->result != msg::WorldEnterResult::ok)
                     return again();
                 c->state = State::playing;
+                c->created = false;
                 self->log.info("{} is in the world of {}", c->session.account, c->realm.name);
                 if (self->social)
                     self->social->is_in(c->id);

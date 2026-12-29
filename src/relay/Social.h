@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The relay's link with the social service: what the players in the world say from afar and ask of each other goes there, what comes back
-// is shown to them, each in its version of the game (Chat.h, Channels.h, Groups.h, People.h).
+// is shown to them, each in its version of the game (Chat.h, Channels.h, Groups.h, Guilds.h, People.h).
 //
 //   it falls     the players play on. Who speaks is told "please wait", at once
 //   it is back   it is told who plays, and takes up every channel and every group. What is asked again for them goes a little at a time
@@ -47,6 +47,9 @@ public:
     // On its way into the world: said before its map hears of it.
     void comes(std::uint64_t session, link::Expansion version, std::uint8_t realm, std::uint32_t character, link::msg::AccountFact const& account);
     void is_in(std::uint64_t session);
+    // Its client was given its own character: what came for it before that is shown now. A list of its group, or the message of the day of its
+    // guild, may be here before the map has said that it is in, and its client would forget them.
+    void is_shown(std::uint64_t session);
     // Out of it, or never in. `epoch`: that of its character, 0 when it was given to no map.
     void goes(std::uint64_t session, std::uint64_t epoch);
     void account(std::uint64_t session, link::msg::AccountFact const& account);
