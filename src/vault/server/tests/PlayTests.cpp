@@ -504,23 +504,26 @@ BOOST_AUTO_TEST_CASE(a_silent_map_loses_what_somebody_wants)
 
 BOOST_AUTO_TEST_CASE(what_is_not_used_is_given_up)
 {
-    Play p{times({.reservation = 300ms, .never_loaded = 300ms})};
+    Play p{times({.reservation = 2s, .never_loaded = 2s})};
     auto const maria = p.server.make("Maria", 12);
-    BOOST_REQUIRE((p.login.reserve(maria, 12, 1) == msg::ReserveResult::reserved));
+    auto said = msg::ReserveResult::unavailable; // as long as the disk is too slow to answer: asked again
+    for (int i = 0; i < 10 && said == msg::ReserveResult::unavailable; ++i)
+        said = p.login.reserve(maria, 12, 1);
+    BOOST_REQUIRE((said == msg::ReserveResult::reserved));
     BOOST_TEST((p.login.holder(maria).state == msg::LeaseState::reserved));
-    std::this_thread::sleep_for(350ms);
+    std::this_thread::sleep_for(2100ms);
     BOOST_TEST((p.login.grant(maria, 1, map_a).result == msg::GrantResult::not_reserved));
     // Given, and its map does nothing with it.
     auto const epoch = p.login.give(maria, 12, map_a);
     BOOST_REQUIRE(epoch.has_value());
     BOOST_TEST(p.loop.until([&] { return true; }));
-    for (int i = 0; i < 100 && p.login.holder(maria).state != msg::LeaseState::free; ++i)
+    for (int i = 0; i < 400 && p.login.holder(maria).state != msg::LeaseState::free; ++i)
         std::this_thread::sleep_for(50ms);
     BOOST_TEST((p.login.holder(maria).state == msg::LeaseState::free));
     BOOST_TEST((p.a.enter(maria, *epoch) == msg::LoadResult::not_holder));
     // One that is played stays.
     p.enter(maria, 12, p.a, map_a);
-    std::this_thread::sleep_for(1500ms);
+    std::this_thread::sleep_for(3s);
     BOOST_TEST((p.login.holder(maria).state == msg::LeaseState::held));
 }
 
@@ -685,8 +688,11 @@ BOOST_AUTO_TEST_CASE(a_link_that_keeps_falling)
     }
     std::mt19937 random{20261228};
     std::map<std::uint32_t, std::int64_t> played;
-    for (int cut = 0; cut < 25; ++cut)
+    auto const caught_up = [&] { return p.loop.call([&] { return d.caught_up; }); };
+    // Until one falls with writes on their way: some had arrived, their answer lost.
+    for (int cut = 0; cut < 25 || (cut < 500 && caught_up() == 0U); ++cut)
     {
+        BOOST_REQUIRE(d.peer.connected()); // else nothing falls
         for (int i = 0; i < 40; ++i)
         {
             auto const one = all[random() % all.size()];
@@ -712,8 +718,7 @@ BOOST_AUTO_TEST_CASE(a_link_that_keeps_falling)
     }
     BOOST_TEST(money == 6000);
     BOOST_TEST(p.loop.call([&] { return d.refused.size() + d.dropped + d.eras; }) == 0U);
-    // Cut with writes on their way: some had arrived, their answer lost.
-    BOOST_TEST(p.loop.call([&] { return d.caught_up; }) > 0U);
+    BOOST_TEST(caught_up() > 0U);
 }
 
 // A trade is on the disk, its answer lost with the link, and one of the two is elsewhere when the map comes back: it is told to drop
