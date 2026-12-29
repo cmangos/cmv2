@@ -297,9 +297,31 @@ struct SocialGameData
     friend bool operator==(SocialGameData const&, SocialGameData const&) = default;
 };
 
+// The social service → map (state): the guild of a player it has in its world, and its rank there. Said of each who comes, of all of them
+// when the map comes back, and at each change.
+struct PlayerGuild
+{
+    static constexpr Opcode opcode{0x2106};
+    static constexpr MessageClass message_class = MessageClass::state;
+
+    std::uint8_t realm = 1;
+    std::uint32_t character = limits::min_character;
+    std::uint32_t guild = 0; // 0: none
+    std::uint8_t rank = 0;
+
+    static void fields(auto& self, auto& io)
+    {
+        io.u8(self.realm, limits::min_realm_id, limits::max_realm_id);
+        io.u32(self.character, limits::min_character, limits::max_character);
+        io.u32(self.guild);
+        io.u8(self.rank);
+    }
+    friend bool operator==(PlayerGuild const&, PlayerGuild const&) = default;
+};
+
 // The family, for Registry.h.
 using SocialMapFamily = TypeList<GameFacts, Route, PlayerPresence, SocialWelcome, SocialHello, PlayerEntered,
-                                 PlayerLeft, PlayerFacts, GameChannelRule, SocialGameData>;
+                                 PlayerLeft, PlayerFacts, GameChannelRule, SocialGameData, PlayerGuild>;
 
 } // namespace msg
 

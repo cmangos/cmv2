@@ -55,6 +55,7 @@ enum class GuildVerb : std::uint8_t
     disband,
     rank_bank,    // `rank`'s bank allowance: on `tab`, `rights` (guild_bank_right) and `amount` items per day; with tab
                   // bank_no_tab, `amount` money per day
+    permissions,  // the asker's own rank and rights
 };
 
 // relay → the social service (stream): a session's guild request.
@@ -80,7 +81,7 @@ struct GuildCommand
         io.u64(self.session);
         io.u32(self.account);
         io.u32(self.character, limits::min_character, limits::max_character);
-        io.enumeration(self.verb, GuildVerb::rank_bank);
+        io.enumeration(self.verb, GuildVerb::permissions);
         io.string(self.target, max_chat_target);
         io.u32(self.guild);
         io.u8(self.rank);
@@ -107,11 +108,12 @@ enum class GuildEventKind : std::uint8_t
     disbanded,      // the guild is no more
     signed_on,      // `target` came into the world
     signed_off,     // `target` left it
-    ranks_changed,  // the ranks or notes changed: the roster may be asked again
-    roster,         // `roster`
+    ranks_changed,  // the roster may be asked again: the ranks changed (`ranks`), or a text of it (no `ranks`); `count` ranks
+    roster,         // `roster`, `ranks`, `text` (the message of the day), `info`
     info,           // `name`, `text` (the info text), `created_at`, `count` (members)
-    query,          // `guild`, `name`, `ranks`
+    query,          // `guild`, `name` (empty: no such guild), `ranks`
     event_log,      // `log`
+    permissions,    // `rank`, and `ranks`: this one
 };
 
 // A command's outcome (GuildEvent::code): neutral, the relay renders its client's.
@@ -133,6 +135,7 @@ enum class GuildCode : std::uint8_t
     invalid,             // a text too long, a rank that does not exist, the asker itself
     busy,                // the guild changed meanwhile (another officer acted): try again
     unavailable,         // the social service or the store cannot do it now: try again
+    ignoring_you,        // `name` ignores the asker
 };
 
 // One member in a roster: online members as presence has them, the others as the store last saw them.
@@ -141,6 +144,8 @@ struct GuildRosterEntry
     std::uint32_t character = limits::min_character;
     std::string name;
     bool online = false;
+    bool afk = false;
+    bool dnd = false;
     std::uint8_t rank = 0;
     std::uint8_t level = 1;
     std::uint8_t class_id = 0;
@@ -155,6 +160,8 @@ struct GuildRosterEntry
         io.u32(self.character, limits::min_character, limits::max_character);
         io.string(self.name, max_name_bytes);
         io.boolean(self.online);
+        io.boolean(self.afk);
+        io.boolean(self.dnd);
         io.u8(self.rank);
         io.u8(self.level);
         io.u8(self.class_id);
@@ -196,7 +203,8 @@ struct GuildEvent
     GuildName actor;
     GuildName target;
     std::uint8_t rank = 0;
-    std::string text;                    // motd, info
+    std::string text;                    // motd, info, roster
+    std::string info;                    // roster
     std::int64_t created_at = 0;         // info: Unix seconds
     std::uint32_t count = 0;             // info: members
     std::vector<GuildRank> ranks;        // roster, query
@@ -207,15 +215,16 @@ struct GuildEvent
     static void fields(auto& self, auto& io)
     {
         io.list(self.sessions, max_recipients);
-        io.enumeration(self.kind, GuildEventKind::event_log);
-        io.enumeration(self.verb, GuildVerb::disband);
-        io.enumeration(self.code, GuildCode::unavailable);
+        io.enumeration(self.kind, GuildEventKind::permissions);
+        io.enumeration(self.verb, GuildVerb::permissions);
+        io.enumeration(self.code, GuildCode::ignoring_you);
         io.u32(self.guild);
         io.string(self.name, max_guild_name_bytes);
         io.object(self.actor);
         io.object(self.target);
         io.u8(self.rank);
         io.string(self.text, max_guild_info_bytes);
+        io.string(self.info, max_guild_info_bytes);
         io.i64(self.created_at);
         io.u32(self.count);
         io.list(self.ranks, max_guild_rank_count);
@@ -256,6 +265,7 @@ using SocialGuildFamily = TypeList<GuildCommand, GuildRosterEntry, GuildName, Gu
     case msg::GuildVerb::rank_bank: return "rank_bank";
     case msg::GuildVerb::rank_delete: return "rank_delete";
     case msg::GuildVerb::disband: return "disband";
+    case msg::GuildVerb::permissions: return "permissions";
     }
     return "?";
 }
@@ -282,6 +292,7 @@ using SocialGuildFamily = TypeList<GuildCommand, GuildRosterEntry, GuildName, Gu
     case msg::GuildEventKind::info: return "info";
     case msg::GuildEventKind::query: return "query";
     case msg::GuildEventKind::event_log: return "event_log";
+    case msg::GuildEventKind::permissions: return "permissions";
     }
     return "?";
 }
@@ -306,6 +317,7 @@ using SocialGuildFamily = TypeList<GuildCommand, GuildRosterEntry, GuildName, Gu
     case msg::GuildCode::invalid: return "invalid";
     case msg::GuildCode::busy: return "busy";
     case msg::GuildCode::unavailable: return "unavailable";
+    case msg::GuildCode::ignoring_you: return "ignoring_you";
     }
     return "?";
 }
