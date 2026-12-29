@@ -795,6 +795,9 @@ BOOST_AUTO_TEST_CASE(the_notices_of_the_official_servers)
     // LookingForGroup's are 0x50. Unknown, or no file: 0x18.
     BOOST_TEST(client_channel_flags({26, 0, {}}, data) == 0x50U);
     BOOST_TEST(client_channel_flags({2, city, {}}) == 0x18U);
+    // In 3.3.5a, one of the cities.
+    auto const later = gamedata::GameChannels::of(Expansion::wotlk, {{26, 0x40039}}, {}, {{"enUS", {{26, "LookingForGroup"}}, {}, {}}}).value();
+    BOOST_TEST(client_channel_flags({26, 0, {}}, &later) == 0x74U);
 }
 
 // Each client in its own language, all in the same General.

@@ -2,7 +2,8 @@
 // The channels of a realm: those of the game and the players' own, who is in them, and who rules them.
 //
 // A channel of the game is its number in the client's data, the zone when it has one, and the faction: never its name, which each
-// client has in its own language. One General for each zone; one Trade for all the capitals, which waits outside the cities. A client
+// client has in its own language. One General for each zone; one Trade for all the capitals, which waits outside the cities, and in
+// 3.3.5a one LookingForGroup, likewise. A client
 // joins them once, when its interface loads; then the server renames them as the player moves (you_joined again), or makes a place wait
 // (you_left, suspended). They follow the zone of the player (present()). But 1.12.1's client does it all itself: it leaves and joins at
 // each zone, says which, and is never moved.

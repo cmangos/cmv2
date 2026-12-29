@@ -4,9 +4,9 @@
 //
 // The rules come from the channel's flags, the same bits in the three versions:
 //   0x2      one channel for each zone ("General - %s"); without it, one for the realm
-//   0x10     with 0x2: only in the zones of a city (Trade, GuildRecruitment); its place waits elsewhere
+//   0x10     only in the zones of a city (Trade, GuildRecruitment, 3.3.5a's LookingForGroup); its place waits elsewhere
 //   0x20     in a capital, named after the "City" area: one Trade for every capital
-//   0x40000  for those who look for a group only
+//   0x40000  LookingForGroup. Without 0x10, as in 2.4.3: for those who look for a group only
 #pragma once
 
 #include <cm/bytes/Expected.h>
@@ -29,9 +29,9 @@ struct GameChannel
     std::vector<std::string> names; // every locale's pattern and short name
 
     [[nodiscard]] bool zone_dependent() const noexcept { return (flags & 0x2U) != 0; }
-    [[nodiscard]] bool city_only() const noexcept { return zone_dependent() && (flags & 0x10U) != 0; }
+    [[nodiscard]] bool city_only() const noexcept { return (flags & 0x10U) != 0; }
     [[nodiscard]] bool city_named() const noexcept { return zone_dependent() && (flags & 0x20U) != 0; }
-    [[nodiscard]] bool looking_for_group() const noexcept { return (flags & 0x40000U) != 0; }
+    [[nodiscard]] bool looking_for_group() const noexcept { return (flags & 0x40000U) != 0 && !city_only(); }
 };
 
 class GameData

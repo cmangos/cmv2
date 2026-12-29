@@ -266,6 +266,38 @@ BOOST_FIXTURE_TEST_CASE(looking_for_group_is_reserved_and_unknown_numbers_refuse
     BOOST_TEST((events(*a).at(0).kind == Kind::you_joined));
 }
 
+// 3.3.5a: for everybody, in the cities, one for all of them; its place waits elsewhere, as Trade's.
+BOOST_FIXTURE_TEST_CASE(looking_for_group_is_open_in_the_cities_of_3_3_5a, Fixture)
+{
+    realm->rules.expansion = link::Expansion::wotlk;
+    auto data = game_data();
+    data.expansion = link::Expansion::wotlk;
+    data.channels.back() = {lfg, 0x40039, {"LookingForGroup"}};
+    channels->set_data(GameData::from(data).value());
+    join(4211, lfg);
+    auto to_a = events(*a);
+    BOOST_REQUIRE(to_a.size() == 1u);
+    BOOST_TEST((to_a[0].kind == Kind::you_left));
+    BOOST_TEST(to_a[0].suspended);
+    move(4211, capital_a);
+    to_a = events(*a);
+    BOOST_REQUIRE(to_a.size() == 1u);
+    BOOST_TEST((to_a[0].kind == Kind::you_joined));
+    BOOST_TEST(to_a[0].channel.game == lfg);
+    BOOST_TEST(to_a[0].channel.zone == 0u);
+    move(4212, capital_b);
+    join(4212, lfg);
+    BOOST_TEST((events(*b).at(0).kind == Kind::you_joined));
+    BOOST_TEST(channels->members(1, lfg, 0) == (std::vector<Guid>{4211, 4212}));
+    move(4211, capital_b); // from one to the next: nothing
+    BOOST_TEST(events(*a).empty());
+    move(4211, field);
+    to_a = events(*a);
+    BOOST_REQUIRE(to_a.size() == 1u);
+    BOOST_TEST(to_a[0].suspended);
+    BOOST_TEST(channels->members(1, lfg, 0) == std::vector<Guid>{4212});
+}
+
 BOOST_FIXTURE_TEST_CASE(a_custom_channel_its_owner_and_its_password, Fixture)
 {
     join(4211, "Guildies", "secret");

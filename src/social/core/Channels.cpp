@@ -111,19 +111,15 @@ Channels::Place Channels::place(Player const& player, GameChannel const& channel
     Place out;
     out.key.team = team_of(player);
     out.key.number = channel.number;
+    auto const* const its = data();
+    bool const nowhere = zone == 0 && (channel.zone_dependent() || channel.city_only());
+    if (nowhere || (channel.city_only() && !its->city_zone(zone) && zone != its->city_area()))
+    {
+        out.refusal = Kind::not_in_area;
+        return out;
+    }
     if (!channel.zone_dependent())
         return out;
-    auto const* const its = data();
-    if (zone == 0)
-    {
-        out.refusal = Kind::not_in_area;
-        return out;
-    }
-    if (channel.city_only() && !its->city_zone(zone) && zone != its->city_area())
-    {
-        out.refusal = Kind::not_in_area;
-        return out;
-    }
     out.key.zone = channel.city_named() && its->capital(zone) && its->city_area() != 0 ? its->city_area() : zone;
     return out;
 }
