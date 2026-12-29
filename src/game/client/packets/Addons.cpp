@@ -78,7 +78,10 @@ cm::expected<std::vector<std::uint8_t>, std::string> write_addon_block(std::span
 
 std::vector<AddonInfo> answer_addons(std::span<AddonEntry const> addons)
 {
-    return std::vector<AddonInfo>(addons.size());
+    std::vector<AddonInfo> out(addons.size());
+    for (std::size_t i = 0; i < addons.size(); ++i)
+        out[i].has_key_info = addons[i].has_key != 0 && addons[i].key_crc != 0;
+    return out;
 }
 
 std::vector<std::uint8_t> write(std::span<AddonInfo const> infos)

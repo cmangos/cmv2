@@ -61,6 +61,55 @@ std::vector<std::uint8_t> write_char_delete(std::uint64_t guid)
     return std::move(w).take();
 }
 
+cm::expected<CharRename, std::string> read_char_rename(std::span<const std::uint8_t> body)
+{
+    bytes::Reader r{body};
+    CharRename rename;
+    rename.guid = r.u64();
+    rename.name = std::string{r.cstring(max_char_create_name)};
+    if (!r.ok())
+        return cm::unexpected(std::string{r.error() == bytes::ReadError::too_long ? "CMSG_CHAR_RENAME: a name too long" : "CMSG_CHAR_RENAME: too short"});
+    if (!r.at_end())
+        return cm::unexpected(std::string{"CMSG_CHAR_RENAME: bytes left"});
+    return rename;
+}
+
+std::vector<std::uint8_t> write(CharRename const& rename)
+{
+    bytes::Writer w{9 + rename.name.size()};
+    w.u64(rename.guid);
+    w.cstring(rename.name);
+    return std::move(w).take();
+}
+
+cm::expected<std::vector<std::uint8_t>, std::string> write_char_renamed(CharRenamed const& renamed)
+{
+    auto body = write_char_result(renamed.code);
+    if (body && renamed.code == ResponseCode::RESPONSE_SUCCESS)
+    {
+        auto const now = write(renamed.now);
+        body->insert(body->end(), now.begin(), now.end());
+    }
+    return body;
+}
+
+cm::expected<CharRenamed, std::string> read_char_renamed(std::span<const std::uint8_t> body)
+{
+    if (body.empty())
+        return cm::unexpected(std::string{"SMSG_CHAR_RENAME: empty"});
+    auto const code = read_char_result(body.first(1));
+    if (!code)
+        return cm::unexpected(code.error());
+    CharRenamed renamed{.code = *code, .now = {}};
+    if (body.size() == 1)
+        return renamed;
+    auto now = read_char_rename(body.subspan(1));
+    if (!now)
+        return cm::unexpected(now.error());
+    renamed.now = std::move(*now);
+    return renamed;
+}
+
 cm::expected<std::vector<std::uint8_t>, std::string> write_char_result(ResponseCode code)
 {
     auto const number = wire(code);

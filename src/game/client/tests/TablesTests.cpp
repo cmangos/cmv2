@@ -5,9 +5,12 @@
 #include "game/client/tables/gen/ChatTypes.h"
 #include "game/client/tables/gen/Fields.h"
 #include "game/client/tables/gen/Opcodes.h"
+#include "game/client/tables/gen/ResponseCodes.h"
 
 #include <boost/test/unit_test.hpp>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -135,6 +138,26 @@ BOOST_AUTO_TEST_CASE(the_novelties_and_the_families)
     BOOST_TEST((introduced_in(Feature::vehicles) == Expansion::wotlk));
     BOOST_TEST(to_string(Family::tbc_2_4_3) == "tbc-2.4.3");
     BOOST_TEST((expansion_of(default_family(Expansion::wotlk)) == Expansion::wotlk));
+}
+
+// A number that is not right shows the player another reason.
+BOOST_AUTO_TEST_CASE(the_reasons_of_the_character_screen_have_the_numbers_of_each_client)
+{
+    struct Row
+    {
+        ResponseCode code;
+        std::array<int, 3> numbers; // 1.12.1, 2.4.3, 3.3.5a
+    };
+    std::array const rows{Row{ResponseCode::CHAR_CREATE_SUCCESS, {0x2E, 0x2F, 0x2F}}, Row{ResponseCode::CHAR_CREATE_NAME_IN_USE, {0x31, 0x32, 0x32}},
+        Row{ResponseCode::CHAR_CREATE_DISABLED, {0x32, 0x33, 0x33}}, Row{ResponseCode::CHAR_CREATE_SERVER_LIMIT, {0x34, 0x35, 0x35}},
+        Row{ResponseCode::CHAR_DELETE_SUCCESS, {0x39, 0x3B, 0x47}}, Row{ResponseCode::CHAR_DELETE_FAILED, {0x3A, 0x3C, 0x48}},
+        Row{ResponseCode::CHAR_NAME_NO_NAME, {0x45, 0x4C, 0x59}}, Row{ResponseCode::CHAR_NAME_TOO_SHORT, {0x46, 0x4D, 0x5A}},
+        Row{ResponseCode::CHAR_NAME_TOO_LONG, {0x47, 0x4E, 0x5B}}, Row{ResponseCode::CHAR_NAME_INVALID_CHARACTER, {0x48, 0x4F, 0x5C}},
+        Row{ResponseCode::CHAR_NAME_MIXED_LANGUAGES, {0x49, 0x50, 0x5D}}, Row{ResponseCode::CHAR_NAME_RESERVED, {0x4B, 0x52, 0x5F}},
+        Row{ResponseCode::CHAR_NAME_CONSECUTIVE_SPACES, {0x50, 0x57, 0x64}}};
+    for (auto const& row : rows)
+        for (std::size_t i = 0; i < all.size(); ++i)
+            BOOST_TEST(int{wire(all.at(i), row.code).value()} == row.numbers.at(i), to_string(row.code));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

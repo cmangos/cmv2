@@ -61,7 +61,8 @@ struct AddonInfo
 };
 
 // SMSG_ADDON_INFO. What the server answers for each AddOn of the block: every one is let through
-// (`secure`), revision 0, no URL.
+// (`secure`), revision 0, no URL. One whose key the client lacks (its file is not there) is told to have none: the client
+// ends if it is told that there is one.
 [[nodiscard]] std::vector<AddonInfo> answer_addons(std::span<AddonEntry const> addons);
 [[nodiscard]] std::vector<std::uint8_t> write(std::span<AddonInfo const> infos);
 // The client's side (a test's client): the entries, a key skipped.

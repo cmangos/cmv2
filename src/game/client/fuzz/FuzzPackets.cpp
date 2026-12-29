@@ -60,7 +60,7 @@ std::size_t again(Body body, ReadIt read, WriteIt write)
     return 1;
 }
 
-constexpr std::array<Reader, 88> readers{
+constexpr std::array<Reader, 90> readers{
     &only<read_auth_challenge>,
     [](Body b) { return again(b, read_auth_session, [](AuthSession const& s) { return write(s); }); },
     &only<read_auth_response>,
@@ -69,6 +69,8 @@ constexpr std::array<Reader, 88> readers{
     [](Body b) { return again(b, read_char_enum, [](auto const& list) { return write_char_enum(list).value(); }); },
     [](Body b) { return again(b, read_char_create, [](CharCreate const& c) { return write(c); }); },
     &only<read_char_delete>,
+    [](Body b) { return again(b, read_char_rename, [](CharRename const& r) { return write(r); }); },
+    &only<read_char_renamed>,
     &only<read_char_result>,
     &only<read_account_data_times>,
     &only<read_account_data_slot_times>,

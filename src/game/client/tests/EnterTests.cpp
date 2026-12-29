@@ -312,6 +312,9 @@ BOOST_AUTO_TEST_CASE(the_addon_block_is_inflated_bounded_and_answered_in_order)
     BOOST_TEST_REQUIRE(infos->size() == 2u);
     BOOST_TEST(infos->front().state == addon_state::secure);
     BOOST_TEST(!infos->front().key_present);
+    // The clients check a signature with the key they have: told that one is there when none is, they end.
+    BOOST_TEST(infos->front().has_key_info);
+    BOOST_TEST(!infos->back().has_key_info);
 
     // Bounded: a size above the bound, a size that is not the data's, bytes that are not zlib, a cut entry.
     auto oversized = *block;
@@ -353,7 +356,7 @@ BOOST_AUTO_TEST_CASE(the_addon_block_of_3_3_5a)
     for (int i = 0; i < 23; ++i)
         official += "0201000000000000";
     official += "00000000";
-    std::vector<AddonEntry> const asked(23);
+    std::vector<AddonEntry> const asked(23, AddonEntry{"Blizzard_AuctionUI", 1, 0x4C1C776D, 0});
     BOOST_TEST(write(answer_addons(asked)) == from_hex(official), boost::test_tools::per_element());
     auto const infos = read_addon_info(from_hex(official));
     BOOST_TEST_REQUIRE(infos.has_value());
