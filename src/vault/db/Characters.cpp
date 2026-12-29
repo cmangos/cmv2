@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "vault/db/Characters.h"
 
+#include "vault/db/Leases.h"
+
 #include <cm/store/Units.h>
 
 #include <format>
@@ -35,9 +37,10 @@ auto unit(store::Database& db, F&& body)
 constexpr std::string_view columns =
     "SELECT i.character_id, i.realm_id, i.account_id, i.name, i.race, i.class, i.gender, i.skin, i.face, i.hair_style, i.hair_color, "
     "i.facial_style, i.created_at, i.deleted_at, p.map_id, p.zone_id, p.pos_x, p.pos_y, p.pos_z, p.orientation, p.instance_id, "
-    "p.return_map_id, p.return_x, p.return_y, p.return_z, p.return_o, g.level, g.xp, g.money, g.health, g.played_total "
+    "p.return_map_id, p.return_x, p.return_y, p.return_z, p.return_o, g.level, g.xp, g.money, g.health, g.played_total, l.process_id, "
+    "l.set_aside_at, l.set_aside_why, i.must_rename "
     "FROM character_identity i JOIN character_place p ON p.character_id = i.character_id "
-    "JOIN character_progress g ON g.character_id = i.character_id ";
+    "JOIN character_progress g ON g.character_id = i.character_id LEFT JOIN character_lease l ON l.character_id = i.character_id ";
 
 Character character_of(store::Statement const& row)
 {
@@ -60,6 +63,10 @@ Character character_of(store::Statement const& row)
     out.money = row.int64(28);
     out.health = row.int64(29);
     out.played = row.int64(30);
+    out.held_by = from_db(row.optional_int64(31).value_or(0));
+    if (!row.is_null(32))
+        out.set_aside = row.text(33);
+    out.must_rename = row.int64(34) != 0;
     return out;
 }
 
@@ -102,6 +109,22 @@ cm::expected<NameCheck, Refusal> free_name(
     if (reserved->has_value())
         return refuse(Why::name_reserved);
     return checked;
+}
+
+// One that may be changed now: there, not in the world, of the player who asks.
+cm::expected<Character, Refusal> free_to_change(
+    store::Database& db, std::int64_t realm, std::int64_t id, std::optional<std::int64_t> player)
+{
+    auto found = find_character(db, realm, id);
+    if (!found)
+        return found;
+    if (found->deleted_at)
+        return refuse(Why::not_found);
+    if (player && *player != found->account)
+        return refuse(Why::not_owner);
+    if (found->held_by != 0)
+        return refuse(Why::in_play);
+    return found;
 }
 
 cm::expected<void, Refusal> room_for_one(
@@ -278,28 +301,55 @@ cm::expected<std::vector<std::pair<std::int64_t, std::int64_t>>, store::Error> a
 }
 
 cm::expected<std::string, Refusal> rename_character(
-    store::Database& db, std::int64_t realm, std::int64_t id, std::string_view name, link::msg::NamingRules const& rules)
+    store::Database& db, std::int64_t realm, std::int64_t id, std::string_view name, link::msg::NamingRules const& rules,
+    std::optional<std::int64_t> player)
 {
     return unit(db, [&]() -> cm::expected<std::string, Refusal> {
-        auto const found = find_character(db, realm, id);
+        auto const found = free_to_change(db, realm, id, player);
         if (!found)
             return cm::unexpected(found.error());
-        if (found->deleted_at)
-            return refuse(Why::not_found);
+        if (player && !found->must_rename)
+        {
+            if (name_key(name) == name_key(found->name))
+                return found->name; // asked again, its answer lost
+            return refuse(Why::not_asked);
+        }
         auto const free = free_name(db, realm, name, rules, id);
         if (!free)
             return cm::unexpected(free.error());
         if (auto const done = db.exec("UPDATE character_name SET name_key = ? WHERE character_id = ?", free->key, id); !done)
             return refuse(done.error());
-        if (auto const done = db.exec("UPDATE character_identity SET name = ?, name_key = ? WHERE character_id = ?", free->name, free->key, id); !done)
+        if (auto const done = db.exec("UPDATE character_identity SET name = ?, name_key = ?, must_rename = 0 WHERE character_id = ?", free->name, free->key, id); !done)
             return refuse(done.error());
         return free->name;
     });
 }
 
-cm::expected<void, Refusal> delete_character(store::Database& db, std::int64_t realm, std::int64_t id, std::int64_t now)
+cm::expected<bool, Refusal> ask_for_a_name(store::Database& db, std::int64_t realm, std::int64_t id)
+{
+    auto const asked = db.exec("UPDATE character_identity SET must_rename = 1 WHERE character_id = ? AND realm_id = ? AND deleted_at IS "
+                               "NULL AND must_rename = 0",
+        id, realm);
+    if (!asked)
+        return refuse(asked.error());
+    if (*asked != 0)
+        return true;
+    auto const found = find_character(db, realm, id);
+    if (!found)
+        return cm::unexpected(found.error());
+    if (found->deleted_at)
+        return refuse(Why::not_found);
+    return false;
+}
+
+cm::expected<void, Refusal> delete_character(
+    store::Database& db, std::int64_t realm, std::int64_t id, std::int64_t now, std::optional<std::int64_t> player)
 {
     return unit(db, [&]() -> cm::expected<void, Refusal> {
+        if (auto const found = find_character(db, realm, id); player && found && found->deleted_at && found->account == *player)
+            return {}; // likewise
+        if (auto const found = free_to_change(db, realm, id, player); !found)
+            return cm::unexpected(found.error());
         auto const marked = db.exec("UPDATE character_identity SET deleted_at = ? WHERE character_id = ? AND realm_id = ? AND "
                                     "deleted_at IS NULL",
             now, id, realm);

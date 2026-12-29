@@ -6,11 +6,16 @@
 //   realm                one row per realm. To create a realm is to write a row, nothing else. Its data are here, unless `place`
 //                        names a database of its own: a file, or one on a server. That one has the same tables, and the row of
 //                        the realm too, its `place` empty
-//   character_identity   who a character is: its realm, its account, its name, its looks. A deleted one stays, marked
+//   character_identity   who a character is: its realm, its account, its name, its looks. A deleted one stays, marked. `must_rename`:
+//                        its player gives it another name before it can enter the world
 //   character_name       the names in use, one per realm; a deleted character has none here, so that its name is free
 //   reserved_name        the names nobody takes on a realm
 //   character_place      where it is, and where it comes back if its map falls (the entrance of the instance it is in)
 //   character_progress   its level, its money, its time played
+//   character_lease      which map holds it, under which epoch, up to which numbered write (Leases.h, Saves.h); no row: none ever did
+//
+// Each table has one writer: the map that holds the character writes its place and its progress (schema/character/ describes what
+// travels: a column there and here), the store the rest.
 //
 // A table comes with what uses it, by a migration. Dates are Unix seconds (UTC). The number of a character is never given twice;
 // everywhere else, a character is named by its realm and its number.

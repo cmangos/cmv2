@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 // The characters of the realms: created, listed, renamed, deleted, given back. Each write is one unit: all of it, or nothing.
 //
+// A name changes, and a character is deleted, in one transaction that first looks who holds it (Leases.h); it is given to a map in
+// another, which looks at both. The writer runs them one after the other: whichever comes first is done, on the disk or undone,
+// before the other begins. There is no lock to leave behind, and never a moment when a map has a character whose name changes.
+//
 // A character belongs to its realm for good: every function takes both, and one of another realm is not found. What the game's
 // data decide (which race may be of which class, where one begins) is given by the caller.
 #pragma once
@@ -69,6 +73,9 @@ struct Character
     std::int64_t played = 0; // seconds
     std::int64_t created_at = 0;
     std::optional<std::int64_t> deleted_at;
+    bool must_rename = false; // not in the world until its player has given it another name
+    std::uint64_t held_by = 0; // the map it is in the world of; 0: none
+    std::optional<std::string> set_aside; // why nobody can play it (Leases.h)
 };
 
 // Why something was not done.
@@ -84,6 +91,10 @@ struct Refusal
         name_reserved,
         too_many, // characters of this account on this realm
         not_deleted,
+        in_play,   // a map holds it
+        not_owner, // it is of another account
+        not_asked, // its player may give it another name when it was asked to only
+        not_aside, // nothing to put back
     };
 
     Why why = Why::database;
@@ -132,12 +143,17 @@ struct RealmRow
 [[nodiscard]] cm::expected<std::vector<std::pair<std::int64_t, std::int64_t>>, store::Error> accounts_of(
     store::Database& db, std::int64_t realm, std::optional<std::int64_t> account = {});
 
-// Its new name, as it was written.
-[[nodiscard]] cm::expected<std::string, Refusal> rename_character(
-    store::Database& db, std::int64_t realm, std::int64_t id, std::string_view name, link::msg::NamingRules const& rules);
+// Its new name, as it was written. Not while a map holds it, as for a deletion: it has the name it was given with.
+// `player`: the account that asks, from the list of its characters; nothing: an administrator. A player who asks again for what is
+// done, his answer lost, is told that it is.
+[[nodiscard]] cm::expected<std::string, Refusal> rename_character(store::Database& db, std::int64_t realm, std::int64_t id,
+    std::string_view name, link::msg::NamingRules const& rules, std::optional<std::int64_t> player = {});
+// From now on it does not enter the world until its player has given it another name; it keeps its own until then. In the world
+// already, it stays there. False when it was so already.
+[[nodiscard]] cm::expected<bool, Refusal> ask_for_a_name(store::Database& db, std::int64_t realm, std::int64_t id);
 // Its name is free at once; the rest stays.
-[[nodiscard]] cm::expected<void, Refusal> delete_character(
-    store::Database& db, std::int64_t realm, std::int64_t id, std::int64_t now);
+[[nodiscard]] cm::expected<void, Refusal> delete_character(store::Database& db, std::int64_t realm, std::int64_t id, std::int64_t now,
+    std::optional<std::int64_t> player = {});
 // Gives a deleted one back, under its name, or under `name` when that one was taken meanwhile.
 [[nodiscard]] cm::expected<Character, Refusal> restore_character(store::Database& db, std::int64_t realm, std::int64_t id,
     CreationRules const& rules, std::optional<std::string_view> name = {});

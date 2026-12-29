@@ -3,101 +3,13 @@
 #define BOOST_TEST_MODULE cm_vault_db
 #include <boost/test/included/unit_test.hpp>
 
-#include "vault/db/Characters.h"
-#include "vault/db/Database.h"
+#include "Game.h"
 
-#include <cm/test/Server.h>
-#include <cm/test/TempDir.h>
-
-#include <cstdio>
-#include <cstdlib>
-#include <memory>
 #include <string>
 
 using namespace cm;
 using namespace cm::vault;
-using Why = Refusal::Why;
-
-namespace
-{
-
-constexpr std::int64_t now = 1'800'000'000;
-
-store::Engine engine()
-{
-    auto const* const given = std::getenv("CM_TEST_ENGINE");
-    std::string const name = given != nullptr ? given : "sqlite";
-    if (name == "sqlite")
-        return store::Engine::sqlite;
-    auto const found = name == "mysql" ? store::Engine::mysql : store::Engine::postgresql;
-    if (cm::test::server_url(found).empty())
-    {
-        std::fputs("no server given for this engine: skipped\n", stderr);
-        std::_Exit(77);
-    }
-    return found;
-}
-
-// Three realms of three games, and nobody yet.
-struct Game
-{
-    cm::test::TempDir dir{"cm_vault_db"};
-    std::unique_ptr<cm::test::ServerDatabase> server;
-    store::Place place = dir / "store.db";
-    std::unique_ptr<store::Database> db;
-    CreationRules rules;
-
-    Game()
-    {
-        if (engine() != store::Engine::sqlite)
-        {
-            server = std::make_unique<cm::test::ServerDatabase>(engine());
-            place = server->options();
-        }
-        open();
-        for (auto const& [realm, expansion] : {std::pair{1, link::Expansion::classic}, {2, link::Expansion::tbc}, {3, link::Expansion::wotlk}})
-            BOOST_REQUIRE(put_realm(*db, {realm, expansion, {}}).value_or(false));
-    }
-    void open()
-    {
-        db.reset();
-        auto opened = open_database(place, "test", now);
-        BOOST_REQUIRE_MESSAGE(opened, (opened ? std::string{} : store::describe(opened.error())));
-        db = std::make_unique<store::Database>(std::move(opened->db));
-    }
-
-    static Character wanted(std::string name, std::int64_t realm = 3, std::int64_t account = 7)
-    {
-        Character out;
-        out.realm = realm;
-        out.account = account;
-        out.name = std::move(name);
-        out.looks = {1, 2, 1, 3, 4, 5, 6, 7};
-        out.place = {{571, 1.5, -2.25, 300.125, 3.0}, 4395, 12, Point{530, 9.5, 8.5, 7.5, 0.5}};
-        out.level = 12;
-        out.money = 5'000'000'000; // above 32 bits
-        out.health = 480;
-        return out;
-    }
-    Character make(std::string name, std::int64_t realm = 3, std::int64_t account = 7)
-    {
-        auto made = create_character(*db, wanted(std::move(name), realm, account), rules, now);
-        BOOST_REQUIRE_MESSAGE(made, "refused: " << (made ? 0 : static_cast<int>(made.error().why)));
-        return *made;
-    }
-    Why why_not(std::string name, std::int64_t realm = 3, std::int64_t account = 7)
-    {
-        auto const made = create_character(*db, wanted(std::move(name), realm, account), rules, now);
-        BOOST_REQUIRE(!made);
-        return made.error().why;
-    }
-    std::int64_t count(std::string_view table)
-    {
-        return db->scalar_int64("SELECT count(*) FROM " + std::string{table})->value_or(-1);
-    }
-};
-
-} // namespace
+using namespace cm::vault::test;
 
 BOOST_FIXTURE_TEST_SUITE(characters, Game)
 

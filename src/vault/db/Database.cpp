@@ -85,7 +85,14 @@ std::vector<Migration> migrations()
             integer("money").at_least(0).default_value(0), integer("health").at_least(0),
             integer("played_total").at_least(0).default_value(0), integer("played_level").at_least(0).default_value(0),
             integer("logout_at").nullable()})));
-    return {{1, "realms, characters, names", std::move(first)}};
+
+    std::vector<Operation> second;
+    second.push_back(create_table(table("character_lease",
+        {character_ref(), integer("epoch").at_least(0).default_value(0), integer("last_seq").at_least(0).default_value(0),
+            integer("needs_full").between(0, 1).default_value(0), integer("process_id").nullable(), integer("granted_at").nullable(),
+            integer("set_aside_at").nullable(), text("set_aside_why", limits::text).nullable()})));
+    second.push_back(add_column("character_identity", integer("must_rename").between(0, 1).default_value(0)));
+    return {{1, "realms, characters, names", std::move(first)}, {2, "who holds a character", std::move(second)}};
 }
 
 } // namespace

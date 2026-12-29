@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "vault/api/Commands.h"
 
+#include "vault/db/Leases.h"
+
 #include <cm/admin/Generic.h>
 #include <cm/link/Limits.h>
 
@@ -52,12 +54,14 @@ constexpr std::array restore_args{
 constexpr std::array name_args{name, realm};
 constexpr std::array realm_args{realm};
 
-constexpr std::array<CommandSpec, 8> own{{
+constexpr std::array<CommandSpec, 10> own{{
     {"char.list", "list the characters of a realm", list_args, false},
     {"char.show", "show a character", who_args, false},
     {"char.rename", "give a character another name", rename_args, true},
+    {"char.ask_name", "its player gives it another name before it enters the world again", who_args, true},
     {"char.delete", "delete a character (it can be given back)", who_args, true},
     {"char.restore", "give a deleted character back", restore_args, true},
+    {"char.resume", "let a character that was set aside be played again", who_args, true},
     {"char.reserve", "keep a name from being taken", name_args, true},
     {"char.release", "let a reserved name be taken again", name_args, true},
     {"char.reserved", "list the reserved names", realm_args, false},
@@ -82,6 +86,10 @@ cm::unexpected<admin::ApiError> fail(Refusal const& refusal)
     case Why::name_reserved: return fail(code::conflict, "this name is reserved on this realm");
     case Why::too_many: return fail(code::conflict, "the account has all the characters it may have on this realm");
     case Why::not_deleted: return fail(code::conflict, "this character is not deleted");
+    case Why::in_play: return fail(code::conflict, "this character is in the world: once its player has left it");
+    case Why::not_owner: return fail(code::conflict, "this character is of another account");
+    case Why::not_asked: return fail(code::conflict, "this character was not asked for another name");
+    case Why::not_aside: return fail(code::conflict, "this character can be played already");
     case Why::name_invalid: break;
     }
     switch (refusal.problem)
@@ -101,6 +109,13 @@ json::object to_json(Character const& c)
         {"position", std::format("{:.2f} {:.2f} {:.2f}", c.place.at.x, c.place.at.y, c.place.at.z)}, {"created_at", c.created_at}};
     if (c.deleted_at)
         out["deleted_at"] = *c.deleted_at;
+    out["in_world"] = c.held_by != 0;
+    if (c.must_rename)
+        out["must_rename"] = true;
+    if (c.held_by != 0)
+        out["map_process"] = to_db(c.held_by);
+    if (c.set_aside)
+        out["set_aside"] = *c.set_aside;
     return out;
 }
 
@@ -158,6 +173,16 @@ cm::expected<Work, admin::ApiError> prepare(
                 return fail(done.error());
             return json::object{{"id", found->id}, {"name", *done}, {"before", found->name}};
         }};
+    if (verb == "char.ask_name")
+        return Work{[on, wanted = text("character")](store::Database& db) -> Result {
+            auto const found = find(db, on, wanted);
+            if (!found)
+                return fail(found.error());
+            auto const asked = ask_for_a_name(db, on, found->id);
+            if (!asked)
+                return fail(asked.error());
+            return json::object{{"id", found->id}, {"name", found->name}, {"must_rename", true}, {"already", !*asked}, {"in_world", found->held_by != 0}};
+        }};
     if (verb == "char.delete")
         return Work{[on, wanted = text("character"), now](store::Database& db) -> Result {
             auto const found = find(db, on, wanted);
@@ -174,6 +199,16 @@ cm::expected<Work, admin::ApiError> prepare(
             if (!done)
                 return fail(done.error());
             return to_json(*done);
+        }};
+    if (verb == "char.resume")
+        return Work{[on, wanted = text("character")](store::Database& db) -> Result {
+            auto const found = find(db, on, wanted);
+            if (!found)
+                return fail(found.error());
+            auto const done = put_back(db, on, found->id);
+            if (!done)
+                return fail(done.error());
+            return json::object{{"id", found->id}, {"name", found->name}, {"was_set_aside", done->set_aside.value_or("")}};
         }};
     if (verb == "char.reserve")
         return Work{[on, wanted = text("name"), now](store::Database& db) -> Result {
