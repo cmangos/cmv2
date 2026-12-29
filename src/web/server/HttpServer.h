@@ -2,7 +2,7 @@
 // HTTP and WebSocket for the page, on one thread: it reads, bounds and times what comes, and gives each request to a function that
 // answers. It knows nothing of accounts nor of services.
 //
-// Bounded: the connections (in all, and of one address), what one may send (8 KiB of headers, 4 KiB of body), how long it may take
+// Bounded: the connections (in all, and of one address; when all are taken, room_for() of Access.h), what one may send (8 KiB of headers, 4 KiB of body), how long it may take
 // to send it. A WebSocket ("page") is only sent to: whatever it sends closes it. One that reads too slowly misses messages: it
 // holds the one being sent and the latest one, nothing more.
 #pragma once
@@ -111,6 +111,7 @@ private:
     boost::asio::steady_timer m_goodbye;
     std::map<Connection const*, std::shared_ptr<Connection>> m_connections;
     std::shared_ptr<std::string const> m_last_sent;
+    std::uint64_t m_next_number = 0;
     bool m_stopped = false;
 };
 

@@ -6,8 +6,10 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,6 +31,26 @@ namespace cm::web
 
 // Whether both ends of a connection are on this machine.
 [[nodiscard]] bool is_this_machine(boost::asio::ip::address const& peer, boost::asio::ip::address const& own) noexcept;
+
+// Whom an address counts for: an IPv4 one, itself; an IPv6 one, its whole /64, which one machine has to itself.
+[[nodiscard]] boost::asio::ip::address range_of(boost::asio::ip::address const& address);
+
+// --- How many connections ---
+
+struct Held // a connection there is
+{
+    boost::asio::ip::address peer;
+    std::uint64_t number = 0; // smaller: older
+    bool may_go = false;      // nobody waits for what it does: it says nothing, or does not read its answer
+};
+struct Room
+{
+    bool is_refused = false;
+    std::optional<std::uint64_t> leaves; // the number of the one that gives its place
+};
+// Whether one more may come from `peer`: `per_address` at most from one range, `most` in all. When every place is taken, the range
+// that holds the most of them gives its oldest one: who only holds places does not keep the others out.
+[[nodiscard]] Room room_for(boost::asio::ip::address const& peer, std::span<Held const> held, std::size_t most, std::size_t per_address);
 
 // --- How often a password may be tried ---
 
@@ -54,10 +76,7 @@ private:
         int tries = 0;
         Clock::time_point last;
     };
-    // One machine has a whole /64 of IPv6 to itself: it counts as one address.
-    [[nodiscard]] static boost::asio::ip::address key_of(boost::asio::ip::address const& address);
-
-    std::map<boost::asio::ip::address, Entry> m_entries;
+    std::map<boost::asio::ip::address, Entry> m_entries; // by range_of
 };
 
 } // namespace cm::web

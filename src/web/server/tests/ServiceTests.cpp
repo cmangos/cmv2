@@ -1189,27 +1189,49 @@ BOOST_AUTO_TEST_CASE(what_comes_is_bounded)
     BOOST_TEST(browser.get("/").status == 200);
 }
 
-// Nobody can take all the places: neither one address, nor all of them together more than there are.
-BOOST_AUTO_TEST_CASE(the_connections_are_counted)
+// Nobody can take all the places: one address has a few only.
+BOOST_AUTO_TEST_CASE(the_connections_of_an_address_are_counted)
 {
-    for (bool const of_one_address : {true, false})
-    {
-        Server server{[&](WebServiceOptions& options) {
-            options.limits.request = 60s;
-            (of_one_address ? options.limits.per_address : options.limits.connections) = 3;
-        }};
-        server.start();
-        std::vector<std::unique_ptr<Wire>> silent;
-        for (int i = 0; i < 3; ++i)
-            silent.push_back(std::make_unique<Wire>(server.port));
-        Wire late{server.port};
-        BOOST_TEST(!late.more(10s));
-        BOOST_TEST(late.ended()); // at once, long before its time is over
-        BOOST_TEST(!silent.front()->more(100ms));
-        BOOST_TEST(!silent.front()->ended());
-        silent.pop_back();
-        BOOST_TEST(eventually([&] { return server.browser().get("/api/session").status == 200; }));
-    }
+    Server server{[&](WebServiceOptions& options) {
+        options.limits.request = 60s;
+        options.limits.per_address = 3;
+    }};
+    server.start();
+    std::vector<std::unique_ptr<Wire>> silent;
+    for (int i = 0; i < 3; ++i)
+        silent.push_back(std::make_unique<Wire>(server.port));
+    Wire late{server.port};
+    BOOST_TEST(!late.more(10s));
+    BOOST_TEST(late.ended()); // at once, long before its time is over
+    BOOST_TEST(!silent.front()->more(100ms));
+    BOOST_TEST(!silent.front()->ended());
+    silent.pop_back();
+    BOOST_TEST(eventually([&] { return server.browser().get("/api/session").status == 200; }));
+}
+
+// All of them together have no more than there are; and those that only hold a place lose it to who comes. A page that is open does not.
+BOOST_AUTO_TEST_CASE(those_who_say_nothing_give_their_place)
+{
+    Server server{[&](WebServiceOptions& options) {
+        options.limits.request = 60s;
+        options.limits.connections = 4;
+    }};
+    server.start();
+    auto browser = server.logged_in();
+    LivePage page{browser};
+    BOOST_TEST_REQUIRE(page.opening.status == 101);
+    std::vector<std::unique_ptr<Wire>> silent;
+    for (int i = 0; i < 3; ++i)
+        silent.push_back(std::make_unique<Wire>(server.port));
+    BOOST_TEST(browser.get("/api/session").status == 200); // at once
+    BOOST_TEST(!silent.front()->more(10s));
+    BOOST_TEST(silent.front()->ended());
+    BOOST_TEST(!silent.back()->more(100ms));
+    BOOST_TEST(!silent.back()->ended());
+    for (int i = 0; i < 10; ++i)
+        BOOST_TEST(browser.get("/api/session").status == 200);
+    BOOST_TEST(page.text().has_value());
+    BOOST_TEST(!page.close_code.has_value());
 }
 
 // The messages for a page that does not read do not pile up: it finds the latest one.

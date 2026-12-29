@@ -94,7 +94,7 @@ bool is_this_machine(ip::address const& peer, ip::address const& own) noexcept
     return from.is_loopback() || from == plain(own);
 }
 
-ip::address Attempts::key_of(ip::address const& address)
+ip::address range_of(ip::address const& address)
 {
     auto known = plain(address);
     if (known.is_v4() || known.is_loopback())
@@ -104,10 +104,33 @@ ip::address Attempts::key_of(ip::address const& address)
     return ip::address_v6{bytes};
 }
 
+Room room_for(ip::address const& peer, std::span<Held const> held, std::size_t most, std::size_t per_address)
+{
+    std::map<ip::address, std::size_t> count;
+    for (auto const& one : held)
+        ++count[range_of(one.peer)];
+    if (count[range_of(peer)] >= per_address)
+        return {.is_refused = true, .leaves = {}};
+    if (held.size() < most)
+        return {};
+    Held const* leaves = nullptr;
+    std::size_t of_leaves = 0;
+    for (auto const& one : held)
+        if (auto const of_one = count[range_of(one.peer)];
+            one.may_go && (leaves == nullptr || of_one > of_leaves || (of_one == of_leaves && one.number < leaves->number)))
+        {
+            leaves = &one;
+            of_leaves = of_one;
+        }
+    if (leaves == nullptr)
+        return {.is_refused = true, .leaves = {}};
+    return {.is_refused = false, .leaves = leaves->number};
+}
+
 std::optional<std::chrono::seconds> Attempts::take(ip::address const& address, Clock::time_point now)
 {
     std::erase_if(m_entries, [now](auto const& one) { return now - one.second.last >= forgotten_after; });
-    auto const key = key_of(address);
+    auto const key = range_of(address);
     auto found = m_entries.find(key);
     if (found == m_entries.end())
     {
@@ -125,7 +148,7 @@ std::optional<std::chrono::seconds> Attempts::take(ip::address const& address, C
 
 void Attempts::clear(ip::address const& address)
 {
-    m_entries.erase(key_of(address));
+    m_entries.erase(range_of(address));
 }
 
 } // namespace cm::web

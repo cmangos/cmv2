@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "web/server/HttpServer.h"
 
+#include "web/server/Access.h"
+
 #include <boost/asio/co_spawn.hpp>
 #include <boost/asio/detached.hpp>
 #include <boost/asio/ip/v6_only.hpp>
@@ -142,20 +144,22 @@ class HttpServer::Connection : public std::enable_shared_from_this<HttpServer::C
 {
 public:
     Connection(HttpServer& server, tcp::socket socket, asio::ip::address peer, asio::ip::address own)
-        : m_server(&server), m_stream(std::move(socket)), m_peer(std::move(peer)), m_own(std::move(own))
+        : m_server(&server), m_stream(std::move(socket)), m_peer(std::move(peer)), m_own(std::move(own)), m_number(server.m_next_number++)
     {
     }
 
-    [[nodiscard]] asio::ip::address const& peer() const noexcept { return m_peer; }
     [[nodiscard]] Page* page() noexcept { return m_page ? &*m_page : nullptr; }
 
     void drop()
     {
+        m_is_dropped = true;
         if (m_page)
             m_page->drop();
         else
             m_stream.close();
     }
+    [[nodiscard]] bool is_dropped() const noexcept { return m_is_dropped; } // it ends a moment later
+    [[nodiscard]] Held held() const { return {.peer = m_peer, .number = m_number, .may_go = !m_page && !m_works}; }
 
     void start()
     {
@@ -222,7 +226,9 @@ private:
             bool const is_head = request.method == "HEAD";
             m_stream.expires_never(); // the answer takes its own time
             m_answers = true;
+            m_works = true;
             auto const reply = co_await m_server->m_handlers.answer(std::move(request));
+            m_works = false;
             bool const is_last = !keep || m_server == nullptr || m_server->m_stopped;
             bool const written = co_await write(reply, version, !is_last, is_head);
             m_answers = false;
@@ -295,7 +301,10 @@ private:
     std::optional<Page> m_page; // then the stream is there
     asio::ip::address m_peer;
     asio::ip::address m_own;
+    std::uint64_t m_number;
     bool m_is_open = false;
+    bool m_is_dropped = false;
+    bool m_works = false;   // its answer is being made
     bool m_answers = false; // a request was read, its reply is not written yet
 };
 
@@ -363,9 +372,16 @@ void HttpServer::accept()
         error_code gone;
         auto const peer = socket.remote_endpoint(gone).address();
         auto const own = gone ? asio::ip::address{} : socket.local_endpoint(gone).address();
-        auto const of_this_one = std::ranges::count_if(m_connections, [&](auto const& one) { return one.second->peer() == peer; });
-        if (!gone && m_connections.size() < m_limits.connections && static_cast<std::size_t>(of_this_one) < m_limits.per_address)
+        std::vector<Held> held;
+        held.reserve(m_connections.size());
+        for (auto const& [key, one] : m_connections)
+            if (!one->is_dropped())
+                held.push_back(one->held());
+        auto const room = room_for(peer, held, m_limits.connections, m_limits.per_address);
+        if (!gone && !room.is_refused)
         {
+            if (room.leaves)
+                std::ranges::find_if(m_connections, [&](auto const& one) { return one.second->held().number == *room.leaves; })->second->drop();
             // A reply is written in two times, its head then its body: without this, the second one waits 40 ms for the first.
             (void)socket.set_option(tcp::no_delay{true}, gone);
             auto const connection = std::make_shared<Connection>(*this, std::move(socket), peer, own);

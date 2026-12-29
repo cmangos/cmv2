@@ -62,6 +62,36 @@ BOOST_AUTO_TEST_CASE(who_is_on_this_machine)
     BOOST_TEST(!is_this_machine(make_address("::ffff:192.168.1.5"), make_address("::ffff:192.168.1.4")));
 }
 
+BOOST_AUTO_TEST_CASE(places_go_to_those_who_use_them)
+{
+    std::vector<Held> held;
+    auto const add = [&](std::string const& peer, bool may_go = true) {
+        held.push_back({.peer = make_address(peer), .number = held.size(), .may_go = may_go});
+    };
+    auto const comes = [&](std::string const& peer) { return room_for(make_address(peer), held, 6, 3); };
+    add("192.168.1.9");
+    // One machine takes another address of its /64 for each connection: they count together.
+    add("2001:db8:1:2::1");
+    add("2001:db8:1:2::2");
+    BOOST_TEST(!comes("2001:db8:1:2::3").is_refused);
+    add("2001:db8:1:2::3");
+    BOOST_TEST(comes("2001:db8:1:2::4").is_refused);
+    BOOST_TEST(!comes("2001:db8:1:3::1").is_refused);
+    BOOST_TEST(!comes("2001:db8:1:3::1").leaves.has_value()); // there is room
+    add("192.168.1.8", false);
+    add("192.168.1.8", false);
+    // Every place is taken: the oldest of the range that holds the most, not the oldest of all.
+    BOOST_TEST(comes("192.168.1.7").leaves.value_or(99) == 1U);
+    BOOST_TEST(comes("::ffff:192.168.1.7").leaves.value_or(99) == 1U);
+    BOOST_TEST(comes("2001:db8:1:2::4").is_refused);
+    // Never one that somebody waits for.
+    held[1].may_go = false;
+    BOOST_TEST(comes("192.168.1.7").leaves.value_or(99) == 2U);
+    for (auto& one : held)
+        one.may_go = false;
+    BOOST_TEST(comes("192.168.1.7").is_refused);
+}
+
 BOOST_AUTO_TEST_CASE(passwords_are_not_tried_forever)
 {
     Attempts attempts;
