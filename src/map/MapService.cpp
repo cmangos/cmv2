@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MIT
 #include "map/MapService.h"
 
+#include "map/Players.h"
+
 #include <cm/admin/ApiServer.h>
 #include <cm/admin/Commands.h>
 #include <cm/admin/Dispatcher.h>
 #include <cm/admin/Generic.h>
 #include <cm/admin/Services.h>
+#include <cm/link/Text.h>
 #include <cm/paths/Paths.h>
 #include <cm/supervise/ServiceRuntime.h>
 
@@ -29,7 +32,7 @@ using namespace std::chrono_literals;
 namespace
 {
 
-constexpr auto table = admin::with_generic_commands(std::array<admin::CommandSpec, 0>{});
+constexpr std::string_view not_yet = "the worlds are not open yet: try again in a moment";
 
 } // namespace
 
@@ -61,7 +64,7 @@ struct MapService::Impl
 
     [[nodiscard]] cm::expected<void, std::string> open()
     {
-        dispatcher = std::make_unique<admin::Dispatcher>(admin::to_string(admin::Service::map), table);
+        dispatcher = std::make_unique<admin::Dispatcher>(admin::to_string(admin::Service::map), map_commands());
         admin::add_status_command(*dispatcher,
             {.db = nullptr, .schema = {}, .service_part = [this]() -> cm::expected<json::object, admin::ApiError> {
                  auto out = options.program_status ? options.program_status() : json::object{};
@@ -70,6 +73,16 @@ struct MapService::Impl
                          out[key] = value;
                  return out;
              }});
+        dispatcher->add("player.list", [this](admin::Args const& args, admin::Caller const&) -> admin::Result {
+            return map ? map->players(args) : cm::unexpected(admin::make_error(admin::code::unavailable, std::string{not_yet}));
+        });
+        dispatcher->add("player.kick", [this](admin::Args const& args, admin::Caller const& caller) -> admin::Result {
+            auto done = map ? map->kick(args) : cm::unexpected(admin::make_error(admin::code::unavailable, std::string{not_yet}));
+            if (done)
+                log.info("command of {}: player.kick {}: {} is disconnected", caller.name, link::printable_text(args.required_text("character")),
+                    std::string_view{done->at("name").as_string()});
+            return done;
+        });
         api = std::make_unique<admin::ApiServer>(io, *dispatcher, log);
         if (auto const listening = api->listen(admin::socket_path(options.data_dir, admin::Service::map)); !listening)
             return cm::unexpected(listening.error());

@@ -441,3 +441,90 @@ BOOST_AUTO_TEST_CASE(the_relay_is_killed)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(from_outside)
+
+BOOST_AUTO_TEST_CASE(who_is_in_the_world_of_a_realm)
+{
+    PlayBench bench;
+    BOOST_TEST(bench.of_map("player.list").error().message.starts_with("which realm?"));
+    BOOST_TEST(bench.of_map("player.list", {{"realm", 9}}).error().code == "not_found");
+    auto const list = [&](json::object args) {
+        auto const answer = bench.of_map("player.list", std::move(args));
+        BOOST_REQUIRE_MESSAGE(answer.has_value(), (answer ? "" : answer.error().message));
+        return answer->as_object();
+    };
+    BOOST_TEST(json::serialize(list({{"realm", realm_of(Expansion::tbc)}})) == R"({"players":[],"total":0})");
+    auto const before = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    auto& anna = bench.in_world(Expansion::wotlk, "Anna");
+    bench.in_world(Expansion::wotlk, "Bella");
+    bench.in_world(Expansion::classic, "Carl");
+    auto const realm = realm_of(Expansion::wotlk);
+    auto const found = list({{"realm", realm}});
+    BOOST_TEST(found.at("total").as_int64() == 2);
+    BOOST_TEST_REQUIRE(found.at("players").as_array().size() == 2U);
+    auto const& first = found.at("players").at(0);
+    BOOST_TEST(first.at("name").as_string() == "Anna");
+    auto account = PlayBench::account_of(Expansion::wotlk, "Anna"); // as its client typed it: in capitals
+    std::ranges::transform(account, account.begin(), [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c; });
+    BOOST_TEST(std::string_view{first.at("account").as_string()} == account);
+    BOOST_TEST(first.at("level").as_int64() == 1);
+    BOOST_TEST(first.at("entered_at").as_int64() >= before - 1);
+    BOOST_TEST(first.at("entered_at").as_int64() <= before + 60);
+    PlayBench::move(anna, bench.guid(Expansion::wotlk, "Anna"), PlayBench::start_x + 30, 5000);
+    auto const x = std::llround(PlayBench::start_x + 30);
+    BOOST_TEST(eventually([&] { return list({{"realm", realm}, {"brief", true}}).at("players").at(0).at("x").as_int64() == x; }));
+    auto const short_one = list({{"realm", realm}, {"limit", 1}});
+    BOOST_TEST(short_one.at("players").as_array().size() == 1U);
+    BOOST_TEST(short_one.at("total").as_int64() == 2);
+}
+
+// Its client is cut, not brought to its characters; what it did is kept, and it may come back.
+BOOST_AUTO_TEST_CASE(a_player_is_disconnected)
+{
+    PlayBench bench;
+    for (auto const version : versions)
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& maria = bench.in_world(version, "Maria");
+            auto& bella = bench.in_world(version, "Bella");
+            auto const guid = bench.guid(version, "Maria");
+            BOOST_TEST(sees(bella, guid));
+            PlayBench::move(maria, guid, PlayBench::start_x + 12.5F, 5000);
+            BOOST_REQUIRE(maria.heard());
+            auto const realm = realm_of(version);
+            BOOST_TEST(bench.of_map("player.kick", {{"realm", realm}, {"character", "Nobody"}}).error().code == "not_found");
+            auto const done = bench.of_map("player.kick", {{"realm", realm}, {"character", "mARIA"}});
+            BOOST_REQUIRE_MESSAGE(done.has_value(), (done ? "" : done.error().message));
+            BOOST_TEST(done->at("id").as_int64() == static_cast<std::int64_t>(guid));
+            BOOST_TEST(done->at("name").as_string() == "Maria");
+            BOOST_TEST(maria.is_closed());
+            BOOST_TEST(eventually([&] { return !bench.stored(version, "Maria").at("in_world").as_bool(); }));
+            BOOST_TEST(bench.stored(version, "Maria").at("position").as_string() == place_of(PlayBench::start_x + 12.5F));
+            BOOST_TEST(bench.of_map("player.kick", {{"realm", realm}, {"character", "Maria"}}).error().code == "not_found"); // already
+            BOOST_TEST(bella.heard());
+            auto again = bench.player(version, PlayBench::account_of(version, "Maria"));
+            BOOST_REQUIRE((again.enter().code == ResponseCode::AUTH_OK));
+            BOOST_TEST(bench.enter(again).movement.x == PlayBench::start_x + 12.5F);
+            again.leave();
+            BOOST_TEST(bench.of_map("player.kick", {{"realm", realm}, {"character", std::to_string(bench.guid(version, "Bella"))}}).has_value()); // by its number
+            BOOST_TEST(bella.is_closed());
+        }
+}
+
+// The store is away: the client is cut all the same, and its character is written once it is back.
+BOOST_AUTO_TEST_CASE(a_player_is_disconnected_without_the_store)
+{
+    PlayBench bench;
+    auto& maria = bench.in_world(Expansion::tbc, "Maria");
+    PlayBench::move(maria, 1, PlayBench::start_x + 4, 5000);
+    BOOST_REQUIRE(maria.heard());
+    bench.hold_the_store(true);
+    BOOST_TEST(bench.of_map("player.kick", {{"realm", realm_of(Expansion::tbc)}, {"character", "Maria"}}).has_value());
+    BOOST_TEST(maria.is_closed());
+    bench.hold_the_store(false);
+    BOOST_TEST(eventually([&] { return !bench.stored(Expansion::tbc, "Maria").at("in_world").as_bool(); }));
+    BOOST_TEST(bench.stored(Expansion::tbc, "Maria").at("position").as_string() == place_of(PlayBench::start_x + 4));
+}
+
+BOOST_AUTO_TEST_SUITE_END()

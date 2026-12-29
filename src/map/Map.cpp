@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include "map/Map.h"
 
+#include "map/Players.h"
+
 #include <cm/link/PeerAuthority.h>
+#include <cm/link/Text.h>
 #include <cm/link/Tls.h>
 
 #include <boost/asio/ip/tcp.hpp>
@@ -47,6 +50,7 @@ struct Session
     bool in_world = false; // else it is being loaded
     msg::AccountFact account;
     Clock::time_point account_at;
+    std::string account_name;
 };
 
 } // namespace
@@ -489,7 +493,8 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
         if (stopped || at == realms.end())
             return say(WorldEnterResult::unavailable);
         client_is_gone(wanted.session); // asked again: its client dropped what it was sent the first time, it comes in anew
-        sessions[wanted.session] = {.realm = wanted.realm, .guid = wanted.character, .epoch = wanted.epoch, .in_world = false, .account = wanted.account, .account_at = Clock::now()};
+        sessions[wanted.session] = {.realm = wanted.realm, .guid = wanted.character, .epoch = wanted.epoch, .in_world = false, .account = wanted.account, .account_at = Clock::now(),
+            .account_name = wanted.account_name};
         at->second.keeper->load(wanted.character, wanted.epoch, [weak = weak_from_this(), wanted, say](cm::expected<Character, WorldEnterResult> loaded) {
             auto const self = weak.lock();
             if (!self)
@@ -635,6 +640,82 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
                 one->stop(link::GoodbyeReason::shutdown, "the map stops", 2s);
     }
 
+    // --- Those who look at the players from outside ---
+
+    // The one that was named, or the only one.
+    [[nodiscard]] cm::expected<RealmId, admin::ApiError> realm_of(admin::Args const& args) const
+    {
+        auto const no = [](std::string_view code, std::string text) { return cm::unexpected(admin::make_error(code, std::move(text))); };
+        if (auto const given = args.integer("realm"))
+        {
+            auto const id = static_cast<RealmId>(*given); // checked: 1 to 255
+            if (realms.contains(id))
+                return id;
+            return no(admin::code::not_found, std::format("no world for a realm {} (cm realm list)", *given));
+        }
+        if (realms.size() == 1)
+            return realms.begin()->first;
+        return no(admin::code::invalid_argument, realms.empty() ? "no realm yet: cm realm create <name>" : "which realm? --realm <number> (cm realm list)");
+    }
+
+    [[nodiscard]] std::string_view account_name(Realm const& realm, Guid guid) const
+    {
+        auto const its = realm.sessions.find(guid);
+        auto const session = its == realm.sessions.end() ? sessions.end() : sessions.find(its->second);
+        return session == sessions.end() ? std::string_view{} : std::string_view{session->second.account_name};
+    }
+
+    [[nodiscard]] admin::Result players(admin::Args const& args) const
+    {
+        auto const id = realm_of(args);
+        if (!id)
+            return cm::unexpected(id.error());
+        auto const& realm = realms.at(*id);
+        bool const brief = args.boolean("brief").value_or(false);
+        auto const limit = static_cast<std::size_t>(args.integer("limit").value_or(max_players_told));
+        auto const now = Clock::now();
+        auto const unix_now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch());
+        json::array rows;
+        rows.reserve(std::min(limit, realm.world->size()));
+        realm.world->each([&](World::Present const& one) {
+            if (rows.size() >= limit)
+                return;
+            rows.push_back(brief ? to_brief_json(one)
+                                 : to_json(one, account_name(realm, one.character.identity.guid),
+                                       (unix_now - std::chrono::duration_cast<std::chrono::seconds>(now - one.entered)).count()));
+        });
+        return json::object{{"players", std::move(rows)}, {"total", static_cast<std::int64_t>(realm.world->size())}};
+    }
+
+    // Cut at once: its character is written and given back after, as that of a client that is gone.
+    [[nodiscard]] admin::Result kick(admin::Args const& args)
+    {
+        auto const id = realm_of(args);
+        if (!id)
+            return cm::unexpected(id.error());
+        auto& realm = realms.at(*id);
+        auto const wanted = args.required_text("character");
+        auto const key = link::fold_case(wanted);
+        json::object out;
+        realm.world->each([&](World::Present const& one) {
+            auto const& who = one.character.identity;
+            if (std::to_string(who.guid) == wanted || link::fold_case(who.name) == key) // no name holds a digit
+                out = {{"id", std::int64_t{who.guid}}, {"name", who.name}, {"account", account_name(realm, who.guid)}, {"kicked", true}};
+        });
+        if (out.empty())
+            return cm::unexpected(admin::make_error(admin::code::not_found, "no such player in the world of this realm (cm player list)"));
+        auto const guid = static_cast<Guid>(out.at("id").as_int64());
+        if (auto const its = realm.sessions.find(guid); its != realm.sessions.end())
+        {
+            auto const session = its->second;
+            sessions.erase(session);
+            if (relay && !relay->notify(msg::WorldLeft{.session = session, .reason = WorldLeftReason::kicked}))
+                relay->close();
+        }
+        this->out(*id, guid, WorldLeftReason::kicked);
+        return out;
+    }
+
     [[nodiscard]] json::object status() const
     {
         json::array worlds;
@@ -688,6 +769,16 @@ void Map::set_tables(std::shared_ptr<Tables const> tables)
 json::object Map::status() const
 {
     return m_impl->status();
+}
+
+admin::Result Map::players(admin::Args const& args) const
+{
+    return m_impl->players(args);
+}
+
+admin::Result Map::kick(admin::Args const& args)
+{
+    return m_impl->kick(args);
 }
 
 void Map::stop(std::chrono::milliseconds within, std::function<void()> done)

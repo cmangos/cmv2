@@ -4,6 +4,7 @@
 //
 //     cm account create bob      account.* -> login      -> <data>/login.sock
 //     cm char show Maria         char.*    -> store      -> <data>/store.sock
+//     cm player list             player.*  -> map        -> <data>/map.sock
 //     cm channel list            channel.* -> social     -> <data>/social.sock
 //     cm status --service relay  -> relay      -> <data>/relay.sock
 //     cm web account list        web.*     -> web        -> <data>/web.sock
@@ -81,17 +82,18 @@ struct Domain
     std::string_view summary;         // for the command line's help
 };
 
-inline constexpr std::array<Domain, 18> domains{{
+inline constexpr std::array<Domain, 19> domains{{
     {"account", Reach::one, Service::login, "accounts: create, change, show, list, delete"},
     {"ban", Reach::one, Service::login, "bans of accounts and addresses"},
     {"realm", Reach::one, Service::login, "realms and their game settings"},
     {"node", Reach::one, Service::login, "machines: invite, list, revoke"},
     {"process", Reach::one, Service::login, "the game side's processes (relays, maps): list, invite, stop"},
     {"placement", Reach::one, Service::login, "which process hosts which map"},
-    {"session", Reach::one, Service::login, "players in game, account locks"},
+    {"session", Reach::one, Service::login, "sessions of the game, account locks"},
     {"char", Reach::one, Service::store, "characters"},
     {"guild", Reach::one, Service::store, "guilds"},
     {"store", Reach::one, Service::store, "the vault: its database, its leases"},
+    {"player", Reach::one, Service::map, "players in the world: list, disconnect"},
     {"channel", Reach::one, Service::social, "chat channels"},
     {"social", Reach::one, Service::social, "presence, groups, queues"},
     {"web", Reach::one, Service::web, "the administration page: its accounts"},

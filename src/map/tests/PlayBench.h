@@ -3,6 +3,7 @@
 #pragma once
 
 #include "map/Map.h"
+#include "map/Players.h"
 #include "relay/tests/Bench.h"
 
 #include "game/client/packets/Chat.h"
@@ -147,6 +148,16 @@ public:
     {
         player.send(Opcode::CMSG_LOGOUT_REQUEST);
         BOOST_REQUIRE(player.comes_out());
+    }
+    // A command of the map, on its thread.
+    cm::admin::Result of_map(std::string_view name, json::object args = {})
+    {
+        cm::admin::Dispatcher dispatcher{"map", map_commands()};
+        dispatcher.add("player.list", [this](cm::admin::Args const& given, cm::admin::Caller const&) { return m_map->players(given); });
+        dispatcher.add("player.kick", [this](cm::admin::Args const& given, cm::admin::Caller const&) { return m_map->kick(given); });
+        std::promise<cm::admin::Result> done;
+        boost::asio::post(*m_io, [&] { done.set_value(dispatcher.dispatch({1, std::string{name}, std::move(args)}, {"test"})); });
+        return done.get_future().get();
     }
     // As the store has it on its disk.
     json::object stored(Expansion version, std::string const& name) const

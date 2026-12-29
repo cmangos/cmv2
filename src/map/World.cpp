@@ -215,6 +215,13 @@ std::optional<Character> World::state(Guid guid, Clock::time_point now) const
     return out;
 }
 
+void World::each(std::function<void(Present const&)> const& tell) const
+{
+    for (auto const& [guid, p] : m_players)
+        tell({.character = p.character, .level = p.character.progress.level, .map = p.place.map, .zone = p.zone, .x = p.place.x, .y = p.place.y, .z = p.place.z,
+            .entered = p.entered});
+}
+
 void World::packet(Guid guid, std::uint16_t number, std::span<const std::uint8_t> body, Clock::time_point now)
 {
     auto const at = m_players.find(guid);

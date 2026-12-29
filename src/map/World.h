@@ -94,6 +94,19 @@ public:
         std::vector<Guid> seen_by;
     };
     [[nodiscard]] std::optional<Afar> afar(Guid guid) const;
+    // Everyone in it, in the order of their numbers, for who looks at them from outside the game.
+    struct Present
+    {
+        Character const& character; // as it was given
+        std::int64_t level = 0;
+        std::uint32_t map = 0;
+        std::uint32_t zone = 0;
+        float x = 0;
+        float y = 0;
+        float z = 0;
+        Clock::time_point entered;
+    };
+    void each(std::function<void(Present const&)> const& tell) const;
     [[nodiscard]] std::size_t size() const noexcept { return m_players.size(); }
     [[nodiscard]] link::Expansion version() const noexcept { return m_version; }
     void set_tables(std::shared_ptr<Tables const> tables) { m_tables = std::move(tables); }

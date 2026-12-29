@@ -5,7 +5,9 @@
 
 #include <boost/test/data/monomorphic.hpp>
 #include <boost/test/data/test_case.hpp>
+#include <boost/json/serialize.hpp>
 
+#include "map/Players.h"
 #include "map/World.h"
 
 #include "game/client/Languages.h"
@@ -14,6 +16,8 @@
 #include "game/client/packets/MoveOrders.h"
 #include "game/client/packets/World.h"
 #include "game/client/packets/WorldInfo.h"
+
+#include <cm/test/PageTypes.h>
 
 #include <algorithm>
 #include <cmath>
@@ -1018,6 +1022,43 @@ BOOST_AUTO_TEST_CASE(a_client_that_does_not_say_it_stopped_is_stopped)
     auto const told = play.moves(2, Opcode::MSG_MOVE_ROOT);
     BOOST_REQUIRE(told.size() == 1U);
     BOOST_TEST((told[0].flags & f::in_motion) == 0U);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(from_outside)
+
+BOOST_DATA_TEST_CASE(who_is_there_and_where, versions, version)
+{
+    Play play{version};
+    auto const seen = [&] {
+        std::string out;
+        play.world->each([&](World::Present const& one) { out += boost::json::serialize(to_brief_json(one)) + "\n"; });
+        return out;
+    };
+    BOOST_TEST(seen().empty());
+    auto maria = Play::character(2);
+    maria.identity.gender = 1;
+    maria.progress.level = 7;
+    play.enter(maria);
+    play.enter(1);
+    BOOST_TEST(seen() == R"({"id":1,"map":0,"zone":12,"x":-8950,"y":-132,"z":84})" "\n" R"({"id":2,"map":0,"zone":12,"x":-8950,"y":-132,"z":84})" "\n");
+    // Where it is now, even in the air: not where it would be saved.
+    play.move(2, Opcode::MSG_MOVE_JUMP, home_x + 9, 1000, f::falling);
+    play.say(1, Opcode::CMSG_ZONEUPDATE, {0xEF, 5, 0, 0});
+    BOOST_TEST(seen() == R"({"id":1,"map":0,"zone":1519,"x":-8950,"y":-132,"z":84})" "\n" R"({"id":2,"map":0,"zone":12,"x":-8941,"y":-132,"z":84})" "\n");
+    play.world->each([&](World::Present const& one) {
+        if (one.character.identity.guid != 2)
+            return;
+        auto const whole = to_json(one, "BOB", 1700);
+        BOOST_TEST(boost::json::serialize(whole) == R"({"id":2,"name":"Playerc","level":7,"race":1,"class":1,"gender":1,"account":"BOB","entered_at":1700,)"
+                                                    R"("map":0,"zone":12,"x":-8941,"y":-132,"z":84})");
+        // The page knows these, and no others.
+        BOOST_TEST(cm::test::keys_of(whole) == cm::test::members_of(CM_PAGE_TYPES, "Player"), boost::test_tools::per_element());
+        BOOST_TEST(cm::test::keys_of(to_brief_json(one)) == cm::test::members_of(CM_PAGE_TYPES, "Spot"), boost::test_tools::per_element());
+    });
+    play.remove(1);
+    BOOST_TEST(seen() == R"({"id":2,"map":0,"zone":12,"x":-8941,"y":-132,"z":84})" "\n");
 }
 
 BOOST_AUTO_TEST_SUITE_END()

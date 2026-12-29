@@ -15,6 +15,8 @@
 #include "map/Tables.h"
 #include "map/World.h"
 
+#include <cm/admin/Dispatcher.h>
+
 #include <boost/json/object.hpp>
 
 #include <functional>
@@ -54,6 +56,9 @@ public:
 
     void set_tables(std::shared_ptr<Tables const> tables);
     [[nodiscard]] boost::json::object status() const;
+    // player.list and player.kick (Players.h).
+    [[nodiscard]] admin::Result players(admin::Args const& args) const;
+    [[nodiscard]] admin::Result kick(admin::Args const& args);
     // Its players are written and given back; `done` once they are, or `within`.
     void stop(std::chrono::milliseconds within, std::function<void()> done);
 
