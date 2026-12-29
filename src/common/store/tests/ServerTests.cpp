@@ -4,6 +4,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <cm/store/Database.h>
+#include <cm/store/Units.h>
 #include <cm/store/Migrations.h>
 #include <cm/store/Tables.h>
 #include <cm/store/Settings.h>
@@ -396,6 +397,40 @@ BOOST_AUTO_TEST_CASE_TEMPLATE(ids_go_on_after_imposed_ones, On, Engines)
     BOOST_TEST(must(f.db.highest_id_given("t", "id")) == 60);
     must(f.db.exec("DELETE FROM t"));
     BOOST_TEST(f.db.continue_ids("t", "id").has_value()); // an empty table
+}
+
+// Units inside units, in the job of a writer: each undoes what is its own, and what was inside it, and nothing else.
+BOOST_AUTO_TEST_CASE_TEMPLATE(units_inside_units, On, Engines)
+{
+    if (absent<On>())
+        return;
+    Fixture<On> f;
+    using Done = cm::expected<void, Error>;
+    auto const write = [&](std::string_view name) { return f.db.exec("INSERT INTO t (name) VALUES (?)", name).transform([](int) {}); };
+    auto const fail = [] { return Done{cm::unexpected(Error{ErrorKind::sql, 0, "on purpose"})}; };
+    auto const done = f.db.transaction([&]() -> Done {
+        BOOST_REQUIRE(f.db.savepoint().has_value());
+        // All kept, but for one inside.
+        auto const kept = atomically(f.db, [&]() -> Done {
+            BOOST_REQUIRE(write("outside").has_value());
+            for (auto const* const name : {"inside", "again"})
+                BOOST_REQUIRE(atomically(f.db, [&] { return atomically(f.db, [&] { return write(name); }); }).has_value());
+            BOOST_TEST(!atomically(f.db, [&] { return write("not this one").and_then(fail); }).has_value());
+            return write("behind");
+        });
+        BOOST_TEST(kept.has_value(), (kept ? std::string{} : describe(kept.error())));
+        // Undone, with what was kept inside.
+        auto const undone = atomically(f.db, [&]() -> Done {
+            BOOST_REQUIRE(write("lost").has_value());
+            BOOST_REQUIRE(atomically(f.db, [&] { return write("lost with it"); }).has_value());
+            return fail();
+        });
+        BOOST_TEST(!undone.has_value());
+        return f.db.release_savepoint();
+    });
+    BOOST_REQUIRE_MESSAGE(done, (done ? std::string{} : describe(done.error())));
+    BOOST_TEST(must(f.db.scalar_int64("SELECT count(*) FROM t WHERE name IN ('outside', 'inside', 'again', 'behind')")).value_or(-1) == 4);
+    BOOST_TEST(must(f.db.scalar_int64("SELECT count(*) FROM t WHERE name IN ('not this one', 'lost', 'lost with it')")).value_or(-1) == 0);
 }
 
 // A write refused inside a transaction undoes itself only, on every engine: the others are kept.

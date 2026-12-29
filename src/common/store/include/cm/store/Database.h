@@ -52,6 +52,7 @@ namespace detail
 {
 class RemoteStatement;
 class RemoteDatabase;
+struct Parts; // Units.cpp
 template <class T>
 inline constexpr bool is_optional = false;
 template <class T>
@@ -293,6 +294,8 @@ private:
     [[nodiscard]] Error error_of(int code, std::string_view context) const;
 
     friend class Transaction;
+    friend struct detail::Parts;
+    int m_open_parts = 0; // Units.h: one inside the other
     sqlite3* m_db = nullptr;
     std::shared_ptr<detail::RemoteDatabase> m_remote; // a server; then m_db is null
     std::filesystem::path m_path;
