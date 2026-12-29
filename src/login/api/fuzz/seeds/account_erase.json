@@ -1,0 +1,1 @@
+{"op":"cmd","id":3,"name":"account.erase","args":{"name":"bob","yes":true}}

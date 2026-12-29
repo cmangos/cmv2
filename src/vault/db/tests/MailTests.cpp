@@ -470,13 +470,15 @@ BOOST_AUTO_TEST_CASE(too_old_a_few_at_a_time)
     BOOST_TEST(box(maria, m).total == 5U);
 }
 
-// The player it should go back to is not in the database at all: it stays, is named, and the others go.
+// Nobody is left to take it back, and something the database knows still needs it: it stays, is named, and the others go.
 BOOST_AUTO_TEST_CASE(too_old_and_damaged_it_holds_up_nobody)
 {
     auto const damaged = sent(send(300, 0, {in_bags(maria, sword, 30)}));
     auto const good = sent(send(500));
     auto const empty = sent(send(0));
     BOOST_REQUIRE(db->exec("UPDATE mail SET sender_character_id = 999999 WHERE mail_id = ?", to_db(damaged)).value() == 1);
+    BOOST_REQUIRE(db->exec("CREATE TABLE needs_it (mail_id BIGINT NOT NULL, FOREIGN KEY (mail_id) REFERENCES mail (mail_id))").has_value());
+    BOOST_REQUIRE(db->exec("INSERT INTO needs_it (mail_id) VALUES (?)", to_db(damaged)).has_value());
     at += 30 * day;
     auto const start = coins();
     auto const first_time = clear_too_old(*db, 3, at, {}, 1).value();
