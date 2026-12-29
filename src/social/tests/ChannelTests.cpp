@@ -399,10 +399,10 @@ BOOST_FIXTURE_TEST_CASE(who_has_a_channel_next, Fixture)
 BOOST_FIXTURE_TEST_CASE(names_a_custom_channel_may_not_take, Fixture)
 {
     for (auto const* name : {"", "two words", "General", "GÉNÉRAL", "worlddefense", "abcdefghijklmnopqrstuvwxyz123456",
-                             "tab\there"})
+                             "tab\there", "4", "4you"})
         join(4211, name);
     auto const to_a = events(*a);
-    BOOST_REQUIRE(to_a.size() == 7u);
+    BOOST_REQUIRE(to_a.size() == 9u);
     for (auto const& event : to_a)
         BOOST_TEST((event.kind == Kind::invalid_name));
     join(4211, "abcdefghijklmnopqrstuvwxyz12345"); // 31 characters

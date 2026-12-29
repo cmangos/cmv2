@@ -30,7 +30,7 @@ msg::ChannelEvent event(Kind kind, msg::ChannelRef channel)
 
 bool valid_channel_name(std::string_view name)
 {
-    if (name.empty())
+    if (name.empty() || (name.front() >= '0' && name.front() <= '9'))
         return false;
     std::size_t characters = 0;
     for (std::size_t i = 0; i < name.size();)

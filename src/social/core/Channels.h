@@ -209,7 +209,8 @@ private:
     ChannelCounters m_counters;
 };
 
-// Whether a custom channel may be named so: 1 to 31 characters of valid UTF-8, no space nor control character.
+// Whether a custom channel may be named so: 1 to 31 characters of valid UTF-8, no space nor control character, no digit
+// at its head: a client takes that for the number of a channel.
 [[nodiscard]] bool valid_channel_name(std::string_view name);
 
 } // namespace cm::social
