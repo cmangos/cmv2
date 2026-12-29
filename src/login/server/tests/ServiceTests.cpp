@@ -310,6 +310,21 @@ BOOST_AUTO_TEST_CASE(an_authenticator_is_asked_for)
     BOOST_TEST(server.gets_in(12340, "dora", "dora"));
 }
 
+// Who has the password and tries the codes is stopped as who tries the passwords. A client that sends no code tries none.
+BOOST_AUTO_TEST_CASE(wrong_codes_end_in_a_ban)
+{
+    Server server{{{"wrong_pass.max_count", "3"}, {"wrong_pass.ban_type", "account"}, {"wrong_pass.ban_time_s", "3600"}}};
+    server.start().account("dora");
+    auto const secret = std::string{server.ok("account.totp", {{"name", "dora"}, {"enable", true}}).at("secret").as_string()};
+    for (int i = 0; i < 4; ++i)
+        BOOST_TEST(!server.gets_in(12340, "dora", "dora", {.second_factor = {}, .omit_second_factor = true}));
+    BOOST_TEST(server.gets_in(12340, "dora", "dora", {.second_factor = code_now(secret)}));
+    for (int i = 0; i < 3; ++i)
+        BOOST_TEST(!server.gets_in(12340, "dora", "dora", {.second_factor = code_now(secret, 10 + i)}));
+    BOOST_TEST(server.becomes("SELECT count(*) FROM account_ban WHERE expires_at IS NOT NULL", 1));
+    BOOST_TEST(!server.gets_in(12340, "dora", "dora", {.second_factor = code_now(secret)}));
+}
+
 BOOST_AUTO_TEST_CASE(a_client_comes_back_with_its_key)
 {
     Server server;

@@ -518,7 +518,7 @@ BOOST_AUTO_TEST_CASE(codes_around_the_current_one)
             auto const out = failed_proof(world, client, options);
             BOOST_TEST(hex(out.send) == proof_failure_hex(build));
             BOOST_TEST(failure_of(out) == FailReason::wrong_second_factor);
-            BOOST_TEST(!has_wrong_password(out)); // not a password guess
+            BOOST_TEST(has_wrong_password(out)); // counted as a password guess is
         }
     }
 }

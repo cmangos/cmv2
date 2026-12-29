@@ -329,7 +329,11 @@ void LoginSession::on_logon_proof(std::span<const std::uint8_t> frame, Output& o
         if (!given)
             return fail(out, FailReason::missing_second_factor, wrong);
         if (!check_second_factor(*proof))
+        {
+            // Counted as a wrong password is: six digits are soon found by who may try for ever.
+            out.events.emplace_back(WrongPassword{m_account->id, m_account_name, m_peer_ip});
             return fail(out, FailReason::wrong_second_factor, wrong);
+        }
     }
     // Only now: before, anyone could learn which accounts exist and what they are limited to.
     if (!m_account->clients.allows_build(build))

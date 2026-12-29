@@ -535,7 +535,7 @@ void LoginServer::dispatch(std::vector<LoginEvent> events)
         else if (std::holds_alternative<WrongPassword>(event))
             ++m_counters.wrong_passwords;
         else if (auto const* failed = std::get_if<LoginFailed>(&event);
-                 failed != nullptr && failed->reason != FailReason::wrong_password)
+                 failed != nullptr && failed->reason != FailReason::wrong_password && failed->reason != FailReason::wrong_second_factor)
             ++m_counters.refused;
     }
     if (!m_on_event)
