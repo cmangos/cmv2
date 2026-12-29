@@ -52,6 +52,8 @@ public:
     void place(link::msg::RealmPlace const& wanted, std::function<void(cm::expected<void, std::string>)> done);
     // Which game sessions there are; done(true) once it knows.
     void sessions(link::msg::SessionTable const& table, std::function<void(bool)> done);
+    // For what else is asked of it (Worlds.h); nothing while it is not there.
+    [[nodiscard]] std::shared_ptr<link::Connection> connection() const;
     [[nodiscard]] bool connected() const;
     [[nodiscard]] std::optional<link::LinkStats> stats() const; // while it is connected
     void stop();

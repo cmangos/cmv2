@@ -1,6 +1,6 @@
 # CMV2
 
-A World of Warcraft server, written from scratch in C++. **Early work: you cannot play on it yet.**
+A World of Warcraft server, written from scratch in C++. **Early work: you can walk in an empty world, no more.**
 
 The plan:
 
@@ -23,8 +23,8 @@ The plan:
 | Characters: kept, and saved while they are played: nothing lost, nothing twice, whatever falls | done |
 | Items, banks and mail: a thing is in one place only, whatever falls | done |
 | Chat, groups | to do |
-| Entering the world | **next** |
-| A new core for the maps, mods in Lua | to do |
+| Entering the world, still empty: walking, seeing each other, talking around, and coming back where one was, whatever falls | done |
+| A new core for the maps, what lives in them, mods in Lua | **next** |
 
 It is written for Linux, Windows and macOS.
 
@@ -71,9 +71,10 @@ Its databases, keys and logs are in the folder `data`, beside the program (`--da
 The server comes with nothing of Blizzard's: `cm_extract`, built beside `cm`, makes what it needs from your own clients
 (1.12.1, 2.4.3, 3.3.5a). It never writes in them, and takes a few seconds for each. Keep what it makes for yourself.
 
-Without them the server runs, and players log in and see their characters, but cannot make any: `cm status`, the log and the
-administration page say what is missing and what to type. A running server takes them as soon as they are there. Where a new
-character begins is not in the client: it is in `tables/start_places.txt`, beside the program.
+Without them the server runs, and players log in and play the characters they have, but cannot make any: `cm status`, the log and
+the administration page say what is missing and what to type. A running server takes them as soon as they are there. Where a new
+character begins, its health and its mana are not in the client: they are in `tables/start_places.txt` and `tables/start_stats.txt`,
+beside the program.
 
 The players come on two ports: 3724 (login) and 8085 (the game, one port for the three versions). Both must be open to them.
 

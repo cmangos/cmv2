@@ -9,7 +9,11 @@
 #include "game/client/packets/CharCreate.h"
 #include "game/client/packets/CharEnum.h"
 #include "game/client/packets/Frame.h"
+#include "game/client/packets/Movement.h"
 #include "game/client/packets/Ping.h"
+#include "game/client/packets/Update.h"
+#include "game/client/packets/World.h"
+#include "game/client/packets/WorldInfo.h"
 #include "login/protocol/SessionProof.h"
 #include "login/server/tests/Wire.h"
 
@@ -220,6 +224,50 @@ public:
         BOOST_REQUIRE((body && body->size() == 1));
         return body->front();
     }
+    // --- In the world ---
+
+    struct Where
+    {
+        float x = -8949.95F; // where the humans begin
+        float y = -132.493F;
+        float z = 83.5312F;
+    };
+    // Asks to enter; its own creation, as it is told of it. Nothing: it did not come in.
+    std::optional<client::CreatedObject> enter_world(std::uint64_t guid, std::chrono::milliseconds timeout = 40s)
+    {
+        send(Opcode::CMSG_PLAYER_LOGIN, client::write_player_login(guid));
+        return arrival(timeout);
+    }
+    std::optional<client::CreatedObject> arrival(std::chrono::milliseconds timeout = 40s)
+    {
+        auto const body = wait_for(Opcode::SMSG_UPDATE_OBJECT, timeout);
+        if (!body)
+            return std::nullopt;
+        VersionOf const scope{m_version};
+        auto self = client::read_create_active_player(*body);
+        return self ? std::optional{std::move(*self)} : std::nullopt;
+    }
+    // `ms`: its own clock.
+    void move(std::uint64_t guid, Where const& to, std::uint32_t ms, Opcode opcode = Opcode::MSG_MOVE_HEARTBEAT, std::uint32_t flags = 0)
+    {
+        VersionOf const scope{m_version};
+        client::MovementInfo info;
+        info.flags = flags;
+        info.time = ms;
+        info.x = to.x;
+        info.y = to.y;
+        info.z = to.z;
+        send(opcode, client::write_movement(info, guid));
+    }
+    // What it said before is done, once this is answered.
+    [[nodiscard]] bool heard(std::chrono::milliseconds timeout = 40s)
+    {
+        send(Opcode::CMSG_QUERY_TIME);
+        return wait_for(Opcode::SMSG_QUERY_TIME_RESPONSE, timeout).has_value();
+    }
+    // To its characters again, whoever wanted it.
+    [[nodiscard]] bool comes_out(std::chrono::milliseconds timeout = 40s) { return wait_for(Opcode::SMSG_LOGOUT_COMPLETE, timeout).has_value(); }
+
     [[nodiscard]] bool is_closed(std::chrono::milliseconds timeout = 20s) { return m_wire->wait_closed(timeout); }
     [[nodiscard]] bool connected() const { return m_wire && m_wire->connected(); }
     void leave() { m_wire.reset(); }

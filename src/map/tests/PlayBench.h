@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: MIT
+// The bench of the relay (real login and store services, on real files, and clients that speak as the real ones), with a map.
+#pragma once
+
+#include "map/Map.h"
+#include "relay/tests/Bench.h"
+
+#include "game/client/packets/Chat.h"
+#include "game/client/packets/Movement.h"
+
+namespace cm::map::test
+{
+
+using namespace relay::test;
+using client::MovementInfo;
+
+inline link::KeyPair const& map_key()
+{
+    static link::KeyPair const key = link::KeyPair::generate().value();
+    return key;
+}
+
+inline Bench::Wanted with_map(Bench::Wanted wanted)
+{
+    wanted.map = map_key().fingerprint();
+    return wanted;
+}
+
+class PlayBench : public Bench
+{
+public:
+    struct Rules
+    {
+        std::chrono::milliseconds saves{30'000};
+        std::chrono::milliseconds logout{300};
+    };
+
+    PlayBench() : PlayBench(Rules{}) {}
+    explicit PlayBench(Rules rules, Bench::Wanted wanted = {}) : Bench(with_map(std::move(wanted))), m_rules(rules)
+    {
+        m_to_store = std::make_unique<link::test::FaultProxy>(m_between, boost::asio::ip::tcp::endpoint{boost::asio::ip::address_v4::loopback(), store_link()});
+        m_between_thread = std::thread{[this] {
+            auto const work = boost::asio::make_work_guard(m_between);
+            m_between.run();
+        }};
+        start_map();
+        wait_for_worlds();
+    }
+    ~PlayBench()
+    {
+        for (auto& one : m_players)
+            one->leave();
+        stop_map();
+        boost::asio::post(m_between, [this] {
+            m_to_store.reset();
+            m_between.stop();
+        });
+        m_between_thread.join();
+    }
+
+    void start_map()
+    {
+        m_io = std::make_unique<boost::asio::io_context>(1);
+        MapOptions options;
+        options.login = {"127.0.0.1", login_link()};
+        options.key = map_key();
+        options.server_key = centre_key();
+        options.relay = relay_key();
+        options.store.port = m_to_store->port();
+        options.store.centre_key = centre_key().fingerprint();
+        options.store.transport = link::Transport::network;
+        options.store.every = m_rules.saves;
+        options.turn = 20ms;
+        options.rules.logout = m_rules.logout;
+        auto opened = Map::open(*m_io, its_log(), std::make_shared<Tables>(), std::move(options));
+        BOOST_REQUIRE_MESSAGE(opened, (opened ? "" : opened.error()));
+        m_map = std::move(*opened);
+        m_thread = std::thread{[this] { m_io->run(); }};
+    }
+    void stop_map()
+    {
+        if (!m_map)
+            return;
+        boost::asio::post(*m_io, [this] { m_map->stop(10s, [] {}); });
+        m_thread.join();
+        m_map.reset();
+    }
+    // As if it was killed: nothing more is written.
+    void kill_map()
+    {
+        m_io->stop();
+        m_thread.join();
+        m_map.reset();
+        m_io.reset();
+    }
+    // Between the map and the store: what the store answers is held back; the link is cut.
+    void hold_the_store(bool on)
+    {
+        boost::asio::post(m_between, [this, on] { m_to_store->freeze(link::test::FaultProxy::Direction::to_client, on); });
+    }
+    void cut_the_store()
+    {
+        boost::asio::post(m_between, [this] { m_to_store->cut_all(); });
+    }
+    void wait_for_worlds(std::size_t count = 3)
+    {
+        BOOST_REQUIRE_MESSAGE(eventually([&] {
+            auto const status = relay_status();
+            return worlds() == count && status.at("map").as_string() == "connected";
+        }), "the worlds are not there: " << log());
+    }
+    // Those the login service can put a player in.
+    std::size_t worlds() const
+    {
+        return static_cast<std::size_t>(std::ranges::count_if(realms(), [](json::value const& one) { return one.as_object().contains("in_world"); }));
+    }
+
+    static std::string account_of(Expansion version, std::string const& name) { return name + std::to_string(realm_of(version)); }
+    // Its character, made, and in the world.
+    Player& in_world(Expansion version, std::string const& name)
+    {
+        auto& player = *m_players.emplace_back(std::make_unique<Player>(at_screen(version, account_of(version, name))));
+        BOOST_REQUIRE((player.create(maria(name)) == ResponseCode::CHAR_CREATE_SUCCESS));
+        enter(player);
+        return player;
+    }
+    // With its first character. What it is told as its own creation.
+    client::CreatedObject enter(Player& player)
+    {
+        auto const list = player.list();
+        BOOST_REQUIRE((list && !list->empty()));
+        auto const self = player.enter_world(list->front().guid);
+        BOOST_REQUIRE(self.has_value());
+        return *self;
+    }
+    static void move(Player& player, std::uint64_t guid, float x, std::uint32_t ms, Opcode opcode = Opcode::MSG_MOVE_HEARTBEAT, std::uint32_t flags = 0)
+    {
+        player.move(guid, {.x = x}, ms, opcode, flags);
+    }
+    static void log_out(Player& player)
+    {
+        player.send(Opcode::CMSG_LOGOUT_REQUEST);
+        BOOST_REQUIRE(player.comes_out());
+    }
+    // As the store has it on its disk.
+    json::object stored(Expansion version, std::string const& name) const
+    {
+        return ok("char.show", {{"realm", realm_of(version)}, {"character", name}}).as_object();
+    }
+
+    std::uint64_t guid(Expansion version, std::string const& name) const { return static_cast<std::uint64_t>(stored(version, name).at("id").as_int64()); }
+
+    static constexpr float start_x = Player::Where{}.x;
+    static constexpr float start_y = Player::Where{}.y;
+    static constexpr float start_z = Player::Where{}.z;
+
+private:
+    Rules m_rules;
+    boost::asio::io_context m_between{1};
+    std::unique_ptr<link::test::FaultProxy> m_to_store;
+    std::thread m_between_thread;
+    std::unique_ptr<boost::asio::io_context> m_io;
+    std::unique_ptr<Map> m_map;
+    std::thread m_thread;
+    std::vector<std::unique_ptr<Player>> m_players;
+};
+
+} // namespace cm::map::test

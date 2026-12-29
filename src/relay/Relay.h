@@ -12,7 +12,8 @@
 //                 done of it: it neither enters the world nor changes again, and the client sees no name before it is written. An
 //                 answer that does not come is told as a failure, and the lock stays until the list says what became of it.
 //                 The lock is the session's: without either, nothing is left of it
-//   the world     nobody enters yet: there is no map. Refused, and the client is back at its list
+//   the world     its character given to the map by the login service, the client's packets go there and come back, read by the map
+//                 alone. Whatever ends it, the client is back at its characters: a logout, the map or the store that falls
 //
 // It faces the Internet: clients at once in all, from one address and before their proof, the size of what they send, their
 // silence, what waits for them: all of it bounded. Everything is on one thread, which waits for nothing.
@@ -83,6 +84,7 @@ inline constexpr std::size_t max_unproven_per_address = 20;
 inline constexpr std::size_t max_creations = 20;    // characters an account makes in a row; then one a minute
 inline constexpr std::size_t max_packets = 500;     // of a client in a second
 inline constexpr std::size_t max_waiting = 262'144; // bytes for a client that does not read
+inline constexpr std::size_t max_waiting_in_world = 1'048'576; // a crowd comes at once
 
 class Relay
 {

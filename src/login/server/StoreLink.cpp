@@ -112,9 +112,14 @@ void StoreLink::sessions(msg::SessionTable const& table, std::function<void(bool
     connection->request(table, [done = std::move(done)](cm::expected<msg::SessionTableApplied, link::Error> const& answer) { done(answer.has_value()); });
 }
 
+std::shared_ptr<link::Connection> StoreLink::connection() const
+{
+    return m_impl->reconnector->connection();
+}
+
 bool StoreLink::connected() const
 {
-    return m_impl->reconnector->connection() != nullptr;
+    return connection() != nullptr;
 }
 
 std::optional<link::LinkStats> StoreLink::stats() const

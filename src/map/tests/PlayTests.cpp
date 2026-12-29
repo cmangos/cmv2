@@ -1,0 +1,443 @@
+// SPDX-License-Identifier: MIT
+// From the character screen into the world and back, with every service there is: what is seen, what is kept, and what becomes of the
+// players when one of the services falls.
+#define BOOST_TEST_MODULE map_play
+#include <boost/test/included/unit_test.hpp>
+
+#include "PlayBench.h"
+
+#include "game/client/Languages.h"
+#include "game/client/packets/AccountData.h"
+
+#include <cm/store/Database.h>
+
+using namespace cm;
+using namespace cm::map;
+using namespace cm::map::test;
+namespace f = client::move_flag;
+
+namespace
+{
+
+std::string place_of(float x)
+{
+    return std::format("{:.2f} {:.2f} {:.2f}", x, PlayBench::start_y, PlayBench::start_z);
+}
+
+// It knows nobody else than itself and who comes.
+bool sees(Player& player, std::uint64_t guid)
+{
+    for (;;)
+    {
+        auto const body = player.wait_for(Opcode::SMSG_UPDATE_OBJECT, 10s);
+        if (!body)
+            return false;
+        VersionOf const scope{player.version()};
+        if (auto const blocks = client::read_update_blocks(*body))
+            for (auto const& one : blocks->created)
+                if (one.guid == guid)
+                    return true;
+    }
+}
+
+// An enchanted sword, a bag with a potion in it, a clam half emptied, a present; a letter that brings one more thing.
+void give_things(std::filesystem::path const& file, std::uint64_t guid)
+{
+    auto db = store::Database::open(file, {}).value();
+    auto const run = [&db](std::string const& sql) {
+        auto const done = db.execute_script(sql);
+        BOOST_REQUIRE_MESSAGE(done, sql << ": " << (done ? "" : store::describe(done.error())));
+    };
+    run(std::format("INSERT INTO item_holder (holder_kind, holder_id, realm_id) SELECT 1, {0}, {1} WHERE NOT EXISTS "
+                    "(SELECT 1 FROM item_holder WHERE holder_kind = 1 AND holder_id = {0} AND realm_id = {1})", guid, realm_of(Expansion::wotlk)));
+    run(std::format("INSERT INTO item_holder (holder_kind, holder_id, realm_id) VALUES (2, 1, {})", realm_of(Expansion::wotlk)));
+    auto const item = [&](int kind, std::uint64_t holder, int container, int slot, int id, int entry, int count) {
+        run(std::format("INSERT INTO item (holder_kind, holder_id, realm_id, container, slot, item_id, entry, stack_count, flags, durability) "
+                        "VALUES ({}, {}, {}, {}, {}, {}, {}, {}, 1, 20)", kind, holder, realm_of(Expansion::wotlk), container, slot, id, entry, count));
+    };
+    item(1, guid, 0, 15, 1, 25, 1);
+    item(1, guid, 0, 19, 2, 4496, 1);
+    item(1, guid, 2, 3, 3, 5524, 5);
+    item(1, guid, 0, 23, 4, 5043, 1);
+    item(2, 1, 0, 0, 5, 2589, 20);
+    run("INSERT INTO item_enchantment (item_id, enchant_slot, enchantment_id) VALUES (1, 0, 1900)");
+    run("INSERT INTO item_spell_charge (item_id, spell_index, charges) VALUES (3, 0, -1)");
+    run("INSERT INTO item_loot (item_id, loot_index, entry, stack_count) VALUES (3, 0, 5503, 2)");
+    run("INSERT INTO item_gift (item_id, original_entry, original_flags) VALUES (4, 25, 0)");
+    run(std::format("INSERT INTO item_text (text_id, realm_id, body_text, created_at) VALUES (1, {}, 'See you there.', 0)", realm_of(Expansion::wotlk)));
+    run(std::format("INSERT INTO mail (mail_id, realm_id, receiver_id, sender_kind, subject, text_id, money, deliver_at, expire_at) "
+                    "VALUES (1, {}, {}, 5, 'Some linen', 1, 30, 0, 4000000000)", realm_of(Expansion::wotlk), guid));
+}
+
+// Every row of all that, as it is in the database.
+std::vector<std::string> things_in(std::filesystem::path const& file)
+{
+    auto db = store::Database::open(file, {}).value();
+    std::vector<std::string> out;
+    for (auto const* const table : {"item_holder", "item", "item_enchantment", "item_spell_charge", "item_gift", "item_loot", "item_text", "mail"})
+        BOOST_REQUIRE(store::each_row(db.query(std::format("SELECT * FROM {} ORDER BY 1, 2", table)), [&](store::Statement const& row) {
+            auto& line = out.emplace_back(table);
+            for (int i = 0; i < row.column_count(); ++i)
+                line += " | " + (row.is_null(i) ? "-" : row.text(i));
+        }));
+    std::ranges::sort(out);
+    return out;
+}
+
+} // namespace
+
+BOOST_AUTO_TEST_SUITE(entering)
+
+BOOST_AUTO_TEST_CASE(a_player_comes_in_leaves_and_comes_back_to_the_same_place)
+{
+    PlayBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& player = bench.in_world(version, "Maria");
+            BOOST_TEST(bench.stored(version, "Maria").at("in_world").as_bool());
+            PlayBench::move(player, bench.guid(version, "Maria"), PlayBench::start_x + 12.5F, 5000);
+            PlayBench::log_out(player);
+            // Written before its client heard that it is out.
+            auto const stored = bench.stored(version, "Maria");
+            BOOST_TEST(stored.at("position").as_string() == place_of(PlayBench::start_x + 12.5F));
+            BOOST_TEST(!stored.at("in_world").as_bool());
+            auto const self = bench.enter(player);
+            BOOST_TEST(self.movement.x == PlayBench::start_x + 12.5F);
+            player.leave();
+        }
+    }
+    BOOST_TEST(eventually([&] { return !bench.stored(Expansion::wotlk, "Maria").at("in_world").as_bool(); }));
+}
+
+BOOST_AUTO_TEST_CASE(what_is_done_to_a_character_in_the_world_is_refused)
+{
+    PlayBench bench;
+    auto& player = bench.in_world(Expansion::wotlk, "Maria");
+    auto other = bench.at_screen(Expansion::wotlk, "Bob");
+    BOOST_TEST(other.play(1) == 5U); // another's: it does not know it
+    auto const renamed = bench.command(cm::admin::Service::store, "char.rename", {{"realm", 3}, {"character", "Maria"}, {"name", "Clara"}});
+    BOOST_TEST(!renamed.has_value());
+    // Its client asks for what is not of the world: nothing answers, and nothing breaks.
+    player.send(Opcode::CMSG_CHAR_ENUM);
+    player.send(Opcode::CMSG_PLAYER_LOGIN, client::write_char_delete(1));
+    PlayBench::move(player, 1, PlayBench::start_x + 1, 5000);
+    PlayBench::log_out(player);
+    BOOST_TEST(bench.stored(Expansion::wotlk, "Maria").at("position").as_string() == place_of(PlayBench::start_x + 1));
+}
+
+// Without them, 3.3.5a's client reads neither its settings nor its keys.
+BOOST_AUTO_TEST_CASE(the_settings_a_client_waits_for)
+{
+    PlayBench bench;
+    auto& player = bench.in_world(Expansion::wotlk, "Maria");
+    VersionOf const scope{Expansion::wotlk};
+    auto const give = client::write_account_data_sent(client::pack_account_data(2, "bind W MOVEFORWARD").value()).value();
+    player.send(Opcode::CMSG_UPDATE_ACCOUNT_DATA, give);
+    BOOST_TEST((player.wait_for(Opcode::SMSG_UPDATE_ACCOUNT_DATA_COMPLETE) == client::write_account_data_complete(2)));
+    PlayBench::log_out(player);
+    player.send(Opcode::CMSG_READY_FOR_ACCOUNT_DATA_TIMES);
+    auto const times = client::read_account_data_slot_times(player.wait_for(Opcode::SMSG_ACCOUNT_DATA_TIMES).value());
+    BOOST_REQUIRE(times.has_value());
+    BOOST_TEST(times->slots == client::account_slots_mask);
+    BOOST_TEST((times->times == client::AccountDataTimes{}.times)); // nothing is kept: its own are good
+}
+
+// Nobody can say where it is: it hears so, and may try again.
+BOOST_AUTO_TEST_CASE(who_cannot_enter_in_time_stays_at_its_characters)
+{
+    Bench::Wanted wanted;
+    wanted.times.screen = 700ms;
+    PlayBench bench{{}, wanted};
+    auto& player = bench.in_world(Expansion::wotlk, "Maria");
+    auto const guid = bench.guid(Expansion::wotlk, "Maria");
+    PlayBench::log_out(player);
+    BOOST_REQUIRE(player.list().has_value());
+    bench.stop_store();
+    BOOST_TEST(player.play(guid) == 1U);
+    bench.start_store();
+    BOOST_REQUIRE(eventually([&] { return bench.worlds() == 3; }));
+    BOOST_REQUIRE(eventually([&] {
+        player.send(Opcode::CMSG_PLAYER_LOGIN, client::write_player_login(guid));
+        return player.arrival(1s).has_value();
+    }));
+}
+
+// The map learns who it is after its client was told no: it does not stay in the world, alone.
+BOOST_AUTO_TEST_CASE(who_comes_too_late_is_not_let_in)
+{
+    Bench::Wanted wanted;
+    wanted.times.screen = 700ms;
+    wanted.times.request = 200ms;
+    PlayBench bench{{}, wanted};
+    auto& player = bench.in_world(Expansion::wotlk, "Maria");
+    auto const guid = bench.guid(Expansion::wotlk, "Maria");
+    PlayBench::log_out(player);
+    BOOST_REQUIRE(player.list().has_value());
+    bench.hold_the_store(true);
+    BOOST_TEST(player.play(guid) == 1U);
+    BOOST_TEST(bench.stored(Expansion::wotlk, "Maria").at("in_world").as_bool()); // given to the map all the same
+    bench.hold_the_store(false);
+    BOOST_TEST(eventually([&] { return !bench.stored(Expansion::wotlk, "Maria").at("in_world").as_bool(); }));
+}
+
+// The same, asked once only: nothing but the relay's word makes the map take it out.
+BOOST_AUTO_TEST_CASE(who_comes_too_late_at_its_only_try_is_not_let_in)
+{
+    Bench::Wanted wanted;
+    wanted.times.screen = 500ms;
+    wanted.times.request = 1500ms;
+    PlayBench bench{{}, wanted};
+    auto& player = bench.in_world(Expansion::wotlk, "Maria");
+    auto const guid = bench.guid(Expansion::wotlk, "Maria");
+    PlayBench::log_out(player);
+    BOOST_REQUIRE(player.list().has_value());
+    bench.hold_the_store(true);
+    BOOST_TEST(player.play(guid) == 1U);
+    BOOST_TEST(bench.stored(Expansion::wotlk, "Maria").at("in_world").as_bool());
+    bench.hold_the_store(false);
+    BOOST_TEST(eventually([&] { return !bench.stored(Expansion::wotlk, "Maria").at("in_world").as_bool(); }));
+}
+
+BOOST_AUTO_TEST_CASE(without_a_map_nobody_enters)
+{
+    Bench bench;
+    auto player = bench.at_screen(Expansion::wotlk, "Maria");
+    BOOST_REQUIRE((player.create(maria()) == ResponseCode::CHAR_CREATE_SUCCESS));
+    auto const list = player.list();
+    BOOST_TEST(player.play(list->front().guid) == 1U); // the world is down
+    BOOST_TEST(player.list()->size() == 1U);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(playing)
+
+BOOST_AUTO_TEST_CASE(it_is_saved_while_it_plays)
+{
+    PlayBench bench{{.saves = 200ms}};
+    auto& player = bench.in_world(Expansion::tbc, "Maria");
+    PlayBench::move(player, 1, PlayBench::start_x + 3, 5000);
+    BOOST_TEST(eventually([&] { return bench.stored(Expansion::tbc, "Maria").at("position").as_string() == place_of(PlayBench::start_x + 3); }));
+    BOOST_TEST(bench.stored(Expansion::tbc, "Maria").at("in_world").as_bool());
+    BOOST_TEST(eventually([&] { return bench.stored(Expansion::tbc, "Maria").at("played").as_int64() >= 1; }));
+}
+
+// The world knows nothing of what it has in its bags and in its mailbox: all of it stays as it is.
+BOOST_AUTO_TEST_CASE(its_items_and_its_mail_stay_as_they_are)
+{
+    PlayBench bench{{.saves = 100ms}};
+    auto& player = bench.in_world(Expansion::wotlk, "Maria");
+    auto const guid = bench.guid(Expansion::wotlk, "Maria");
+    PlayBench::log_out(player);
+    bench.stop_store();
+    give_things(bench.store_file(), guid);
+    auto const before = things_in(bench.store_file());
+    BOOST_REQUIRE(before.size() == 13U);
+    bench.start_store();
+    BOOST_REQUIRE(eventually([&] { return bench.worlds() == 3; }));
+
+    for (float step = 1; step <= 2; ++step)
+    {
+        bench.enter(player);
+        PlayBench::move(player, guid, PlayBench::start_x + step, 5000);
+        BOOST_TEST(eventually([&] { return bench.stored(Expansion::wotlk, "Maria").at("position").as_string() == place_of(PlayBench::start_x + step); }));
+        BOOST_TEST(things_in(bench.store_file()) == before, boost::test_tools::per_element());
+        PlayBench::log_out(player);
+        BOOST_TEST(things_in(bench.store_file()) == before, boost::test_tools::per_element());
+    }
+    // What was played before a store that falls, and after it.
+    bench.enter(player);
+    bench.stop_store();
+    bench.start_store();
+    BOOST_REQUIRE(player.comes_out());
+    BOOST_TEST(things_in(bench.store_file()) == before, boost::test_tools::per_element());
+}
+
+BOOST_AUTO_TEST_CASE(two_players_see_each_other_and_talk)
+{
+    PlayBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& one = bench.in_world(version, "Anna");
+            auto& two = bench.in_world(version, "Bella");
+            auto const anna = bench.guid(version, "Anna");
+            BOOST_TEST(sees(one, bench.guid(version, "Bella")));
+            BOOST_TEST(sees(two, anna));
+            PlayBench::move(one, anna, PlayBench::start_x + 2, 5000, Opcode::MSG_MOVE_START_FORWARD, f::forward);
+            auto const moved = two.wait_for(Opcode::MSG_MOVE_START_FORWARD);
+            BOOST_REQUIRE(moved.has_value());
+            VersionOf const scope{version};
+            BOOST_TEST(client::read_moved(*moved)->guid == anna);
+            BOOST_TEST(client::read_moved(*moved)->movement.x == PlayBench::start_x + 2);
+            one.send(Opcode::CMSG_MESSAGECHAT,
+                client::write_chat_request({.type = client::ChatType::CHAT_MSG_SAY, .language = client::language_common, .target = {}, .text = "Hello!"}).value());
+            auto const line = two.wait_for(Opcode::SMSG_MESSAGECHAT);
+            BOOST_REQUIRE(line.has_value());
+            BOOST_TEST(client::read_chat_line(Opcode::SMSG_MESSAGECHAT, *line)->text == "Hello!");
+            two.send(Opcode::CMSG_NAME_QUERY, client::write_player_login(anna));
+            BOOST_TEST(client::read_name_query_response(*two.wait_for(Opcode::SMSG_NAME_QUERY_RESPONSE))->name == "Anna");
+        }
+    }
+}
+
+// The older one goes, and what it did is there for the newer one.
+BOOST_AUTO_TEST_CASE(the_same_account_comes_from_elsewhere)
+{
+    PlayBench bench;
+    auto& first = bench.in_world(Expansion::wotlk, "Maria");
+    PlayBench::move(first, 1, PlayBench::start_x + 7, 5000);
+    BOOST_REQUIRE(eventually([&] { return bench.realms().at(2).at("in_world").as_int64() == 1; }));
+    auto second = bench.player(Expansion::wotlk, PlayBench::account_of(Expansion::wotlk, "Maria"));
+    BOOST_REQUIRE((second.enter().code == ResponseCode::AUTH_OK));
+    BOOST_TEST(first.is_closed());
+    BOOST_TEST(bench.enter(second).movement.x == PlayBench::start_x + 7);
+}
+
+// Its client is cut: it is written, and free.
+BOOST_AUTO_TEST_CASE(a_client_that_is_gone)
+{
+    PlayBench bench;
+    auto& player = bench.in_world(Expansion::classic, "Maria");
+    PlayBench::move(player, 1, PlayBench::start_x + 4, 5000);
+    player.leave();
+    BOOST_TEST(eventually([&] {
+        auto const stored = bench.stored(Expansion::classic, "Maria");
+        return !stored.at("in_world").as_bool() && stored.at("position").as_string() == place_of(PlayBench::start_x + 4);
+    }));
+}
+
+// A client that hears that it is out may enter at once, from anywhere: its last write is on the disk.
+BOOST_AUTO_TEST_CASE(it_is_out_once_it_is_written)
+{
+    PlayBench bench;
+    auto& player = bench.in_world(Expansion::wotlk, "Maria");
+    PlayBench::move(player, 1, PlayBench::start_x + 9, 5000);
+    BOOST_REQUIRE(player.heard());
+    bench.hold_the_store(true);
+    player.send(Opcode::CMSG_LOGOUT_REQUEST);
+    BOOST_TEST(!player.comes_out(1500ms));
+    bench.hold_the_store(false);
+    BOOST_TEST(player.comes_out());
+    BOOST_TEST(bench.enter(player).movement.x == PlayBench::start_x + 9);
+}
+
+// The link to the store falls again and again, its answers with it: the player notices nothing, and nothing is lost.
+BOOST_AUTO_TEST_CASE(a_link_that_keeps_falling)
+{
+    PlayBench bench{{.saves = 30ms}};
+    auto& player = bench.in_world(Expansion::tbc, "Maria");
+    for (int i = 1; i <= 40; ++i)
+    {
+        PlayBench::move(player, 1, PlayBench::start_x + static_cast<float>(i), 5000 + 100 * static_cast<std::uint32_t>(i));
+        bench.hold_the_store(i % 3 == 0);
+        std::this_thread::sleep_for(20ms);
+        if (i % 4 == 0)
+            bench.cut_the_store();
+    }
+    bench.hold_the_store(false);
+    BOOST_REQUIRE(player.heard());
+    PlayBench::log_out(player);
+    BOOST_TEST(bench.stored(Expansion::tbc, "Maria").at("position").as_string() == place_of(PlayBench::start_x + 40));
+    BOOST_TEST(bench.enter(player).movement.x == PlayBench::start_x + 40);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_AUTO_TEST_SUITE(falling)
+
+BOOST_AUTO_TEST_CASE(the_map_is_killed)
+{
+    PlayBench bench{{.saves = 100ms}};
+    auto& player = bench.in_world(Expansion::wotlk, "Maria");
+    PlayBench::move(player, 1, PlayBench::start_x + 5, 5000);
+    BOOST_REQUIRE(eventually([&] { return bench.stored(Expansion::wotlk, "Maria").at("position").as_string() == place_of(PlayBench::start_x + 5); }));
+    bench.kill_map();
+    BOOST_REQUIRE(player.comes_out()); // back at its characters
+    // It asks at once, before the map is back: it waits for it.
+    auto const list = player.list();
+    BOOST_REQUIRE(list.has_value());
+    player.send(Opcode::CMSG_PLAYER_LOGIN, client::write_char_delete(list->front().guid));
+    std::this_thread::sleep_for(300ms);
+    bench.start_map();
+    BOOST_TEST(player.arrival().value().movement.x == PlayBench::start_x + 5);
+}
+
+BOOST_AUTO_TEST_CASE(the_map_stops)
+{
+    PlayBench bench;
+    auto& player = bench.in_world(Expansion::wotlk, "Maria");
+    PlayBench::move(player, 1, PlayBench::start_x + 6, 5000);
+    // The map reads it before it is told to stop.
+    BOOST_REQUIRE(eventually([&] { return bench.realms().at(2).at("in_world").as_int64() == 1; }));
+    BOOST_REQUIRE(player.heard());
+    bench.stop_map();
+    BOOST_REQUIRE(player.comes_out());
+    auto const stored = bench.stored(Expansion::wotlk, "Maria");
+    BOOST_TEST(stored.at("position").as_string() == place_of(PlayBench::start_x + 6)); // nothing is lost
+    BOOST_TEST(!stored.at("in_world").as_bool());
+}
+
+BOOST_AUTO_TEST_CASE(the_store_starts_again)
+{
+    PlayBench bench{{.saves = 100ms}};
+    auto& player = bench.in_world(Expansion::tbc, "Maria");
+    PlayBench::move(player, 1, PlayBench::start_x + 5, 5000);
+    BOOST_REQUIRE(eventually([&] { return bench.stored(Expansion::tbc, "Maria").at("position").as_string() == place_of(PlayBench::start_x + 5); }));
+    bench.stop_store();
+    std::this_thread::sleep_for(200ms);
+    bench.start_store();
+    BOOST_REQUIRE(player.comes_out());
+    BOOST_TEST(bench.enter(player).movement.x == PlayBench::start_x + 5);
+}
+
+// Stopped, and not fallen: it waits for the last writes of those who play.
+BOOST_AUTO_TEST_CASE(the_store_stops)
+{
+    PlayBench bench;
+    auto& player = bench.in_world(Expansion::tbc, "Maria");
+    PlayBench::move(player, 1, PlayBench::start_x + 5, 5000);
+    BOOST_REQUIRE(player.heard());
+    bench.stop_store();
+    BOOST_REQUIRE(player.comes_out());
+    bench.start_store();
+    BOOST_TEST(bench.enter(player).movement.x == PlayBench::start_x + 5);
+}
+
+BOOST_AUTO_TEST_CASE(the_login_service_starts_again)
+{
+    PlayBench bench;
+    auto& one = bench.in_world(Expansion::wotlk, "Anna");
+    bench.stop_login();
+    // Those who play go on.
+    PlayBench::move(one, 1, PlayBench::start_x + 5, 5000);
+    BOOST_TEST(one.heard());
+    bench.start_login();
+    bench.wait_for_worlds();
+    auto& two = bench.in_world(Expansion::wotlk, "Bella");
+    BOOST_TEST(sees(two, 1)); // it never left
+    PlayBench::log_out(one);
+    BOOST_TEST(bench.stored(Expansion::wotlk, "Anna").at("position").as_string() == place_of(PlayBench::start_x + 5));
+    BOOST_TEST(bench.enter(one).movement.x == PlayBench::start_x + 5);
+}
+
+BOOST_AUTO_TEST_CASE(the_relay_is_killed)
+{
+    PlayBench bench;
+    auto& player = bench.in_world(Expansion::wotlk, "Maria");
+    PlayBench::move(player, 1, PlayBench::start_x + 8, 5000);
+    BOOST_REQUIRE(player.heard());
+    bench.kill_relay();
+    BOOST_TEST(eventually([&] { return !bench.stored(Expansion::wotlk, "Maria").at("in_world").as_bool(); }));
+    BOOST_TEST(bench.stored(Expansion::wotlk, "Maria").at("position").as_string() == place_of(PlayBench::start_x + 8));
+    bench.start_relay();
+    bench.wait_for_worlds();
+    auto again = bench.player(Expansion::wotlk, PlayBench::account_of(Expansion::wotlk, "Maria"));
+    BOOST_REQUIRE((again.enter().code == ResponseCode::AUTH_OK));
+    BOOST_TEST(bench.enter(again).movement.x == PlayBench::start_x + 8);
+}
+
+BOOST_AUTO_TEST_SUITE_END()

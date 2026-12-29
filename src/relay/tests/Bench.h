@@ -94,6 +94,7 @@ public:
         bool with_creation = true;
         bool exempt_loopback = true;
         std::vector<Expansion> realms{Expansion::classic, Expansion::tbc, Expansion::wotlk}; // all on one port
+        std::optional<link::Fingerprint> map{}; // of one that may come to the login service
     };
 
     Bench() : Bench(Wanted{}) {}
@@ -165,6 +166,7 @@ public:
         m_store_thread.join();
         m_store.reset();
     }
+    std::filesystem::path store_file() const { return m_dir / "store.db"; } // to read, or to write once it is stopped
     void start_login()
     {
         login::LoginServiceOptions options;
@@ -172,7 +174,7 @@ public:
         options.database = m_dir / "login.db";
         options.log = &m_log;
         options.store = login::StoreLinkOptions{.host = "127.0.0.1", .port = m_store_link, .key = m_login_key, .centre_key = m_centre.fingerprint(), .software = "test", .transport = link::Transport::network};
-        options.relay = login::RelayDoorOptions{.listen = {asio::ip::address_v4::loopback(), m_login_link}, .key = m_centre, .relay = m_relay_key.fingerprint(), .software = "test", .transport = link::Transport::network};
+        options.relay = login::RelayDoorOptions{.listen = {asio::ip::address_v4::loopback(), m_login_link}, .key = m_centre, .relay = m_relay_key.fingerprint(), .map = m_wanted.map, .software = "test", .transport = link::Transport::network};
         std::string why;
         BOOST_REQUIRE_MESSAGE(eventually([&] {
             auto opened = login::LoginService::open(options);
@@ -211,6 +213,14 @@ public:
         asio::post(*m_relay_io, [this] { m_relay->stop(); });
         m_relay_thread.join();
         m_relay.reset();
+    }
+    // As if it was killed: it says nothing to anyone.
+    void kill_relay()
+    {
+        m_relay_io->stop();
+        m_relay_thread.join();
+        m_relay.reset();
+        m_relay_io.reset();
     }
     // Between the relay and the store: what the store answers is held back, then lost with the link.
     void hold_answers(bool on) { in_proxy([this, on] { m_proxy->freeze(link::test::FaultProxy::Direction::to_client, on); }); }
@@ -274,6 +284,12 @@ public:
     }
 
     [[nodiscard]] std::uint16_t game_port() const noexcept { return m_game; }
+    // For who else comes to them.
+    [[nodiscard]] link::KeyPair const& centre_key() const noexcept { return m_centre; }
+    [[nodiscard]] link::Fingerprint relay_key() const { return m_relay_key.fingerprint(); }
+    [[nodiscard]] std::uint16_t login_link() const noexcept { return m_login_link; }
+    [[nodiscard]] std::uint16_t store_link() const noexcept { return m_store_link; }
+    [[nodiscard]] cm::log::Log& its_log() noexcept { return m_log; }
     [[nodiscard]] std::string log()
     {
         std::lock_guard const lock{m_mutex};

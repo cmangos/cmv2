@@ -19,6 +19,7 @@ namespace
 {
 
 constexpr std::uint64_t relay_id = 1; // there is one
+constexpr std::uint64_t map_id = 2;   // likewise
 
 msg::SessionEntry entry_of(Sessions::Held const& held)
 {
@@ -46,6 +47,8 @@ struct RelayDoor::Impl : std::enable_shared_from_this<Impl>
 
     void accept(std::shared_ptr<link::Connection> connection)
     {
+        if (!stopped && connection->peer().role == link::PeerRole::map && handlers.on_map)
+            return handlers.on_map(std::move(connection));
         if (stopped || connection->peer().role != link::PeerRole::relay)
             return connection->close();
         if (relay)
@@ -68,6 +71,17 @@ struct RelayDoor::Impl : std::enable_shared_from_this<Impl>
         relay->on<msg::SessionClose>([weak](msg::SessionClose const& asked, link::Responder<msg::SessionClose> const& answer) {
             if (auto const self = weak.lock(); self && !self->stopped)
                 (void)answer.reply({.freed = self->close_session({relay_id, asked.session})});
+        });
+        relay->on<msg::EnterWorld>([weak](msg::EnterWorld const& asked, link::Responder<msg::EnterWorld> const& answer) {
+            auto const self = weak.lock();
+            if (!self || self->stopped)
+                return answer.fail(link::Errc::unavailable, "the login service stops");
+            auto const* const held = self->sessions.find({relay_id, asked.session});
+            if (held == nullptr)
+                return void(answer.reply({.result = msg::EntryResult::no_session}));
+            if (!self->handlers.enter)
+                return void(answer.reply({.result = msg::EntryResult::no_host}));
+            self->handlers.enter(*held, asked.character, [answer](msg::WorldEntry const& entry) { (void)answer.reply(entry); });
         });
         relay->on<msg::CommandAck>([weak](msg::CommandAck const& done) {
             auto const self = weak.lock();
@@ -95,6 +109,8 @@ struct RelayDoor::Impl : std::enable_shared_from_this<Impl>
             self->handlers.on_doors({});
         });
         tell_realms();
+        if (handlers.on_relay)
+            handlers.on_relay();
     }
 
     void tell_realms()
@@ -222,6 +238,8 @@ cm::expected<std::unique_ptr<RelayDoor>, std::string> RelayDoor::open(
         return cm::unexpected("TLS: " + tls.error().message);
     auto authority = std::make_shared<link::PeerAuthority>();
     authority->pin_centre(options.relay, link::PeerRole::relay, relay_id, "relay");
+    if (options.map)
+        authority->pin_centre(*options.map, link::PeerRole::map, map_id, "map");
     link::ServerOptions server;
     server.name = "login";
     server.role = link::PeerRole::login;
@@ -254,6 +272,14 @@ void RelayDoor::look()
 void RelayDoor::tell_store_all()
 {
     m_impl->tell_store_all();
+}
+
+void RelayDoor::tell_relay(msg::ProcessDirectory const& directory)
+{
+    if (!m_impl->relay)
+        return;
+    if (auto const sent = m_impl->relay->notify(directory); !sent)
+        m_impl->relay->close(); // and it is told everything again
 }
 
 bool RelayDoor::connected() const noexcept

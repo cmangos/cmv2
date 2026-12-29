@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MIT
-# The service: its port (LoginServer, Admission), its memory, the game sessions and the door of the relay (Sessions, RelayDoor), its database's threads (Disk), and all of it together.
+# The service: its port (LoginServer, Admission), its memory, the game sessions and the door of the relay and of the map (Sessions, RelayDoor, Worlds), its database's threads (Disk), and all of it together.
 add_library(cm_login_admission STATIC Admission.cpp) # the relay limits the addresses in the same way
 add_library(cm::login_admission ALIAS cm_login_admission)
 target_include_directories(cm_login_admission PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(cm_login_admission PUBLIC cm::login_db cm::store PRIVATE cm_warnings)
 
-add_library(cm_login_server STATIC Disk.cpp LoginServer.cpp LoginService.cpp Memory.cpp RelayDoor.cpp Sessions.cpp StoreLink.cpp)
+add_library(cm_login_server STATIC Disk.cpp LoginServer.cpp LoginService.cpp Memory.cpp RelayDoor.cpp Sessions.cpp StoreLink.cpp Worlds.cpp)
 add_library(cm::login_server ALIAS cm_login_server)
 target_include_directories(cm_login_server PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(cm_login_server PUBLIC cm::admin cm::centre cm::link cm::log cm::login_admission cm::login_api cm::login_db cm::login_protocol cm::store

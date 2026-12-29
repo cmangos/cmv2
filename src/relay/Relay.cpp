@@ -6,6 +6,7 @@
 #include "game/client/Handlers.h"
 #include "game/client/Version.h"
 #include "game/client/crypt/HeaderCrypt.h"
+#include "game/client/packets/AccountData.h"
 #include "game/client/packets/Addons.h"
 #include "game/client/packets/Auth.h"
 #include "game/client/packets/Frame.h"
@@ -21,8 +22,10 @@
 #include <cm/link/Reconnector.h>
 #include <cm/link/Text.h>
 #include <cm/link/Tls.h>
+#include <cm/link/msg/Placement.h>
 #include <cm/link/msg/Session.h>
 #include <cm/link/msg/StoreScreen.h>
+#include <cm/link/msg/World.h>
 
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/ip/v6_only.hpp>
@@ -112,6 +115,8 @@ struct Client
         proving, // challenged
         opening, // the login service is asked: nothing more is read
         screen,
+        entering, // its character is being given to the world: what it says waits
+        playing,  // its packets go to the map
         leaving, // refused: once it has read why, it is closed
         closed,
     };
@@ -157,6 +162,12 @@ struct Client
     Clock::time_point list_until;
     std::optional<Write> write;
     std::uint64_t writes = 0; // begun: a list asked before the last one is old
+
+    std::uint32_t character = 0; // in the world, or on its way there
+    Clock::time_point enter_until;
+    std::uint64_t entries = 0; // begun: what comes of an older one is not for it any more
+
+    [[nodiscard]] bool has_session() const noexcept { return state == State::screen || state == State::entering || state == State::playing; }
 };
 
 using ClientPtr = std::shared_ptr<Client>;
@@ -200,6 +211,10 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
     std::shared_ptr<link::Reconnector> login;
     std::shared_ptr<link::Reconnector> store;
     std::shared_ptr<link::Connection> login_link; // welcomed there
+    std::shared_ptr<link::Reconnector> map; // where the login service says it is
+    std::pair<std::string, std::uint16_t> map_at;
+    std::map<std::uint8_t, bool> worlds; // by realm: it can be entered
+    std::uint64_t directory = 0;         // the last one heard
     std::map<std::string, std::string, std::less<>> last_error; // by service: said once
 
     msg::RelayRealms realms;
@@ -240,6 +255,9 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                 {Opcode::CMSG_CHAR_RENAME, &Impl::on_rename}, {Opcode::CMSG_PLAYER_LOGIN, &Impl::on_enter}};
             if (client::since(Expansion::tbc))
                 wanted.emplace_back(Opcode::CMSG_REALM_SPLIT, &Impl::on_realm_split);
+            if (client::since(Expansion::wotlk))
+                wanted.emplace_back(Opcode::CMSG_READY_FOR_ACCOUNT_DATA_TIMES, &Impl::on_settings_wanted);
+            wanted.emplace_back(Opcode::CMSG_UPDATE_ACCOUNT_DATA, &Impl::on_settings);
             for (auto const& [opcode, handler] : wanted)
                 if (auto const on = table.on(opcode, handler); !on)
                     return on;
@@ -280,7 +298,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             auto const self = weak.lock();
             if (!self || self->stopped)
                 return;
-            self->log.warning("the {} service is gone: {}. The players wait for it at their characters", name, error.message);
+            self->log.warning("the {} service is gone: {}. What the players ask of it waits", name, error.message);
             gone();
         });
         out->on_failed([weak, name](link::Error const& error, std::chrono::milliseconds) {
@@ -316,6 +334,8 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             drop(one.second);
         login->stop(link::GoodbyeReason::shutdown, "the relay stops", std::chrono::seconds{2});
         store->stop(link::GoodbyeReason::shutdown, "the relay stops", std::chrono::seconds{2});
+        if (map)
+            map->stop(link::GoodbyeReason::shutdown, "the relay stops", std::chrono::seconds{2});
         login_link.reset();
     }
 
@@ -323,6 +343,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
 
     void login_is_there(std::shared_ptr<link::Connection> const& connection)
     {
+        directory = 0; // a clock set back between two login services: the new one is heard all the same
         auto const weak = weak_from_this();
         connection->on<msg::RelayRealms>([weak](msg::RelayRealms now) {
             if (auto const self = weak.lock(); self && !self->stopped)
@@ -336,6 +357,10 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             if (auto const answer = to.lock())
                 (void)answer->notify(msg::CommandAck{.command_id = kick.command_id, .result = link::CommandResult::done, .code = 0, .value = 0, .detail = {}});
         });
+        connection->on<msg::ProcessDirectory>([weak](msg::ProcessDirectory const& now) {
+            if (auto const self = weak.lock(); self && !self->stopped)
+                self->take_world(now);
+        });
         connection->on<msg::AccountFacts>([weak](msg::AccountFacts const& facts) {
             if (auto const self = weak.lock())
                 self->take_facts(facts.accounts);
@@ -343,8 +368,8 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         msg::RelayHello hello;
         hello.capacity = realms.max_clients;
         for (auto const& [id, c] : clients)
-            if (c->state == State::screen)
-                hello.sessions.push_back({.session = id, .realm = c->realm.realm, .account = c->account.account, .character = 0});
+            if (c->has_session())
+                hello.sessions.push_back({.session = id, .realm = c->realm.realm, .account = c->account.account, .character = c->character});
         served.reset();
         connection->request(hello, [weak, connection_of = std::weak_ptr{connection}](cm::expected<msg::RelayWelcome, link::Error> const& welcome) {
             auto const self = weak.lock();
@@ -377,7 +402,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
     {
         for (auto const& fact : facts)
             for (auto const& one : clients)
-                if (one.second->state == State::screen && one.second->account.account == fact.account)
+                if (one.second->has_session() && one.second->account.account == fact.account)
                     one.second->account = fact;
     }
 
@@ -386,7 +411,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         std::vector<ClientPtr> out;
         // One that is being opened too: it is held at the login service already.
         for (auto const& [id, c] : clients)
-            if ((c->state == State::screen || c->state == State::opening) && (kick.session == id || (kick.session == 0 && c->account.account == kick.account)))
+            if ((c->has_session() || c->state == State::opening) && (kick.session == id || (kick.session == 0 && c->account.account == kick.account)))
                 out.push_back(c);
         for (auto const& c : out)
         {
@@ -654,6 +679,8 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             if (c->state == State::proving && c->decoder.pending() > max_proof_bytes)
                 return self->drop(c);
             self->process(c);
+            if (c->state == State::entering && c->decoder.pending() > max_body)
+                return self->drop(c); // it waits for the world, and says too much meanwhile
             if (c->state != State::closed && c->state != State::opening)
                 self->read(c);
         });
@@ -670,7 +697,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             c->window = now;
             c->in_window = 0;
         }
-        while (c->state == State::proving || c->state == State::screen)
+        while (c->state == State::proving || c->state == State::screen || c->state == State::playing)
         {
             auto const packet = c->decoder.next_view();
             if (!packet || (*packet && ++c->in_window > max_packets))
@@ -689,6 +716,11 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                 auto const name = opcode <= 0xFFFF ? client::find_opcode(static_cast<std::uint16_t>(opcode)) : std::nullopt;
                 log.debug("{} > {}, {} bytes", c->address, name ? client::to_string(*name) : std::string_view{"?"}, body.size());
             }
+            if (c->state == State::playing && opcode != client::wire(Opcode::CMSG_PING) && opcode != client::wire(Opcode::CMSG_UPDATE_ACCOUNT_DATA))
+            {
+                to_world(c, static_cast<std::uint16_t>(opcode), body);
+                continue;
+            }
             auto const* const handler = opcode <= 0xFFFF ? handlers.at(static_cast<std::size_t>(*c->version))->find(static_cast<std::uint16_t>(opcode)) : nullptr;
             if (handler == nullptr)
                 continue; // its settings, a sign of life: nothing to say to them here
@@ -700,15 +732,25 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
 
     void send(ClientPtr const& c, Opcode opcode, std::span<const std::uint8_t> body)
     {
-        if (c->state == State::closed || c->state == State::leaving)
+        if (auto const number = client::wire(opcode))
+            send(c, *number, body);
+        else
+            log.error("{} is not in {}", client::to_string(opcode), link::to_string(*c->version));
+    }
+
+    void send(ClientPtr const& c, std::uint16_t number, std::span<const std::uint8_t> body)
+    {
+        auto const named = client::find_opcode(number);
+        if (c->state == State::closed || c->state == State::leaving || !named)
             return;
+        auto const opcode = *named;
         auto const header = client::server_header(opcode, body.size(), c->crypt ? &*c->crypt : nullptr);
         if (!header)
             return log.error("{}", header.error());
         log.debug("{} < {}, {} bytes", c->address, client::to_string(opcode), body.size());
         c->waiting.insert(c->waiting.end(), header->bytes.begin(), header->bytes.begin() + header->size);
         c->waiting.insert(c->waiting.end(), body.begin(), body.end());
-        if (c->waiting.size() > max_waiting)
+        if (c->waiting.size() > (c->state == State::playing ? max_waiting_in_world : max_waiting))
         {
             log.info("{} is cut: it does not read what it is sent", c->address);
             return drop(c);
@@ -747,6 +789,8 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         c->timer.cancel();
         c->list_timer.cancel();
         c->write_timer.cancel();
+        if (before == State::entering || before == State::playing)
+            leave_world(c);
         error_code ignored;
         (void)c->socket.shutdown(tcp::socket::shutdown_both, ignored);
         (void)c->socket.close(ignored);
@@ -758,7 +802,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             --unproven;
         if (before == State::opening && tell)
             close_session(c->id); // it may be open there already
-        if (before == State::screen)
+        if (before == State::screen || before == State::entering || before == State::playing)
         {
             log.info("{} leaves {}", c->session.account, c->realm.name);
             if (tell)
@@ -1153,25 +1197,209 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             send(c, Opcode::SMSG_CHAR_RENAME, *body);
     }
 
-    // Always refused, for want of a world.
+    // --- The world ---
+
+    void take_world(msg::ProcessDirectory const& now)
+    {
+        if (now.version < directory)
+            return;
+        directory = now.version;
+        auto const world = std::ranges::find(now.processes, link::ProcessKind::map, &msg::DirectoryProcess::kind);
+        worlds[now.realm] = world != now.processes.end() && world->ready;
+        if (world == now.processes.end() || world->port == 0 || map_at == std::pair{world->host, world->port})
+            return;
+        if (map)
+        {
+            map->stop(link::GoodbyeReason::shutdown, "the map is elsewhere", std::chrono::seconds{2});
+            out_of_the_world(); // those of the one that is gone
+        }
+        map_at = {world->host, world->port};
+        auto tls = link::make_tls_context(options.key);
+        if (!tls)
+            return log.error("TLS: {}", tls.error().message);
+        map = connect(*tls, {.host = world->host, .port = world->port}, link::PeerRole::map, "map", [this](auto const& to) { map_is_there(to); },
+            [this, which = map_at] {
+                if (which == map_at) // else those who play are in another one
+                    out_of_the_world();
+            });
+    }
+
+    void map_is_there(std::shared_ptr<link::Connection> const& connection)
+    {
+        auto const weak = weak_from_this();
+        connection->on<msg::ServerPacket>([weak](msg::ServerPacket const& packet) {
+            auto const self = weak.lock();
+            if (!self || self->stopped)
+                return;
+            for (auto const id : packet.sessions)
+                if (auto const to = self->clients.find(id); to != self->clients.end() && to->second->state == State::playing)
+                {
+                    auto const c = to->second;
+                    VersionOf const scope{*c->version};
+                    self->send(c, packet.number, packet.body);
+                }
+        });
+        connection->on<msg::WorldLeft>([weak](msg::WorldLeft const& left) {
+            auto const self = weak.lock();
+            if (!self || self->stopped)
+                return;
+            auto const at = self->clients.find(left.session);
+            if (at == self->clients.end() || at->second->state != State::playing)
+                return;
+            auto const c = at->second;
+            self->log.info("{} leaves the world: {}", c->session.account, link::to_string(left.reason));
+            self->back_to_its_characters(c);
+        });
+    }
+
+    // The link to the map fell: it writes the characters it can, and nobody is in its worlds any more.
+    void out_of_the_world()
+    {
+        auto const all = clients;
+        for (auto const& one : all)
+            if (one.second->state == State::playing)
+                back_to_its_characters(one.second);
+    }
+
+    // This packet alone brings a client out of the world, whether it asked for it or not.
+    void back_to_its_characters(ClientPtr const& c)
+    {
+        c->state = State::screen;
+        c->character = 0;
+        c->active = Clock::now();
+        VersionOf const scope{*c->version};
+        send(c, Opcode::SMSG_LOGOUT_COMPLETE, {});
+    }
+
+    void leave_world(ClientPtr const& c)
+    {
+        ++c->entries;
+        if (map)
+            if (auto const to = map->connection())
+                (void)to->notify(msg::WorldLeave{.session = c->id});
+    }
+
+    void to_world(ClientPtr const& c, std::uint16_t number, std::span<const std::uint8_t> body)
+    {
+        auto const to = map->connection();
+        if (!to)
+            return; // it is about to be told
+        // Lost, what it did would not be what it sees: the link starts again, and everyone with it.
+        if (auto const sent = to->notify(msg::ClientPacket{.session = c->id, .number = number, .body = {body.begin(), body.end()}}); !sent)
+        {
+            log.warning("the map does not take the packets of the players any more: {}", sent.error().message);
+            to->close();
+        }
+    }
+
+    // Asked again until it is in, or too late: the world it was in may still be writing it.
+    void enter_world(ClientPtr const& c)
+    {
+        if (c->state != State::entering)
+            return;
+        auto const its = ++c->entries;
+        auto const again = [this, c] {
+            if (Clock::now() < c->enter_until)
+                return after(c->timer, options.times.again, [c](Impl& self) { self.enter_world(c); });
+            log.warning("{}: character {} cannot enter the world now", c->session.account, c->character);
+            refuse_entry(c, LoginFailure::no_world);
+        };
+        auto const world = map ? map->connection() : nullptr;
+        if (!login_link || !world)
+            return again();
+        login_link->request(msg::EnterWorld{.session = c->id, .character = c->character},
+            [weak = weak_from_this(), c, its, again](cm::expected<msg::WorldEntry, link::Error> const& given) {
+                auto const self = weak.lock();
+                if (!self || self->stopped || c->state != State::entering || c->entries != its)
+                    return; // given all the same: whoever wants it next takes it back
+                if (!given)
+                    return again();
+                switch (given->result)
+                {
+                case msg::EntryResult::ok: return self->enter_map(c, given->epoch, again);
+                case msg::EntryResult::busy:
+                case msg::EntryResult::unavailable:
+                case msg::EntryResult::no_session: // it is told of it again, just started
+                case msg::EntryResult::no_host: return again();
+                case msg::EntryResult::not_found:
+                case msg::EntryResult::not_yours:
+                case msg::EntryResult::deleted: return self->refuse_entry(c, LoginFailure::no_character);
+                case msg::EntryResult::quarantined: return self->refuse_entry(c, LoginFailure::failed);
+                }
+            },
+            options.times.request);
+    }
+
+    void enter_map(ClientPtr const& c, std::uint64_t epoch, std::function<void()> const& again)
+    {
+        auto const world = map ? map->connection() : nullptr;
+        if (!world)
+            return again();
+        world->request(msg::WorldEnter{.session = c->id, .realm = c->realm.realm, .character = c->character, .epoch = epoch, .account = c->account},
+            [weak = weak_from_this(), c, its = c->entries, again](cm::expected<msg::WorldEntered, link::Error> const& entered) {
+                auto const self = weak.lock();
+                if (!self || self->stopped || c->state != State::entering || c->entries != its)
+                    return; // the map was told that it left
+                if (!entered || entered->result != msg::WorldEnterResult::ok)
+                    return again();
+                c->state = State::playing;
+                self->log.info("{} is in the world of {}", c->session.account, c->realm.name);
+                VersionOf const scope{*c->version};
+                self->process(c); // what it said meanwhile
+            },
+            options.times.request);
+    }
+
+    void refuse_entry(ClientPtr const& c, LoginFailure why)
+    {
+        leave_world(c); // it may be let in too late
+        c->state = State::screen;
+        c->character = 0;
+        VersionOf const scope{*c->version};
+        send(c, Opcode::SMSG_CHARACTER_LOGIN_FAILED, std::array{static_cast<std::uint8_t>(why)});
+        process(c);
+    }
+
     void on_enter(ClientPtr const& c, std::span<const std::uint8_t> body)
     {
         auto const guid = client::read_player_login(body);
         if (!guid)
             return drop(c);
         auto const known = *guid <= link::limits::max_character ? c->known.find(static_cast<std::uint32_t>(*guid)) : c->known.end();
-        auto why = LoginFailure::no_world;
+        std::optional<LoginFailure> why;
         if (known == c->known.end())
             why = LoginFailure::no_character;
         else if (known->second || (c->write && c->write->character() == known->first))
             why = LoginFailure::failed; // to be renamed first; or its new name, its deletion, not known yet
-        send(c, Opcode::SMSG_CHARACTER_LOGIN_FAILED, std::array{static_cast<std::uint8_t>(why)});
+        else if (auto const world = worlds.find(c->realm.realm); world == worlds.end()) // no map ever came
+            why = LoginFailure::no_world;
+        if (why)
+            return send(c, Opcode::SMSG_CHARACTER_LOGIN_FAILED, std::array{static_cast<std::uint8_t>(*why)});
+        c->state = State::entering;
+        c->character = known->first;
+        c->enter_until = Clock::now() + options.times.screen;
+        enter_world(c);
     }
 
     void on_realm_split(ClientPtr const& c, std::span<const std::uint8_t> body)
     {
         if (auto const asked = client::read_realm_split(body))
             send(c, Opcode::SMSG_REALM_SPLIT, client::write_realm_split(*asked));
+    }
+
+    // Its settings and its keys: nobody keeps them yet but itself. Until it is told so, 3.3.5a's client reads none, and no key works.
+    void on_settings_wanted(ClientPtr const& c, std::span<const std::uint8_t> /*empty*/)
+    {
+        auto const now = static_cast<std::uint32_t>(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
+        if (auto const body = client::write_account_data_times(client::AccountDataTimes{.now = now, .slots = client::account_slots_mask}))
+            send(c, Opcode::SMSG_ACCOUNT_DATA_TIMES, *body);
+    }
+
+    // It gives them. 3.3.5a's waits to hear that they came.
+    void on_settings(ClientPtr const& c, std::span<const std::uint8_t> body)
+    {
+        if (client::present(Opcode::SMSG_UPDATE_ACCOUNT_DATA_COMPLETE) && body.size() >= 4 && body[0] < client::account_data_slots)
+            send(c, Opcode::SMSG_UPDATE_ACCOUNT_DATA_COMPLETE, client::write_account_data_complete(body[0]));
     }
 
     void on_ping(ClientPtr const& c, std::span<const std::uint8_t> body)
@@ -1201,12 +1429,12 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             auto const& c = one.second;
             auto const& times = options.times;
             if ((c->state == State::proving && now - c->since > times.proof) || (c->state == State::leaving && now - c->since > times.proof) ||
-                (c->state == State::screen && (now - c->heard > times.silent || now - c->active > times.idle)))
+                (c->has_session() && now - c->heard > times.silent) || (c->state == State::screen && now - c->active > times.idle))
                 late.push_back(c);
         }
         for (auto const& c : late)
         {
-            if (c->state == State::screen)
+            if (c->has_session())
                 log.info("{} is cut: nothing done for too long", c->session.account);
             drop(c);
         }
@@ -1218,18 +1446,24 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
     [[nodiscard]] json::object status() const
     {
         std::map<std::uint8_t, std::int64_t> at_screen;
+        std::map<std::uint8_t, std::int64_t> in_world;
         for (auto const& one : clients)
             if (one.second->state == State::screen)
                 ++at_screen[one.second->realm.realm];
+            else if (one.second->state == State::playing)
+                ++in_world[one.second->realm.realm];
         json::array its_realms;
         std::int64_t players = 0;
+        std::int64_t playing = 0;
         for (auto const& realm : realms.realms)
         {
             auto const door = doors.find(realm.realm);
             auto const count = at_screen[realm.realm];
+            auto const inside = in_world[realm.realm];
             players += count;
+            playing += inside;
             json::object row{{"realm", number(realm.realm)}, {"name", realm.name}, {"expansion", number(static_cast<int>(realm.expansion))},
-                {"port", number(realm.port)}, {"served", door != doors.end() && door->second.empty()}, {"at_characters", count}};
+                {"port", number(realm.port)}, {"served", door != doors.end() && door->second.empty()}, {"at_characters", count}, {"in_world", inside}};
             if (door != doors.end() && !door->second.empty())
                 row["why_not"] = door->second;
             its_realms.push_back(std::move(row));
@@ -1239,8 +1473,8 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             if (auto const why = creation ? creation->why_not(version) : std::string{"the data of the client are being read"}; !why.empty())
                 not_created.push_back(json::object{{"version", link::to_string(version)}, {"why_not", why}});
         return {{"login", login_link ? "connected" : "not connected"}, {"store", store->connection() ? "connected" : "not connected"},
-            {"address", realms.address}, {"realms", std::move(its_realms)}, {"no_creation", std::move(not_created)},
-            {"clients", json::object{{"open", number(clients.size())}, {"at_characters", players}, {"proving", number(unproven)},
+            {"map", map && map->connection() ? "connected" : "not connected"}, {"address", realms.address}, {"realms", std::move(its_realms)}, {"no_creation", std::move(not_created)},
+            {"clients", json::object{{"open", number(clients.size())}, {"at_characters", players}, {"in_world", playing}, {"proving", number(unproven)},
                             {"max", number(realms.max_clients)}, {"accepted", number(accepted)}, {"sessions", number(opened)}, {"refused", number(refused)},
                             {"turned_away", number(turned_away)}}}};
     }

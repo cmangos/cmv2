@@ -13,6 +13,9 @@ target_link_libraries(cm_map PUBLIC cm::admin cm::centre cm::game_client cm::gam
 
 cm_add_test(cm_map_world_tests DOMAINS map SOURCES tests/WorldTests.cpp LIBS cm::map)
 cm_add_test(cm_map_keeper_tests DOMAINS map SOURCES tests/KeeperTests.cpp LIBS cm::map cm::link)
+# With real login, store and relay services, each on its thread, that fall and come back.
+cm_add_test(cm_map_play_tests DOMAINS map relay SOURCES tests/PlayTests.cpp TIMEOUT 300
+    LIBS cm::map cm::relay cm::crypto cm::link_testing cm::login_protocol cm::login_server cm::login_testing cm::paths cm::vault_server)
 if(TARGET cm_map_world_tests)
     target_compile_definitions(cm_map_world_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data")
 endif()

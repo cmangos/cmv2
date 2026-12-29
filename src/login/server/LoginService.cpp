@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "login/server/LoginService.h"
 
+#include "login/server/Worlds.h"
+
 #include "login/api/Admin.h"
 #include "login/api/Commands.h"
 #include "login/db/Accounts.h"
@@ -102,6 +104,7 @@ struct LoginService::Impl
     };
     std::unique_ptr<StoreLink> store_link;
     std::unique_ptr<Sessions> sessions; // control thread
+    std::unique_ptr<Worlds> worlds; // only with a relay
     std::unique_ptr<RelayDoor> relay_door;
     bool wants_first_realms = false; // until they are asked for
     std::unique_ptr<api::AdminContext> admin_context;
@@ -131,6 +134,7 @@ struct LoginService::Impl
     [[nodiscard]] cm::expected<void, std::string> open_store();
     [[nodiscard]] cm::expected<void, std::string> open_relay_door();
     [[nodiscard]] link::msg::RelayRealms realms_for_the_relay() const;
+    [[nodiscard]] link::msg::WorldRealms realms_for_the_map() const;
     void tell_realms();
     void make_first_realms();
     void place_realm(api::RealmPlacing const& wanted, std::function<void(cm::expected<void, std::string>)> done);
@@ -290,7 +294,10 @@ cm::expected<void, std::string> LoginService::Impl::open_store()
                 [this] {
                     tell_realms();
                     if (relay_door)
+                    {
                         relay_door->tell_store_all();
+                        worlds->tell_store();
+                    }
                     if (std::exchange(wants_first_realms, false))
                         make_first_realms();
                 },
@@ -322,6 +329,15 @@ cm::expected<void, std::string> LoginService::Impl::open_relay_door()
         return {};
     realms.set_doors({}); // offline until the relay opened theirs
     sessions = std::make_unique<Sessions>(accounts, session_keys, realms);
+    auto const& listens = options.relay->listen.address();
+    worlds = std::make_unique<Worlds>(log, listens.is_unspecified() ? "127.0.0.1" : listens.to_string(),
+        Worlds::Handlers{.realms = [this] { return realms_for_the_map(); },
+            .store = [this] { return store_link ? store_link->connection() : nullptr; },
+            .tell_relay =
+                [this](link::msg::ProcessDirectory const& directory) {
+                    if (relay_door)
+                        relay_door->tell_relay(directory);
+                }});
     auto opened = RelayDoor::open(io_control, log, *options.relay, *sessions,
         {.realms = [this] { return realms_for_the_relay(); },
             .on_doors = [this](std::set<std::uint8_t> doors) { realms.set_doors(std::move(doors)); },
@@ -332,11 +348,23 @@ cm::expected<void, std::string> LoginService::Impl::open_relay_door()
                     else
                         done(true);
                 },
-            .now = [this] { return clock.unix_now(); }});
+            .now = [this] { return clock.unix_now(); },
+            .on_map = [this](std::shared_ptr<link::Connection> connection) { worlds->accept(std::move(connection)); },
+            .enter = [this](Sessions::Held const& session, std::uint32_t character,
+                         std::function<void(link::msg::WorldEntry const&)> done) { worlds->enter(session, character, std::move(done)); },
+            .on_relay = [this] { worlds->tell_relay(); }});
     if (!opened)
         return cm::unexpected("the door of the relay: " + opened.error());
     relay_door = std::move(*opened);
     return {};
+}
+
+link::msg::WorldRealms LoginService::Impl::realms_for_the_map() const
+{
+    link::msg::WorldRealms out;
+    for (auto const& realm : realms.realms())
+        out.realms.push_back({.realm = static_cast<std::uint8_t>(realm.id), .expansion = static_cast<link::Expansion>(realm.expansion), .name = realm.name});
+    return out;
 }
 
 link::msg::RelayRealms LoginService::Impl::realms_for_the_relay() const
@@ -560,6 +588,9 @@ json::object LoginService::Impl::status_with(std::optional<NetworkState> const& 
         if (relay_door)
             if (auto const why = relay_door->why_not().find(static_cast<std::uint8_t>(realm.id)); why != relay_door->why_not().end())
                 shown.back().get_object()["no_door"] = why->second;
+        if (worlds)
+            if (auto const inside = worlds->players(static_cast<std::uint8_t>(realm.id)))
+                shown.back().get_object()["in_world"] = number(*inside);
     }
     out["realms"] = std::move(shown);
     if (store_link)
@@ -567,6 +598,7 @@ json::object LoginService::Impl::status_with(std::optional<NetworkState> const& 
     if (relay_door)
     {
         out["relay"] = relay_door->connected() ? "connected" : "not connected";
+        out["map"] = worlds->connected() ? "connected" : "not connected";
         out["sessions"] = number(sessions->size());
     }
     auto const stats = disk->stats();
@@ -683,7 +715,10 @@ void LoginService::Impl::control_beat()
         return;
     control_watch.pet();
     if (relay_door)
+    {
         relay_door->look();
+        worlds->look();
+    }
     control_timer.expires_after(std::min(longest_beat, options.limits.control / 4));
     control_timer.async_wait([this](error_code const& error) {
         if (!error)
@@ -723,7 +758,10 @@ void LoginService::Impl::do_stop()
     });
     api_server->stop();
     if (relay_door)
+    {
         relay_door->stop();
+        worlds->stop();
+    }
     if (store_link)
         store_link->stop();
     housekeeping.cancel();
@@ -814,6 +852,7 @@ int run_login(centre::ServiceOptions const& options)
         wanted.relay = RelayDoorOptions{.listen = {address, runtime.own_port().value_or(runtime.directory().login.port)},
             .key = runtime.keys().server,
             .relay = *relay,
+            .map = runtime.keys().peer(link::ProcessKind::map),
             .software = std::string{centre::ServiceHost::software},
             .transport = runtime.transport()};
     }
