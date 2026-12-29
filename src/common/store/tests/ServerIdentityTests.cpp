@@ -57,7 +57,7 @@ std::string text_of(BIO* bio)
 
 Identity make_identity(std::string const& name)
 {
-    std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> const key{EVP_EC_gen("P-256"), EVP_PKEY_free};
+    std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> const key{EVP_PKEY_Q_keygen(nullptr, nullptr, "EC", "P-256"), EVP_PKEY_free};
     std::unique_ptr<X509, decltype(&X509_free)> const certificate{X509_new(), X509_free};
     BOOST_REQUIRE((key && certificate));
     auto* const x = certificate.get();
@@ -67,8 +67,11 @@ Identity make_identity(std::string const& name)
     X509_gmtime_adj(X509_getm_notAfter(x), 3600);
     X509_set_pubkey(x, key.get());
     std::vector<unsigned char> const common_name{name.begin(), name.end()};
-    X509_NAME_add_entry_by_txt(X509_get_subject_name(x), "CN", MBSTRING_ASC, common_name.data(), static_cast<int>(common_name.size()), -1, 0);
-    X509_set_issuer_name(x, X509_get_subject_name(x));
+    std::unique_ptr<X509_NAME, decltype(&X509_NAME_free)> const who{X509_NAME_new(), X509_NAME_free}; // that of the certificate is const in OpenSSL 4
+    BOOST_REQUIRE(who);
+    X509_NAME_add_entry_by_txt(who.get(), "CN", MBSTRING_ASC, common_name.data(), static_cast<int>(common_name.size()), -1, 0);
+    X509_set_subject_name(x, who.get());
+    X509_set_issuer_name(x, who.get());
     for (auto const& [what, value] : {std::pair{NID_subject_alt_name, "DNS:" + name}, std::pair{NID_basic_constraints, std::string{"critical,CA:TRUE"}}})
     {
         std::unique_ptr<X509_EXTENSION, decltype(&X509_EXTENSION_free)> const more{X509V3_EXT_conf_nid(nullptr, nullptr, what, value.c_str()), X509_EXTENSION_free};
