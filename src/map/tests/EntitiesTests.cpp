@@ -161,6 +161,32 @@ BOOST_AUTO_TEST_CASE(what_was_due_to_one_that_is_gone_is_not_done_to_the_next)
     BOOST_TEST(done == 2);
 }
 
+// Given up, then asked again: its 20 seconds begin again.
+BOOST_AUTO_TEST_CASE(a_logout_that_was_given_up_ends_nothing)
+{
+    client::VersionOf const scope{Expansion::tbc};
+    cm::log::Log log;
+    std::vector<Guid> out;
+    World all{Expansion::tbc, std::make_shared<Tables>(), log,
+        World::Handlers{.send = [](std::span<const std::uint64_t>, Opcode, Bytes const&) {}, .logged_out = [&](Guid guid) { out.push_back(guid); },
+            .flooded = [](Guid, std::string_view) {}}};
+    Clock::time_point now{1000h};
+    Character who;
+    who.identity.guid = 1;
+    who.identity.race = 1;
+    who.identity.class_id = 1;
+    BOOST_REQUIRE(all.enter(101, who, {}, now));
+    auto const say = [&](Opcode opcode) { all.packet(1, client::wire(opcode).value(), {}, now); };
+    say(Opcode::CMSG_LOGOUT_REQUEST);
+    all.turn(now += 10s);
+    say(Opcode::CMSG_LOGOUT_CANCEL);
+    say(Opcode::CMSG_LOGOUT_REQUEST);
+    all.turn(now += 15s); // 25 since the first
+    BOOST_TEST(out.empty());
+    all.turn(now += 5s);
+    BOOST_TEST((out == std::vector<Guid>{1}));
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE(entities)
@@ -247,6 +273,13 @@ BOOST_AUTO_TEST_CASE(what_is_seen_is_not_always_a_player)
     realm.turn(m);
     BOOST_TEST((realm.sights(101) == Texts{"+2", "-2"}));
     BOOST_TEST(watchers(m, thing, true).empty());
+    // And who looks comes near one that does not move.
+    m.put(m.find(1), {40, 0, 0, 0});
+    realm.turn(m);
+    BOOST_TEST((realm.sights(101) == Texts{"+2", "-2", "+2"}));
+    m.remove(m.find(1));
+    m.put(thing, {41, 0, 0, 0}); // nobody is there to see it any more
+    BOOST_TEST(watchers(m, thing, true).empty());
 }
 
 // Any number of them in one turn, by what is due as by a packet: each client is told once, of all.
@@ -306,17 +339,26 @@ BOOST_AUTO_TEST_CASE(who_is_around)
     for (float x = -300; x <= 300; x += 23)
         for (float y = -300; y <= 300; y += 31)
             m.add(++guid, {x, y, 0, 0}, {});
-    for (float const range : {5.F, 25.F, 64.F, 100.F, 300.F})
-        for (float const x : {-65.F, -0.5F, 0.F, 63.9F, 64.F})
-        {
-            std::set<std::uint64_t> found;
-            m.around({x, x, 0, 0}, range, [&](Link const& one) { BOOST_TEST(found.insert(one.guid).second); });
-            std::set<std::uint64_t> wanted;
-            for (std::uint64_t i = 1; i <= guid; ++i)
-                if (within(m.place(m.find(i)), {x, x, 0, 0}, range))
-                    wanted.insert(i);
-            BOOST_TEST((found == wanted));
-        }
+    auto const check = [&] {
+        for (float const range : {5.F, 25.F, 64.F, 100.F, 300.F})
+            for (float const x : {-65.F, -0.5F, 0.F, 63.9F, 64.F})
+            {
+                std::set<std::uint64_t> found;
+                m.around({x, x, 0, 0}, range, [&](Link const& one) { BOOST_TEST(found.insert(one.guid).second); });
+                std::set<std::uint64_t> wanted;
+                for (std::uint64_t i = 1; i <= guid; ++i)
+                    if (within(m.place(m.find(i)), {x, x, 0, 0}, range))
+                        wanted.insert(i);
+                BOOST_TEST((found == wanted));
+            }
+    };
+    check();
+    for (std::uint64_t i = 1; i <= guid; ++i) // they all go elsewhere
+    {
+        auto const at = m.place(m.find(i));
+        m.put(m.find(i), {-at.y + 7, at.x, 0, 0});
+    }
+    check();
 }
 
 BOOST_AUTO_TEST_CASE(two_subjects_do_not_take_the_same_thing)
