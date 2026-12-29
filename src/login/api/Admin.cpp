@@ -1190,7 +1190,7 @@ private:
 
     Prepared realm_list(Args const& /*args*/, Caller const& /*caller*/) const
     {
-        return [](store::Database& db) -> Result {
+        return [players = m_context.players](store::Database& db) -> Result {
             std::vector<std::int64_t> ids;
             auto const read = for_rows(db.query("SELECT realm_id FROM realm ORDER BY realm_id"),
                 [&](store::Statement const& row) { ids.push_back(row.int64(0)); });
@@ -1202,6 +1202,8 @@ private:
                 auto realm = realm_json(db, id);
                 if (!realm)
                     return cm::unexpected(realm.error());
+                if (players)
+                    realm->insert_or_assign("players", std::int64_t{players(id)});
                 realms.push_back(std::move(*realm));
             }
             return json::object{{"realms", std::move(realms)}};

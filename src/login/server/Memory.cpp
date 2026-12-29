@@ -360,6 +360,13 @@ void RealmMemory::set_players(std::uint8_t realm, std::uint32_t players)
     m_players.insert_or_assign(realm, players);
 }
 
+std::uint32_t RealmMemory::players(std::uint8_t realm) const
+{
+    std::lock_guard const lock{m_mutex};
+    auto const there = m_players.find(realm);
+    return there == m_players.end() ? 0 : there->second;
+}
+
 void RealmMemory::set_counts(std::span<Count const> counts, bool all)
 {
     std::lock_guard const lock{m_mutex};

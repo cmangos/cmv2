@@ -460,6 +460,8 @@ void LoginService::Impl::add_commands()
         .write_setting = [this](admin::SettingWrite write, std::function<void(Disk::Status)> done) {
             disk->change(std::move(write), std::move(done), [this](cm::move_only_function<void()> work) { asio::post(io_control, std::move(work)); });
         }});
+    if (relay_door)
+        admin_context->players = [this](std::int64_t realm) { return realms.players(static_cast<std::uint8_t>(realm)); };
     if (store_link)
         admin_context->place_realm = [this](api::RealmPlacing const& wanted, std::function<void(cm::expected<void, std::string>)> done) {
             place_realm(wanted, std::move(done));
@@ -729,6 +731,11 @@ void LoginService::Impl::control_beat()
     {
         relay_door->look();
         worlds->look();
+        for (auto const& realm : realms.realms())
+        {
+            auto const id = static_cast<std::uint8_t>(realm.id);
+            realms.set_players(id, relay_door->connected() ? sessions->players(id) : 0);
+        }
     }
     control_timer.expires_after(std::min(longest_beat, options.limits.control / 4));
     control_timer.async_wait([this](error_code const& error) {

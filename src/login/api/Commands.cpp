@@ -170,7 +170,7 @@ constexpr ArgSpec realm_state{.name = "state",
     .min = 0,
     .max = 4,
     .choices = realm_states};
-constexpr ArgSpec realm_max_players{.name = "max_players", .type = ArgType::integer, .help = "full from this many players on (0: no limit)", .min = 0, .max = 100000};
+constexpr ArgSpec realm_max_players{.name = "max_players", .type = ArgType::integer, .help = "full from this many players on: only game masters, and who was just there, still come in (0: no limit)", .min = 0, .max = 100000};
 constexpr ArgSpec realm_security{.name = "allowed_security",
     .type = ArgType::integer,
     .help = "lowest GM level let in (above 0: hidden from players)",

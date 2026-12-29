@@ -125,8 +125,9 @@ public:
     void set_ready(std::set<std::uint8_t> ready);
     // The same of its door: only those a relay opened.
     void set_doors(std::set<std::uint8_t> doors);
-    // How many are in the game on a realm: its load, and whether it is full.
+    // How many play on a realm: its load, and whether it is full.
     void set_players(std::uint8_t realm, std::uint32_t players);
+    [[nodiscard]] std::uint32_t players(std::uint8_t realm) const;
     // How many characters an account has on a realm. `all`: what was told before is forgotten.
     struct Count
     {

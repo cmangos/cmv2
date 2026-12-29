@@ -151,11 +151,11 @@ BOOST_AUTO_TEST_CASE(accounts_bans_and_realms_for_people)
                "1   BOB   0   any      no      no      yes   -\n"
                "1 shown, 12 matching\n");
     BOOST_TEST(show("realm.list", R"({"realms":[{"id":1,"name":"Orchard","expansion":1,"type":1,"timezone":1,"address":"127.0.0.1",
-        "port":8085,"served_builds":[8606],"online":true,"state":"normal","max_players":0,"allowed_security":0},{"id":2,"name":"Ashwood","expansion":0,"type":8,
-        "address":"h","port":1,"served_builds":[5875,6005],"online":false,"state":"full","max_players":300,"allowed_security":2}]})") ==
-               "id  name     expansion  type   address    port  served_builds  online  state   max_players  allowed_security\n"
-               "1   Orchard  tbc        pvp    127.0.0.1  8085  8606           yes     normal  0            0\n"
-               "2   Ashwood  classic    rppvp  h          1     5875 6005      no      full    300          2\n");
+        "port":8085,"served_builds":[8606],"online":true,"state":"normal","players":7,"max_players":0,"allowed_security":0},{"id":2,"name":"Ashwood","expansion":0,"type":8,
+        "address":"h","port":1,"served_builds":[5875,6005],"online":false,"state":"full","players":300,"max_players":300,"allowed_security":2}]})") ==
+               "id  name     expansion  type   address    port  served_builds  online  state   players  max_players  allowed_security\n"
+               "1   Orchard  tbc        pvp    127.0.0.1  8085  8606           yes     normal  7        0            0\n"
+               "2   Ashwood  classic    rppvp  h          1     5875 6005      no      full    300      300          2\n");
     BOOST_TEST(show("ban.list", R"({"accounts":[{"id":3,"account":"BOB","expires_at":null}],"ips":[]})") ==
                "Account bans:\n  id  account  expires_at\n  3   BOB      permanent\nAddress bans:\n  (none)\n");
     BOOST_TEST(show("ban.list", R"({"ips":[{"ip":"10.0.0.1","reason":"flood"}]})") ==

@@ -1079,6 +1079,11 @@ public:
             call([&] { m_sessions.push_back({session, realm, answer.account, 0}); });
         return answer;
     }
+    void close(std::uint64_t session)
+    {
+        call([&] { std::erase_if(m_sessions, [session](msg::RelaySession const& one) { return one.session == session; }); });
+        BOOST_TEST(ask(msg::SessionClose{.session = session}).freed);
+    }
     // How long an account is silenced for, as it was told last; and how many times it was told.
     std::pair<std::uint32_t, std::size_t> mute_of(std::uint32_t account)
     {
@@ -1170,6 +1175,14 @@ struct WithRelay
         BOOST_REQUIRE(tcp_login(wire, client).in(client));
         return client;
     }
+    json::object shown(std::int64_t realm) const
+    {
+        auto const all = server.ok("realm.list");
+        for (auto const& one : all.at("realms").as_array())
+            if (one.at("id").as_int64() == realm)
+                return one.as_object();
+        return {};
+    }
 };
 
 } // namespace
@@ -1213,6 +1226,68 @@ BOOST_AUTO_TEST_CASE(a_player_is_silenced_while_he_plays)
     BOOST_REQUIRE(relay->welcomed());
     server.ok("account.set", {{"name", "bob"}, {"mute", "off"}});
     BOOST_TEST(hears(0, 0));
+}
+
+// Each version of the game on its realm, with room for two.
+BOOST_AUTO_TEST_CASE(a_realm_fills_and_says_so)
+{
+    for (auto const* const name : {"ann", "bob", "cid", "dan"})
+        server.account(name);
+    server.ok("account.set", {{"name", "dan"}, {"gm", 1}});
+    std::int64_t realm = 0;
+    std::uint64_t session = 0;
+    for (auto const& [build, expansion] : {std::pair{std::uint16_t{5875}, "classic"}, {std::uint16_t{8606}, "tbc"}, {std::uint16_t{12340}, "wotlk"}})
+        BOOST_TEST_CONTEXT(expansion)
+        {
+            ++realm;
+            auto const here = static_cast<std::uint8_t>(realm);
+            server.ok("realm.create", {{"name", expansion}, {"expansion", expansion}, {"port", 9000 + realm}, {"max_players", 2}});
+            auto const players = [&](std::int64_t wanted) { return eventually([&] { return shown(realm).at("players").as_int64() == wanted; }); };
+            auto const seen = [&] { return realms_of(server, build, "cid").realms.at(0); };
+            BOOST_TEST(eventually([&] { return (seen().flags & realm_flag::offline) == 0; }));
+            BOOST_TEST(seen().population == 0.0F);
+            auto const come = [&](std::string const& name) {
+                ++session;
+                return relay->open(session, here, logged_in(build, name), static_cast<std::uint32_t>(session)).verdict;
+            };
+            BOOST_TEST((come("ann") == msg::SessionVerdict::ok));
+            BOOST_TEST(players(1));
+            BOOST_TEST(seen().population == 1.0F);
+            BOOST_TEST((seen().flags & realm_flag::full) == 0);
+            BOOST_TEST((come("bob") == msg::SessionVerdict::ok));
+            auto const his = session;
+            BOOST_TEST(players(2));
+            BOOST_TEST((seen().flags & realm_flag::full) != 0);
+            BOOST_TEST((come("cid") == msg::SessionVerdict::realm_closed));
+            BOOST_TEST(server.log().contains(std::format("does not enter realm {}: it is full", realm)));
+            BOOST_TEST((come("dan") == msg::SessionVerdict::ok));
+            auto const masters = session;
+            BOOST_TEST(players(3));
+            // His connection fell, his place is taken by nobody else, and he is back.
+            relay->close(his);
+            BOOST_TEST(players(2));
+            BOOST_TEST((come("cid") == msg::SessionVerdict::realm_closed));
+            BOOST_TEST((come("bob") == msg::SessionVerdict::ok));
+            BOOST_TEST(players(3));
+            auto const all = server.ok("status");
+            for (auto const& one : all.at("realms").as_array())
+                BOOST_TEST(one.at("players").as_int64() == (one.at("realm").as_int64() == realm ? 3 : 0));
+            // No limit: never full.
+            server.ok("realm.set", {{"realm", std::to_string(realm)}, {"max_players", 0}});
+            BOOST_TEST((seen().flags & realm_flag::full) == 0);
+            BOOST_TEST((come("cid") == msg::SessionVerdict::ok));
+            // The link falls: nobody can tell any more; it is back, with all of them.
+            BOOST_TEST(players(4));
+            relay->stop();
+            BOOST_TEST(players(0));
+            relay->start();
+            BOOST_REQUIRE(relay->welcomed());
+            BOOST_TEST(players(4));
+            for (auto one = session; one != 0; --one)
+                if (one == session || one == session - 1 || one == masters || one == his - 1)
+                    relay->close(one);
+            BOOST_TEST(players(0));
+        }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

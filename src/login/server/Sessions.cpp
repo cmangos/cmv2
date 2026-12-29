@@ -19,6 +19,8 @@ namespace
 // Going back to the list of realms and in again is one proof: nobody does it that often with one login.
 constexpr std::size_t max_proofs = 512;
 
+// Long enough to start the game again after its connection, or the machine, fell.
+constexpr std::int64_t place_kept = 600;
 // Longer than a relay holds the answer that opens a session.
 constexpr std::int64_t opening_takes = 2;
 
@@ -122,6 +124,12 @@ Sessions::Opening Sessions::open(std::uint64_t relay, msg::SessionOpen const& as
     answer.verdict = allowed(known, asked, now);
     if (answer.verdict != Verdict::ok)
         return out;
+    if (!has_room(known, asked.realm, now))
+    {
+        answer.verdict = Verdict::realm_closed;
+        out.full = true;
+        return out;
+    }
     if (!again && older != m_by_account.end())
     {
         out.in_the_way = m_held.at(older->second);
@@ -136,9 +144,25 @@ Sessions::Opening Sessions::open(std::uint64_t relay, msg::SessionOpen const& as
     return out;
 }
 
+// Whoever has a session there, this one or an older one, or had one just before, takes nobody's place.
+bool Sessions::has_room(AccountRecord const& account, std::uint8_t realm, std::int64_t now) const
+{
+    if (account.gm_level > 0)
+        return true;
+    auto const realms = m_realms.realms();
+    auto const its = std::ranges::find(realms, std::uint32_t{realm}, &RealmEntry::id);
+    if (its == realms.end() || its->max_players == 0 || players(realm) < its->max_players)
+        return true;
+    if (auto const older = m_by_account.find(account.id); older != m_by_account.end() && m_held.at(older->second).realm == realm)
+        return true;
+    auto const kept = m_kept.find(account.id);
+    return kept != m_kept.end() && kept->second.realm == realm && kept->second.until > now;
+}
+
 void Sessions::hold(Held held)
 {
     let_go(held.id); // the same number, of another account: of a relay that began again
+    ++m_players[held.realm];
     m_by_account.insert_or_assign(held.account, held.id);
     m_held.insert_or_assign(held.id, std::move(held));
 }
@@ -149,12 +173,17 @@ std::optional<Sessions::Held> Sessions::let_go(Id id)
     if (!held)
         return std::nullopt;
     m_by_account.erase(held.mapped().account);
+    --m_players[held.mapped().realm];
     return std::move(held.mapped());
 }
 
-bool Sessions::close(Id id)
+bool Sessions::close(Id id, std::int64_t now)
 {
-    return let_go(id).has_value();
+    auto const gone = let_go(id);
+    if (!gone)
+        return false;
+    m_kept.insert_or_assign(gone->account, Kept{.realm = gone->realm, .until = now + place_kept});
+    return true;
 }
 
 void Sessions::forget(Id id)
@@ -183,7 +212,7 @@ std::vector<std::uint64_t> Sessions::adopt(std::uint64_t relay, std::vector<msg:
         if (id.relay == relay && !named.contains(id.session))
             gone.push_back(id);
     for (auto const& id : gone)
-        close(id);
+        close(id, now);
 
     std::vector<std::uint64_t> refused;
     auto const realms = m_realms.realms();
@@ -226,6 +255,12 @@ Sessions::Held const* Sessions::find(Id id) const
     return held == m_held.end() ? nullptr : &held->second;
 }
 
+std::uint32_t Sessions::players(std::uint8_t realm) const
+{
+    auto const there = m_players.find(realm);
+    return there == m_players.end() ? 0 : there->second;
+}
+
 msg::AccountFact Sessions::tell(Id id, Tells when, std::int64_t now)
 {
     auto const held = m_held.find(id);
@@ -262,6 +297,11 @@ std::vector<msg::AccountFact> Sessions::changed(std::int64_t now)
         out.push_back(tell(id, Tells::later, now));
     }
     return out;
+}
+
+void Sessions::purge(std::int64_t now)
+{
+    std::erase_if(m_kept, [now](auto const& one) { return one.second.until <= now; });
 }
 
 } // namespace cm::login

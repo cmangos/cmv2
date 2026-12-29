@@ -176,7 +176,8 @@ struct RelayDoor::Impl : std::enable_shared_from_this<Impl>
         if (opening.answer.verdict != msg::SessionVerdict::ok)
         {
             if (opening.answer.verdict != msg::SessionVerdict::unavailable)
-                log.info("{} from {} does not enter realm {}: {}", link::printable_text(asked.account), link::printable_text(asked.address), asked.realm, link::to_string(opening.answer.verdict));
+                log.info("{} from {} does not enter realm {}: {}", link::printable_text(asked.account), link::printable_text(asked.address), asked.realm,
+                    opening.full ? "it is full" : link::to_string(opening.answer.verdict));
             return void(answer.reply(opening.answer));
         }
         Sessions::Id const id{relay_id, asked.session};
@@ -200,7 +201,7 @@ struct RelayDoor::Impl : std::enable_shared_from_this<Impl>
 
     bool close_session(Sessions::Id id)
     {
-        if (!sessions.close(id))
+        if (!sessions.close(id, handlers.now()))
             return false;
         msg::SessionTable table;
         table.version = ++table_version;
@@ -283,6 +284,7 @@ void RelayDoor::look()
         return;
     m_impl->tell_realms();
     m_impl->tell_facts();
+    m_impl->sessions.purge(m_impl->handlers.now());
     for (auto const& [held, why] : m_impl->sessions.ended(m_impl->handlers.now()))
         m_impl->kick(held, why);
 }

@@ -218,8 +218,8 @@ std::string render(admin::CommandSpec const& command, json::value const& data)
     if (name == "realm.list")
         if (auto const* rows = list_in(*object, "realms"))
         {
-            constexpr std::array<std::string_view, 11> columns{"id", "name", "expansion", "type", "address", "port",
-                "served_builds", "online", "state", "max_players", "allowed_security"};
+            constexpr std::array<std::string_view, 12> columns{"id", "name", "expansion", "type", "address", "port",
+                "served_builds", "online", "state", "players", "max_players", "allowed_security"};
             return table(*rows, columns, "");
         }
     if (name == "ban.list")

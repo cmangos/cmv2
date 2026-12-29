@@ -77,6 +77,8 @@ struct AdminContext
     std::function<std::vector<std::string>(std::string_view key)> on_setting_changed{}; // NOLINT(readability-redundant-member-init)
     // The running service's part of `status` (process, connections, counters), given at once or later, on the service's thread.
     std::function<void(std::function<void(boost::json::object)> done)> live_status{}; // NOLINT(readability-redundant-member-init)
+    // How many play on a realm now, asked on any thread. Without it, nobody can tell.
+    std::function<std::uint32_t(std::int64_t realm)> players{}; // NOLINT(readability-redundant-member-init)
     AdminEvents* events = nullptr;
     RealmPlacer place_realm{}; // NOLINT(readability-redundant-member-init): nothing: there is no store to ask
     CommandRunner run{};                  // NOLINT(readability-redundant-member-init)
