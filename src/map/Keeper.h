@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: MIT
+// The characters of a world, at the store: loaded when they are given to it, saved while they play, given back. A world has its own
+// link there, with a key made at its start: whatever is left of an older one is no longer let in.
+//
+//   a write      the values as they are, and a number: 1, 2, 3 under the epoch it was given at. Kept until the store has it on its
+//                disk, sent again when nothing answers; written twice, it is the same
+//   it leaves    its last write gives it back with it: it is out only once that is on the disk
+//   lost         the store started again, or gave it to another: nothing more is written, and its player is out
+//
+// One thread. What it says comes later, never from within a call.
+#pragma once
+
+#include "map/Arrival.h"
+
+#include <cm/link/Connection.h>
+#include <cm/link/DurableOutbox.h>
+#include <cm/link/Keys.h>
+#include <cm/link/Reconnector.h>
+#include <cm/link/msg/StoreMap.h>
+#include <cm/link/msg/World.h>
+#include <cm/log/Log.h>
+
+#include <boost/asio/io_context.hpp>
+
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+
+namespace cm::map
+{
+
+struct KeeperOptions
+{
+    std::string host = "127.0.0.1";
+    std::uint16_t port = 0;
+    link::Fingerprint centre_key;
+    std::string software = "cm";
+    link::Transport transport = link::Transport::automatic;
+    std::chrono::milliseconds every{30'000}; // a player's saves
+    std::chrono::milliseconds again{250};
+};
+
+class Keeper : public std::enable_shared_from_this<Keeper>
+{
+public:
+    using Guid = std::uint32_t;
+    using Epoch = std::uint64_t;
+    struct Handlers
+    {
+        std::function<std::optional<Character>(Guid)> state; // as it is now; nothing: it is not in the world
+        std::function<void(Guid, link::msg::WorldLeftReason)> wanted; // give it back, with leave()
+        std::function<void(Guid, link::msg::WorldLeftReason)> left;
+        std::function<void()> on_ready; // or not any more
+    };
+    using Loaded = std::function<void(cm::expected<Character, link::msg::WorldEnterResult>)>;
+
+    [[nodiscard]] static cm::expected<std::shared_ptr<Keeper>, std::string> open(
+        boost::asio::io_context& io, cm::log::Log& log, std::string name, KeeperOptions options, Handlers handlers);
+    Keeper(Keeper const&) = delete;
+    Keeper& operator=(Keeper const&) = delete;
+
+    [[nodiscard]] link::Fingerprint const& key() const noexcept { return m_key; }
+    [[nodiscard]] bool ready() const noexcept { return m_ready; }
+    [[nodiscard]] bool holds(Guid guid) const { return m_held.contains(guid); }
+    [[nodiscard]] std::size_t waiting() const { return m_outbox->stats().entries; }
+
+    void load(Guid guid, Epoch epoch, Loaded done);
+    // Its last write, with what it is now: take it out of the world after this. `left` says when it is on the disk, and `why`.
+    void leave(Guid guid, link::msg::WorldLeftReason why);
+    void turn(std::chrono::steady_clock::time_point now); // the saves that are due
+    void stop();
+
+private:
+    struct Held
+    {
+        Epoch epoch = 0;
+        bool in_world = false;
+        link::msg::gen::CharacterRows rows; // all of them, as last written
+        std::chrono::steady_clock::time_point next;
+        std::optional<link::Seq> last; // it leaves with this one
+        link::msg::WorldLeftReason why = link::msg::WorldLeftReason::logout;
+        Loaded done; // while it is loaded
+    };
+
+    Keeper(boost::asio::io_context& io, cm::log::Log& log, std::string name, KeeperOptions options, Handlers handlers);
+    void came(std::shared_ptr<link::Connection> const& connection);
+    void hello(std::shared_ptr<link::Connection> const& connection);
+    void welcomed(link::msg::StoreWelcome const& welcome);
+    void asked_back(std::shared_ptr<link::Connection> const& from, link::msg::ReturnCharacter const& wanted);
+    void ask(Guid guid, Epoch epoch);
+    void take_state(Guid guid, Held& held) const;
+    void write(Guid guid, Held& held, bool leaves, bool whole);
+    void acknowledged(link::msg::DurableAck const& ack);
+    void lose(Guid guid);
+    void set_ready(bool ready);
+
+    boost::asio::io_context& m_io;
+    cm::log::Log& m_log;
+    std::string m_name; // of its realm
+    KeeperOptions m_options;
+    Handlers m_handlers;
+    link::Fingerprint m_key;
+    std::shared_ptr<link::DurableOutbox> m_outbox;
+    std::shared_ptr<link::Reconnector> m_link;
+    std::map<Guid, Held> m_held;
+    std::uint64_t m_era = 0;
+    std::string m_last_error;
+    bool m_ready = false;
+    bool m_stopped = false;
+};
+
+} // namespace cm::map

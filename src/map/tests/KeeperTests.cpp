@@ -1,0 +1,328 @@
+// SPDX-License-Identifier: MIT
+// The characters of a world at a store that is played here: it loses, refuses, asks back, and starts again when it is told to.
+#define BOOST_TEST_MODULE map_keeper
+#include <boost/test/included/unit_test.hpp>
+
+#include "map/Keeper.h"
+
+#include <cm/link/PeerAuthority.h>
+#include <cm/link/Tls.h>
+
+#include <boost/asio/ip/address_v4.hpp>
+
+using namespace cm;
+using namespace cm::map;
+using namespace std::chrono_literals;
+namespace msg = link::msg;
+using msg::WorldLeftReason;
+using Guid = Keeper::Guid;
+
+namespace
+{
+
+// Everything is on one thread: run() until something is true.
+class Stage
+{
+public:
+    Stage()
+    {
+        msg::CharacterImage maria;
+        maria.identity.guid = 7;
+        maria.identity.name = "Maria";
+        maria.identity.race = 1;
+        maria.rows.character_place.emplace().pos_x = 10;
+        maria.rows.character_progress.emplace().money = 25;
+        for (std::int16_t slot = 23; slot < 26; ++slot)
+        {
+            auto& item = maria.rows.item.emplace_back();
+            item.item_id = 1000 + slot;
+            item.slot = slot;
+            item.entry = 25;
+            item.stack_count = 1;
+        }
+        maria.rows.item_enchantment.push_back({.item_id = 1023, .enchant_slot = 0, .enchantment_id = 1900, .duration_ms = 0, .charges = 0});
+        image = maria;
+        open_store();
+        KeeperOptions options;
+        options.port = port;
+        options.centre_key = centre.fingerprint();
+        options.transport = link::Transport::network;
+        options.every = 50ms;
+        options.again = 10ms;
+        keeper = Keeper::open(io, log, "Realm", options,
+            {.state =
+                    [this](Guid) -> std::optional<Character> {
+                        if (!here)
+                            return std::nullopt;
+                        auto out = *here;
+                        out.place.pos_x = x;
+                        return out;
+                    },
+                .wanted =
+                    [this](Guid guid, WorldLeftReason why) {
+                        keeper->leave(guid, why);
+                        here.reset();
+                    },
+                .left = [this](Guid, WorldLeftReason why) { left.push_back(why); },
+                .on_ready = [] {}})
+                     .value();
+        authority->pin_centre(keeper->key(), link::PeerRole::map, 101, "map");
+        run([this] { return keeper->ready(); });
+    }
+    ~Stage()
+    {
+        keeper->stop();
+        if (connection)
+            connection->abort();
+        listener->stop();
+        (void)io.run_for(100ms);
+    }
+
+    void run(std::function<bool()> const& until, std::chrono::milliseconds limit = 20s)
+    {
+        auto const end = std::chrono::steady_clock::now() + limit;
+        while (!until())
+        {
+            BOOST_REQUIRE(std::chrono::steady_clock::now() < end);
+            (void)io.run_for(5ms);
+            keeper->turn(std::chrono::steady_clock::now());
+        }
+    }
+    void enter(std::uint64_t given = 5)
+    {
+        epoch = given;
+        std::optional<bool> came;
+        keeper->load(7, given, [&](cm::expected<Character, msg::WorldEnterResult> loaded) {
+            came = loaded.has_value();
+            if (loaded)
+                here = *loaded;
+        });
+        run([&] { return came.has_value(); });
+        BOOST_REQUIRE(*came);
+        x = 10;
+    }
+    void confirm() const { (void)connection->notify(msg::DurableAck{{{7, epoch, writes.back().seq}}}); }
+
+    void open_store()
+    {
+        link::ServerOptions server;
+        server.name = "store";
+        server.role = link::PeerRole::store;
+        server.transport = link::Transport::network;
+        listener = link::Listener::listen(io.get_executor(), link::make_tls_context(centre).value(), {boost::asio::ip::address_v4::loopback(), port}, authority, server,
+            [this](std::shared_ptr<link::Connection> came) {
+                connection = std::move(came);
+                connection->on<msg::StoreHello>([this](msg::StoreHello const& hello, link::Responder<msg::StoreHello> const& answer) {
+                    hellos.push_back(hello);
+                    msg::StoreWelcome out;
+                    out.era = era;
+                    for (auto const& lease : hello.leases)
+                        out.leases.push_back({lease.character, keeps ? msg::LeaseVerdict::keep : msg::LeaseVerdict::drop, 0, 0, last_applied});
+                    (void)answer.reply(out);
+                });
+                connection->on<msg::LoadCharacter>([this](msg::LoadCharacter const&, link::Responder<msg::LoadCharacter> const& answer) {
+                    if (slow)
+                        waiting.emplace(answer);
+                    else
+                        (void)answer.reply({msg::LoadResult::ok, image});
+                });
+                connection->on<msg::CharacterWrite>([this](msg::CharacterWrite const& write) {
+                    writes.push_back(write);
+                    if (acknowledges)
+                        confirm();
+                });
+                connection->on<msg::CommandAck>([this](msg::CommandAck const& ack) { acks.push_back(ack.result); });
+            })
+                       .value();
+        port = listener->local_endpoint().port();
+    }
+    void cut()
+    {
+        connection->abort();
+        connection.reset();
+        run([this] { return !keeper->ready(); });
+        run([this] { return keeper->ready(); });
+    }
+
+    boost::asio::io_context io{1};
+    cm::log::Log log;
+    link::KeyPair centre = link::KeyPair::generate().value();
+    std::shared_ptr<link::PeerAuthority> authority = std::make_shared<link::PeerAuthority>();
+    std::uint16_t port = 0;
+    std::shared_ptr<link::Listener> listener;
+    std::shared_ptr<link::Connection> connection;
+    std::shared_ptr<Keeper> keeper;
+
+    // The store's.
+    msg::CharacterImage image;
+    std::uint64_t era = 1;
+    std::uint64_t epoch = 0;
+    bool keeps = true;
+    bool acknowledges = true;
+    bool slow = false;
+    std::uint32_t last_applied = 0;
+    std::vector<msg::StoreHello> hellos;
+    std::vector<msg::CharacterWrite> writes;
+    std::vector<link::CommandResult> acks;
+    std::optional<link::Responder<msg::LoadCharacter>> waiting;
+
+    // The world's.
+    std::optional<Character> here;
+    double x = 0;
+    std::vector<WorldLeftReason> left;
+};
+
+double place_in(msg::CharacterWrite const& write)
+{
+    auto const& row = write.difference.full_state ? write.difference.state.character_place : write.difference.changes.character_place.row;
+    return row.value().pos_x;
+}
+
+} // namespace
+
+BOOST_AUTO_TEST_CASE(it_is_written_as_it_plays_and_given_back)
+{
+    Stage stage;
+    stage.enter();
+    stage.x = 11;
+    stage.run([&] { return stage.writes.size() >= 2; });
+    BOOST_TEST(stage.writes[0].seq == 1U);
+    BOOST_TEST(stage.writes[1].seq == 2U);
+    BOOST_TEST(place_in(stage.writes[1]) == 11);
+    BOOST_TEST(!stage.writes[1].difference.release);
+    stage.acknowledges = false;
+    stage.x = 12;
+    stage.keeper->leave(7, WorldLeftReason::logout);
+    stage.here.reset();
+    stage.run([&] { return stage.writes.back().difference.release; });
+    BOOST_TEST(place_in(stage.writes.back()) == 12);
+    BOOST_TEST(stage.left.empty()); // not before it is on the disk
+    auto const written = stage.writes.size();
+    stage.run([&, until = std::chrono::steady_clock::now() + 200ms] { return std::chrono::steady_clock::now() > until; });
+    BOOST_TEST(stage.writes.size() == written); // nothing after the last one
+    stage.confirm();
+    stage.run([&] { return stage.left.size() == 1; });
+    BOOST_TEST((stage.left[0] == WorldLeftReason::logout));
+    BOOST_TEST(!stage.keeper->holds(7));
+}
+
+// The store missed a write: it is given all of it, the last one too.
+BOOST_AUTO_TEST_CASE(a_gap_is_filled_by_the_whole_character)
+{
+    Stage stage;
+    stage.enter();
+    stage.run([&] { return !stage.writes.empty(); });
+    stage.acknowledges = false;
+    stage.x = 13;
+    stage.keeper->leave(7, WorldLeftReason::logout);
+    stage.here.reset();
+    stage.run([&] { return stage.writes.back().difference.release; });
+    auto const last = stage.writes.back().seq;
+    stage.writes.clear();
+    (void)stage.connection->notify(msg::WriteRefused{7, 5, last, link::WriteRefusal::gap, 0, {}});
+    stage.run([&] { return !stage.writes.empty(); });
+    auto const& whole = stage.writes.back();
+    BOOST_TEST(whole.difference.full_state);
+    BOOST_TEST(whole.difference.release);
+    BOOST_TEST(place_in(whole) == 13);
+    BOOST_TEST(whole.difference.state.character_progress.value().money == 25);
+    // What this world knows nothing of is there too: the store deletes what a whole character does not have.
+    BOOST_TEST((whole.difference.state.item == stage.image.rows.item));
+    BOOST_TEST((whole.difference.state.item_enchantment == stage.image.rows.item_enchantment));
+    stage.confirm();
+    stage.run([&] { return stage.left.size() == 1; });
+}
+
+BOOST_AUTO_TEST_CASE(a_link_that_falls_loses_nothing)
+{
+    Stage stage;
+    stage.enter();
+    stage.run([&] { return !stage.writes.empty(); });
+    stage.acknowledges = false;
+    stage.x = 14;
+    stage.keeper->leave(7, WorldLeftReason::logout);
+    stage.here.reset();
+    stage.run([&] { return stage.writes.back().difference.release; });
+    auto const last = stage.writes.back().seq;
+    stage.writes.clear();
+    // It did not have it: it comes again, with its number.
+    stage.last_applied = last - 1;
+    stage.cut();
+    BOOST_REQUIRE(stage.hellos.back().leases.size() == 1U);
+    BOOST_TEST(stage.hellos.back().leases[0].epoch == 5U);
+    stage.run([&] { return !stage.writes.empty(); });
+    BOOST_TEST(stage.writes.back().seq == last);
+    BOOST_TEST(place_in(stage.writes.back()) == 14);
+    BOOST_TEST(stage.left.empty());
+    // It had it, and its answer was lost: it is said by the welcome.
+    stage.writes.clear();
+    stage.last_applied = last;
+    stage.cut();
+    stage.run([&] { return stage.left.size() == 1; });
+    BOOST_TEST(stage.writes.empty());
+}
+
+BOOST_AUTO_TEST_CASE(what_is_not_held_any_more_is_not_written)
+{
+    for (bool const refused : {false, true})
+    {
+        Stage stage;
+        stage.enter();
+        stage.run([&] { return !stage.writes.empty(); });
+        if (refused)
+        {
+            stage.acknowledges = false;
+            stage.run([&, before = stage.writes.size()] { return stage.writes.size() > before; });
+            (void)stage.connection->notify(msg::WriteRefused{7, 5, stage.writes.back().seq, link::WriteRefusal::stale_epoch, 0, {}});
+            stage.run([&] { return !stage.left.empty(); });
+        }
+        else
+        {
+            stage.era = 2; // it started again, and gave everyone back
+            stage.keeps = false;
+            stage.cut();
+        }
+        BOOST_REQUIRE(stage.left.size() == 1U);
+        BOOST_TEST((stage.left[0] == WorldLeftReason::lost));
+        stage.writes.clear();
+        stage.run([&, until = std::chrono::steady_clock::now() + 200ms] { return std::chrono::steady_clock::now() > until; });
+        BOOST_TEST(stage.writes.empty());
+        BOOST_TEST(!stage.keeper->holds(7));
+        // It may come back, given again.
+        stage.keeps = true;
+        stage.acknowledges = true;
+        stage.writes.clear();
+        stage.enter(6);
+        stage.run([&] { return !stage.writes.empty(); });
+        BOOST_TEST(stage.writes[0].epoch == 6U);
+        BOOST_TEST(stage.writes[0].seq == 1U);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(it_is_asked_back)
+{
+    Stage stage;
+    auto const ask = [&](std::uint32_t character, std::uint64_t epoch) {
+        stage.acks.clear();
+        (void)stage.connection->notify(msg::ReturnCharacter{1, character, epoch, msg::ReturnReason::login_elsewhere});
+        stage.run([&] { return !stage.acks.empty(); });
+        return stage.acks.back();
+    };
+    BOOST_TEST((ask(7, 5) == link::CommandResult::not_loaded));
+    // While it is on its way: it does not come.
+    stage.slow = true;
+    std::optional<msg::WorldEnterResult> why;
+    stage.keeper->load(7, 5, [&](cm::expected<Character, msg::WorldEnterResult> const& loaded) { why = loaded ? msg::WorldEnterResult::ok : loaded.error(); });
+    stage.run([&] { return stage.waiting.has_value(); });
+    BOOST_TEST((ask(7, 5) == link::CommandResult::not_loaded));
+    BOOST_TEST((why == msg::WorldEnterResult::not_given));
+    (void)stage.waiting->reply({msg::LoadResult::ok, stage.image}); // too late
+    stage.slow = false;
+    stage.enter(6);
+    BOOST_TEST((ask(7, 5) == link::CommandResult::stale)); // said of before
+    BOOST_TEST(stage.left.empty());
+    BOOST_TEST((ask(7, 6) == link::CommandResult::done));
+    stage.run([&] { return stage.left.size() == 1; });
+    BOOST_TEST((stage.left[0] == WorldLeftReason::returned));
+    BOOST_TEST(stage.writes.back().difference.release);
+}

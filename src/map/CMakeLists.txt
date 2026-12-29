@@ -3,12 +3,14 @@
 #   World      a world, without network: players come, walk, see each other, talk, leave
 #   Arrival    what a client is told when its player comes in, and what others see of it
 #   Tables     what is known of the races and the emotes: the client's data, and ours without them
-add_library(cm_map STATIC Arrival.cpp Tables.cpp World.cpp WorldChat.cpp WorldMoves.cpp)
+#   Keeper     its characters at the store: loaded, saved while they play, given back
+add_library(cm_map STATIC Arrival.cpp Keeper.cpp Tables.cpp World.cpp WorldChat.cpp WorldMoves.cpp)
 add_library(cm::map ALIAS cm_map)
 target_include_directories(cm_map PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(cm_map PUBLIC cm::admin cm::centre cm::game_client cm::gamedata cm::link cm::log cm::supervise PRIVATE cm::paths cm_warnings)
 
 cm_add_test(cm_map_world_tests DOMAINS map SOURCES tests/WorldTests.cpp LIBS cm::map)
+cm_add_test(cm_map_keeper_tests DOMAINS map SOURCES tests/KeeperTests.cpp LIBS cm::map cm::link)
 if(TARGET cm_map_world_tests)
     target_compile_definitions(cm_map_world_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data")
 endif()

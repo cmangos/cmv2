@@ -1,0 +1,356 @@
+// SPDX-License-Identifier: MIT
+#include "map/Keeper.h"
+
+#include <cm/link/Tls.h>
+
+#include <boost/asio/post.hpp>
+#include <boost/asio/steady_timer.hpp>
+
+#include <set>
+#include <utility>
+
+namespace cm::map
+{
+
+namespace asio = boost::asio;
+namespace msg = link::msg;
+namespace gen = link::msg::gen;
+using msg::WorldEnterResult;
+using msg::WorldLeftReason;
+
+Keeper::Keeper(asio::io_context& io, cm::log::Log& log, std::string name, KeeperOptions options, Handlers handlers)
+    : m_io(io), m_log(log), m_name(std::move(name)), m_options(std::move(options)), m_handlers(std::move(handlers)),
+      m_outbox(link::DurableOutbox::create(io.get_executor()))
+{
+}
+
+cm::expected<std::shared_ptr<Keeper>, std::string> Keeper::open(
+    asio::io_context& io, cm::log::Log& log, std::string name, KeeperOptions options, Handlers handlers)
+{
+    auto key = link::KeyPair::generate();
+    if (!key)
+        return cm::unexpected("no key: " + key.error().message);
+    auto tls = link::make_tls_context(*key);
+    if (!tls)
+        return cm::unexpected("TLS: " + tls.error().message);
+    std::shared_ptr<Keeper> self{new Keeper(io, log, std::move(name), std::move(options), std::move(handlers))};
+    self->m_key = key->fingerprint();
+    std::weak_ptr<Keeper> const weak = self;
+    // The store asks for all of it: what it was sent from `from` on is lost, and a whole one says it again.
+    self->m_outbox->on_full_state([weak](link::Entity guid, Epoch epoch, link::Seq /*from*/) {
+        auto const keeper = weak.lock();
+        if (!keeper)
+            return;
+        auto const at = keeper->m_held.find(static_cast<Guid>(guid));
+        if (at == keeper->m_held.end() || at->second.epoch != epoch)
+            return;
+        keeper->m_log.warning("{}: character {} is written again as a whole, the store missed something", keeper->m_name, guid);
+        keeper->take_state(at->first, at->second);
+        keeper->write(at->first, at->second, at->second.last.has_value(), true);
+    });
+    self->m_outbox->on_dropped([weak](link::Entity guid, Epoch, link::WriteRefusal, std::string const& detail) {
+        if (auto const keeper = weak.lock())
+        {
+            keeper->m_log.error("{}: the store refuses what is written of character {}: {}", keeper->m_name, guid, detail);
+            keeper->lose(static_cast<Guid>(guid));
+        }
+    });
+
+    link::Reconnector::Options wanted;
+    wanted.client.host = self->m_options.host;
+    wanted.client.port = self->m_options.port;
+    wanted.client.server_key = self->m_options.centre_key;
+    wanted.client.name = "map";
+    wanted.client.software = self->m_options.software;
+    wanted.client.server_role = link::PeerRole::store;
+    wanted.client.role = link::PeerRole::map;
+    wanted.client.transport = self->m_options.transport;
+    wanted.max_delay = std::chrono::seconds{1}; // the login service tells the store our key at any moment
+    self->m_link = link::Reconnector::create(io.get_executor(), std::move(*tls), std::move(wanted));
+    self->m_link->on_connected([weak](std::shared_ptr<link::Connection> const& connection) {
+        if (auto const keeper = weak.lock(); keeper && !keeper->m_stopped)
+            keeper->came(connection);
+    });
+    self->m_link->on_disconnected([weak](link::Error const& error) {
+        auto const keeper = weak.lock();
+        if (!keeper || keeper->m_stopped)
+            return;
+        keeper->m_log.print(keeper->m_held.empty() ? cm::log::Level::info : cm::log::Level::warning,
+            "{}: the store is gone: {}. What its {} players do is kept, and written when it is back", keeper->m_name, error.message, keeper->m_held.size());
+        keeper->m_outbox->detach();
+        keeper->set_ready(false);
+    });
+    self->m_link->on_failed([weak](link::Error const& error, std::chrono::milliseconds) {
+        auto const keeper = weak.lock();
+        if (keeper && !keeper->m_stopped && std::exchange(keeper->m_last_error, error.message) != error.message)
+            keeper->m_log.print(cm::log::Level::detail, "{}: the store cannot be reached yet: {}", keeper->m_name, error.message);
+    });
+    self->m_link->start();
+    return self;
+}
+
+void Keeper::set_ready(bool ready)
+{
+    if (std::exchange(m_ready, ready) != ready)
+        m_handlers.on_ready();
+}
+
+void Keeper::stop()
+{
+    if (std::exchange(m_stopped, true))
+        return;
+    m_outbox->detach();
+    m_link->stop(link::GoodbyeReason::shutdown, "the map stops", std::chrono::seconds{2});
+}
+
+// --- The link ---
+
+void Keeper::came(std::shared_ptr<link::Connection> const& connection)
+{
+    m_last_error.clear();
+    m_outbox->bind(connection);
+    std::weak_ptr<Keeper> const weak = weak_from_this();
+    connection->on<msg::DurableAck>([weak](msg::DurableAck const& ack) {
+        if (auto const self = weak.lock())
+            self->acknowledged(ack);
+    });
+    connection->on<msg::ReturnCharacter>([weak, from = std::weak_ptr{connection}](msg::ReturnCharacter const& wanted) {
+        auto const self = weak.lock();
+        auto const to = from.lock();
+        if (self && to && !self->m_stopped)
+            self->asked_back(to, wanted);
+    });
+    // The store is about to stop: what is played is written, and nobody plays until it is back.
+    connection->on_drain([weak, from = std::weak_ptr{connection}](std::string const& /*why*/) {
+        auto const self = weak.lock();
+        if (!self)
+            return;
+        std::vector<Guid> all;
+        for (auto const& [guid, held] : self->m_held)
+            if (held.in_world)
+                all.push_back(guid);
+        for (auto const guid : all)
+            self->m_handlers.wanted(guid, WorldLeftReason::stopping);
+        self->m_outbox->when_empty([from] {
+            if (auto const to = from.lock())
+                to->goodbye(link::GoodbyeReason::drain, "drained");
+        });
+    });
+    hello(connection);
+}
+
+void Keeper::hello(std::shared_ptr<link::Connection> const& connection)
+{
+    msg::StoreHello out;
+    std::set<Guid> declared;
+    for (auto const& lease : m_outbox->leases())
+    {
+        out.leases.push_back({static_cast<Guid>(lease.entity), lease.epoch, lease.last_sent, lease.last_acked});
+        declared.insert(static_cast<Guid>(lease.entity));
+    }
+    for (auto const& [guid, held] : m_held) // those of which nothing is written yet
+        if (!declared.contains(guid))
+            out.leases.push_back({guid, held.epoch, 0, 0});
+    connection->request(out, [weak = weak_from_this(), from = std::weak_ptr{connection}](cm::expected<msg::StoreWelcome, link::Error> const& welcome) {
+        auto const self = weak.lock();
+        if (!self || self->m_stopped || !from.lock())
+            return;
+        if (welcome)
+            return self->welcomed(*welcome);
+        auto const wait = std::make_shared<asio::steady_timer>(self->m_io, self->m_options.again);
+        wait->async_wait([weak, from, wait](boost::system::error_code const&) {
+            auto const later = weak.lock();
+            auto const again = from.lock();
+            if (later && again && !later->m_stopped)
+                later->hello(again);
+        });
+    });
+}
+
+void Keeper::welcomed(msg::StoreWelcome const& welcome)
+{
+    if (m_era != 0 && m_era != welcome.era && !m_held.empty())
+        m_log.warning("{}: the store started again: {} characters are not held here any more", m_name, m_held.size());
+    m_era = welcome.era;
+    // What it has on its disk first, then only what it takes back.
+    msg::DurableAck before;
+    for (auto const& lease : welcome.leases)
+        if (auto const at = m_held.find(lease.character); lease.verdict == msg::LeaseVerdict::keep && at != m_held.end())
+            before.entries.push_back({lease.character, at->second.epoch, lease.last_applied});
+    acknowledged(before);
+    for (auto const& lease : welcome.leases)
+        if (lease.verdict != msg::LeaseVerdict::keep)
+            lose(lease.character);
+    m_outbox->resume();
+    m_log.info("{}: connected to the store", m_name);
+    set_ready(true);
+}
+
+void Keeper::asked_back(std::shared_ptr<link::Connection> const& from, msg::ReturnCharacter const& wanted)
+{
+    auto const at = m_held.find(wanted.character);
+    auto result = link::CommandResult::done;
+    if (at == m_held.end())
+        result = link::CommandResult::not_loaded;
+    else if (at->second.epoch != wanted.epoch)
+        result = link::CommandResult::stale;
+    else if (!at->second.in_world) // on its way: it will not come
+    {
+        result = link::CommandResult::not_loaded;
+        auto const done = std::move(at->second.done);
+        m_held.erase(at);
+        done(cm::unexpected(WorldEnterResult::not_given));
+    }
+    else if (!at->second.last)
+        m_handlers.wanted(wanted.character, WorldLeftReason::returned);
+    (void)from->notify(msg::CommandAck{.command_id = wanted.command_id, .result = result, .code = 0, .value = 0, .detail = {}});
+}
+
+// --- A character ---
+
+void Keeper::load(Guid guid, Epoch epoch, Loaded done)
+{
+    if (m_stopped || !m_ready)
+        return done(cm::unexpected(WorldEnterResult::unavailable));
+    if (auto const at = m_held.find(guid); at != m_held.end())
+    {
+        if (at->second.epoch >= epoch)
+            return done(cm::unexpected(WorldEnterResult::not_given)); // it is here for another session: it comes back when that one is out
+        lose(guid); // it was taken from us meanwhile
+    }
+    auto& held = m_held[guid];
+    held.epoch = epoch;
+    held.done = std::move(done);
+    ask(guid, epoch);
+}
+
+void Keeper::ask(Guid guid, Epoch epoch)
+{
+    auto const to = m_link->connection();
+    auto const answer = [weak = weak_from_this(), guid, epoch](cm::expected<msg::CharacterImageReply, link::Error> const& loaded) {
+        auto const self = weak.lock();
+        if (!self)
+            return;
+        auto const at = self->m_held.find(guid);
+        if (at == self->m_held.end() || at->second.epoch != epoch || at->second.in_world)
+            return; // asked back meanwhile
+        auto const done = std::move(at->second.done);
+        if (!loaded || loaded->result != msg::LoadResult::ok || !loaded->image.rows.character_place || !loaded->image.rows.character_progress)
+        {
+            self->m_held.erase(at);
+            return done(cm::unexpected(loaded ? WorldEnterResult::not_given : WorldEnterResult::unavailable));
+        }
+        auto& held = at->second;
+        held.rows = loaded->image.rows;
+        held.in_world = true;
+        held.next = std::chrono::steady_clock::now() + self->m_options.every;
+        done(Character{loaded->image.identity, *held.rows.character_place, *held.rows.character_progress});
+    };
+    if (to)
+        to->request(msg::LoadCharacter{guid, epoch}, answer);
+    else
+        asio::post(m_io, [answer] { answer(cm::unexpected(link::Error{link::Errc::closed, "not connected", {}})); });
+}
+
+void Keeper::take_state(Guid guid, Held& held) const
+{
+    if (auto now = m_handlers.state(guid)) // nothing once it is out: its last one stands
+    {
+        held.rows.character_place = now->place;
+        held.rows.character_progress = now->progress;
+    }
+}
+
+void Keeper::write(Guid guid, Held& held, bool leaves, bool whole)
+{
+    auto const put = [](msg::Difference& to, Held const& from) {
+        if (to.full_state)
+        {
+            to.state = from.rows;
+            return;
+        }
+        to.changes.character_place = {gen::OneOp::put, *from.rows.character_place};
+        to.changes.character_progress = {gen::OneOp::put, *from.rows.character_progress};
+    };
+    std::function<void(msg::CharacterWrite&)> fold; // one that waits still takes the newer values
+    if (!leaves && !whole)
+        fold = [&](msg::CharacterWrite& unsent) { put(unsent.difference, held); };
+    auto const seq = m_outbox->write<msg::CharacterWrite>(
+        guid, held.epoch,
+        [&](link::Seq given) {
+            msg::CharacterWrite out{guid, held.epoch, given, {}};
+            out.difference.full_state = whole;
+            out.difference.release = leaves;
+            out.difference.logout = leaves;
+            put(out.difference, held);
+            return out;
+        },
+        std::move(fold));
+    if (!seq)
+    {
+        m_log.error("{}: character {} cannot be written: {}", m_name, guid, seq.error().message);
+        return;
+    }
+    if (leaves)
+    {
+        held.last = *seq;
+        m_outbox->release(guid);
+    }
+}
+
+void Keeper::leave(Guid guid, WorldLeftReason why)
+{
+    auto const at = m_held.find(guid);
+    if (at == m_held.end() || !at->second.in_world || at->second.last)
+        return;
+    at->second.why = why;
+    take_state(guid, at->second);
+    write(guid, at->second, true, false);
+}
+
+void Keeper::turn(std::chrono::steady_clock::time_point now)
+{
+    for (auto& [guid, held] : m_held)
+        if (held.in_world && !held.last && now >= held.next)
+        {
+            held.next = now + m_options.every;
+            take_state(guid, held);
+            write(guid, held, false, false);
+        }
+}
+
+void Keeper::acknowledged(msg::DurableAck const& ack)
+{
+    std::vector<std::pair<Guid, WorldLeftReason>> out;
+    for (auto const& entry : ack.entries)
+    {
+        auto const at = m_held.find(entry.character);
+        if (at == m_held.end() || at->second.epoch != entry.epoch)
+            continue;
+        if (auto const last = at->second.last; !last || *last > entry.seq)
+            continue;
+        out.emplace_back(entry.character, at->second.why);
+        m_held.erase(at);
+    }
+    m_outbox->acknowledge(ack);
+    for (auto const& [guid, why] : out)
+        m_handlers.left(guid, why);
+}
+
+// Not ours any more: what was not written is lost, and nothing more is.
+void Keeper::lose(Guid guid)
+{
+    m_outbox->drop(guid);
+    auto const at = m_held.find(guid);
+    if (at == m_held.end())
+        return;
+    auto const done = std::move(at->second.done);
+    bool const was_in = at->second.in_world;
+    m_held.erase(at);
+    if (was_in)
+        m_handlers.left(guid, WorldLeftReason::lost);
+    else if (done)
+        done(cm::unexpected(WorldEnterResult::not_given));
+}
+
+} // namespace cm::map
