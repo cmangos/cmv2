@@ -355,6 +355,7 @@ std::vector<ChatPacket> render(lm::GroupEvent const& event, std::uint32_t self, 
     case GroupEventKind::raid_icons:
     {
         std::vector<client::RaidIconSet> icons;
+        icons.reserve(event.icons.size());
         for (auto const& one : event.icons)
             icons.push_back({one.icon, one.target});
         add(Opcode::MSG_RAID_TARGET_UPDATE, client::write_raid_icons(icons));

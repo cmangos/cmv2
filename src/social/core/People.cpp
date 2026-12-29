@@ -143,9 +143,9 @@ void People::contact(Player const& sender, msg::ContactCommand const& command)
 {
     ++m_counters.contact_commands;
     auto const* list = m_contacts.list(sender.guid);
-    auto const refuse = [&](ContactResult outcome, std::string name = {}, std::optional<msg::Contact> contact = {}) {
+    auto const refuse = [&](ContactResult outcome, std::string const& name = {}, std::optional<msg::Contact> contact = {}) {
         ++m_counters.contact_refused;
-        result(sender, outcome, std::move(name), std::move(contact));
+        result(sender, outcome, name, std::move(contact));
     };
     if (list == nullptr || !list->loaded || !m_store || !m_contacts.link_up())
         return refuse(ContactResult::unavailable);

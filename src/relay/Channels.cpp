@@ -285,7 +285,7 @@ std::optional<std::string> ChannelTable::apply(lm::ChannelEvent const& event, ga
 {
     if (event.channel.game != 0)
         return apply_game(event, data, now);
-    std::string shown{*name(event.channel)};
+    std::string shown{name(event.channel).value_or(event.channel.name)};
     if (auto const mine = std::ranges::find_if(m_entries, [&](Entry const& e) { return holds(e, event.channel); });
         mine != m_entries.end() && event.player.guid == m_self && m_self != 0)
     {
