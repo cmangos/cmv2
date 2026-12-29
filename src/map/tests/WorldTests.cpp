@@ -1026,27 +1026,35 @@ BOOST_AUTO_TEST_CASE(a_client_that_does_not_say_it_stopped_is_stopped)
 
 BOOST_AUTO_TEST_SUITE_END()
 
+namespace
+{
+
+// A line for each.
+std::string all_in(Play const& play)
+{
+    std::string out;
+    play.world->each([&out](World::Present const& one) { out += boost::json::serialize(to_brief_json(one)) + "\n"; });
+    return out;
+}
+
+} // namespace
+
 BOOST_AUTO_TEST_SUITE(from_outside)
 
 BOOST_DATA_TEST_CASE(who_is_there_and_where, versions, version)
 {
     Play play{version};
-    auto const seen = [&world = *play.world] {
-        std::string out;
-        world.each([&](World::Present const& one) { out += boost::json::serialize(to_brief_json(one)) + "\n"; });
-        return out;
-    };
-    BOOST_TEST(seen().empty());
+    BOOST_TEST(all_in(play).empty());
     auto maria = Play::character(2);
     maria.identity.gender = 1;
     maria.progress.level = 7;
     play.enter(maria);
     play.enter(1);
-    BOOST_TEST(seen() == R"({"id":1,"map":0,"zone":12,"x":-8950,"y":-132,"z":84})" "\n" R"({"id":2,"map":0,"zone":12,"x":-8950,"y":-132,"z":84})" "\n");
+    BOOST_TEST(all_in(play) == R"({"id":1,"map":0,"zone":12,"x":-8950,"y":-132,"z":84})" "\n" R"({"id":2,"map":0,"zone":12,"x":-8950,"y":-132,"z":84})" "\n");
     // Where it is now, even in the air: not where it would be saved.
     play.move(2, Opcode::MSG_MOVE_JUMP, home_x + 9, 1000, f::falling);
     play.say(1, Opcode::CMSG_ZONEUPDATE, {0xEF, 5, 0, 0});
-    BOOST_TEST(seen() == R"({"id":1,"map":0,"zone":1519,"x":-8950,"y":-132,"z":84})" "\n" R"({"id":2,"map":0,"zone":12,"x":-8941,"y":-132,"z":84})" "\n");
+    BOOST_TEST(all_in(play) == R"({"id":1,"map":0,"zone":1519,"x":-8950,"y":-132,"z":84})" "\n" R"({"id":2,"map":0,"zone":12,"x":-8941,"y":-132,"z":84})" "\n");
     play.world->each([&](World::Present const& one) {
         if (one.character.identity.guid != 2)
             return;
@@ -1058,7 +1066,7 @@ BOOST_DATA_TEST_CASE(who_is_there_and_where, versions, version)
         BOOST_TEST(cm::test::keys_of(to_brief_json(one)) == cm::test::members_of(CM_PAGE_TYPES, "Spot"), boost::test_tools::per_element());
     });
     play.remove(1);
-    BOOST_TEST(seen() == R"({"id":2,"map":0,"zone":12,"x":-8941,"y":-132,"z":84})" "\n");
+    BOOST_TEST(all_in(play) == R"({"id":2,"map":0,"zone":12,"x":-8941,"y":-132,"z":84})" "\n");
 }
 
 BOOST_AUTO_TEST_SUITE_END()
