@@ -134,10 +134,16 @@ enum class ProcessOrderCode : std::uint16_t
     return std::nullopt;
 }
 
-// Relays and maps run on game machines, under a node; the others are the centre's services, under the supervisor.
+// Relays and maps run on game machines, under a node, each for one realm.
 [[nodiscard]] constexpr bool is_game_kind(ProcessKind kind) noexcept
 {
     return kind == ProcessKind::relay || kind == ProcessKind::map;
+}
+
+// The centre's services run under the supervisor. The relay is one of them too: there, it serves every realm.
+[[nodiscard]] constexpr bool is_centre_kind(ProcessKind kind) noexcept
+{
+    return kind != ProcessKind::map;
 }
 
 [[nodiscard]] constexpr std::string_view to_string(ProcessKind kind) noexcept

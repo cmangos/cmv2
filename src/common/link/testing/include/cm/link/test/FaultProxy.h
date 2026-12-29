@@ -2,7 +2,7 @@
 // A TCP proxy for fault injection: clients connect to it, it connects each one to the real server and copies
 // the bytes both ways, unless told otherwise:
 //   - cut_all(): closes every pair at once (both ends see the connection close);
-//   - freeze(direction, on): stops reading one direction (the sender's TCP buffers fill: a frozen reader, or with
+//   - freeze(direction, on): nothing more goes through in one direction (the sender's TCP buffers fill: a frozen reader, or with
 //     both directions a silent network);
 //   - set_delay(d): each piece is held `d` before it is forwarded (latency);
 //   - set_rate(direction, bytes per second): a slow reader.
@@ -66,6 +66,7 @@ private:
         std::array<std::uint8_t, 16 * 1024> buffer{};
         std::size_t held = 0;
         bool reading = false; // a read or a forward is in progress
+        bool kept = false;    // read as it was frozen: goes on when it is not any more
         std::unique_ptr<boost::asio::steady_timer> timer;
     };
     struct Pair

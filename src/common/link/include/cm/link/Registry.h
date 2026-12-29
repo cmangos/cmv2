@@ -131,10 +131,12 @@ constexpr void add_message(MessageInfo* table, std::size_t& count)
 template <class... T>
 constexpr auto message_table(TypeList<T...>)
 {
-    constexpr std::size_t size = (std::size_t{0} + ... + (HasOpcode<T> ? std::size_t{1} : std::size_t{0}));
+    // Lists, and no fold: Clang nests one no deeper than 256.
+    constexpr std::array<bool, sizeof...(T)> has_opcode{HasOpcode<T>...};
+    constexpr auto size = static_cast<std::size_t>(std::ranges::count(has_opcode, true));
     std::array<MessageInfo, size> table{};
     std::size_t count = 0;
-    (add_message<T>(table.data(), count), ...);
+    [[maybe_unused]] std::array<bool, sizeof...(T)> const each{(add_message<T>(table.data(), count), true)...};
     std::ranges::sort(table, {}, &MessageInfo::opcode);
     return table;
 }

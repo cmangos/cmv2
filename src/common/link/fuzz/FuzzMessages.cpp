@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Decodes the input as one of the payloads (chosen by the first byte), or as an invitation line, a fingerprint or free
+// Decodes the input as one of the payloads (chosen by the first two bytes), or as an invitation line, a fingerprint or free
 // text to sanitise.
 // Whatever the bytes:
 //   - no read out of bounds (AddressSanitizer), no undefined behaviour (UBSan);
@@ -79,9 +79,9 @@ constexpr auto checks = checks_of(cm::link::AllPayloads{});
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size)
 {
-    static_assert(checks.size() <= 256, "one byte selects the check");
-    if (size == 0)
+    if (size < 2)
         return 0;
-    checks[data[0] % checks.size()](std::span<const std::uint8_t>{data + 1, size - 1});
+    auto const which = std::size_t{data[0]} | std::size_t{data[1]} << 8U;
+    checks[which % checks.size()](std::span<const std::uint8_t>{data + 2, size - 2});
     return 0;
 }

@@ -195,7 +195,8 @@ msg::ProcessStatus sample()
 template <class... T, class F>
 void for_each_payload(TypeList<T...>, F&& f)
 {
-    (f(std::type_identity<T>{}), ...);
+    // A list, and no fold: Clang nests one no deeper than 256.
+    [[maybe_unused]] std::array<bool, sizeof...(T)> const each{(f(std::type_identity<T>{}), true)...};
 }
 
 } // namespace
@@ -253,8 +254,8 @@ BOOST_AUTO_TEST_CASE(opcodes_are_unique_and_named)
     // 0x2086, GroupMemberStats 0x2201: 4. The guild bank and the charters (guildes-3b): 0x1320-0x1326, 0x1330-0x1333,
     // 0x1520: 12. Client data, tutorials and GM tickets (compte-3b): 0x1705, 0x1706, 0x170A, 0x170B, 0x1640-0x1642,
     // 0x1850: 8. Following the lines: LogFollow 0x0108, LogLines 0x0109: 2. The name of any character:
-    // NameQuery 0x1650: 1. The channels' game data: SocialGameData 0x2105: 1.
-    BOOST_TEST(seen.size() == 42u + 2u + 6u + 7u + 3u + 9u + 4u + 9u + 10u + 4u + 12u + 8u + 2u + 2u + 1u + 1u + 2u);
+    // NameQuery 0x1650: 1. The channels' game data: SocialGameData 0x2105: 1. The relay's realms and doors: 0x0A08, 0x0A09: 2.
+    BOOST_TEST(seen.size() == 42u + 2u + 6u + 7u + 3u + 9u + 4u + 9u + 10u + 4u + 12u + 8u + 2u + 2u + 1u + 1u + 2u + 2u);
     BOOST_TEST(registered_messages.size() == seen.size());
 }
 
@@ -914,7 +915,7 @@ BOOST_AUTO_TEST_CASE(the_game_data_of_the_channels_is_bounded)
 
 BOOST_AUTO_TEST_CASE(one_version)
 {
-    BOOST_TEST(protocol_version == 13);
+    BOOST_TEST(protocol_version == 14);
     BOOST_TEST(msg::Hello{}.version == protocol_version);
     BOOST_TEST(msg::Welcome{}.version == protocol_version);
 }

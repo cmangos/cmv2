@@ -4,9 +4,11 @@
 // reached the relay:
 //
 //   relay → the login service    RelayHello → RelayWelcome (resync: its open sessions; the reply: the facts of their accounts,
-//                       the sessions the login service does not know), SessionOpen → SessionOpened, SessionClose → SessionClosed,
-//                       EnterWorld → WorldEntry (the character's lease granted to the process hosting its map)
-//   the login service → relay    Kick (command), QueueState (state), AccountFacts (state; to the social service too)
+//                       the sessions it must close), RelayServes (state: the realms whose door is open), SessionOpen →
+//                       SessionOpened, SessionClose → SessionClosed, EnterWorld → WorldEntry (the character's lease granted to
+//                       the process hosting its map)
+//   the login service → relay    RelayRealms (state: the realms and their ports), Kick (command), QueueState (state),
+//                       AccountFacts (state; to the social service too)
 //
 // the login service checks the client's proof against the session key the client's login left in its memory, then takes the
 // account lock on disk and gives the session to the store (SessionTable) before it answers. At most one game
@@ -22,7 +24,6 @@
 #include <cm/link/Limits.h>
 #include <cm/link/Message.h>
 #include <cm/link/Messages.h>
-#include <cm/link/msg/Realm.h> // max_client_families
 #include <cm/link/msg/Supervision.h>
 
 #include <cstdint>
@@ -46,12 +47,14 @@ inline constexpr std::size_t max_locale = 8;              // the client's locale
 struct RelaySession
 {
     std::uint64_t session = 1;   // unique per relay, never 0
+    std::uint8_t realm = 1;
     std::uint32_t account = 0;
     std::uint32_t character = 0; // the character in the world, 0: none
 
     static void fields(auto& self, auto& io)
     {
         io.u64(self.session, limits::min_key, limits::max_key);
+        io.u8(self.realm, limits::min_realm_id, limits::max_realm_id);
         io.u32(self.account);
         io.u32(self.character);
     }
@@ -81,7 +84,7 @@ struct AccountFact
 struct RelayWelcome
 {
     std::vector<AccountFact> facts;      // the accounts of the sessions the login service knows on this relay
-    std::vector<std::uint64_t> unknown;  // sessions declared that the login service does not hold: the relay closes them
+    std::vector<std::uint64_t> unknown;  // sessions declared that cannot go on (their account banned, or in another): closed
 
     static void fields(auto& self, auto& io)
     {
@@ -91,30 +94,94 @@ struct RelayWelcome
     friend bool operator==(RelayWelcome const&, RelayWelcome const&) = default;
 };
 
-// relay → the login service (resync): the first message after Welcome, at each connection. A session the login service holds on this
-// relay that the relay no longer declares is closed (its lock freed). Then: the realm's settings (RealmSettings), the
-// queue (QueueState), and the commands decided during the cut (Kick).
+// relay → the login service (resync): the first message after Welcome, at each connection. Its sessions go on: a login service that
+// starts again knows them from here. One it holds on this relay that the relay no longer declares is closed.
 struct RelayHello
 {
     static constexpr Opcode opcode{0x0A01};
     static constexpr MessageClass message_class = MessageClass::resync;
     using Reply = RelayWelcome;
 
-    std::string game_host; // where clients reach this relay
-    std::uint16_t game_port = 0;
     std::uint32_t capacity = 0; // the sessions it can hold (0: unknown)
-    std::vector<std::string> families; // client families accepted ("tbc-2.4.3"...)
     std::vector<RelaySession> sessions;
 
     static void fields(auto& self, auto& io)
     {
-        io.string(self.game_host, limits::host);
-        io.u16(self.game_port);
         io.u32(self.capacity);
-        io.strings(self.families, max_client_families, limits::name);
         io.list(self.sessions, max_relay_sessions);
     }
     friend bool operator==(RelayHello const&, RelayHello const&) = default;
+};
+
+// --- RelayRealms, RelayServes (state) ------------------------------------------------------------------------------
+
+// A realm as its door needs it. Several may have the same port, if they are of different versions of the game: a client says its
+// own in its first packet.
+struct RelayRealm
+{
+    std::uint8_t realm = 1;
+    std::string name;
+    Expansion expansion = Expansion::wotlk;
+    std::uint16_t port = 1;
+    bool open = false; // its owner wants it open
+
+    static void fields(auto& self, auto& io)
+    {
+        io.u8(self.realm, limits::min_realm_id, limits::max_realm_id);
+        io.string(self.name, limits::name);
+        io.enumeration(self.expansion, last_expansion);
+        io.u16(self.port, std::uint16_t{1}, std::uint16_t{0xFFFF});
+        io.boolean(self.open);
+    }
+    friend bool operator==(RelayRealm const&, RelayRealm const&) = default;
+};
+
+// the login service → relay (state): every realm, and what its owner allows at the door. At every connection and every change.
+struct RelayRealms
+{
+    static constexpr Opcode opcode{0x0A08};
+    static constexpr MessageClass message_class = MessageClass::state;
+
+    std::string address; // the ports are opened on it
+    std::uint32_t max_clients = 1;
+    std::uint32_t max_per_address = 0; // connections at once (0: no limit)
+    std::uint32_t per_address_per_minute = 0;
+    std::vector<RelayRealm> realms;
+
+    static void fields(auto& self, auto& io)
+    {
+        io.string(self.address, limits::address);
+        io.u32(self.max_clients, 1, static_cast<std::uint32_t>(max_relay_sessions));
+        io.u32(self.max_per_address);
+        io.u32(self.per_address_per_minute);
+        io.list(self.realms, limits::max_realm_id);
+    }
+    friend bool operator==(RelayRealms const&, RelayRealms const&) = default;
+};
+
+struct RelayDoorState
+{
+    std::uint8_t realm = 1;
+    std::string why_not; // empty: the clients of this realm can come
+
+    static void fields(auto& self, auto& io)
+    {
+        io.u8(self.realm, limits::min_realm_id, limits::max_realm_id);
+        io.string(self.why_not, limits::text);
+    }
+    friend bool operator==(RelayDoorState const&, RelayDoorState const&) = default;
+};
+
+// relay → the login service (state): which realms can be reached. One that cannot is shown offline.
+struct RelayServes
+{
+    static constexpr Opcode opcode{0x0A09};
+    static constexpr MessageClass message_class = MessageClass::state;
+
+    std::vector<RelayDoorState> realms;
+
+    static void fields(auto& self, auto& io) { io.list(self.realms, limits::max_realm_id); }
+    friend bool operator==(RelayServes const&, RelayServes const&) = default;
 };
 
 // --- SessionOpen → SessionOpened (keyed durable write: relay, session) ------------------------------------------
@@ -124,16 +191,17 @@ enum class SessionVerdict : std::uint8_t
     ok,
     unknown_account,    // no such account (or its deletion was asked)
     no_session_key,     // the account has no session key in the login service's memory: it did not log in (or long ago)
-    bad_proof,          // the client's proof does not match the session key
+    bad_proof,          // the client's proof does not match the session key, or was used before
     locked_to_other_ip, // the account is locked to another address
     banned,             // the account or the address is banned
     build_refused,      // the realm does not serve this client build
     queued,             // the realm is full: the session waits in its queue (position), QueueState follows
-    unavailable,        // the login service cannot take the lock now (degraded): try again later
+    unavailable,        // not now (an older session of the account is being closed, the store is away): try again later
+    realm_closed,       // the realm is closed, or its owner keeps the players out
 };
 
 // The session key comes with every verdict decided after a good proof (protocol 5): ok, queued, and the refusals
-// locked_to_other_ip, banned, build_refused, unavailable, so that the relay encrypts the refusal and the client shows
+// locked_to_other_ip, banned, build_refused, unavailable, realm_closed, so that the relay encrypts the refusal and the client shows
 // its true reason. Never with unknown_account, no_session_key, bad_proof (the relay answers those in clear).
 struct SessionOpened
 {
@@ -145,7 +213,7 @@ struct SessionOpened
 
     static void fields(auto& self, auto& io)
     {
-        io.enumeration(self.verdict, SessionVerdict::unavailable);
+        io.enumeration(self.verdict, SessionVerdict::realm_closed);
         io.u32(self.account);
         io.blob(self.session_key, max_session_key);
         io.object(self.facts);
@@ -164,6 +232,7 @@ struct SessionOpen
     using Reply = SessionOpened;
 
     std::uint64_t session = 1; // unique per relay, never 0
+    std::uint8_t realm = 1;     // the one whose door it came to
     std::string client_family;  // "tbc-2.4.3"
     std::uint16_t build = 1;
     std::string account;        // the name the client sent (upper case)
@@ -174,6 +243,7 @@ struct SessionOpen
     static void fields(auto& self, auto& io)
     {
         io.u64(self.session, limits::min_key, limits::max_key);
+        io.u8(self.realm, limits::min_realm_id, limits::max_realm_id);
         io.string(self.client_family, limits::name);
         io.u16(self.build, std::uint16_t{1}, std::uint16_t{0xFFFF});
         io.string(self.account, limits::account_name);
@@ -360,7 +430,7 @@ struct AccountFacts
     friend bool operator==(AccountFacts const&, AccountFacts const&) = default;
 };
 
-using SessionFamily = TypeList<RelaySession, AccountFact, RelayWelcome, RelayHello, SessionOpened, SessionOpen,
+using SessionFamily = TypeList<RelaySession, AccountFact, RelayWelcome, RelayHello, RelayRealm, RelayRealms, RelayDoorState, RelayServes, SessionOpened, SessionOpen,
                                SessionClosed, SessionClose, WorldEntry, EnterWorld, Kick, QueuePlace, QueueState,
                                AccountFacts>;
 
@@ -379,6 +449,7 @@ using SessionFamily = TypeList<RelaySession, AccountFact, RelayWelcome, RelayHel
     case msg::SessionVerdict::build_refused: return "build_refused";
     case msg::SessionVerdict::queued: return "queued";
     case msg::SessionVerdict::unavailable: return "unavailable";
+    case msg::SessionVerdict::realm_closed: return "realm_closed";
     }
     return "unknown";
 }

@@ -224,6 +224,7 @@ private:
     {
         if (!std::exchange(m_failed, true))
             m_error = error;
+        m_failed = true;
     }
 
     cm::bytes::Writer& m_out;

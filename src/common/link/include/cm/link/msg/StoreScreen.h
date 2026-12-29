@@ -2,9 +2,12 @@
 // Family 0x17xx: the character screen, relay → the store. The relay translates its
 // client's character screen into these messages and renders the replies. It may only ask about the account of one of
 // its own open sessions (the session table the login service pushes to the store): any other request is refused (error reply
-// `refused`). Everything is in the relay's realm.
+// `refused`). A character is named by its realm and its number.
 //
-// Names (the user decision of 2026-12-16, character creation): the store normalises a name (first letter upper case,
+// The store knows nothing of the client's data: the relay says where a new character begins, once it has seen that its race, its
+// class and its looks go together. Asked again after a fall of either, a request that was done is answered as done.
+//
+// Names: the store normalises a name (first letter upper case,
 // the others lower case) and checks it against the realm's naming rules (RealmSettings), its reserved names and the
 // names in use. Client data, item texts and the next mail come with their domains.
 #pragma once
@@ -44,7 +47,7 @@ struct CharacterListReply
     friend bool operator==(CharacterListReply const&, CharacterListReply const&) = default;
 };
 
-// relay → the store (read): the account's characters on this realm, served from memory.
+// relay → the store (read): the account's characters on this realm, after every change asked before.
 struct CharacterList
 {
     static constexpr Opcode opcode{0x1701};
@@ -52,11 +55,13 @@ struct CharacterList
     using Reply = CharacterListReply;
 
     std::uint64_t session = 0;
+    std::uint8_t realm = 1;
     std::uint32_t account = 0;
 
     static void fields(auto& self, auto& io)
     {
         io.u64(self.session);
+        io.u8(self.realm, min_realm, max_realm);
         io.u32(self.account);
     }
     friend bool operator==(CharacterList const&, CharacterList const&) = default;
@@ -91,9 +96,8 @@ struct CharacterCreated
     friend bool operator==(CharacterCreated const&, CharacterCreated const&) = default;
 };
 
-// relay → the store (keyed durable write): create a character, in two steps: the store checks the name and the
-// realm's rules, gives the GUID and writes a minimal sheet flagged `initialise` (start position and outfit from the
-// creation catalogue); the first map to load it applies the start kit. The reply comes after the commit.
+// relay → the store (keyed durable write): create a character: the store checks the name and how many the account has, and writes
+// it. The first map to load it gives it what it begins with. The reply comes after the commit.
 struct CharacterCreate
 {
     static constexpr Opcode opcode{0x1702};
@@ -102,6 +106,7 @@ struct CharacterCreate
 
     std::uint64_t key = 0; // idempotency key: non-zero, unique per sender
     std::uint64_t session = 0;
+    std::uint8_t realm = 1;
     std::uint32_t account = 0;
     std::string name; // as the player typed it
     std::vector<std::string> declined_names;
@@ -110,11 +115,14 @@ struct CharacterCreate
     std::uint8_t gender = 0;
     Appearance appearance;
     std::uint8_t outfit = 0; // the start outfit chosen, when the client offers a choice
+    std::uint8_t level = 1;
+    Position start; // where it begins
 
     static void fields(auto& self, auto& io)
     {
         io.u64(self.key, limits::min_key, limits::max_key);
         io.u64(self.session);
+        io.u8(self.realm, min_realm, max_realm);
         io.u32(self.account);
         io.string(self.name, max_name_bytes);
         io.strings(self.declined_names, max_declined_names, max_name_bytes);
@@ -123,6 +131,8 @@ struct CharacterCreate
         io.u8(self.gender);
         io.object(self.appearance);
         io.u8(self.outfit);
+        io.u8(self.level, std::uint8_t{1}, std::uint8_t{255});
+        io.object(self.start);
     }
     friend bool operator==(CharacterCreate const&, CharacterCreate const&) = default;
 };
@@ -154,6 +164,7 @@ struct CharacterDelete
 
     std::uint64_t key = 0; // idempotency key: non-zero, unique per sender
     std::uint64_t session = 0;
+    std::uint8_t realm = 1;
     std::uint32_t account = 0;
     std::uint32_t character = limits::min_character;
 
@@ -161,6 +172,7 @@ struct CharacterDelete
     {
         io.u64(self.key, limits::min_key, limits::max_key);
         io.u64(self.session);
+        io.u8(self.realm, min_realm, max_realm);
         io.u32(self.account);
         io.u32(self.character, limits::min_character, limits::max_character);
     }
@@ -206,6 +218,7 @@ struct CharacterRename
 
     std::uint64_t key = 0; // idempotency key: non-zero, unique per sender
     std::uint64_t session = 0;
+    std::uint8_t realm = 1;
     std::uint32_t account = 0;
     std::uint32_t character = limits::min_character;
     std::string name;
@@ -215,6 +228,7 @@ struct CharacterRename
     {
         io.u64(self.key, limits::min_key, limits::max_key);
         io.u64(self.session);
+        io.u8(self.realm, min_realm, max_realm);
         io.u32(self.account);
         io.u32(self.character, limits::min_character, limits::max_character);
         io.string(self.name, max_name_bytes);

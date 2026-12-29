@@ -4,6 +4,7 @@
 #include <boost/asio/write.hpp>
 
 #include <algorithm>
+#include <utility>
 
 namespace cm::link::test
 {
@@ -74,6 +75,11 @@ void FaultProxy::read(const std::shared_ptr<Pair>& pair, std::size_t direction)
         }
         p.held = size;
         note_held();
+        if (m_frozen[direction])
+        {
+            p.kept = true;
+            return;
+        }
         if (m_delay.count() == 0)
             return forward(pair, direction);
         p.timer->expires_after(m_delay);
@@ -154,7 +160,12 @@ void FaultProxy::freeze(Direction direction, bool frozen)
         return;
     auto pairs = m_pairs;
     for (auto const& pair : pairs)
-        read(pair, d);
+    {
+        if (std::exchange(pair->pipes[d].kept, false))
+            forward(pair, d);
+        else
+            read(pair, d);
+    }
 }
 
 void FaultProxy::set_rate(Direction direction, std::size_t bytes_per_second)
