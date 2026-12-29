@@ -108,7 +108,10 @@ int run_map(fs::path const& dir, std::string const& id)
 
     std::mt19937 random{static_cast<unsigned>(std::stoul(id))};
     boost::asio::steady_timer turn{loop.io};
+    bool over = false; // on the loop
     std::function<void()> const play = [&] {
+        if (over) // a turn that was due already when the timer was cancelled
+            return;
         for (int i = 0; i < 4 && !world.players.empty(); ++i)
         {
             auto const any = [&] { return std::next(world.players.begin(), static_cast<std::ptrdiff_t>(random() % world.players.size()))->first; };
@@ -143,6 +146,7 @@ int run_map(fs::path const& dir, std::string const& id)
         }
     });
     loop.call([&] {
+        over = true;
         turn.cancel();
         std::vector<std::uint32_t> all;
         for (auto const& [character, player] : world.players)

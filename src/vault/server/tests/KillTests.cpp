@@ -398,9 +398,13 @@ BOOST_FIXTURE_TEST_CASE(nothing_lost_nothing_twice, Bench)
     names_are_whole("at the end");
     write_text(dir / "stop-maps", "");
     for (auto& map : maps)
-        BOOST_TEST(map.process->ended().value_or(-1) == 0, said());
+    {
+        auto const code = map.process->ended().value_or(-1);
+        BOOST_TEST(code == 0, code << ": " << said());
+    }
     write_text(dir / "stop-store", "");
-    BOOST_TEST(store->ended().value_or(-1) == 0, said());
+    auto const code_of_store = store->ended().value_or(-1);
+    BOOST_TEST(code_of_store == 0, code_of_store << ": " << said());
     compare("at the end");
     auto const lines = journal();
     nothing_lost(lines, "at the end");
