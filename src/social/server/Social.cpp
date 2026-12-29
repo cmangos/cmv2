@@ -120,6 +120,10 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
                 if (map && !map->notify(msg::PlayerGuild{.realm = id, .character = player.guid, .guild = guild, .rank = rank}))
                     map->close(); // it must know
             });
+            at->groups.set_map([this, id](Player const& player, bool leads) {
+                if (map && !map->notify(msg::PlayerLeads{.realm = id, .character = player.guid, .leads = leads}))
+                    map->close();
+            });
             if (store && store->connection())
             {
                 at->people.contacts().connected();
@@ -227,7 +231,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
             auto const session = at->second;
             self.sessions.erase(at);
             if (gone.epoch != 0)
-                self.out(session, gone.epoch);
+                self.out(session, gone.epoch, gone.quit ? msg::LeaveReason::logout : msg::LeaveReason::linkdead);
         });
         ask<msg::ChatSend>([](Chat& chat, msg::ChatSend message) { chat.on_chat(relay_id, std::move(message), Clock::now()); });
         ask<msg::AddonSend>([](Chat& chat, msg::AddonSend message) { chat.on_addon(relay_id, std::move(message), Clock::now()); });
@@ -263,14 +267,14 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         for (auto& [id, one] : realms)
             for (auto const guid : one->presence.guids())
                 if (auto const* const player = one->presence.find(guid); !sessions.contains(player->route.session))
-                    out({.realm = id, .guid = guid}, player->epoch);
+                    out({.realm = id, .guid = guid}, player->epoch, msg::LeaveReason::linkdead);
     }
 
-    void out(Session const& who, Epoch epoch)
+    void out(Session const& who, Epoch epoch, msg::LeaveReason why)
     {
         Presence::Changes changes;
         auto& its = realm(who.realm);
-        (void)its.presence.leave(map_id, who.guid, epoch, msg::LeaveReason::logout, Clock::now(), changes);
+        (void)its.presence.leave(map_id, who.guid, epoch, why, Clock::now(), changes);
         its.apply(changes, Clock::now());
     }
 
@@ -300,7 +304,10 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
             its.apply(changes, now);
             (void)answer.reply({static_cast<std::uint32_t>(taken)});
             for (auto const& one : hello.players)
+            {
                 its.guilds.tell_map(std::array{Guid{one.character}});
+                its.groups.tell_map(std::array{Guid{one.character}});
+            }
             self->load();
             self->pump();
         });

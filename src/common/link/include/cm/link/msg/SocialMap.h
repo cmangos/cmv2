@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Family 0x21xx: maps → the social service, presence and game facts. The social service sends nothing to maps
-// in v0 but the reply to SocialHello.
+// Family 0x21xx: maps → the social service, presence and game facts; and back, what the others see of a player that its map does not
+// decide: its guild (PlayerGuild), whether it leads its group (PlayerLeads).
 //
 //   SocialGameData                state: the channels of the game and the cities, at every connection, before
 //                                 SocialHello (protocol 9); the social service takes the first map's of each realm
@@ -83,6 +83,7 @@ struct GameFacts
     bool language_forced = false;  // an aura makes it speak `forced_language`
     std::uint32_t forced_language = 0;
     std::uint32_t deserter_ms = 0; // the deserter debuff's time left (0: none; a duration)
+    bool low_level_raids = false;  // 3.3.5a: it lets itself be invited to a raid, although it is below their level
 
     static void fields(auto& self, auto& io)
     {
@@ -111,6 +112,7 @@ struct GameFacts
         io.boolean(self.language_forced);
         io.u32(self.forced_language);
         io.u32(self.deserter_ms);
+        io.boolean(self.low_level_raids);
     }
     friend bool operator==(GameFacts const&, GameFacts const&) = default;
 };
@@ -203,10 +205,10 @@ struct PlayerEntered
 
 enum class LeaveReason : std::uint8_t
 {
-    logout,
+    logout,       // its player left the game, and was told so
     transfer_out, // handed over to another map: in transit, never shown offline for it
     kicked,
-    linkdead, // its client's connection is gone
+    linkdead, // its client's connection is gone, or it was called elsewhere
 };
 
 // Map → the social service (state): a player leaves the map's world.
@@ -319,9 +321,29 @@ struct PlayerGuild
     friend bool operator==(PlayerGuild const&, PlayerGuild const&) = default;
 };
 
+// The social service → map (state): whether a player it has in its world leads its group. Said when it changes, and again of those who do
+// when the map comes back; until then, who comes in leads none.
+struct PlayerLeads
+{
+    static constexpr Opcode opcode{0x2107};
+    static constexpr MessageClass message_class = MessageClass::state;
+
+    std::uint8_t realm = 1;
+    std::uint32_t character = limits::min_character;
+    bool leads = false;
+
+    static void fields(auto& self, auto& io)
+    {
+        io.u8(self.realm, limits::min_realm_id, limits::max_realm_id);
+        io.u32(self.character, limits::min_character, limits::max_character);
+        io.boolean(self.leads);
+    }
+    friend bool operator==(PlayerLeads const&, PlayerLeads const&) = default;
+};
+
 // The family, for Registry.h.
 using SocialMapFamily = TypeList<GameFacts, Route, PlayerPresence, SocialWelcome, SocialHello, PlayerEntered,
-                                 PlayerLeft, PlayerFacts, GameChannelRule, SocialGameData, PlayerGuild>;
+                                 PlayerLeft, PlayerFacts, GameChannelRule, SocialGameData, PlayerGuild, PlayerLeads>;
 
 } // namespace msg
 

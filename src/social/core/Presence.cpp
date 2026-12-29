@@ -116,7 +116,11 @@ PresenceResult Presence::leave(ProcessId /*map*/, Guid guid, Epoch epoch, msg::L
     if (reason == msg::LeaveReason::transfer_out)
         start_transit(player, now);
     else
+    {
         remove(guid, now, changes);
+        if (reason == msg::LeaveReason::logout)
+            changes.quit.push_back(guid);
+    }
     return PresenceResult::applied;
 }
 

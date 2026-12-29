@@ -914,9 +914,51 @@ BOOST_DATA_TEST_CASE(how_it_is_from_afar, boost::unit_test::data::make(versions)
     BOOST_TEST(first.stats.level == 1);
     BOOST_TEST(first.stats.zone == 12U);
     BOOST_TEST(first.stats.x == std::round(home_x));
-    BOOST_TEST((first.stats.mask & link::msg::member_stat::online) == 0U); // the social service knows that
+    BOOST_TEST((first.stats.mask & link::msg::member_stat::status) != 0U);
+    BOOST_TEST(first.stats.status == link::msg::member_status::online);
     BOOST_TEST((first.seen_by == std::vector<Guid>{2}));
     BOOST_TEST(!play.world->afar(3).has_value());
+    play.talk(1, ChatType::CHAT_MSG_AFK, client::language_common, "tea");
+    BOOST_TEST(play.world->afar(1)->stats.status == (link::msg::member_status::online | link::msg::member_status::afk));
+    play.talk(1, ChatType::CHAT_MSG_DND, client::language_common, "a fight");
+    BOOST_TEST(play.world->afar(1)->stats.status == (link::msg::member_status::online | link::msg::member_status::dnd));
+    auto dead = Play::character(4);
+    dead.progress.health = 0;
+    play.enter(std::move(dead));
+    auto const its = play.world->afar(4).value().stats;
+    BOOST_TEST(its.status == (link::msg::member_status::online | (its.health == 0 ? link::msg::member_status::dead : 0)));
+}
+
+BOOST_DATA_TEST_CASE(who_leads_its_group_is_marked, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.enter(2);
+    play.turn();
+    play.talk(1, ChatType::CHAT_MSG_AFK, client::language_common, "tea");
+    play.world->set_leader(1, true);
+    play.world->set_leader(99, true); // nobody
+    play.turn();
+    for (Guid const who : {1U, 2U})
+        BOOST_TEST(play.known(who).value(1, Field::PLAYER_FLAGS) == 3U);
+    play.world->set_leader(1, false);
+    play.turn();
+    BOOST_TEST(play.known(2).value(1, Field::PLAYER_FLAGS) == 2U);
+}
+
+// Its client shows the box ticked, and the social service knows.
+BOOST_AUTO_TEST_CASE(it_lets_itself_be_invited_to_raids_in_3_3_5a)
+{
+    Play play{Expansion::wotlk};
+    play.enter(1);
+    BOOST_TEST(!play.facts(1)->low_level_raids);
+    play.say(1, Opcode::CMSG_LOW_LEVEL_RAID, {1});
+    play.turn();
+    BOOST_TEST(play.facts(1)->low_level_raids);
+    BOOST_TEST(play.changed.size() == 1U);
+    BOOST_TEST(play.known(1).value(1, Field::PLAYER_FLAGS) == 0x10000U);
+    play.say(1, Opcode::CMSG_LOW_LEVEL_RAID_USER, {0});
+    BOOST_TEST(!play.facts(1)->low_level_raids);
 }
 
 BOOST_DATA_TEST_CASE(away_shows_with_its_lines, boost::unit_test::data::make(versions), version)

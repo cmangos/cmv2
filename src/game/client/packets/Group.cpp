@@ -159,11 +159,11 @@ cm::expected<ReadGroupList, std::string> read_group_list(std::span<const std::ui
 
 // ---- The lines ----
 
-std::vector<std::uint8_t> write_group_invite(std::string_view inviter)
+std::vector<std::uint8_t> write_group_invite(std::string_view inviter, bool free)
 {
     bytes::Writer w{32};
     if (since(Expansion::wotlk))
-        w.u8(1);
+        w.u8(free ? 1 : 0);
     w.cstring(fit(first_string(inviter), max_character_name));
     if (since(Expansion::wotlk))
     {
@@ -187,6 +187,8 @@ std::vector<std::uint8_t> write_party_result(PartyOperation operation, std::stri
     auto number = static_cast<std::uint32_t>(result);
     if (since(Expansion::tbc) && result >= PartyResult::party_full)
         ++number;
+    if (result == PartyResult::raid_level)
+        number = 25;
     bytes::Writer w{32};
     w.u32(static_cast<std::uint32_t>(operation));
     w.cstring(fit(first_string(name), max_character_name));
@@ -200,7 +202,7 @@ std::vector<std::uint8_t> write_member_stats(std::uint64_t guid, MemberStatsLine
 {
     std::uint32_t mask = 0;
     auto const say = [&mask](bool there, std::uint32_t bit) { mask |= there ? bit : 0; };
-    say(stats.online.has_value(), 0x01);
+    say(stats.status.has_value(), 0x01);
     say(stats.health.has_value(), 0x02);
     say(stats.max_health.has_value(), 0x04);
     say(stats.power_type.has_value(), 0x08);
@@ -218,8 +220,8 @@ std::vector<std::uint8_t> write_member_stats(std::uint64_t guid, MemberStatsLine
     w.bytes(packed);
     w.u32(mask);
     auto const health = [&w](std::uint32_t value) { since(Expansion::wotlk) ? w.u32(value) : w.u16(cut(value)); };
-    if (stats.online)
-        before(Expansion::tbc) ? w.u8(*stats.online ? 1 : 0) : w.u16(*stats.online ? 1 : 0);
+    if (stats.status)
+        before(Expansion::tbc) ? w.u8(static_cast<std::uint8_t>(*stats.status & 0xFFU)) : w.u16(*stats.status);
     if (stats.health)
         health(*stats.health);
     if (stats.max_health)

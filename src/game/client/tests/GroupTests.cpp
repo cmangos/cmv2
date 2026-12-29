@@ -105,6 +105,7 @@ BOOST_AUTO_TEST_CASE(the_lines_of_a_group)
         bool const wotlk = version == Expansion::wotlk;
         bool const classic = version == Expansion::classic;
         BOOST_TEST(write_group_invite("Anna") == from_hex(wotlk ? "01" "416e6e6100" "00000000" "00" "00000000" : "416e6e6100"), per_element);
+        BOOST_TEST(write_party_result(PartyOperation::invite, "", PartyResult::raid_level)[5] == 25u);
         BOOST_TEST(write_group_name("Anna") == from_hex("416e6e6100"), per_element);
         // "You are not the leader": 6 in 1.12.1, 7 since.
         BOOST_TEST(write_party_result(PartyOperation::invite, "Bo", PartyResult::not_leader) ==
@@ -131,22 +132,22 @@ BOOST_AUTO_TEST_CASE(how_a_member_is)
     auto const per_element = boost::test_tools::per_element();
     MemberStatsLine zone;
     zone.zone = 40;
-    MemberStatsLine const some{.online = true, .health = 70'000, .max_health = 70'001, .power_type = 0, .power = 5, .max_power = 6, .level = 80, .zone = 12,
+    MemberStatsLine const some{.status = 0x49, .health = 70'000, .max_health = 70'001, .power_type = 0, .power = 5, .max_power = 6, .level = 80, .zone = 12,
         .position = MemberStatsLine::Position{.x = -9000.0F, .y = 100.0F}};
     {
         ScopedVersion scope{Expansion::classic}; // health does not go past what it holds
         BOOST_TEST(write_member_stats(2, some, true) ==
-                       from_hex("0102" "ff010000" "01" "ffff" "ffff" "00" "0500" "0600" "5000" "0c00" "d8dc" "6400"), per_element);
+                       from_hex("0102" "ff010000" "49" "ffff" "ffff" "00" "0500" "0600" "5000" "0c00" "d8dc" "6400"), per_element);
     }
     {
         ScopedVersion scope{Expansion::tbc};
         BOOST_TEST(write_member_stats(2, some, true) ==
-                       from_hex("0102" "ff010000" "0100" "ffff" "ffff" "00" "0500" "0600" "5000" "0c00" "d8dc" "6400"), per_element);
+                       from_hex("0102" "ff010000" "4900" "ffff" "ffff" "00" "0500" "0600" "5000" "0c00" "d8dc" "6400"), per_element);
     }
     {
         ScopedVersion scope{Expansion::wotlk};
         BOOST_TEST(write_member_stats(2, some, true) ==
-                       from_hex("00" "0102" "ff010000" "0100" "70110100" "71110100" "00" "0500" "0600" "5000" "0c00" "d8dc" "6400"), per_element);
+                       from_hex("00" "0102" "ff010000" "4900" "70110100" "71110100" "00" "0500" "0600" "5000" "0c00" "d8dc" "6400"), per_element);
         BOOST_TEST(write_member_stats(2, zone, false) == from_hex("0102" "80000000" "2800"), per_element);
     }
 }

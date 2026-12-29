@@ -20,6 +20,8 @@ using msg::GroupVerb;
 namespace
 {
 
+constexpr std::chrono::milliseconds ask_again{5'000}; // the store, for another leader
+
 msg::GroupEvent event_of(GroupEventKind kind)
 {
     msg::GroupEvent event;
@@ -74,8 +76,8 @@ GroupCode code_of(msg::GroupResult result) noexcept
 void merge(msg::MemberStats& state, msg::MemberStats const& update)
 {
     auto const has = [&](std::uint32_t bit) { return (update.mask & bit) != 0; };
-    if (has(stat::online))
-        state.online = update.online;
+    if (has(stat::status))
+        state.status = update.status;
     if (has(stat::health))
         state.health = update.health;
     if (has(stat::max_health))
@@ -118,9 +120,9 @@ void merge(msg::MemberStats& state, msg::MemberStats const& update)
     state.mask |= update.mask;
 }
 
-Groups::Groups(RealmId realm, Distributor& distributor, Presence const& presence, RealmRules const& rules, People const& people, Mirrors const& mirrors,
+Groups::Groups(RealmId realm, Distributor& distributor, Accounts const& accounts, Presence const& presence, RealmRules const& rules, People const& people, Mirrors const& mirrors,
     GroupLimits limits, std::uint32_t seed)
-    : m_realm(realm), m_distributor(distributor), m_presence(presence), m_rules(rules), m_people(people), m_mirrors(mirrors), m_limits(limits), m_random(seed)
+    : m_realm(realm), m_distributor(distributor), m_accounts(accounts), m_presence(presence), m_rules(rules), m_people(people), m_mirrors(mirrors), m_limits(limits), m_random(seed)
 {
     // The store remembers a key for 10 minutes: those of a service that starts again are others.
     auto const us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -136,43 +138,80 @@ void Groups::arrived(std::span<const Guid> guids, Clock::time_point now)
         auto const* const player = m_presence.find(guid);
         if (player == nullptr || !m_mirrors.ready(guid) || std::exchange(m_here[guid], player->route.session) == player->route.session)
             continue;
+        m_quitting.erase(guid);
+        m_leading.erase(guid); // it has just come into its map
+        tell_map(guid);
         auto const* const group = m_mirrors.group_of(guid);
         if (group == nullptr)
             continue;
         if (guid == group->leader)
             m_leader_away.erase(group->id);
         else if (m_presence.find(group->leader) == nullptr)
-            m_leader_away.try_emplace(group->id, now); // nobody of it played: its leader is away from now on
+            // Nobody of it played: they may all be on their way back, and the leader too, as after the fall of a map.
+            m_leader_away.try_emplace(group->id, now + leader_wait(true));
         send_list(*group);
     }
 }
 
-void Groups::leaving(std::span<const Guid> guids, Clock::time_point now)
+void Groups::leaving(std::span<const Guid> guids, std::span<const Guid> quit, Clock::time_point now)
 {
     for (auto const guid : guids)
     {
         m_invitations.erase(guid);
         m_stats.erase(guid);
+        m_leading.erase(guid);
         if (m_here.erase(guid) == 0)
             continue;
         auto const* const group = m_mirrors.group_of(guid);
         if (group == nullptr)
             continue;
-        if (guid == group->leader)
-            m_leader_away.try_emplace(group->id, now);
-        if (auto const check = m_checks.find(group->id); check != m_checks.end() && check->second.answered.insert(guid).second)
-        {
-            auto answer = event_of(GroupEventKind::ready_check_answer);
-            answer.target = name_of(guid);
-            send(answer, answer_routes(*group));
-            end_check_when_all_answered(*group);
-        }
-        send_list(*group);
+        // The store takes it out with its last write, and says so in a moment: not offline first.
+        if (!group->raid && m_rules.who_quits_leaves_its_party() && std::ranges::contains(quit, guid))
+            m_quitting[guid] = {group->id, now + m_limits.quitting};
+        else
+            gone_offline(*group, guid, now);
     }
+}
+
+void Groups::gone_offline(GroupState const& group, Guid guid, Clock::time_point now)
+{
+    if (present(group).empty())
+        m_leader_away.erase(group.id); // from the first who comes back on, then
+    else if (guid == group.leader)
+        m_leader_away.try_emplace(group.id, now + leader_wait(group.raid));
+    if (auto const check = m_checks.find(group.id); check != m_checks.end() && check->second.answered.insert(guid).second)
+    {
+        auto answer = event_of(GroupEventKind::ready_check_answer);
+        answer.target = {guid, group.member(guid) != nullptr ? group.member(guid)->name : std::string{}};
+        send(answer, answer_routes(group));
+        end_check_when_all_answered(group);
+    }
+    send_list(group);
+}
+
+void Groups::tell_map(std::span<const Guid> guids)
+{
+    for (auto const guid : guids)
+    {
+        m_leading.erase(guid);
+        tell_map(guid);
+    }
+}
+
+void Groups::tell_map(Guid guid)
+{
+    auto const* const player = m_presence.find(guid);
+    if (!m_map || player == nullptr || !m_mirrors.ready(guid))
+        return;
+    auto const* const group = m_mirrors.group_of(guid);
+    bool const leads = group != nullptr && group->leader == guid;
+    if (leads ? m_leading.insert(guid).second : m_leading.erase(guid) != 0)
+        m_map(*player, leads);
 }
 
 void Groups::tick(Clock::time_point now)
 {
+    m_now = now;
     std::erase_if(m_invitations, [now](auto const& item) { return item.second.until <= now; });
     for (auto it = m_checks.begin(); it != m_checks.end();)
         if (it->second.until > now)
@@ -182,18 +221,25 @@ void Groups::tick(Clock::time_point now)
             finish_check(it->first, it->second);
             it = m_checks.erase(it);
         }
-    if (m_limits.offline_leader.count() <= 0)
-        return;
+    std::vector<std::pair<Guid, GroupId>> still; // the store is away, or slow
+    std::erase_if(m_quitting, [&](auto const& item) {
+        if (item.second.until <= now)
+            still.emplace_back(item.first, item.second.group);
+        return item.second.until <= now;
+    });
+    for (auto const& [guid, id] : still)
+        if (auto const* const group = m_mirrors.group(id); group != nullptr && group->member(guid) != nullptr && m_presence.find(guid) == nullptr)
+            gone_offline(*group, guid, now);
     for (auto it = m_leader_away.begin(); it != m_leader_away.end();)
     {
         auto const* const group = m_mirrors.group(it->first);
-        if (group == nullptr || m_presence.find(group->leader) != nullptr)
+        auto const next = group != nullptr && m_presence.find(group->leader) == nullptr ? successor(*group, group->leader) : 0;
+        if (next == 0) // it is back, or nobody plays
         {
             it = m_leader_away.erase(it);
             continue;
         }
-        auto const next = now - it->second >= m_limits.offline_leader ? successor(*group, group->leader) : 0;
-        if (next != 0)
+        if (it->second <= now)
         {
             msg::GroupEdit request;
             request.group = group->id;
@@ -202,7 +248,7 @@ void Groups::tick(Clock::time_point now)
             request.target = next;
             ++m_counters.leader_handovers;
             edit(nullptr, GroupVerb::set_leader, request);
-            it->second = now; // asked again after as long, if nothing came of it
+            it->second = now + ask_again; // if nothing comes of it
         }
         ++it;
     }
@@ -356,19 +402,28 @@ void Groups::invite(Player const& asker, GroupState const* group, msg::GroupComm
     auto const& name = target->facts.name;
     if (target->guid == asker.guid)
         return result(asker, command.verb, GroupCode::invalid, name);
-    if (target->facts.faction != asker.facts.faction && !m_rules.share(Together::group))
+    if (target->facts.faction != asker.facts.faction && !m_rules.share(Together::group) && m_accounts.get(asker.account).security == 0)
         return result(asker, command.verb, GroupCode::not_allied, name);
     if (m_people.ignores(target->guid, asker))
         return result(asker, command.verb, GroupCode::ignoring_you, name);
+    if (group != nullptr && group->raid && target->facts.level < m_rules.raid_level() && !target->facts.low_level_raids)
+        return result(asker, command.verb, GroupCode::raid_level, name);
     if (!m_mirrors.ready(target->guid))
         return result(asker, command.verb, GroupCode::unavailable, name);
-    if (m_mirrors.group_of(target->guid) != nullptr)
-        return result(asker, command.verb, GroupCode::already_in_group, name);
-    if (auto const it = m_invitations.find(target->guid); it != m_invitations.end() && it->second.until > now)
-        return result(asker, command.verb, GroupCode::already_invited, name);
-    m_invitations[target->guid] = {asker.guid, now + m_limits.invite_time};
     auto invited = event_of(GroupEventKind::invited);
     invited.actor = {asker.guid, asker.facts.name};
+    if (m_mirrors.group_of(target->guid) != nullptr)
+    {
+        if (m_rules.tells_who_has_a_group())
+        {
+            invited.code = GroupCode::already_in_group;
+            send(invited, target->route);
+        }
+        return result(asker, command.verb, GroupCode::already_in_group, name);
+    }
+    if (auto const it = m_invitations.find(target->guid); it != m_invitations.end() && it->second.until > now)
+        return result(asker, command.verb, GroupCode::already_invited, name);
+    m_invitations[target->guid] = {asker.guid, group != nullptr ? group->id : 0, now + m_limits.invite_time};
     if (group != nullptr)
         invited.group = view(*group);
     send(invited, target->route);
@@ -380,17 +435,26 @@ void Groups::accept(Player const& asker, Clock::time_point now)
     auto const it = m_invitations.find(asker.guid);
     if (it == m_invitations.end() || it->second.until <= now)
         return result(asker, GroupVerb::accept, GroupCode::no_invitation);
-    auto const inviter = it->second.inviter;
+    auto const invitation = it->second;
     m_invitations.erase(it);
-    // It may have left the world, or its group, since then: the store looks at its place again, whatever the version.
-    auto const* const group = m_mirrors.group_of(inviter);
-    if (group == nullptr && m_presence.find(inviter) == nullptr)
-        return result(asker, GroupVerb::accept, GroupCode::no_invitation);
     msg::GroupEdit request;
-    request.actor = inviter;
     request.target = asker.guid;
-    request.op = group == nullptr ? GroupOp::create : GroupOp::join;
-    request.group = group == nullptr ? 0 : group->id;
+    if (invitation.group != 0)
+    {
+        // To that group, even if who invited is in it no more, or invites nobody now: it could when it did.
+        if (m_mirrors.group(invitation.group) == nullptr)
+            return result(asker, GroupVerb::accept, GroupCode::no_invitation);
+        request.op = GroupOp::join;
+        request.group = invitation.group;
+    }
+    else
+    {
+        // To one that is not made yet. Who invited left the world, or went into another's group: there will be none.
+        if (m_presence.find(invitation.inviter) == nullptr || m_mirrors.group_of(invitation.inviter) != nullptr)
+            return result(asker, GroupVerb::accept, GroupCode::no_invitation);
+        request.op = GroupOp::create;
+        request.actor = invitation.inviter;
+    }
     edit(&asker, GroupVerb::accept, request);
 }
 
@@ -529,11 +593,16 @@ void Groups::edit(Player const* asker, GroupVerb verb, msg::GroupEdit request, s
     request.realm = m_realm;
     ++m_counters.edits;
     auto const route = asker != nullptr ? std::optional{asker->route} : std::nullopt;
-    auto done = [this, route, verb, name = std::move(name)](std::optional<msg::GroupEditResult> const& reply) {
+    auto const makes = request.op == GroupOp::create ? request.actor : 0;
+    auto done = [this, route, verb, makes, name = std::move(name)](std::optional<msg::GroupEditResult> const& reply) {
         auto const code = reply ? code_of(reply->result) : GroupCode::unavailable;
         ++(code == GroupCode::ok ? m_counters.applied : m_counters.refused);
         if (code == GroupCode::busy)
             ++m_counters.busy;
+        if (makes != 0 && code == GroupCode::ok) // the others it invited come into this one
+            for (auto& [guid, invitation] : m_invitations)
+                if (invitation.inviter == makes && invitation.group == 0)
+                    invitation.group = reply->group;
         if (!route)
             return;
         auto event = result_event(verb, code);
@@ -555,9 +624,10 @@ void Groups::member_stats(Player const& asker, GroupState const* group, Guid tar
     {
         if (auto const it = m_stats.find(target); it != m_stats.end())
             event.stats = it->second;
-        event.stats.online = true;
+        event.stats.status |= msg::member_status::online;
     }
-    event.stats.mask |= stat::online; // not one of its own: as if it did not play
+    event.full = true;
+    event.stats.mask |= stat::status; // not one of its own: as if it did not play
     send(event, asker.route);
 }
 
@@ -704,6 +774,18 @@ void Groups::stats(ProcessId map, msg::GroupMemberStats const& stats)
 
 void Groups::changed(GroupState const* before, msg::GroupChanged const* change, GroupState const* after)
 {
+    // Whoever left, and who put it out: 0, nobody did.
+    auto const tell_left = [&](Guid guid, Guid by) {
+        if (auto const* const gone = m_presence.find(guid))
+        {
+            auto left = event_of(GroupEventKind::left);
+            if (by != 0)
+                left.actor = {by, before != nullptr && before->member(by) != nullptr ? before->member(by)->name : name_of(by).name};
+            send(left, gone->route);
+        }
+    };
+    if (change != nullptr && (change->change == msg::GroupChange::left || change->change == msg::GroupChange::disbanded))
+        m_quitting.erase(change->character);
     if (after == nullptr)
     {
         if (before == nullptr)
@@ -711,23 +793,37 @@ void Groups::changed(GroupState const* before, msg::GroupChanged const* change, 
         m_checks.erase(before->id);
         m_icons.erase(before->id);
         m_leader_away.erase(before->id);
-        return send(event_of(GroupEventKind::disbanded), present(*before));
+        // One of the last two left: it knows that it did. The other is told that there is no group any more.
+        auto const who = change != nullptr ? change->character : 0;
+        if (who != 0)
+            tell_left(who, change->actor);
+        send(event_of(GroupEventKind::disbanded), present(*before, who));
+        for (auto const& member : before->members)
+            tell_map(member.character);
+        return;
     }
-    auto const tell_left = [this](Guid guid, Guid by) {
-        if (auto const* const gone = m_presence.find(guid))
-        {
-            auto left = event_of(GroupEventKind::left);
-            left.actor = by != 0 ? name_of(by) : msg::GroupName{};
-            send(left, gone->route);
-        }
-    };
+    tell(before, change, *after, tell_left);
+    for (auto const* const group : {before, after})
+        if (group != nullptr)
+            for (auto const& member : group->members)
+                tell_map(member.character);
+    // Those who are in it no more have nothing to answer: the others may all have.
+    if (auto const check = m_checks.find(after->id); check != m_checks.end())
+    {
+        std::erase_if(check->second.answered, [&](Guid guid) { return after->member(guid) == nullptr; });
+        end_check_when_all_answered(*after);
+    }
+}
+
+void Groups::tell(GroupState const* before, msg::GroupChanged const* change, GroupState const& after, std::function<void(Guid, Guid)> const& tell_left)
+{
     if (change == nullptr && before == nullptr)
     {
         // Loaded. Those who come are given it when they are ready; one who was there already joined it.
         auto list = event_of(GroupEventKind::list);
-        list.group = view(*after);
+        list.group = view(after);
         Routes routes;
-        for (auto const& member : after->members)
+        for (auto const& member : after.members)
             if (auto const* const player = m_here.contains(member.character) ? m_presence.find(member.character) : nullptr)
                 routes.push_back(player->route);
         return send(list, routes);
@@ -735,23 +831,25 @@ void Groups::changed(GroupState const* before, msg::GroupChanged const* change, 
     if (change == nullptr)
     {
         for (auto const& member : before->members) // some changes were missed
-            if (after->member(member.character) == nullptr)
+            if (after.member(member.character) == nullptr)
                 tell_left(member.character, 0);
     }
     else if (change->change == msg::GroupChange::left)
     {
         tell_left(change->character, change->actor);
-        m_checks.erase(after->id); // it was asked of others
+        if (after.member(after.leader) == nullptr)
+            return; // it led: who does now comes next, then the list
     }
     else if (change->change == msg::GroupChange::leader)
     {
         auto led = event_of(GroupEventKind::leader_changed);
-        led.target = {after->leader, after->member(after->leader) != nullptr ? after->member(after->leader)->name : std::string{}};
-        send(led, present(*after));
-        if (m_presence.find(after->leader) != nullptr)
-            m_leader_away.erase(after->id);
+        led.target = {after.leader, after.member(after.leader) != nullptr ? after.member(after.leader)->name : std::string{}};
+        send(led, present(after));
+        m_leader_away.erase(after.id);
+        if (m_presence.find(after.leader) == nullptr) // the other one was deleted while nobody else could be found
+            m_leader_away[after.id] = m_now + leader_wait(after.raid);
     }
-    send_list(*after);
+    send_list(after);
 }
 
 } // namespace cm::social

@@ -426,13 +426,15 @@ BOOST_FIXTURE_TEST_CASE(party_chat_in_a_raid_stays_in_the_subgroup_and_raid_chat
     BOOST_TEST((party.event.type == msg::ChatEventType::party));
     BOOST_TEST(party.event.language == 7u);
     BOOST_TEST(party.event.sender.name == "Bob");
+    say(lea, msg::ChatType::party, "p2"); // who leads the raid is marked there too
+    BOOST_TEST((got("p2").event.type == msg::ChatEventType::party_leader));
 
     say(cid, msg::ChatType::raid, "r1");
     auto const raid = got("r1");
     BOOST_TEST(raid.a == (Sessions{1, 3, 5}));
     BOOST_TEST(raid.b == (Sessions{2, 4, 6}));
-    BOOST_TEST(chat().counters().group_messages == 2u);
-    BOOST_TEST(chat().counters().group_deliveries == 9u);
+    BOOST_TEST(chat().counters().group_messages == 3u);
+    BOOST_TEST(chat().counters().group_deliveries == 12u);
 }
 
 BOOST_FIXTURE_TEST_CASE(raid_leader_and_raid_warning_are_kept_to_the_leader_and_assistants, Fixture)

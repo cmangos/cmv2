@@ -88,7 +88,8 @@ struct ReadGroupList // a test's client
 };
 [[nodiscard]] cm::expected<ReadGroupList, std::string> read_group_list(std::span<const std::uint8_t> body);
 
-[[nodiscard]] std::vector<std::uint8_t> write_group_invite(std::string_view inviter);
+// `free`: it may join. Otherwise it is only told that it was invited, in 3.3.5a; the others would ask it all the same.
+[[nodiscard]] std::vector<std::uint8_t> write_group_invite(std::string_view inviter, bool free = true);
 [[nodiscard]] std::vector<std::uint8_t> write_group_name(std::string_view name); // declined, the new leader
 
 enum class PartyOperation : std::uint32_t
@@ -96,7 +97,7 @@ enum class PartyOperation : std::uint32_t
     invite = 0,
     leave = 2,
 };
-// The results that have a text in all three; their numbers are not the same (1.12.1 has no `not_in_instance`).
+// The results that have a text in all three, and one of 3.3.5a; their numbers are not the same (1.12.1 has no `not_in_instance`).
 enum class PartyResult : std::uint8_t
 {
     ok,
@@ -108,13 +109,14 @@ enum class PartyResult : std::uint8_t
     not_leader,
     wrong_faction,
     ignoring_you,
+    raid_level, // 3.3.5a
 };
 [[nodiscard]] std::vector<std::uint8_t> write_party_result(PartyOperation operation, std::string_view name, PartyResult result);
 
 // How a member is that its client does not see. An absent field is not sent.
 struct MemberStatsLine
 {
-    std::optional<bool> online; // status 0x01: plays
+    std::optional<std::uint16_t> status; // 0: does not play; 0x01 plays, 0x02 PvP, 0x04 dead, 0x08 ghost, 0x10 free for all, 0x40 AFK, 0x80 DND
     std::optional<std::uint32_t> health;
     std::optional<std::uint32_t> max_health;
     std::optional<std::uint8_t> power_type;

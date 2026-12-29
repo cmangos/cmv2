@@ -85,6 +85,8 @@ public:
     void named(client::NameAnswer const& who);
     // 0: none.
     void set_guild(Guid guid, std::uint32_t guild, std::uint8_t rank);
+    // Of its group: all who see it know.
+    void set_leader(Guid guid, bool leads);
     // What the others know of it from afar.
     [[nodiscard]] std::optional<link::msg::GameFacts> facts(Guid guid) const;
     // What those of its group are shown who do not see it here: `seen_by` do.
@@ -219,6 +221,8 @@ private:
     void on_text_emote(Player& player, std::span<const std::uint8_t> body);
     void on_emote(Player& player, std::span<const std::uint8_t> body);
     void on_stand_state(Player& player, std::span<const std::uint8_t> body);
+    void on_low_level_raids(Player& player, std::span<const std::uint8_t> body);
+    [[nodiscard]] static std::uint16_t member_status(Player const& player);
     void away(Player& player, bool afk, std::string_view text);
     void changed(Player const& player) const;
     [[nodiscard]] bool may_speak(Player const& player) const;

@@ -119,6 +119,7 @@ BOOST_FIXTURE_TEST_CASE(a_logout_is_offline_at_once, Fixture)
 {
     enter(2001, player(4211, 12, "Maria", {3001, 77}, 7));
     BOOST_TEST((leave(2001, 4211, 7, msg::LeaveReason::logout) == PresenceResult::applied));
+    BOOST_TEST(changes.quit == std::vector<Guid>{4211});
     BOOST_TEST(presence.find(4211) == nullptr);
     BOOST_TEST(presence.find_name("Maria") == nullptr);
     BOOST_TEST(presence.in_zone(12).empty());

@@ -97,11 +97,13 @@ struct SocialPlayerGone
 
     std::uint64_t session = 1;
     std::uint64_t epoch = 0; // under which its character was given to the map; 0: it was not
+    bool quit = false;       // its map said that its player left the game; otherwise it was cut, or put out
 
     static void fields(auto& self, auto& io)
     {
         io.u64(self.session, limits::min_key, limits::max_key);
         io.u64(self.epoch);
+        io.boolean(self.quit);
     }
     friend bool operator==(SocialPlayerGone const&, SocialPlayerGone const&) = default;
 };

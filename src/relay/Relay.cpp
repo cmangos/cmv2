@@ -1283,7 +1283,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             self->log.info("{} leaves the world: {}", c->session.account, link::to_string(left.reason));
             if (left.reason == msg::WorldLeftReason::kicked)
                 return self->drop(c);
-            self->back_to_its_characters(c);
+            self->back_to_its_characters(c, left.reason == msg::WorldLeftReason::logout);
         });
     }
 
@@ -1296,22 +1296,22 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                 back_to_its_characters(one.second);
     }
 
-    // This packet alone brings a client out of the world, whether it asked for it or not.
-    void back_to_its_characters(ClientPtr const& c)
+    // This packet alone brings a client out of the world, whether it asked for it (`quit`) or not.
+    void back_to_its_characters(ClientPtr const& c, bool quit = false)
     {
         c->state = State::screen;
-        not_among_the_people(*c);
+        not_among_the_people(*c, quit);
         c->character = 0;
         c->active = Clock::now();
         VersionOf const scope{*c->version};
         send(c, Opcode::SMSG_LOGOUT_COMPLETE, {});
     }
 
-    void not_among_the_people(Client& c) const
+    void not_among_the_people(Client& c, bool quit = false) const
     {
         auto const epoch = std::exchange(c.epoch, 0);
         if (social)
-            social->goes(c.id, epoch);
+            social->goes(c.id, epoch, quit);
     }
 
     void leave_world(ClientPtr const& c)

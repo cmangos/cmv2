@@ -68,8 +68,8 @@ public:
     // Its client was given its own character: what came for it before that is shown now. A list of its group, or the message of the day of its
     // guild, may be here before the map has said that it is in, and its client would forget them.
     void is_shown(std::uint64_t session);
-    // Out of it, or never in. `epoch`: that of its character, 0 when it was given to no map.
-    void goes(std::uint64_t session, std::uint64_t epoch);
+    // Out of it, or never in. `epoch`: that of its character, 0 when it was given to no map; `quit`: its map says that its player left.
+    void goes(std::uint64_t session, std::uint64_t epoch, bool quit = false);
     void account(std::uint64_t session, link::msg::AccountFact const& account);
 
     // A packet of a client in the world. False: it is for the map.

@@ -69,6 +69,7 @@ std::optional<ChatPacket> render_result(lm::GroupEvent const& event)
     case GroupCode::subgroup_full: return result(PartyResult::party_full, {});
     case GroupCode::not_allied: return result(PartyResult::wrong_faction, {});
     case GroupCode::ignoring_you: return result(PartyResult::ignoring_you, event.name);
+    case GroupCode::raid_level: return result(PartyResult::raid_level, {});
     case GroupCode::not_in_group: return by_itself(event.verb) ? std::nullopt : std::optional{result(PartyResult::not_in_group, {})};
     case GroupCode::no_invitation: return by_itself(event.verb) ? std::nullopt : std::optional{notification("This invitation is over.")};
     case GroupCode::not_raid: return by_itself(event.verb) ? std::nullopt : std::optional{notification("This is for a raid only.")};
@@ -101,8 +102,8 @@ ChatPacket stats_packet(lm::GroupEvent const& event)
     auto const& from = event.stats;
     client::MemberStatsLine out;
     auto const has = [&from](std::uint32_t bit) { return (from.mask & bit) != 0; };
-    if (has(stat::online))
-        out.online = from.online;
+    if (has(stat::status))
+        out.status = from.status;
     if (has(stat::health))
         out.health = from.health;
     if (has(stat::max_health))
@@ -119,9 +120,8 @@ ChatPacket stats_packet(lm::GroupEvent const& event)
         out.zone = from.zone;
     if (has(stat::position))
         out.position = {from.x, from.y};
-    bool const full = has(stat::online); // an answer: all that is known
-    return {full ? Opcode::SMSG_PARTY_MEMBER_STATS_FULL : Opcode::SMSG_PARTY_MEMBER_STATS,
-        client::write_member_stats(event.target.character, out, full)};
+    return {event.full ? Opcode::SMSG_PARTY_MEMBER_STATS_FULL : Opcode::SMSG_PARTY_MEMBER_STATS,
+        client::write_member_stats(event.target.character, out, event.full)};
 }
 
 } // namespace
@@ -312,7 +312,9 @@ std::vector<ChatPacket> render(lm::GroupEvent const& event, std::uint32_t self, 
         if (auto packet = render_result(event))
             out.push_back(std::move(*packet));
         break;
-    case GroupEventKind::invited: add(Opcode::SMSG_GROUP_INVITE, client::write_group_invite(event.actor.name)); break;
+    case GroupEventKind::invited:
+        add(Opcode::SMSG_GROUP_INVITE, client::write_group_invite(event.actor.name, event.code == GroupCode::ok));
+        break;
     case GroupEventKind::declined: add(Opcode::SMSG_GROUP_DECLINE, client::write_group_name(event.target.name)); break;
     case GroupEventKind::list:
         if (event.group.group == 0)

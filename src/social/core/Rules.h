@@ -4,8 +4,10 @@
 #pragma once
 
 #include <cm/link/Expansion.h>
+#include <cm/link/msg/SocialGroup.h>
 #include <cm/link/msg/SocialPeople.h>
 
+#include <chrono>
 #include <cstdint>
 
 namespace cm::social
@@ -34,6 +36,21 @@ struct RealmRules
     [[nodiscard]] link::msg::ContactCaps contacts() const noexcept { return link::msg::contact_caps_by_default(expansion); }
     // In a party that is no raid, anyone may send a raid warning.
     [[nodiscard]] bool party_raid_warnings() const noexcept { return expansion == link::Expansion::tbc; }
+
+    // --- Groups ---
+
+    // Who leaves the game is out of its party until 2.4.3; in 3.3.5a it stays in it, offline. It is the store that does it.
+    [[nodiscard]] bool who_quits_leaves_its_party() const noexcept { return link::msg::who_quits_leaves_its_party(expansion); }
+    // A leader is gone, and others play: how long it keeps the lead. In a party it lost it at once until 2.4.3: a second here, for when a
+    // map falls all of them go, one after the other, and none is to take the lead from another meanwhile.
+    [[nodiscard]] std::chrono::milliseconds leader_wait(bool raid) const noexcept
+    {
+        return raid || expansion == link::Expansion::wotlk ? std::chrono::minutes{2} : std::chrono::milliseconds{1'000};
+    }
+    // One who has a group already hears that somebody tried to invite it. Only 3.3.5a's client has the words.
+    [[nodiscard]] bool tells_who_has_a_group() const noexcept { return expansion == link::Expansion::wotlk; }
+    // Below this level, nobody is invited to a raid who does not let himself be. 0: whatever its level.
+    [[nodiscard]] std::uint8_t raid_level() const noexcept { return expansion == link::Expansion::wotlk ? 10 : 0; }
 };
 
 } // namespace cm::social

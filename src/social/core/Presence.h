@@ -66,11 +66,13 @@ class Presence
 public:
     // What a change did: the characters that entered (or changed route: what waits for them is tried again), and those taken
     // offline. `logins`: those of `entered` that came by a login, never by a move nor after a restart: their friends are told.
+    // `quit`: those of `offline` of whom it is known that they left the game; the others were cut, or nobody can say.
     struct Changes
     {
         std::vector<Guid> entered;
         std::vector<Guid> offline;
         std::vector<Guid> logins;
+        std::vector<Guid> quit;
     };
 
     explicit Presence(std::chrono::milliseconds transit = std::chrono::seconds{10},

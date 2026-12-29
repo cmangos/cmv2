@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // The groups of a realm, without network: what is asked is looked at here, then asked of the store (answered here by hand); what comes back
-// from it becomes what the members are told. Invitations, stats, ready checks, rolls, pings, icons, a leader that is gone too long.
+// from it becomes what the members are told. Invitations, stats, ready checks, rolls, pings, icons, a leader that is gone.
 #include "CoreSupport.h"
 
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <array>
 #include <functional>
 
 using namespace cm;
@@ -18,6 +19,8 @@ using msg::GroupVerb;
 
 namespace
 {
+
+constexpr std::array versions{link::Expansion::classic, link::Expansion::tbc, link::Expansion::wotlk};
 
 // Lea leads raid 21: Ana (assistant), Bob, and Cid (offline). Eva in no group, Zed of the Horde. Lea, Ana, Eva and Zed
 // on relay A and map 1; Bob on relay B and map 2 (another map id).
@@ -42,6 +45,11 @@ struct Raid : World
         group.leader = lea;
         group.members = {{lea, 0, 0, "Lea"}, {ana, 0, msg::group_member::assistant, "Ana"}, {bob, 1, 0, "Bob"},
                          {cid, 1, 0, "Cid"}};
+        setup();
+    }
+
+    void setup()
+    {
         realm->groups.set_store([this](msg::GroupEdit const& edit, auto done) {
             if (there)
                 asked.push_back({edit, std::move(done)});
@@ -84,14 +92,25 @@ struct Raid : World
         realm->mirrors_came(ready, now);
     }
 
-    void come(Guid guid, std::string name, std::uint64_t relay, std::uint64_t session, std::uint64_t map)
+    // All of it from the start, in this version; or as a party.
+    void again(link::Expansion version, bool raid)
     {
-        auto p = player(guid, 100 + guid, std::move(name), {relay, session});
+        asked.clear();
+        group = {.group = 21, .version = group.version + 5, .raid = raid, .leader = lea, .members = {{lea, 0, 0, "Lea"},
+            {ana, 0, 0, "Ana"}, {bob, 0, raid ? msg::group_member::assistant : std::uint8_t{0}, "Bob"}, {cid, 0, 0, "Cid"}}};
+        start();
+        setup();
+        realm->rules.expansion = version;
+    }
+    void cut(Guid guid) { leave(realm->presence.find(guid)->map, guid, realm->presence.find(guid)->epoch, msg::LeaveReason::linkdead); }
+
+    void come(Guid guid, std::string name, std::uint64_t relay, std::uint64_t session, std::uint64_t map, std::uint64_t epoch = 1)
+    {
+        auto p = player(guid, 100 + guid, std::move(name), {relay, session}, epoch);
         if (map == map_2)
             p.facts.map = 1;
         enter(map, p);
     }
-    void go(Guid guid) { leave(realm->presence.find(guid)->map, guid, 1); }
     // `receiver` ignores these, and nobody else.
     void ignore(Guid receiver, std::vector<Guid> const& who)
     {
@@ -205,7 +224,7 @@ BOOST_AUTO_TEST_CASE(an_invitation_is_checked_kept_and_accepted)
     BOOST_TEST((asked[0].edit.op == GroupOp::join));
     BOOST_TEST(asked[0].edit.group == 21u);
     BOOST_TEST(asked[0].edit.version == 0u);
-    BOOST_TEST(asked[0].edit.actor == ana);
+    BOOST_TEST(asked[0].edit.actor == 0u); // looked at when she was invited
     BOOST_TEST(asked[0].edit.target == eva);
     asked[0].done(msg::GroupEditResult{msg::GroupResult::ok, 21, 6});
     BOOST_TEST((last(*a, 5, GroupEventKind::result)->code == GroupCode::ok));
@@ -346,18 +365,20 @@ BOOST_AUTO_TEST_CASE(stats_go_to_the_members_the_map_did_not_serve)
     BOOST_TEST(realm->groups.counters().stats_ignored == 1u);
     BOOST_TEST(count(*b, 3, GroupEventKind::stats) == 1u);
 
-    stats.stats.mask = msg::member_stat::power;
+    stats.stats.mask = msg::member_stat::power | msg::member_stat::status;
     stats.stats.power = 50;
+    stats.stats.status = msg::member_status::online | msg::member_status::afk;
     realm->groups.stats(map_1, stats);
     command(bob, GroupVerb::member_stats, lea);
     auto const asked_lea = last(*b, 3, GroupEventKind::stats);
     BOOST_TEST(asked_lea->stats.health == 900u);
     BOOST_TEST(asked_lea->stats.power == 50u);
-    BOOST_TEST(asked_lea->stats.online);
+    BOOST_TEST(asked_lea->stats.status == (msg::member_status::online | msg::member_status::afk));
+    BOOST_TEST(asked_lea->full);
     command(bob, GroupVerb::member_stats, cid);
     auto const asked_cid = last(*b, 3, GroupEventKind::stats);
-    BOOST_TEST(!asked_cid->stats.online);
-    BOOST_TEST(asked_cid->stats.mask == msg::member_stat::online);
+    BOOST_TEST(asked_cid->stats.status == 0u);
+    BOOST_TEST(asked_cid->stats.mask == msg::member_stat::status);
 }
 
 // The life of the group: a ready check (an offline member not ready at once, the end when all answered), rolls drawn
@@ -449,21 +470,154 @@ BOOST_AUTO_TEST_CASE(ready_check_answers_by_version)
     }
 }
 
-// A leader offline longer than the delay: the social service hands the lead to a member in the world (an assistant first).
-BOOST_AUTO_TEST_CASE(a_leader_offline_too_long_is_replaced)
+// A leader that is cut. In a party it loses the lead at once, until 2.4.3; in a raid, and in 3.3.5a, two minutes later. An assistant first.
+BOOST_AUTO_TEST_CASE(a_leader_that_is_gone_is_replaced)
 {
-    go(lea);
-    BOOST_TEST(last(*a, 2, GroupEventKind::list).has_value()); // the others see Lea offline
-    now += 200s;
-    realm->groups.tick(now);
+    for (auto const version : versions)
+        for (bool const raid : {true, false})
+            BOOST_TEST_CONTEXT(link::to_string(version) << (raid ? ", a raid" : ", a party"))
+            {
+                again(version, raid);
+                cut(lea);
+                BOOST_TEST(last(*a, 2, GroupEventKind::list).has_value()); // the others see Lea offline
+                bool const at_once = !raid && version != link::Expansion::wotlk;
+                now += 500ms; // others may go with it: a map that falls
+                realm->tick(now);
+                BOOST_TEST(asked.empty());
+                now += at_once ? 600ms : 118s;
+                realm->tick(now);
+                BOOST_TEST(asked.size() == (at_once ? 1u : 0u));
+                now += at_once ? 0s : 2s;
+                realm->tick(now);
+                BOOST_REQUIRE(asked.size() == 1u);
+                BOOST_TEST((asked[0].edit.op == GroupOp::set_leader));
+                BOOST_TEST(asked[0].edit.actor == 0u);
+                BOOST_TEST(asked[0].edit.target == (raid ? bob : ana)); // Bob assists
+                BOOST_TEST(realm->groups.counters().leader_handovers == 1u);
+                now += 1s;
+                realm->tick(now);
+                BOOST_TEST(asked.size() == 1u); // the store is at it
+            }
+}
+
+// Back in time, it leads still; and when all of them went, nobody takes the lead because it came back first.
+BOOST_AUTO_TEST_CASE(a_leader_that_comes_back_leads_still)
+{
+    again(link::Expansion::wotlk, false);
+    cut(lea);
+    now += 60s;
+    realm->tick(now);
+    come(lea, "Lea", relay_a, 11, map_1, 2);
+    serve();
+    now += 100s;
+    realm->tick(now);
     BOOST_TEST(asked.empty());
-    now += 101s;
-    realm->groups.tick(now);
-    BOOST_REQUIRE(asked.size() == 1u);
-    BOOST_TEST((asked[0].edit.op == GroupOp::set_leader));
-    BOOST_TEST(asked[0].edit.actor == 0u);
-    BOOST_TEST(asked[0].edit.target == ana);
-    BOOST_TEST(realm->groups.counters().leader_handovers == 1u);
+
+    again(link::Expansion::tbc, false);
+    for (auto const guid : {lea, ana, bob}) // the map fell
+        cut(guid);
+    come(ana, "Ana", relay_a, 12, map_1, 2);
+    serve();
+    now += 30s;
+    realm->tick(now);
+    BOOST_TEST(asked.empty());
+    come(lea, "Lea", relay_a, 11, map_1, 2);
+    serve();
+    now += 200s;
+    realm->tick(now);
+    BOOST_TEST(asked.empty());
+}
+
+// The lead given by the store to one who does not play, its own lost: another takes it in its turn.
+BOOST_AUTO_TEST_CASE(a_new_leader_who_is_away_is_replaced_too)
+{
+    for (auto const version : versions)
+    {
+        again(version, false);
+        realm->tick(now);
+        change({.change = msg::GroupChange::leader, .character = cid});
+        now += version == link::Expansion::wotlk ? 118s : 500ms;
+        realm->tick(now);
+        BOOST_TEST(asked.empty());
+        now += 3s;
+        realm->tick(now);
+        BOOST_REQUIRE(asked.size() == 1u);
+        BOOST_TEST((asked[0].edit.op == GroupOp::set_leader));
+        BOOST_TEST(asked[0].edit.target == lea);
+    }
+}
+
+// Who quits the game leaves its party until 2.4.3: the store says so in a moment, and it is not shown offline before. One that is cut
+// is; so is one that quits in 3.3.5a, or a raid. When the store does not say it, it is shown as it is.
+BOOST_AUTO_TEST_CASE(who_quits_is_not_shown_offline_before_it_is_out)
+{
+    for (auto const version : versions)
+        for (bool const raid : {false, true})
+            for (bool const quits : {true, false})
+                BOOST_TEST_CONTEXT(link::to_string(version) << (raid ? ", a raid" : ", a party") << (quits ? ", quits" : ", is cut"))
+                {
+                    again(version, raid);
+                    bool const goes = quits && !raid && version != link::Expansion::wotlk;
+                    leave(map_1, ana, 1, quits ? msg::LeaveReason::logout : msg::LeaveReason::linkdead);
+                    BOOST_TEST(count(*b, 3, GroupEventKind::list) == (goes ? 0u : 1u));
+                    if (!goes)
+                        continue;
+                    now += 1s;
+                    realm->tick(now);
+                    change({.change = msg::GroupChange::left, .character = ana});
+                    BOOST_TEST(count(*b, 3, GroupEventKind::list) == 1u);
+                    BOOST_TEST(last(*b, 3, GroupEventKind::list)->group.members.size() == 3u);
+                    now += 5s;
+                    realm->tick(now);
+                    BOOST_TEST(count(*b, 3, GroupEventKind::list) == 1u);
+
+                    again(version, raid); // the store is away
+                    leave(map_1, ana, 1);
+                    now += 3s;
+                    realm->tick(now);
+                    auto const list = last(*b, 3, GroupEventKind::list);
+                    BOOST_REQUIRE(list.has_value());
+                    BOOST_TEST(!std::ranges::find(list->group.members, ana, &msg::GroupViewMember::character)->online);
+                }
+}
+
+// One of two leaves, or is put out: it is told what happened to it, and the other that there is no group any more.
+BOOST_AUTO_TEST_CASE(one_of_the_last_two_goes)
+{
+    for (Guid const by : {Guid{0}, lea})
+    {
+        again(link::Expansion::tbc, false);
+        change({.change = msg::GroupChange::disbanded, .character = ana, .actor = by});
+        auto const left = last(*a, 2, GroupEventKind::left);
+        BOOST_REQUIRE(left.has_value());
+        BOOST_TEST(left->actor.character == by);
+        BOOST_TEST(left->actor.name == (by != 0 ? "Lea" : ""));
+        BOOST_TEST(count(*a, 2, GroupEventKind::disbanded) == 0u);
+        BOOST_TEST(count(*a, 1, GroupEventKind::disbanded) == 1u);
+        BOOST_TEST(count(*a, 1, GroupEventKind::left) == 0u);
+    }
+}
+
+// Its map marks who leads: told when that changes, and again when the map comes back.
+BOOST_AUTO_TEST_CASE(the_map_knows_who_leads)
+{
+    std::vector<std::pair<Guid, bool>> told;
+    realm->groups.set_map([&](Player const& player, bool leads) { told.emplace_back(player.guid, leads); });
+    using Told = std::vector<std::pair<Guid, bool>>;
+    realm->groups.tell_map(std::array{lea, ana, bob, eva});
+    BOOST_TEST((told == Told{{lea, true}}));
+    told.clear();
+    change({.change = msg::GroupChange::loot, .loot_threshold = 3});
+    BOOST_TEST(told.empty());
+    change({.change = msg::GroupChange::leader, .character = ana});
+    std::ranges::sort(told);
+    BOOST_TEST((told == Told{{lea, false}, {ana, true}}));
+    told.clear();
+    come(ana, "Ana", relay_a, 22, map_1, 2); // anew: her map made her again
+    BOOST_TEST((told == Told{{ana, true}}));
+    told.clear();
+    change({.change = msg::GroupChange::disbanded});
+    BOOST_TEST((told == Told{{ana, false}}));
 }
 
 // Who ignores one of its group does not hear it, and no invitation of it either; the others do.
@@ -509,13 +663,147 @@ BOOST_AUTO_TEST_CASE(a_full_group_invites_nobody)
     BOOST_TEST(realm->groups.invitations() == 0u);
 }
 
-BOOST_AUTO_TEST_CASE(an_invitation_lasts_a_minute)
+// The client shows it for a minute, then declines by itself: that comes a little later, and who invited hears of it.
+BOOST_AUTO_TEST_CASE(an_invitation_outlives_the_minute_of_the_client)
 {
-    command(lea, GroupVerb::invite, 0, "Eva");
-    now += 61s;
-    command(eva, GroupVerb::accept); // before it was swept away
-    BOOST_TEST((last(*a, 5, GroupEventKind::result)->code == GroupCode::no_invitation));
+    for (auto const version : versions)
+    {
+        again(version, true);
+        command(lea, GroupVerb::invite, 0, "Eva");
+        now += 61s;
+        realm->tick(now);
+        command(eva, GroupVerb::decline);
+        auto const declined = last(*a, 1, GroupEventKind::declined);
+        BOOST_REQUIRE(declined.has_value());
+        BOOST_TEST(declined->target.name == "Eva");
+        command(lea, GroupVerb::invite, 0, "Eva"); // at once again
+        BOOST_TEST((last(*a, 1, GroupEventKind::result)->code == GroupCode::ok));
+        now += 71s;
+        command(eva, GroupVerb::accept); // before it was swept away
+        BOOST_TEST((last(*a, 5, GroupEventKind::result)->code == GroupCode::no_invitation));
+        BOOST_TEST(asked.empty());
+    }
+}
+
+// The invitation is one to the group: it stands although who made it left the group, or the game; and it is not one to its next group.
+BOOST_AUTO_TEST_CASE(an_invitation_is_to_the_group)
+{
+    command(ana, GroupVerb::invite, 0, "Eva");
+    change({.change = msg::GroupChange::left, .character = ana});
+    cut(ana);
+    command(eva, GroupVerb::accept);
+    BOOST_REQUIRE(asked.size() == 1u);
+    BOOST_TEST((asked[0].edit.op == GroupOp::join));
+    BOOST_TEST(asked[0].edit.group == 21u);
+    asked.clear();
+
+    // Without a group when she invited; since then in that of somebody else.
+    realm->rules.set_shared(Together::group);
+    command(eva, GroupVerb::invite, 0, "Zed");
+    change({.change = msg::GroupChange::joined, .character = eva, .name = "Eva"});
+    command(zed, GroupVerb::accept);
+    BOOST_TEST((last(*a, 6, GroupEventKind::result)->code == GroupCode::no_invitation));
     BOOST_TEST(asked.empty());
+
+    // No group any more.
+    command(lea, GroupVerb::invite, 0, "Zed");
+    change({.change = msg::GroupChange::disbanded});
+    command(zed, GroupVerb::accept);
+    BOOST_TEST((last(*a, 6, GroupEventKind::result)->code == GroupCode::no_invitation));
+}
+
+// Two are invited by one who has no group: the first makes it, the second comes into it, even if another leads by then.
+BOOST_AUTO_TEST_CASE(two_invited_come_into_one_group)
+{
+    come(5007, "Fay", relay_a, 7, map_1);
+    serve();
+    realm->rules.set_shared(Together::group);
+    command(eva, GroupVerb::invite, 0, "Zed");
+    command(eva, GroupVerb::invite, 0, "Fay");
+    command(zed, GroupVerb::accept);
+    BOOST_REQUIRE(asked.size() == 1u);
+    asked[0].done(msg::GroupEditResult{msg::GroupResult::ok, 33, 2});
+    std::vector<Guid> ready;
+    realm->mirrors.apply(msg::GroupChanged{.realm = 1, .group = 33, .version = 1, .change = msg::GroupChange::joined, .character = eva, .name = "Eva"}, ready);
+    auto const load = realm->mirrors.next_load(now);
+    BOOST_REQUIRE(load.has_value());
+    msg::MirrorLoaded out;
+    out.groups.push_back({.group = 33, .version = 3, .leader = zed, .members = {{eva, 0, 0, "Eva"}, {zed, 0, 0, "Zed"}}});
+    realm->mirrors.loaded(*load, out, ready);
+    command(5007, GroupVerb::accept);
+    BOOST_REQUIRE(asked.size() == 2u);
+    BOOST_TEST((asked[1].edit.op == GroupOp::join));
+    BOOST_TEST(asked[1].edit.group == 33u);
+    BOOST_TEST(asked[1].edit.actor == 0u);
+}
+
+// One who has a group is told that somebody tried to invite it: 3.3.5a.
+BOOST_AUTO_TEST_CASE(who_has_a_group_hears_of_an_invitation_in_3_3_5a)
+{
+    for (auto const version : versions)
+    {
+        again(version, false);
+        command(eva, GroupVerb::invite, 0, "Bob");
+        BOOST_TEST((last(*a, 5, GroupEventKind::result)->code == GroupCode::already_in_group));
+        auto const told = last(*b, 3, GroupEventKind::invited);
+        BOOST_TEST(told.has_value() == (version == link::Expansion::wotlk));
+        if (told)
+        {
+            BOOST_TEST((told->code == GroupCode::already_in_group));
+            BOOST_TEST(told->actor.name == "Eva");
+        }
+        BOOST_TEST(realm->groups.invitations() == 0u);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(a_game_master_invites_the_other_faction)
+{
+    command(lea, GroupVerb::invite, 0, "Zed");
+    BOOST_TEST((last(*a, 1, GroupEventKind::result)->code == GroupCode::not_allied));
+    set_account(100 + zed, 2); // the one who is invited does not count
+    command(lea, GroupVerb::invite, 0, "Zed");
+    BOOST_TEST((last(*a, 1, GroupEventKind::result)->code == GroupCode::not_allied));
+    set_account(100 + lea, 2);
+    command(lea, GroupVerb::invite, 0, "Zed");
+    BOOST_TEST((last(*a, 1, GroupEventKind::result)->code == GroupCode::ok));
+    BOOST_TEST(last(*a, 6, GroupEventKind::invited).has_value());
+}
+
+// To a raid of 3.3.5a, below level 10, only who lets himself be invited.
+BOOST_AUTO_TEST_CASE(a_raid_invites_nobody_below_its_level)
+{
+    for (auto const version : versions)
+        for (bool const raid : {true, false})
+            for (auto const [level, allows] : {std::pair{9, false}, {9, true}, {10, false}})
+            {
+                again(version, raid);
+                auto facts = realm->presence.find(eva)->facts;
+                facts.level = static_cast<std::uint8_t>(level);
+                facts.low_level_raids = allows;
+                realm->facts(map_1, eva, 1, facts);
+                command(lea, GroupVerb::invite, 0, "Eva");
+                bool const refused = version == link::Expansion::wotlk && raid && level < 10 && !allows;
+                BOOST_TEST((last(*a, 1, GroupEventKind::result)->code == (refused ? GroupCode::raid_level : GroupCode::ok)));
+            }
+}
+
+// One leaves the raid while the others answer: they are heard, and it is not waited for.
+BOOST_AUTO_TEST_CASE(a_ready_check_goes_on_without_who_left)
+{
+    for (auto const version : versions)
+    {
+        again(version, true);
+        command(lea, GroupVerb::ready_check);
+        change({.change = msg::GroupChange::left, .character = cid});
+        BOOST_TEST(realm->groups.ready_checks() == 1u);
+        a->sent.clear();
+        command(ana, GroupVerb::ready_check_answer);
+        BOOST_TEST(last(*a, 1, GroupEventKind::ready_check_answer)->target.name == "Ana");
+        BOOST_TEST(count(*a, 1, GroupEventKind::ready_check_finished) == 0u);
+        change({.change = msg::GroupChange::left, .character = bob}); // the last one who had not answered
+        BOOST_TEST(count(*a, 1, GroupEventKind::ready_check_finished) == 1u);
+        BOOST_TEST(realm->groups.ready_checks() == 0u);
+    }
 }
 
 // Not to itself, although it is still there when it asks.

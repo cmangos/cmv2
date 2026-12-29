@@ -294,6 +294,44 @@ BOOST_AUTO_TEST_CASE(a_channel_of_their_own)
 
 BOOST_AUTO_TEST_SUITE_END()
 
+namespace
+{
+
+// Its client was cut, and comes again.
+void back(SocialBench& bench, Player& player, Expansion version, std::string const& name)
+{
+    player = bench.player(version, PlayBench::account_of(version, name));
+    BOOST_REQUIRE((player.enter().code == ResponseCode::AUTH_OK));
+    bench.enter(player);
+}
+
+// The first of those that say that it has no group any more.
+Opcode what_ended_it(Player& player)
+{
+    std::array const all{Opcode::SMSG_GROUP_DESTROYED, Opcode::SMSG_GROUP_UNINVITE, Opcode::SMSG_PARTY_COMMAND_RESULT};
+    VersionOf const scope{player.version()};
+    for (;;)
+    {
+        auto const packet = player.next(40s);
+        BOOST_REQUIRE(packet.has_value());
+        for (auto const one : all)
+            if (packet->opcode == client::wire(one) && (one != Opcode::SMSG_PARTY_COMMAND_RESULT || packet->body.at(0) == 2)) // "you left"
+                return one;
+    }
+}
+
+// It asks to leave it, and is told that it has none.
+bool has_a_group(Player& player)
+{
+    BOOST_REQUIRE(eventually([&] { return SocialBench::who(player).size() > 0; })); // the social service knows it
+    SocialBench::ask(player, Opcode::CMSG_GROUP_DISBAND);
+    auto const answer = player.wait_for(Opcode::SMSG_PARTY_COMMAND_RESULT);
+    BOOST_REQUIRE(answer.has_value());
+    return answer->at(0) == 2;
+}
+
+} // namespace
+
 BOOST_AUTO_TEST_SUITE(groups)
 
 BOOST_AUTO_TEST_CASE(three_players_and_their_group)
@@ -335,17 +373,132 @@ BOOST_AUTO_TEST_CASE(three_players_and_their_group)
             SocialBench::ask(bella, Opcode::CMSG_GROUP_UNINVITE_GUID, SocialBench::number(its("Anna")));
             BOOST_TEST(anna.wait_for(Opcode::SMSG_GROUP_UNINVITE).has_value());
             SocialBench::group_of(anna, 0);
-            // One of the two who are left goes away and comes back; it is in its group still.
-            PlayBench::log_out(cora);
+            // One of the two who are left is cut and comes back; it is in its group still. (Quitting: below.)
+            cora.leave();
             SocialBench::group(bella, [](client::GroupList const& list) { return list.members.size() == 1 && !list.members[0].online; });
-            bench.enter(cora);
+            back(bench, cora, version, "Cora");
             BOOST_TEST(SocialBench::group_of(cora, 1).list.leader == its("Bella"));
             SocialBench::group(bella, [](client::GroupList const& list) { return list.members.size() == 1 && list.members[0].online; });
             // One of two leaves: there is no group any more.
+            // One of two leaves: it left, and the other has no group any more.
             SocialBench::ask(cora, Opcode::CMSG_GROUP_DISBAND);
             BOOST_TEST(bella.wait_for(Opcode::SMSG_GROUP_DESTROYED).has_value());
             SocialBench::group_of(bella, 0);
-            SocialBench::group_of(cora, 0);
+            BOOST_TEST((what_ended_it(cora) == Opcode::SMSG_PARTY_COMMAND_RESULT));
+            // Put out, it is told so.
+            SocialBench::invite(bella, cora, "Cora");
+            SocialBench::group_of(cora, 1);
+            SocialBench::ask(bella, Opcode::CMSG_GROUP_UNINVITE_GUID, SocialBench::number(its("Cora")));
+            BOOST_TEST((what_ended_it(bella) == Opcode::SMSG_GROUP_DESTROYED));
+            BOOST_TEST((what_ended_it(cora) == Opcode::SMSG_GROUP_UNINVITE));
+        }
+    }
+}
+
+// Out of the world because its player quit: until 2.4.3 it is out of its party, and a party of two is no more; not of a raid, and in 3.3.5a
+// of nothing. Whoever is cut stays.
+BOOST_AUTO_TEST_CASE(who_quits_and_who_is_cut)
+{
+    SocialBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& anna = bench.in_world(version, "Anna");
+            auto& bella = bench.in_world(version, "Bella");
+            auto& cora = bench.in_world(version, "Cora");
+            auto const its = [&](std::string const& name) { return bench.guid(version, name); };
+            auto const offline = [&](std::string const& name) {
+                return [guid = its(name)](client::GroupList const& list) {
+                    auto const at = std::ranges::find(list.members, guid, &client::GroupLine::guid);
+                    return at != list.members.end() && !at->online;
+                };
+            };
+            // Of two, cut; the same while it was about to quit.
+            for (bool const asked : {false, true})
+            {
+                SocialBench::invite(bella, anna, "Anna");
+                SocialBench::group_of(bella, 1);
+                if (asked)
+                    anna.send(Opcode::CMSG_LOGOUT_REQUEST);
+                anna.leave();
+                SocialBench::group(bella, offline("Anna"));
+                back(bench, anna, version, "Anna");
+                SocialBench::group_of(anna, 1);
+                SocialBench::ask(anna, Opcode::CMSG_GROUP_DISBAND);
+                SocialBench::group_of(bella, 0);
+            }
+            // Of two, quits.
+            SocialBench::invite(anna, bella, "Bella");
+            SocialBench::group_of(bella, 1);
+            PlayBench::log_out(anna);
+            if (version != Expansion::wotlk)
+            {
+                BOOST_TEST((what_ended_it(bella) == Opcode::SMSG_GROUP_DESTROYED));
+                bench.enter(anna);
+                BOOST_TEST(!has_a_group(anna));
+                SocialBench::invite(anna, bella, "Bella");
+            }
+            else
+            {
+                SocialBench::group(bella, offline("Anna"));
+                bench.enter(anna);
+            }
+            BOOST_TEST(SocialBench::group_of(anna, 1).list.leader == its("Anna"));
+            // Of three, the leader quits: one of the others leads.
+            SocialBench::invite(anna, cora, "Cora");
+            SocialBench::group_of(cora, 2);
+            PlayBench::log_out(anna);
+            if (version != Expansion::wotlk)
+            {
+                BOOST_TEST(SocialBench::group_of(cora, 1).list.leader == its("Bella"));
+                bench.enter(anna);
+                BOOST_TEST(!has_a_group(anna));
+                SocialBench::invite(bella, anna, "Anna");
+            }
+            else
+            {
+                SocialBench::group(cora, offline("Anna"));
+                bench.enter(anna);
+            }
+            SocialBench::group_of(anna, 2);
+            // A raid.
+            SocialBench::ask(version != Expansion::wotlk ? bella : anna, Opcode::CMSG_GROUP_RAID_CONVERT);
+            SocialBench::group(cora, [](client::GroupList const& list) { return list.raid; });
+            PlayBench::log_out(anna);
+            SocialBench::group(cora, offline("Anna"));
+            bench.enter(anna);
+            BOOST_TEST(SocialBench::group_of(anna, 2).list.raid);
+        }
+    }
+}
+
+// Put out by an administrator, or by its own account that comes from elsewhere: it did not quit.
+BOOST_AUTO_TEST_CASE(who_is_banned_or_comes_again_stays_in_its_group)
+{
+    SocialBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& anna = bench.in_world(version, "Anna");
+            auto& bella = bench.in_world(version, "Bella");
+            auto const alone = [](client::GroupList const& list) { return list.members.size() == 1 && !list.members[0].online; };
+            SocialBench::invite(anna, bella, "Bella");
+            SocialBench::group_of(anna, 1);
+            auto const account = PlayBench::account_of(version, "Bella");
+            bench.ok("ban.account", {{"name", account}, {"duration", "permanent"}, {"reason", "test"}});
+            SocialBench::group(anna, alone);
+            bench.ok("ban.lift", {{"kind", "account"}, {"target", account}});
+            back(bench, bella, version, "Bella");
+            SocialBench::group_of(bella, 1);
+
+            auto again = bench.player(version, account);
+            BOOST_REQUIRE((again.enter().code == ResponseCode::AUTH_OK));
+            BOOST_TEST(bella.is_closed());
+            bench.enter(again);
+            SocialBench::group_of(again, 1);
+            again.leave();
         }
     }
 }
@@ -476,6 +629,67 @@ BOOST_AUTO_TEST_CASE(the_social_service_and_a_group)
                        "Still here");
             SocialBench::ask(anna, Opcode::CMSG_GROUP_DISBAND);
             SocialBench::group_of(bella, 0);
+        }
+    }
+}
+
+// It does not have to be there: who quit meanwhile is out of its party when it is back, and one that was cut is not.
+BOOST_AUTO_TEST_CASE(the_social_service_and_one_who_quits)
+{
+    SocialBench bench;
+    for (auto const version : versions)
+        for (bool const quits : {true, false})
+        {
+            BOOST_TEST_CONTEXT(link::to_string(version) << (quits ? ", quits" : ", is cut"))
+            {
+                auto const name = [&](std::string const& one) { return one + (quits ? "q" : "c"); };
+                auto& anna = bench.in_world(version, name("Anna"));
+                auto& bella = bench.in_world(version, name("Bella"));
+                SocialBench::invite(anna, bella, name("Bella"));
+                SocialBench::group_of(anna, 1);
+                SocialBench::group_of(bella, 1);
+                bench.kill_social();
+                if (quits)
+                    PlayBench::log_out(anna);
+                else
+                    anna.leave();
+                bench.start_social();
+                bool const out = quits && version != Expansion::wotlk;
+                BOOST_TEST(SocialBench::group(bella, [](client::GroupList const&) { return true; }).list.members.size() == (out ? 0u : 1u));
+                if (quits)
+                    bench.enter(anna);
+                else
+                    back(bench, anna, version, name("Anna"));
+                BOOST_TEST(has_a_group(anna) == !out);
+            }
+        }
+}
+
+// The map falls while one of them is about to quit: nobody did. Nor does another take the lead because it is back first.
+BOOST_AUTO_TEST_CASE(the_map_and_one_who_quits)
+{
+    SocialBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& anna = bench.in_world(version, "Anna");
+            auto& bella = bench.in_world(version, "Bella");
+            SocialBench::invite(anna, bella, "Bella");
+            SocialBench::group_of(bella, 1);
+            anna.send(Opcode::CMSG_LOGOUT_REQUEST);
+            BOOST_REQUIRE(anna.wait_for(Opcode::SMSG_LOGOUT_RESPONSE).has_value());
+            bench.kill_map();
+            BOOST_TEST(anna.comes_out());
+            BOOST_TEST(bella.comes_out());
+            BOOST_TEST(eventually([&] { return bench.people() == 0; }, 5s));
+            bench.start_map();
+            bench.wait_for_worlds();
+            bench.enter(bella);
+            BOOST_TEST(!SocialBench::group_of(bella, 1).list.members[0].online);
+            std::this_thread::sleep_for(1500ms); // longer than a party waits for a leader that is cut
+            bench.enter(anna);
+            BOOST_TEST(SocialBench::group_of(anna, 1).list.leader == bench.guid(version, "Anna"));
         }
     }
 }

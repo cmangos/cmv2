@@ -118,7 +118,14 @@ BOOST_AUTO_TEST_CASE(what_happens_to_its_group)
             GroupSession session;
             auto invited = event(GroupEventKind::invited);
             invited.actor = {anna, "Anna"};
-            BOOST_TEST(opcodes(render(invited, bella, session)) == std::vector{Opcode::SMSG_GROUP_INVITE});
+            auto const asked = render(invited, bella, session);
+            BOOST_TEST(opcodes(asked) == std::vector{Opcode::SMSG_GROUP_INVITE});
+            invited.code = GroupCode::already_in_group; // the social service says it in 3.3.5a only: another byte there, and no question
+            if (version == Expansion::wotlk)
+            {
+                BOOST_TEST(asked[0].body[0] == 1u);
+                BOOST_TEST(render(invited, bella, session).at(0).body[0] == 0u);
+            }
 
             auto const packets = render(list(), bella, session);
             BOOST_TEST_REQUIRE(opcodes(packets) == std::vector{Opcode::SMSG_GROUP_LIST});
@@ -192,6 +199,34 @@ BOOST_AUTO_TEST_CASE(a_refusal_is_said)
         BOOST_TEST(unanswered(command).has_value());
         command.verb = GroupVerb::member_stats;
         BOOST_TEST(!unanswered(command));
+    }
+}
+
+// What changed goes on top of what the client knows; the answer to its question replaces it. Away, dead, or offline: in both.
+BOOST_AUTO_TEST_CASE(how_a_member_is)
+{
+    for (auto const version : versions)
+    {
+        VersionOf const scope{version};
+        GroupSession session;
+        auto stats = event(GroupEventKind::stats);
+        stats.target = {bella, "Bella"};
+        stats.stats.mask = msg::member_stat::status;
+        stats.stats.status = msg::member_status::online | msg::member_status::ghost | msg::member_status::afk;
+        auto const line = [&](bool full) {
+            stats.full = full;
+            auto const packets = render(stats, anna, session);
+            BOOST_REQUIRE(packets.size() == 1u);
+            BOOST_TEST(packets[0].opcode == (full ? Opcode::SMSG_PARTY_MEMBER_STATS_FULL : Opcode::SMSG_PARTY_MEMBER_STATS));
+            return packets[0].body;
+        };
+        std::vector<std::uint8_t> wanted{1, 2, 1, 0, 0, 0, 0x49};
+        if (version != Expansion::classic)
+            wanted.push_back(0);
+        BOOST_TEST(line(false) == wanted);
+        if (version == Expansion::wotlk)
+            wanted.insert(wanted.begin(), 0);
+        BOOST_TEST(line(true) == wanted);
     }
 }
 

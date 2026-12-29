@@ -438,7 +438,7 @@ void Chat::say_to_group(Player const& sender, msg::ChatSend const& message, Cloc
             language = sender.facts.forced_language;
     }
     auto const* const group = m_mirrors.group_of(sender.guid);
-    bool const leads = group != nullptr && !group->raid && group->leader == sender.guid;
+    bool const leads = group != nullptr && group->leader == sender.guid; // of a raid too, when it speaks to its subgroup
     m_distributor.deliver(Level::group, msg::ChatEvent{{}, event_type(message.type, leads), language, speaker(sender, true), std::move(text), {}}, to);
     ++(guild ? m_counters.guild_messages : m_counters.group_messages);
     m_counters.group_deliveries += to.size();

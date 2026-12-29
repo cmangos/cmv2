@@ -32,6 +32,11 @@ using RealmId = std::uint8_t;
 constexpr auto stats_every = 5s; // told of the players, to those of their groups who do not see them
 constexpr std::uint64_t relay_id = 1; // there is one: the social service names it so too
 
+msg::LeaveReason told_as(WorldLeftReason why)
+{
+    return why == WorldLeftReason::logout ? msg::LeaveReason::logout : msg::LeaveReason::linkdead;
+}
+
 struct Realm
 {
     msg::WorldRealm about;
@@ -173,6 +178,13 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
                 if (auto const at = there->realms.find(its.realm); at != there->realms.end())
                     at->second.world->set_guild(its.character, its.guild, its.rank);
             });
+            connection->on<msg::PlayerLeads>([weak](msg::PlayerLeads const& its) {
+                auto const there = weak.lock();
+                if (!there || there->ended)
+                    return;
+                if (auto const at = there->realms.find(its.realm); at != there->realms.end())
+                    at->second.world->set_leader(its.character, its.leads);
+            });
             for (auto& [id, realm] : self->realms)
                 self->tell_realm(connection, id, realm);
         });
@@ -235,12 +247,12 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
             tell_social(msg::PlayerEntered{.realm = id, .player = std::move(*one), .reason = msg::EnterReason::login});
     }
 
-    void went_out(RealmId id, Realm& realm, Guid guid)
+    void went_out(RealmId id, Realm& realm, Guid guid, WorldLeftReason why)
     {
         auto const at = realm.here.find(guid);
         if (at == realm.here.end())
             return;
-        tell_social(msg::PlayerLeft{.realm = id, .character = guid, .epoch = at->second, .reason = msg::LeaveReason::logout});
+        tell_social(msg::PlayerLeft{.realm = id, .character = guid, .epoch = at->second, .reason = told_as(why)});
         realm.here.erase(at);
         realm.afar.erase(guid);
     }
@@ -562,7 +574,7 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
             return;
         at->second.keeper->leave(guid, why);
         at->second.world->remove(guid);
-        went_out(id, at->second, guid);
+        went_out(id, at->second, guid, why);
     }
 
     void has_left(RealmId id, Guid guid, WorldLeftReason why)
@@ -572,7 +584,7 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
             return;
         auto& realm = at->second;
         realm.world->remove(guid);
-        went_out(id, realm, guid);
+        went_out(id, realm, guid, why);
         auto const its = realm.sessions.find(guid);
         if (its == realm.sessions.end())
             return;

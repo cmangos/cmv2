@@ -9,7 +9,7 @@ namespace cm::social
 Realm::Realm(RealmId id, Distributor& distributor, Accounts const& accounts, RealmLimits const& limits)
     : presence(limits.transit), people(id, distributor, accounts, presence, rules, limits.people),
       channels(distributor, accounts, presence, rules, limits.channels), mirrors(id, limits.mirrors),
-      groups(id, distributor, presence, rules, people, mirrors, limits.groups), guilds(id, distributor, presence, rules, people, mirrors, limits.guilds),
+      groups(id, distributor, accounts, presence, rules, people, mirrors, limits.groups), guilds(id, distributor, presence, rules, people, mirrors, limits.guilds),
       chat(distributor, accounts, presence, rules, people, channels, mirrors, groups, guilds, limits.chat)
 {
     channels.set_ignores([this](Guid receiver, Guid sender) { return people.contacts().ignores(receiver, sender); });
@@ -29,7 +29,7 @@ void Realm::apply(Presence::Changes const& changes, Clock::time_point now)
         people.entered(guid, std::ranges::contains(changes.logins, guid));
     for (auto const guid : changes.offline)
         people.offline(guid);
-    groups.leaving(changes.offline, now);
+    groups.leaving(changes.offline, changes.quit, now);
     guilds.leaving(changes.offline);
     for (auto const guid : changes.offline)
         mirrors.offline(guid);

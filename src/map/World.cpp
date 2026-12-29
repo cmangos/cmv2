@@ -70,7 +70,8 @@ void World::add_handlers()
         {Opcode::CMSG_GMTICKET_GETTICKET, &World::on_ticket}, {Opcode::CMSG_MESSAGECHAT, &World::on_chat}, {Opcode::CMSG_TEXT_EMOTE, &World::on_text_emote},
         {Opcode::CMSG_EMOTE, &World::on_emote}, {Opcode::CMSG_STANDSTATECHANGE, &World::on_stand_state}, {Opcode::CMSG_TIME_SYNC_RESP, &World::on_time_sync},
         {Opcode::CMSG_MOVE_TIME_SKIPPED, &World::on_time_skipped}, {Opcode::CMSG_FORCE_MOVE_ROOT_ACK, &World::on_root_ack},
-        {Opcode::CMSG_FORCE_MOVE_UNROOT_ACK, &World::on_unroot_ack}};
+        {Opcode::CMSG_FORCE_MOVE_UNROOT_ACK, &World::on_unroot_ack}, {Opcode::CMSG_LOW_LEVEL_RAID, &World::on_low_level_raids},
+        {Opcode::CMSG_LOW_LEVEL_RAID_USER, &World::on_low_level_raids}};
     for (auto const& [opcode, handler] : all)
         if (client::present(opcode)) // some came with a later version
             (void)m_table.on(opcode, handler);

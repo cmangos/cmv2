@@ -174,7 +174,7 @@ struct GroupEdit
 // Which fields of MemberStats are present (MemberStats::mask). Values are absolute: a record merges into the last.
 namespace member_stat
 {
-inline constexpr std::uint32_t online = 0x01;
+inline constexpr std::uint32_t status = 0x01;
 inline constexpr std::uint32_t health = 0x02;
 inline constexpr std::uint32_t max_health = 0x04;
 inline constexpr std::uint32_t power_type = 0x08;
@@ -196,11 +196,23 @@ inline constexpr std::uint32_t pet_auras = 0x40000;
 inline constexpr std::uint32_t all = 0x7FFFF;
 } // namespace member_stat
 
+// How a member is (MemberStats::status): the game's bits, the same in the three versions (1.12.1's client is given the low eight).
+namespace member_status
+{
+inline constexpr std::uint16_t online = 0x01;
+inline constexpr std::uint16_t pvp = 0x02;
+inline constexpr std::uint16_t dead = 0x04;
+inline constexpr std::uint16_t ghost = 0x08; // never dead besides
+inline constexpr std::uint16_t ffa_pvp = 0x10;
+inline constexpr std::uint16_t afk = 0x40;
+inline constexpr std::uint16_t dnd = 0x80;
+} // namespace member_status
+
 // A member's stats: the fields named by `mask`, the others meaningless. The pet's GUID is the map's (on the wire).
 struct MemberStats
 {
     std::uint32_t mask = 0;
-    bool online = false;
+    std::uint16_t status = 0; // member_status; 0: it does not play
     std::uint32_t health = 0;
     std::uint32_t max_health = 0;
     std::uint8_t power_type = 0;
@@ -224,7 +236,7 @@ struct MemberStats
     static void fields(auto& self, auto& io)
     {
         io.u32(self.mask, 0, member_stat::all);
-        io.boolean(self.online);
+        io.u16(self.status);
         io.u32(self.health);
         io.u32(self.max_health);
         io.u8(self.power_type);
@@ -359,13 +371,13 @@ struct GroupCommand
 enum class GroupEventKind : std::uint8_t
 {
     result,               // a command's outcome: `verb`, `code`, `name` (the target's)
-    invited,              // to the invitee: `actor` invites it (`group` its group, empty if none yet)
+    invited,              // to the invitee: `actor` invites it (`group` its group, empty if none yet); `code` already_in_group: it tried to
     declined,             // to the inviter: `target` declined
     list,                 // `group`: the whole group, after every change and to a member coming into the world
     left,                 // to a member that is no more in the group (`actor`: who removed it; 0: it left)
     disbanded,            // the group is no more
     leader_changed,       // `target` leads now
-    stats,                // `target`'s `stats` (to the other members, or to the one who asked)
+    stats,                // `target`'s `stats`: what changed, to the other members; `full`, all that is known, to the one who asked
     ready_check,          // `actor` asks; `seconds` to answer
     ready_check_answer,   // `target` is ready (`ready`) or not; a member not in the world is not
     ready_check_finished, // the check is over
@@ -391,6 +403,7 @@ enum class GroupCode : std::uint8_t
     not_raid,            // a raid's command in a party
     not_allied,          // `name` is of the other faction, on a realm that keeps them apart
     ignoring_you,        // `name` ignores the asker
+    raid_level,          // `name` is below the level of the raids, and does not let itself be invited to one
     invalid,             // a value out of bounds, the asker itself
     busy,                // the group changed meanwhile: try again
     unavailable,         // the social service or the store cannot do it now: try again
@@ -480,12 +493,13 @@ struct GroupEvent
     std::vector<std::uint64_t> sessions;
     GroupEventKind kind = GroupEventKind::result;
     GroupVerb verb = GroupVerb::list; // result
-    GroupCode code = GroupCode::ok;   // result
+    GroupCode code = GroupCode::ok;   // result, invited
     std::string name;                 // result: the name it is about
     GroupName actor;
     GroupName target;
     GroupView group;                  // list, invited
     MemberStats stats;                // stats
+    bool full = false;                // stats
     bool ready = false;               // ready_check_answer
     std::uint32_t seconds = 0;        // ready_check
     std::uint8_t icon = 0;            // raid_icon
@@ -508,6 +522,7 @@ struct GroupEvent
         io.object(self.target);
         io.object(self.group);
         io.object(self.stats);
+        io.boolean(self.full);
         io.boolean(self.ready);
         io.u32(self.seconds);
         io.u8(self.icon);
@@ -639,6 +654,7 @@ using SocialGroupFamily = TypeList<GroupEditResult, GroupEdit, MemberStats, Grou
     case msg::GroupCode::not_raid: return "not_raid";
     case msg::GroupCode::not_allied: return "not_allied";
     case msg::GroupCode::ignoring_you: return "ignoring_you";
+    case msg::GroupCode::raid_level: return "raid_level";
     case msg::GroupCode::invalid: return "invalid";
     case msg::GroupCode::busy: return "busy";
     case msg::GroupCode::unavailable: return "unavailable";

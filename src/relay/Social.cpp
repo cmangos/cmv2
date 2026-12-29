@@ -790,13 +790,13 @@ void Social::is_shown(std::uint64_t id)
         m_impl->to_client(id, packet.opcode, packet.body);
 }
 
-void Social::goes(std::uint64_t id, std::uint64_t epoch)
+void Social::goes(std::uint64_t id, std::uint64_t epoch, bool quit)
 {
     auto const at = m_impl->sessions.find(id);
     if (at == m_impl->sessions.end() || std::exchange(at->second.gone, true))
         return;
     at->second.in_world = false;
-    m_impl->tell(msg::SocialPlayerGone{.session = id, .epoch = epoch});
+    m_impl->tell(msg::SocialPlayerGone{.session = id, .epoch = epoch, .quit = quit});
     asio::post(m_impl->io, [weak = std::weak_ptr{m_impl}, id] {
         auto const self = weak.lock();
         if (!self)
