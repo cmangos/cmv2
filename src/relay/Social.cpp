@@ -299,8 +299,8 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
                 packet = make();
             if (!*packet)
                 return log.debug("an event of the social service is not shown: {}", packet->error());
-            if (**packet)
-                to_client(id, (**packet)->opcode, (**packet)->body);
+            if (auto const& made = **packet; made.has_value())
+                to_client(id, made->opcode, made->body);
         }
     }
 
@@ -323,8 +323,8 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
             }
             if (!packet)
                 return log.debug("an event of the social service is not shown: {}", packet.error());
-            if (*packet)
-                to_client(id, (*packet)->opcode, (*packet)->body);
+            if (auto const& made = *packet; made.has_value())
+                to_client(id, made->opcode, made->body);
         }
     }
 
@@ -592,7 +592,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
     // --- Its channels ---
 
     // Without the social service, answered as it would when it cannot: "please wait".
-    void ask_channel(std::uint64_t id, Session& session, msg::ChannelCommand command)
+    void ask_channel(std::uint64_t id, Session& session, msg::ChannelCommand const& command)
     {
         using V = msg::ChannelVerb;
         bool const by_itself = command.verb == V::member_count || command.verb == V::roster || (command.verb == V::join && command.channel.game != 0);
@@ -633,7 +633,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         auto command = make_command(id, session, msg::ChannelVerb::join, number != 0 ? msg::ChannelRef{number, said.zone, {}} : msg::ChannelRef{0, 0, name});
         if (number == 0)
             command.argument = password;
-        ask_channel(id, session, std::move(command));
+        ask_channel(id, session, command);
     }
 
     void on_leave(std::uint64_t id, Session& session, Opcode /*its own*/, std::span<const std::uint8_t> body)
@@ -678,7 +678,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         }
         else
             command.target = channel_text(read->argument);
-        ask_channel(id, session, std::move(command));
+        ask_channel(id, session, command);
     }
 
     // --- Its group ---
@@ -825,6 +825,8 @@ bool Social::take(std::uint64_t id, std::uint16_t number, std::span<const std::u
         return false;
     VersionOf const scope{session->version};
     auto const opcode = client::find_opcode(number);
+    if (!opcode)
+        return false;
     m_impl->to_the_map = false;
     ((*m_impl).**handler)(id, *session, *opcode, body);
     return !m_impl->to_the_map;

@@ -400,11 +400,11 @@ bool Mirrors::change_group(GroupState& group, msg::GroupChanged const& change)
         break;
     case msg::GroupChange::disbanded:
         drop_group(group.id); // `group` is gone now
-        if (m_on_group)
+        if (before)
             m_on_group(&*before, &change, nullptr);
         return true;
     }
-    if (m_on_group)
+    if (before)
         m_on_group(&*before, &change, &group);
     return true;
 }
@@ -478,11 +478,11 @@ bool Mirrors::change_guild(GuildState& guild, msg::GuildChanged const& change)
         break;
     case msg::GuildChange::disbanded:
         drop_guild(guild.id); // `guild` is gone now
-        if (m_on_guild)
+        if (before)
             m_on_guild(&*before, &change, nullptr);
         return true;
     }
-    if (m_on_guild)
+    if (before)
         m_on_guild(&*before, &change, &guild);
     return true;
 }

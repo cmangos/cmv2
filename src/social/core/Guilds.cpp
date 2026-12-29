@@ -34,6 +34,7 @@ msg::GuildEvent event_of(GuildEventKind kind, std::uint32_t guild = 0)
 std::vector<msg::GuildRank> ranks_of(GuildState const& guild)
 {
     std::vector<msg::GuildRank> out;
+    out.reserve(guild.ranks.size());
     for (auto const& [rank, rights] : guild.ranks)
         out.push_back(guild.rank_record(rank));
     return out;

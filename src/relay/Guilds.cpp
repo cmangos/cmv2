@@ -345,6 +345,7 @@ std::vector<ChatPacket> render(lm::GuildEvent const& event, std::uint32_t self, 
     {
         session.answered(event.guild);
         std::vector<std::string> ranks;
+        ranks.reserve(event.ranks.size());
         for (auto const& one : event.ranks)
             ranks.push_back(one.name);
         out.push_back({Opcode::SMSG_GUILD_QUERY_RESPONSE, client::write_guild_query_response(event.guild, event.name, ranks)});
