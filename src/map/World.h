@@ -229,7 +229,7 @@ private:
     void changed(Player const& player) const;
     [[nodiscard]] bool may_speak(Player const& player) const;
     void system_line(Player const& player, std::string_view text) const;
-    [[nodiscard]] std::vector<std::uint64_t> hearers(Player const& of, float range, bool its_side) const;
+    [[nodiscard]] std::vector<std::uint64_t> hearers(Player const& of, float range, std::optional<link::Faction> side = {}) const;
     static void stand(Player& player, std::uint8_t state);
     [[nodiscard]] static std::uint8_t stand_state(Player const& player);
 

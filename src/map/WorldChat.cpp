@@ -45,7 +45,7 @@ void World::stand(Player& player, std::uint8_t state)
     player.fields.set(Field::UNIT_FIELD_BYTES_1, (player.fields.get(Field::UNIT_FIELD_BYTES_1) & 0xFFFFFF00U) | state);
 }
 
-std::vector<std::uint64_t> World::hearers(Player const& of, float range, bool its_side) const
+std::vector<std::uint64_t> World::hearers(Player const& of, float range, std::optional<link::Faction> side) const
 {
     std::vector<std::uint64_t> out;
     for (auto const& [guid, other] : m_players)
@@ -53,7 +53,7 @@ std::vector<std::uint64_t> World::hearers(Player const& of, float range, bool it
         auto const dx = other.place.x - of.place.x;
         auto const dy = other.place.y - of.place.y;
         auto const dz = other.place.z - of.place.z;
-        if (other.place.map == of.place.map && (dx * dx) + (dy * dy) + (dz * dz) <= range * range && (!its_side || other.side == of.side))
+        if (other.place.map == of.place.map && (dx * dx) + (dy * dy) + (dz * dz) <= range * range && (!side || other.side == *side))
             out.push_back(other.session);
     }
     return out;
@@ -104,13 +104,21 @@ void World::on_chat(Player& player, std::span<const std::uint8_t> body)
         return;
     client::ChatLine line;
     line.type = said->type;
-    line.language = emote ? client::language_universal : said->language;
+    line.language = said->language;
     line.sender = line.target = player.character.identity.guid;
     line.text = client::cut_chat_text(said->text);
     auto const flags = player.fields.get(Field::PLAYER_FLAGS);
     line.tag = static_cast<std::uint8_t>(((flags & is_afk) != 0 ? client::chat_tag::afk : 0) | ((flags & is_dnd) != 0 ? client::chat_tag::dnd : 0));
-    if (auto const packet = client::write_chat_line(line))
-        send(hearers(player, yell ? m_rules.yell : m_rules.say, emote), packet->opcode, packet->body);
+    auto const tell = [&](std::vector<std::uint64_t> const& to) {
+        if (auto const packet = client::write_chat_line(line))
+            send(to, packet->opcode, packet->body);
+    };
+    if (!emote)
+        return tell(hearers(player, yell ? m_rules.yell : m_rules.say));
+    tell(hearers(player, m_rules.say, player.side));
+    // Without its text for the other side: the clients say themselves that it makes strange gestures.
+    line.text = {};
+    tell(hearers(player, m_rules.say, player.side == link::Faction::alliance ? link::Faction::horde : link::Faction::alliance));
 }
 
 // With a text, away from now on, or still with another text; without, back. One ends the other.
@@ -273,7 +281,7 @@ void World::on_text_emote(Player& player, std::span<const std::uint8_t> body)
     client::TextEmoteLine line{.sender = guid, .text_emote = sent->text_emote, .sound = sent->sound, .target_name = {}};
     if (auto const target = sent->target <= link::limits::max_character ? m_players.find(static_cast<Guid>(sent->target)) : m_players.end(); target != m_players.end())
         line.target_name = target->second.character.identity.name;
-    send(hearers(player, m_rules.say, false), Opcode::SMSG_TEXT_EMOTE, client::write_text_emote(line));
+    send(hearers(player, m_rules.say), Opcode::SMSG_TEXT_EMOTE, client::write_text_emote(line));
 }
 
 void World::on_emote(Player& player, std::span<const std::uint8_t> body)

@@ -717,10 +717,17 @@ BOOST_DATA_TEST_CASE(a_language_it_does_not_know_is_refused, boost::unit_test::d
     BOOST_TEST(play.heard(1, Opcode::SMSG_NOTIFICATION).size() == 2U);
     play.talk(2, ChatType::CHAT_MSG_SAY, client::language_orcish, "Lok'tar!");
     BOOST_TEST(play.lines(1).size() == 1U); // and its client makes nothing of it
-    // What one does is for its side.
+    // What one does: its side reads it, the other sees only that it does something, and its client says so.
+    play.enter(Play::character(3, home_x + 200, home_y, 1)); // too far
     play.talk(2, ChatType::CHAT_MSG_EMOTE, client::language_orcish, "growls.");
-    BOOST_TEST(play.lines(1).size() == 1U);
-    BOOST_TEST(play.lines(2).size() == 2U);
+    BOOST_REQUIRE(play.lines(2).size() == 2U);
+    BOOST_TEST(play.lines(2)[1].text == "growls.");
+    BOOST_REQUIRE(play.lines(1).size() == 2U);
+    auto const strange = play.lines(1)[1];
+    BOOST_TEST((strange.type == ChatType::CHAT_MSG_EMOTE));
+    BOOST_TEST(strange.sender == 2U);
+    BOOST_TEST(strange.text.empty());
+    BOOST_TEST(play.lines(3).empty());
 }
 
 BOOST_AUTO_TEST_CASE(what_is_not_said_around)
