@@ -65,8 +65,6 @@ private:
     Clock::time_point m_until{};
 };
 
-// What it is told meanwhile.
-[[nodiscard]] std::string wait_notice(std::chrono::seconds left);
 
 // A client's free text made fit for the link : UTF-8 without NUL (link::sanitize_text: a byte
 // that does not start a character becomes '?'), then its first 255 characters. A whisper's target, an add-on's prefix:
@@ -76,6 +74,9 @@ private:
 [[nodiscard]] std::string addon_prefix(std::string_view prefix);
 
 using client::ChatPacket;
+
+// What one that is silent for having said too much is told: its client's own words, in its language. 1.12.1's has none: ours.
+[[nodiscard]] ChatPacket too_much(std::chrono::seconds left);
 
 // the social service's events as the client shows them (the players' types; a channel's: nothing here, each session's name of
 // the channel: Channels.h, render_channel_line). Fails where the version's layout is not written yet.

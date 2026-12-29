@@ -495,12 +495,12 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
 
     void send(std::uint64_t id, ChatPacket const& packet) const { to_client(id, packet.opcode, packet.body); }
 
-    // Made to be silent: it is told until when.
+    // Made to be silent: it is told so.
     bool silent(std::uint64_t id, Session const& session) const
     {
         auto const left = game_master(session) ? std::nullopt : session.flood.silent(Clock::now());
         if (left)
-            to_client(id, Opcode::SMSG_NOTIFICATION, client::write_notification(wait_notice(*left)));
+            send(id, too_much(*left));
         return left.has_value();
     }
 

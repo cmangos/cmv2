@@ -240,8 +240,19 @@ BOOST_AUTO_TEST_CASE(what_each_client_is_told_of_a_refusal)
         auto const wait = chat_unavailable();
         BOOST_TEST((muted.opcode == (version == Expansion::classic ? Opcode::SMSG_NOTIFICATION : Opcode::SMSG_CHAT_RESTRICTED)));
         BOOST_TEST((muted.body != wait.body));
+        // For too many lines, its own words where it has them.
+        auto const flood = too_much(10s);
+        if (version == Expansion::classic)
+        {
+            BOOST_TEST((flood.opcode == Opcode::SMSG_NOTIFICATION));
+            BOOST_TEST(client::read_notification(flood.body).value() == "You must wait 10 Second(s) before speaking again.");
+        }
+        else
+        {
+            BOOST_TEST((flood.opcode == Opcode::SMSG_CHAT_RESTRICTED));
+            BOOST_TEST((client::read_chat_restricted(flood.body).value() == client::ChatRestriction::throttled));
+        }
     }
-    BOOST_TEST(wait_notice(10s) == "You must wait 10 Second(s) before speaking again.");
 }
 
 BOOST_AUTO_TEST_SUITE_END()

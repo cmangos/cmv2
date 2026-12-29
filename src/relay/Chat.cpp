@@ -120,9 +120,11 @@ bool FloodGuard::count(Clock::time_point now, FloodRules const& rules)
     return true;
 }
 
-std::string wait_notice(std::chrono::seconds left)
+ChatPacket too_much(std::chrono::seconds left)
 {
-    return "You must wait " + std::to_string(left.count()) + " Second(s) before speaking again.";
+    if (client::since(link::Expansion::tbc))
+        return client::write_chat_refusal(client::ChatRestriction::throttled);
+    return {client::Opcode::SMSG_NOTIFICATION, client::write_notification("You must wait " + std::to_string(left.count()) + " Second(s) before speaking again.")};
 }
 
 namespace
