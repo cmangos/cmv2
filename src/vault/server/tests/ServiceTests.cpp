@@ -320,15 +320,18 @@ BOOST_AUTO_TEST_CASE(a_slow_disk_holds_nobody_else)
     server.start();
     fs::create_directories(server.dir / "slow");
     BOOST_TEST(server.place(2, "slow/two.db") == "");
-    Faults const slow{{.sync_delay = 1500ms}, server.dir / "slow"};
-    std::thread waits{[&] { (void)server.command("char.reserve", {{"name", "Slow"}, {"realm", 2}}); }};
+    Faults const slow{{.sync_delay = 5s}, server.dir / "slow"};
+    std::atomic<bool> slow_done{false};
+    std::thread waits{[&] {
+        (void)server.command("char.reserve", {{"name", "Slow"}, {"realm", 2}});
+        slow_done = true;
+    }};
     std::this_thread::sleep_for(50ms);
-    auto const begin = std::chrono::steady_clock::now();
     BOOST_TEST(server.ok("char.reserve", {{"name", "Quick"}, {"realm", 1}}).at("reserved").as_bool());
     BOOST_TEST(server.names({{"realm", 1}}) == "Maria ");
     server.ok("setting.set", {{"key", "characters.per_realm"}, {"value", "5"}});
     BOOST_TEST(server.ok("status").at("databases").as_array().size() == 2U);
-    BOOST_TEST((std::chrono::steady_clock::now() - begin < 1200ms));
+    BOOST_TEST(!slow_done); // none of these waited for it
     waits.join();
 }
 
