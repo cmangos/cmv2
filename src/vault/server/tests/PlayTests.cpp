@@ -1,0 +1,791 @@
+// SPDX-License-Identifier: MIT
+// The characters while they are played: the store service in this process, the login service and the maps over real links.
+#define BOOST_TEST_MODULE cm_vault_play
+#include <boost/test/included/unit_test.hpp>
+
+#include "Play.h"
+
+#include "vault/db/Database.h"
+#include "vault/server/VaultService.h"
+
+#include <cm/admin/Client.h>
+#include <cm/link/test/FaultProxy.h>
+#include <cm/log/Log.h>
+#include <cm/store/Vfs.h>
+#include <cm/test/TempDir.h>
+
+#include <atomic>
+#include <format>
+#include <random>
+
+using namespace cm;
+using namespace cm::vault;
+using namespace cm::vault::test;
+using link::Expansion;
+using link::PeerRole;
+namespace json = boost::json;
+
+namespace
+{
+
+constexpr std::uint64_t map_a = 2002;
+constexpr std::uint64_t map_b = 2003;
+constexpr std::uint64_t map_c = 2004; // of realm 2
+constexpr std::uint64_t relay_id = 3001;
+
+struct Server
+{
+    explicit Server(std::function<void(VaultServiceOptions&)> given = {}) : change(std::move(given))
+    {
+        log.add_function({.level = cm::log::Level::debug, .call = [this](cm::log::Level, std::string_view line) {
+                              std::lock_guard const lock{mutex};
+                              lines += line;
+                          }});
+        auto opened = open_database(dir / "store.db", "test", 1);
+        BOOST_REQUIRE(opened.has_value());
+        for (auto const& [realm, expansion] : {std::pair{1, Expansion::wotlk}, {2, Expansion::tbc}})
+            BOOST_REQUIRE(put_realm(opened->db, {realm, expansion, {}}).value_or(false));
+        start();
+    }
+    ~Server() { stop(); }
+    Server(Server const&) = delete;
+    Server& operator=(Server const&) = delete;
+
+    void start()
+    {
+        VaultServiceOptions options;
+        options.data_dir = dir.path();
+        options.database = dir / "store.db";
+        options.log = &log;
+        options.door = DoorOptions{.listen = {boost::asio::ip::address_v4::loopback(), port}, .key = key, .login = login_key.fingerprint()};
+        options.writer.retry_interval = 20ms;
+        if (change)
+            change(options);
+        auto opened = VaultService::open(std::move(options));
+        BOOST_REQUIRE_MESSAGE(opened, (opened ? std::string{} : opened.error()));
+        service = std::move(*opened);
+        port = service->door_port();
+        thread = std::thread{[this] { service->run(); }};
+    }
+    void stop(std::optional<std::chrono::milliseconds> within = 0ms)
+    {
+        if (!service)
+            return;
+        service->stop(within);
+        thread.join();
+        service.reset();
+    }
+    [[nodiscard]] Address address() const { return {port, key.fingerprint(), link::Transport::automatic}; }
+
+    // Before anybody plays: the game itself will make them. Its number.
+    std::uint32_t make(std::string const& name, std::uint32_t account, std::int64_t realm = 1, std::optional<Point> back = {})
+    {
+        auto db = store::Database::open(dir / "store.db");
+        BOOST_REQUIRE(db.has_value());
+        Character wanted;
+        wanted.realm = realm;
+        wanted.account = account;
+        wanted.name = name;
+        wanted.money = 1000;
+        wanted.place.at = {571, 1, 2, 3, 0};
+        wanted.place.comes_back = back;
+        auto const made = create_character(*db, wanted, {}, 1);
+        BOOST_REQUIRE(made.has_value());
+        return static_cast<std::uint32_t>(made->id);
+    }
+    // As the disk has it.
+    Character disk(std::uint32_t character, std::int64_t realm = 1)
+    {
+        auto db = store::Database::open(dir / "store.db", {.create = false, .read_only = true});
+        BOOST_REQUIRE(db.has_value());
+        return find_character(*db, realm, character).value();
+    }
+    json::value ok(std::string const& name, json::object args = {}) const
+    {
+        auto const answer = admin::ask(dir, admin::Service::store, {1, name, std::move(args)}, 20s);
+        BOOST_REQUIRE_MESSAGE(answer, (answer ? std::string{} : answer.error()));
+        BOOST_REQUIRE_MESSAGE(answer->reply.result, name);
+        return *answer->reply.result;
+    }
+    std::string refused(std::string const& name, json::object args) const
+    {
+        auto const answer = admin::ask(dir, admin::Service::store, {1, name, std::move(args)}, 20s);
+        BOOST_REQUIRE(answer.has_value());
+        BOOST_REQUIRE_MESSAGE(!answer->reply.result, name << " should have been refused");
+        return answer->reply.result.error().message;
+    }
+
+    cm::test::TempDir dir{"cm_vault_play"};
+    std::mutex mutex;
+    std::string lines;
+    cm::log::Log log;
+    link::KeyPair key = new_key();
+    link::KeyPair login_key = new_key();
+    std::uint16_t port = 0;
+    std::function<void(VaultServiceOptions&)> change;
+    std::unique_ptr<VaultService> service;
+    std::thread thread;
+};
+
+// A server, the login service, a map A and a map B of realm 1.
+struct Play
+{
+    explicit Play(std::function<void(VaultServiceOptions&)> change = {}) : server(std::move(change)) { know(); }
+
+    void know()
+    {
+        login.know({Login::process(map_a, PeerRole::map, 1, a.peer.key), Login::process(map_b, PeerRole::map, 1, b.peer.key),
+            Login::process(map_c, PeerRole::map, 2, key_c), Login::process(relay_id, PeerRole::relay, 1, key_relay)});
+        BOOST_REQUIRE(a.peer.connected());
+        BOOST_REQUIRE(b.peer.connected());
+    }
+    Epoch enter(std::uint32_t character, std::uint32_t account, World& map, std::uint64_t id)
+    {
+        auto const epoch = login.give(character, account, id);
+        BOOST_REQUIRE(epoch.has_value());
+        BOOST_REQUIRE((map.enter(character, *epoch) == msg::LoadResult::ok));
+        return *epoch;
+    }
+    bool asked(World& map, std::size_t times)
+    {
+        return loop.until([&] { return map.asked_back.size() >= times; });
+    }
+
+    Server server;
+    Loop loop;
+    link::KeyPair key_c = new_key();
+    link::KeyPair key_relay = new_key();
+    Login login{loop, server.login_key, server.address()};
+    World a{loop, new_key(), server.address()};
+    World b{loop, new_key(), server.address()};
+};
+
+struct Faults // gone with the test, whatever happens
+{
+    Faults(store::vfs::Faults const& faults, std::filesystem::path const& where) { store::vfs::set_faults(faults, where); }
+    ~Faults() { store::vfs::clear_faults(); }
+    Faults(Faults const&) = delete;
+    Faults& operator=(Faults const&) = delete;
+};
+
+// What stands between a map and the store, and fails when it is told to. It lives on the thread of the loop, to its end.
+struct Proxy
+{
+    Proxy(Loop& given, std::uint16_t port)
+        : loop(given), itself(loop.call([&] {
+              return std::make_unique<link::test::FaultProxy>(
+                  loop.io, boost::asio::ip::tcp::endpoint{boost::asio::ip::address_v4::loopback(), port});
+          }))
+    {
+    }
+    ~Proxy()
+    {
+        loop.call([this] { itself.reset(); });
+    }
+    Proxy(Proxy const&) = delete;
+    Proxy& operator=(Proxy const&) = delete;
+
+    Loop& loop;
+    std::unique_ptr<link::test::FaultProxy> itself;
+};
+
+std::function<void(VaultServiceOptions&)> times(HolderTimes const& wanted)
+{
+    return [wanted](VaultServiceOptions& options) { options.holder_times = wanted; };
+}
+
+} // namespace
+
+BOOST_AUTO_TEST_CASE(a_map_plays_a_character)
+{
+    Play p;
+    auto const maria = p.server.make("Maria", 12);
+    auto const bob = p.server.make("Bob", 13);
+    BOOST_TEST((p.login.holder(maria).state == msg::LeaseState::free));
+    BOOST_TEST(p.login.holder(maria).found);
+    BOOST_TEST(!p.login.holder(99).found);
+    BOOST_TEST(p.enter(maria, 12, p.a, map_a) == 1U);
+    p.enter(bob, 13, p.a, map_a);
+    BOOST_TEST(p.login.holder(maria).process == map_a);
+    BOOST_TEST((p.login.holder(maria).state == msg::LeaseState::held));
+
+    for (int i = 0; i < 5; ++i)
+        p.a.play(maria);
+    p.loop.call([&] { p.a.trade(maria, bob, 300); });
+    p.a.play(bob);
+    BOOST_REQUIRE(p.a.settled());
+    BOOST_TEST(p.server.disk(maria).xp == 5);
+    BOOST_TEST(p.server.disk(maria).money == 700);
+    BOOST_TEST(p.server.disk(bob).money == 1300);
+    BOOST_TEST(p.server.disk(bob).xp == 1);
+
+    // What is asked of the console meanwhile.
+    auto const shown = p.server.ok("char.show", {{"character", "Maria"}, {"realm", 1}});
+    BOOST_TEST(shown.at("in_world").as_bool());
+    BOOST_TEST(shown.at("map_process").as_int64() == static_cast<std::int64_t>(map_a));
+    BOOST_TEST(shown.at("money").as_int64() == 700);
+    BOOST_TEST(p.server.refused("char.delete", {{"character", "Maria"}, {"realm", 1}}).contains("in the world"));
+    BOOST_TEST(p.server.refused("char.rename", {{"character", "Maria"}, {"name", "Marie"}, {"realm", 1}}).contains("in the world"));
+    BOOST_TEST(p.server.refused("char.resume", {{"character", "Maria"}, {"realm", 1}}).contains("already"));
+    p.server.ok("char.reserve", {{"name", "Zed"}, {"realm", 1}});
+    auto const status = p.server.ok("status");
+    BOOST_TEST(status.at("in_world").as_int64() == 2);
+    BOOST_TEST(status.at("maps").as_int64() == 2);
+    BOOST_TEST(status.at("saves").at("written").as_int64() >= 3);
+    BOOST_TEST(status.at("saves").at("refused").as_int64() == 0);
+
+    // It leaves: free, and as it was.
+    p.a.leave(maria);
+    BOOST_REQUIRE(p.a.settled());
+    BOOST_TEST((p.login.holder(maria).state == msg::LeaseState::free));
+    BOOST_TEST(!p.server.ok("char.show", {{"character", "Maria"}, {"realm", 1}}).at("in_world").as_bool());
+    p.server.ok("char.rename", {{"character", "Maria"}, {"name", "Marie"}, {"realm", 1}});
+    BOOST_TEST(p.enter(maria, 12, p.b, map_b) == 2U);
+    BOOST_TEST((p.b.state(maria) == World::State{5, 700}));
+    BOOST_TEST(p.loop.call([&] { return p.a.refused.size() + p.b.refused.size(); }) == 0U);
+}
+
+BOOST_AUTO_TEST_CASE(what_each_may_not_do)
+{
+    Play p;
+    auto const maria = p.server.make("Maria", 12);
+    auto const abroad = p.server.make("Ana", 12, 2);
+
+    // Reserved for its account, on its realm.
+    BOOST_TEST((p.login.reserve(99, 12, 1) == msg::ReserveResult::not_found));
+    BOOST_TEST((p.login.reserve(maria, 13, 1) == msg::ReserveResult::not_owner));
+    BOOST_TEST((p.login.reserve(maria, 12, 1, 2) == msg::ReserveResult::wrong_realm));
+    BOOST_TEST((p.login.reserve(maria, 12, 1, 9) == msg::ReserveResult::unavailable)); // no such realm here, yet
+    // Given to who reserved it, on a map of its realm.
+    BOOST_TEST((p.login.grant(maria, 1, map_a).result == msg::GrantResult::not_reserved));
+    BOOST_REQUIRE((p.login.reserve(maria, 12, 1) == msg::ReserveResult::reserved));
+    BOOST_TEST((p.login.grant(maria, 2, map_a).result == msg::GrantResult::not_reserved));
+    BOOST_TEST((p.login.grant(maria, 1, map_c).result == msg::GrantResult::wrong_realm));
+    BOOST_TEST((p.login.grant(maria, 1, relay_id).result == msg::GrantResult::wrong_realm));
+    BOOST_TEST((p.login.grant(maria, 1, 9999).result == msg::GrantResult::wrong_realm));
+    BOOST_REQUIRE((p.login.reserve(maria, 12, 5) == msg::ReserveResult::reserved)); // a newer session
+    BOOST_TEST((p.login.grant(maria, 1, map_a).result == msg::GrantResult::not_reserved));
+    auto const granted = p.login.grant(maria, 5, map_a);
+    BOOST_REQUIRE((granted.result == msg::GrantResult::granted));
+    BOOST_TEST(p.login.grant(maria, 5, map_a).epoch == granted.epoch); // its answer was lost: the same
+    BOOST_TEST((p.login.grant(maria, 5, map_b).result == msg::GrantResult::not_reserved));
+
+    // Loaded and written by who holds it.
+    BOOST_TEST((p.b.enter(maria, granted.epoch) == msg::LoadResult::not_holder));
+    BOOST_TEST((p.a.enter(maria, granted.epoch - 1) == msg::LoadResult::stale_epoch));
+    BOOST_TEST((p.a.enter(abroad, 0) == msg::LoadResult::wrong_realm));
+    BOOST_REQUIRE((p.a.enter(maria, granted.epoch) == msg::LoadResult::ok));
+    p.loop.call([&] { p.b.players[maria] = p.a.players[maria]; });
+    p.b.play(maria);
+    BOOST_REQUIRE(p.loop.until([&] { return !p.b.refused.empty(); }));
+    BOOST_TEST((std::get<1>(p.b.refused.front()) == link::WriteRefusal::not_holder));
+    BOOST_TEST(p.server.disk(maria).xp == 0);
+
+    // A relay writes nothing, nor takes anything.
+    Peer as_relay{p.loop, p.key_relay, PeerRole::relay, p.server.address(), [](auto const&) {}};
+    as_relay.reconnector->start();
+    BOOST_REQUIRE(as_relay.connected());
+    BOOST_TEST((as_relay.ask(msg::LoadCharacter{maria, granted.epoch}).error().code == link::Errc::unknown_opcode));
+    BOOST_TEST((as_relay.ask(msg::LeaseReserve{maria, 12, 1, 1, 9}).error().code == link::Errc::unknown_opcode));
+    msg::CharacterWrite forged{maria, granted.epoch, 1, {}};
+    as_relay.tell(forged);
+    // Nor does a map take a character.
+    BOOST_TEST((p.b.peer.ask(msg::LeaseGrant{maria, 1, 1, 5, map_b}).error().code == link::Errc::unknown_opcode));
+    p.a.play(maria);
+    BOOST_REQUIRE(p.a.settled());
+    BOOST_TEST(p.server.disk(maria).xp == 1);
+
+    // Nobody unknown comes in, and who is not known any more goes out.
+    Peer stranger{p.loop, new_key(), PeerRole::map, p.server.address(), [](auto const&) {}};
+    stranger.reconnector->start();
+    p.login.know({Login::process(map_a, PeerRole::map, 1, p.a.peer.key)});
+    BOOST_TEST(p.loop.until([&] { return p.b.peer.revoked && as_relay.revoked; }));
+    BOOST_TEST(!stranger.connected(300ms));
+    BOOST_TEST(!p.loop.call([&] { return p.a.peer.revoked; }));
+}
+
+BOOST_AUTO_TEST_CASE(a_living_map_is_asked_for_it)
+{
+    Play p;
+    auto const maria = p.server.make("Maria", 12);
+    p.enter(maria, 12, p.a, map_a);
+    p.a.play(maria);
+    // Its player comes from elsewhere: the map sends its last write, then it is given.
+    auto const epoch = p.enter(maria, 12, p.b, map_b);
+    BOOST_TEST(epoch == 2U);
+    BOOST_TEST((p.b.state(maria) == World::State{1, 1000}));
+    BOOST_TEST(p.loop.call([&] { return p.a.asked_back.size(); }) == 1U);
+    BOOST_TEST(p.loop.call([&] { return p.a.players.size(); }) == 0U);
+    BOOST_TEST(p.loop.call([&] { return p.a.refused.size(); }) == 0U);
+}
+
+// A new name and an entry into the world, at the same time: the first one is done to its end before the other begins, however long the
+// disk takes. Never a map that has a character under a name that is not its own any more.
+BOOST_AUTO_TEST_CASE(a_name_and_an_entry_do_not_cross)
+{
+    Play p;
+    auto const maria = p.server.make("Maria", 12);
+    auto const rename = [&](std::string const& to) {
+        return std::async(std::launch::async, [&p, to]() -> std::string {
+            auto const answer = admin::ask(p.server.dir, admin::Service::store, {1, "char.rename", {{"character", "Maria"}, {"name", to}, {"realm", 1}}}, 20s);
+            return !answer ? answer.error() : answer->reply.result ? std::string{} : answer->reply.result.error().message;
+        });
+    };
+    BOOST_REQUIRE((p.login.reserve(maria, 12, 1) == msg::ReserveResult::reserved)); // its player is on the way
+    {
+        Faults const slow{{.sync_delay = 400ms}, p.server.dir.path()};
+        // The name first. Nothing else is done with her until it is on the disk; both names are taken.
+        auto first = rename("Marie");
+        std::this_thread::sleep_for(100ms);
+        auto second = rename("Mary");
+        auto const begin = std::chrono::steady_clock::now();
+        auto const granted = p.login.grant(maria, 1, map_a);
+        BOOST_TEST((std::chrono::steady_clock::now() - begin > 200ms));
+        BOOST_REQUIRE((granted.result == msg::GrantResult::granted));
+        BOOST_TEST(first.get() == "");
+        BOOST_TEST(second.get().contains("no such character")); // Marie, by then
+        BOOST_REQUIRE((p.a.enter(maria, granted.epoch) == msg::LoadResult::ok));
+        BOOST_TEST(p.server.disk(maria).name == "Marie");
+        p.a.leave(maria);
+        BOOST_REQUIRE(p.a.settled());
+
+        // The entry first.
+        BOOST_REQUIRE((p.login.reserve(maria, 12, 2) == msg::ReserveResult::reserved));
+        auto entry = std::async(std::launch::async, [&] { return p.login.grant(maria, 2, map_a); });
+        std::this_thread::sleep_for(100ms);
+        BOOST_TEST(p.server.refused("char.rename", {{"character", std::to_string(maria)}, {"name", "Mary"}, {"realm", 1}}).contains("in the world"));
+        BOOST_TEST(p.server.refused("char.delete", {{"character", std::to_string(maria)}, {"realm", 1}}).contains("in the world"));
+        BOOST_TEST((entry.get().result == msg::GrantResult::granted));
+        BOOST_TEST(p.server.disk(maria).name == "Marie");
+    }
+}
+
+BOOST_AUTO_TEST_CASE(a_name_to_change_keeps_it_out)
+{
+    Play p;
+    auto const maria = p.server.make("Maria", 12);
+    BOOST_REQUIRE((p.login.reserve(maria, 12, 1) == msg::ReserveResult::reserved));
+    BOOST_TEST(p.server.ok("char.ask_name", {{"character", "Maria"}, {"realm", 1}}).at("must_rename").as_bool());
+    BOOST_TEST((p.login.grant(maria, 1, map_a).result == msg::GrantResult::not_reserved)); // asked since it was reserved
+    BOOST_TEST((p.login.reserve(maria, 12, 2) == msg::ReserveResult::must_rename));
+    BOOST_TEST(p.server.ok("char.show", {{"character", "Maria"}, {"realm", 1}}).at("must_rename").as_bool());
+    p.server.stop(); // it is still so afterwards
+    p.server.start();
+    BOOST_REQUIRE(p.login.peer.connected());
+    BOOST_TEST(!p.login.give(maria, 12, map_a).has_value());
+    p.server.ok("char.rename", {{"character", "Maria"}, {"name", "Marie"}, {"realm", 1}});
+    BOOST_TEST(p.login.give(maria, 12, map_a).has_value());
+}
+
+// It says that it heard, and nothing comes: asked again. Then it does not have it any more: free.
+BOOST_AUTO_TEST_CASE(a_map_that_forgets_is_asked_again)
+{
+    Play p{times({.ask_again = 100ms})};
+    auto const maria = p.server.make("Maria", 12);
+    auto const mona = p.server.make("Mona", 12);
+    p.enter(maria, 12, p.a, map_a);
+    p.loop.call([&] { p.a.obeys = false; });
+    BOOST_TEST((p.login.reserve(maria, 12, 1) == msg::ReserveResult::busy));
+    BOOST_REQUIRE(p.asked(p.a, 1));
+    BOOST_TEST((p.login.reserve(maria, 12, 1) == msg::ReserveResult::busy)); // not asked twice at once
+    BOOST_TEST((p.login.holder(maria).state == msg::LeaseState::recalling));
+    std::this_thread::sleep_for(150ms);
+    BOOST_TEST(p.loop.call([&] { return p.a.asked_back.size(); }) == 1U);
+    p.loop.call([&] { p.a.players.clear(); });
+    BOOST_TEST((p.login.reserve(maria, 12, 1) == msg::ReserveResult::busy));
+    BOOST_REQUIRE(p.asked(p.a, 2));
+    BOOST_TEST(p.login.give(mona, 12, map_a).has_value());
+}
+
+BOOST_AUTO_TEST_CASE(an_account_has_one_character_in_the_world)
+{
+    Play p{times({.other_leaves = 200ms})};
+    auto const ana = p.server.make("Ana", 12);
+    auto const bea = p.server.make("Bea", 12);
+    auto const abroad = p.server.make("Cid", 12, 2);
+    auto const other = p.server.make("Dan", 13);
+    BOOST_REQUIRE((p.login.reserve(bea, 12, 78) == msg::ReserveResult::reserved)); // neither is in the world: the first given wins
+    p.enter(ana, 12, p.a, map_a);
+    BOOST_TEST((p.login.grant(bea, 78, map_b).result == msg::GrantResult::busy));
+    BOOST_TEST((p.login.reserve(bea, 12, 78) == msg::ReserveResult::busy));
+    BOOST_TEST((p.login.reserve(abroad, 12, 78, 2) == msg::ReserveResult::busy));
+    BOOST_TEST(p.loop.call([&] { return p.a.asked_back.size(); }) == 0U); // it leaves by itself, usually
+    p.enter(other, 13, p.b, map_b);
+    std::this_thread::sleep_for(250ms);
+    BOOST_TEST((p.login.reserve(bea, 12, 78) == msg::ReserveResult::busy));
+    BOOST_REQUIRE(p.asked(p.a, 1));
+    BOOST_TEST(p.enter(bea, 12, p.b, map_b) == 1U);
+}
+
+BOOST_AUTO_TEST_CASE(the_characters_of_a_map_that_fell_are_free_at_once)
+{
+    Play p;
+    auto const maria = p.server.make("Maria", 12, 1, Point{530, 9, 8, 7, 6});
+    auto const bob = p.server.make("Bob", 13);
+    p.enter(maria, 12, p.a, map_a);
+    p.enter(bob, 13, p.a, map_a);
+    p.a.play(maria);
+    BOOST_REQUIRE(p.a.settled());
+    BOOST_REQUIRE(p.login.dead(map_a));
+    BOOST_TEST(p.server.disk(maria).held_by == 0U);
+    BOOST_TEST(p.server.disk(maria).place.at.map == 530); // its instance fell: at the entrance
+    BOOST_TEST(p.server.disk(maria).xp == 1);
+    BOOST_TEST(p.server.disk(bob).place.at.map == 571);
+    BOOST_TEST(p.login.dead(map_a)); // said again
+    // Nothing is given to it any more; what it still writes is refused.
+    BOOST_REQUIRE((p.login.reserve(bob, 13, 1) == msg::ReserveResult::reserved));
+    BOOST_TEST((p.login.grant(bob, 1, map_a).result == msg::GrantResult::unavailable));
+    BOOST_TEST((p.login.grant(bob, 1, map_b).result == msg::GrantResult::granted));
+    p.a.play(maria);
+    p.a.play(bob);
+    BOOST_REQUIRE(p.loop.until([&] { return p.a.refused.size() == 2; }));
+    BOOST_TEST((std::get<1>(p.a.refused[0]) == link::WriteRefusal::not_holder));
+    BOOST_TEST((std::get<1>(p.a.refused[1]) == link::WriteRefusal::stale_epoch));
+    BOOST_TEST(p.server.disk(maria).xp == 1);
+}
+
+// The login service says it again while the disk is still writing: it is told that it is done once it is.
+BOOST_AUTO_TEST_CASE(a_fall_is_confirmed_once_it_is_on_the_disk)
+{
+    Play p;
+    auto const maria = p.server.make("Maria", 12);
+    p.enter(maria, 12, p.a, map_a);
+    Faults const slow{{.sync_delay = 700ms}, p.server.dir.path()};
+    BOOST_REQUIRE(p.login.dead(map_a)); // again every 200 ms
+    BOOST_TEST(p.server.disk(maria).held_by == 0U);
+}
+
+// Cut from the store, it is left alone for a while. Then its characters go to who asks, and to nobody else.
+BOOST_AUTO_TEST_CASE(a_silent_map_loses_what_somebody_wants)
+{
+    Play p{times({.silence = 400ms})};
+    auto const maria = p.server.make("Maria", 12);
+    auto const bob = p.server.make("Bob", 13);
+    Proxy const proxy{p.loop, p.server.port};
+    auto const key = new_key();
+    constexpr std::uint64_t map_d = 2010;
+    World d{p.loop, key, {proxy.itself->port(), p.server.key.fingerprint(), link::Transport::network}};
+    p.login.know({Login::process(map_a, PeerRole::map, 1, p.a.peer.key), Login::process(map_b, PeerRole::map, 1, p.b.peer.key),
+        Login::process(map_d, PeerRole::map, 1, key)});
+    BOOST_REQUIRE(d.peer.connected());
+    p.enter(maria, 12, d, map_d);
+    p.enter(bob, 13, d, map_d);
+    d.play(maria);
+    BOOST_REQUIRE(d.settled());
+
+    p.loop.call([&] { proxy.itself->freeze(link::test::FaultProxy::Direction::to_server, true); proxy.itself->cut_all(); });
+    d.play(maria);
+    BOOST_TEST((p.login.reserve(maria, 12, 1) == msg::ReserveResult::busy));
+    auto const epoch = p.enter(maria, 12, p.b, map_b);
+    BOOST_TEST((p.b.state(maria) == World::State{1, 1000}));
+    p.b.play(maria);
+    BOOST_REQUIRE(p.b.settled());
+
+    // It comes back: it is told to drop her, it keeps the other.
+    p.loop.call([&] { proxy.itself->freeze(link::test::FaultProxy::Direction::to_server, false); });
+    BOOST_REQUIRE(p.loop.until([&] { return d.dropped == 1; }));
+    BOOST_TEST(!d.state(maria).has_value());
+    d.play(bob);
+    BOOST_REQUIRE(d.settled());
+    BOOST_TEST(p.server.disk(bob).xp == 1);
+    BOOST_TEST(p.server.disk(maria).xp == 2);
+    BOOST_TEST(p.login.holder(maria).epoch == epoch);
+}
+
+BOOST_AUTO_TEST_CASE(what_is_not_used_is_given_up)
+{
+    Play p{times({.reservation = 300ms, .never_loaded = 300ms})};
+    auto const maria = p.server.make("Maria", 12);
+    BOOST_REQUIRE((p.login.reserve(maria, 12, 1) == msg::ReserveResult::reserved));
+    BOOST_TEST((p.login.holder(maria).state == msg::LeaseState::reserved));
+    std::this_thread::sleep_for(350ms);
+    BOOST_TEST((p.login.grant(maria, 1, map_a).result == msg::GrantResult::not_reserved));
+    // Given, and its map does nothing with it.
+    auto const epoch = p.login.give(maria, 12, map_a);
+    BOOST_REQUIRE(epoch.has_value());
+    BOOST_TEST(p.loop.until([&] { return true; }));
+    for (int i = 0; i < 100 && p.login.holder(maria).state != msg::LeaseState::free; ++i)
+        std::this_thread::sleep_for(50ms);
+    BOOST_TEST((p.login.holder(maria).state == msg::LeaseState::free));
+    BOOST_TEST((p.a.enter(maria, *epoch) == msg::LoadResult::not_holder));
+    // One that is played stays.
+    p.enter(maria, 12, p.a, map_a);
+    std::this_thread::sleep_for(1500ms);
+    BOOST_TEST((p.login.holder(maria).state == msg::LeaseState::held));
+}
+
+BOOST_AUTO_TEST_CASE(what_a_character_cannot_hold_sets_it_aside)
+{
+    Play p;
+    auto const maria = p.server.make("Maria", 12);
+    auto const bob = p.server.make("Bob", 13);
+    auto const epoch = p.enter(maria, 12, p.a, map_a);
+    p.a.play(maria);
+    BOOST_REQUIRE(p.a.settled());
+    p.loop.call([&] {
+        msg::CharacterWrite wrong{maria, epoch, 2, {}};
+        wrong.difference.changes.character_spell.put = {{.spell_id = 133}};
+        (void)p.a.outbox->write<msg::CharacterWrite>(maria, epoch, [&](Seq seq) { wrong.seq = seq; return wrong; });
+    });
+    BOOST_REQUIRE(p.loop.until([&] { return !p.a.refused.empty(); }));
+    BOOST_TEST((std::get<1>(p.a.refused.front()) == link::WriteRefusal::invalid));
+    BOOST_TEST(std::get<2>(p.a.refused.front()).contains("character_spell"));
+    BOOST_TEST((p.login.reserve(maria, 12, 1) == msg::ReserveResult::quarantined));
+    auto const says = [](json::value const& answer, std::string const& what) { return std::string{answer.at(what).as_string()}; };
+    BOOST_TEST(says(p.server.ok("char.show", {{"character", "Maria"}, {"realm", 1}}), "set_aside").contains("character_spell"));
+    BOOST_TEST(says(p.server.ok("char.resume", {{"character", "Maria"}, {"realm", 1}}), "was_set_aside").contains("character_spell"));
+    p.enter(maria, 12, p.b, map_b);
+    BOOST_TEST((p.b.state(maria) == World::State{1, 1000}));
+
+    // Or its map cannot play what it loaded.
+    auto const his = p.enter(bob, 13, p.a, map_a);
+    msg::CharacterRefused refused{7, bob, his + 1, msg::RefusalReason::content, 0, "spell 99 is not known"};
+    BOOST_TEST((p.a.peer.ask(refused)->result == msg::QuarantineResult::not_holder));
+    refused.epoch = his;
+    BOOST_TEST((p.a.peer.ask(refused)->result == msg::QuarantineResult::quarantined));
+    BOOST_TEST((p.a.peer.ask(refused)->result == msg::QuarantineResult::quarantined)); // its answer was lost
+    BOOST_TEST((p.login.reserve(bob, 13, 2) == msg::ReserveResult::quarantined));
+    BOOST_TEST(p.server.disk(bob).set_aside.value_or("").contains("spell 99"));
+}
+
+// The disk refuses everything: nothing is confirmed, nothing is lost, and all of it is there once it writes again.
+BOOST_AUTO_TEST_CASE(a_disk_that_refuses_for_a_while)
+{
+    Play p;
+    auto const maria = p.server.make("Maria", 12);
+    auto const bob = p.server.make("Bob", 13);
+    p.enter(maria, 12, p.a, map_a);
+    p.enter(bob, 13, p.a, map_a);
+    {
+        Faults const refuses{{.fail_write = true}, p.server.dir.path()};
+        for (int i = 0; i < 20; ++i)
+            p.a.play(maria);
+        p.loop.call([&] { p.a.trade(maria, bob, 10); });
+        p.a.leave(bob);
+        std::this_thread::sleep_for(300ms);
+        p.a.play(maria); // it is known to refuse by now
+        std::this_thread::sleep_for(100ms);
+        BOOST_TEST(!p.loop.call([&] { return p.a.outbox->empty(); }));
+        BOOST_TEST(p.loop.call([&] { return p.a.outbox->stats().acked; }) == 0U);
+        BOOST_TEST((p.login.reserve(maria, 12, 1) == msg::ReserveResult::unavailable));
+    }
+    BOOST_REQUIRE(p.a.settled());
+    BOOST_TEST(p.server.disk(maria).xp == 21);
+    BOOST_TEST(p.server.disk(maria).money == 990);
+    BOOST_TEST(p.server.disk(bob).money == 1010);
+    BOOST_TEST(p.server.disk(bob).held_by == 0U);
+    BOOST_TEST(p.loop.call([&] { return p.a.refused.size() + p.a.eras; }) == 0U);
+    BOOST_TEST(p.loop.call([&] { return p.a.outbox->stats().resent; }) == 0U); // the store had them: they waited there
+}
+
+BOOST_AUTO_TEST_CASE(a_disk_that_refuses_for_too_long_is_a_fall)
+{
+    std::atomic<int> falls{0};
+    Play p{[&](VaultServiceOptions& options) { options.on_fall = [&](std::string const&) { ++falls; }; }};
+    auto const maria = p.server.make("Maria", 12);
+    p.enter(maria, 12, p.a, map_a);
+    p.server.ok("setting.set", {{"key", "store.degraded_fall_s"}, {"value", "1"}});
+    std::this_thread::sleep_for(1500ms);
+    BOOST_TEST(falls == 0); // it writes
+    {
+        Faults const refuses{{.fail_write = true}, p.server.dir.path()};
+        p.a.play(maria);
+        std::this_thread::sleep_for(500ms);
+        BOOST_TEST(falls == 0);
+        for (int i = 0; i < 100 && falls == 0; ++i)
+            std::this_thread::sleep_for(50ms);
+        std::this_thread::sleep_for(1200ms);
+        BOOST_TEST(falls == 1); // said once
+    }
+}
+
+// It is read as its last write leaves it, even when that one is not on the disk yet; and not for a map that lost it meanwhile.
+BOOST_AUTO_TEST_CASE(a_character_is_read_after_its_last_write)
+{
+    Play p;
+    auto const maria = p.server.make("Maria", 12);
+    auto const epoch = p.enter(maria, 12, p.a, map_a);
+    Faults const slow{{.sync_delay = 600ms}, p.server.dir.path()};
+    p.a.play(maria);
+    std::this_thread::sleep_for(50ms);
+    auto const begin = std::chrono::steady_clock::now();
+    auto const image = p.a.peer.ask(msg::LoadCharacter{maria, epoch}, 20s);
+    BOOST_REQUIRE(image.has_value());
+    BOOST_REQUIRE((image->result == msg::LoadResult::ok));
+    BOOST_TEST(image->image.rows.character_progress->xp == 1);
+    BOOST_TEST(image->image.next_seq == 2U);
+    BOOST_TEST((std::chrono::steady_clock::now() - begin > 100ms));
+
+    p.a.play(maria);
+    std::this_thread::sleep_for(50ms);
+    auto gone = std::async(std::launch::async, [&] { return p.a.peer.ask(msg::LoadCharacter{maria, epoch}, 20s); });
+    std::this_thread::sleep_for(50ms);
+    BOOST_TEST(p.login.dead(map_a));
+    auto const late = gone.get();
+    BOOST_REQUIRE(late.has_value());
+    BOOST_TEST((late->result == msg::LoadResult::not_holder || late->result == msg::LoadResult::ok)); // before, or after
+    BOOST_TEST((p.a.peer.ask(msg::LoadCharacter{maria, epoch}, 20s)->result == msg::LoadResult::not_holder));
+}
+
+// The queue at its bound: what it cannot take is not answered, and comes again.
+BOOST_AUTO_TEST_CASE(more_than_the_queue_can_take)
+{
+    Play p{[](VaultServiceOptions& options) { options.writer.max_queued_jobs = 4; }};
+    std::vector<std::uint32_t> all;
+    World d{p.loop, new_key(), p.server.address(), {}, {.resend_after = 100ms, .resend_most = 300ms}};
+    p.login.know({Login::process(map_a, PeerRole::map, 1, p.a.peer.key), Login::process(map_b, PeerRole::map, 1, p.b.peer.key),
+        Login::process(2010, PeerRole::map, 1, d.peer.key)});
+    BOOST_REQUIRE(d.peer.connected());
+    for (std::uint32_t i = 0; i < 20; ++i)
+    {
+        all.push_back(p.server.make(std::string{"Actor"} + static_cast<char>('a' + i), 100 + i));
+        p.enter(all.back(), 100 + i, d, 2010);
+    }
+    {
+        Faults const slow{{.sync_delay = 200ms}, p.server.dir.path()};
+        for (auto const one : all)
+            d.play(one);
+        for (auto const one : all)
+            d.leave(one); // nothing follows: only the outbox sends them again
+        BOOST_REQUIRE(d.settled(30s));
+    }
+    for (auto const one : all)
+    {
+        BOOST_TEST(p.server.disk(one).xp == 1);
+        BOOST_TEST(p.server.disk(one).held_by == 0U);
+    }
+    BOOST_TEST(p.loop.call([&] { return d.outbox->stats().resent; }) > 0U);
+    BOOST_TEST(p.loop.call([&] { return d.refused.size(); }) == 0U);
+}
+
+// The link cut again and again while they play: each change once, whatever was heard.
+BOOST_AUTO_TEST_CASE(a_link_that_keeps_falling)
+{
+    Play p;
+    Proxy const proxy{p.loop, p.server.port};
+    World d{p.loop, new_key(), {proxy.itself->port(), p.server.key.fingerprint(), link::Transport::network}};
+    p.login.know({Login::process(map_a, PeerRole::map, 1, p.a.peer.key), Login::process(map_b, PeerRole::map, 1, p.b.peer.key),
+        Login::process(2010, PeerRole::map, 1, d.peer.key)});
+    BOOST_REQUIRE(d.peer.connected());
+    std::vector<std::uint32_t> all;
+    for (std::uint32_t i = 0; i < 6; ++i)
+    {
+        all.push_back(p.server.make(std::string{"Actor"} + static_cast<char>('a' + i), 100 + i));
+        p.enter(all.back(), 100 + i, d, 2010);
+    }
+    std::mt19937 random{20261228};
+    std::map<std::uint32_t, std::int64_t> played;
+    for (int cut = 0; cut < 25; ++cut)
+    {
+        for (int i = 0; i < 40; ++i)
+        {
+            auto const one = all[random() % all.size()];
+            auto const other = all[random() % all.size()];
+            p.loop.call([&] {
+                d.change(one);
+                ++played[one];
+                if (i % 4 == 0)
+                    d.trade(one, other, 1 + i);
+            });
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds{random() % 15});
+        p.loop.call([&] { proxy.itself->cut_all(); });
+    }
+    BOOST_REQUIRE(d.settled());
+    std::int64_t money = 0;
+    for (auto const one : all)
+    {
+        auto const disk = p.server.disk(one);
+        BOOST_TEST(disk.xp == played[one]);
+        BOOST_TEST((World::State{disk.xp, disk.money} == *d.state(one)));
+        money += disk.money;
+    }
+    BOOST_TEST(money == 6000);
+    BOOST_TEST(p.loop.call([&] { return d.refused.size() + d.dropped + d.eras; }) == 0U);
+    // Cut with writes on their way: some had arrived, their answer lost.
+    BOOST_TEST(p.loop.call([&] { return d.caught_up; }) > 0U);
+}
+
+// A trade is on the disk, its answer lost with the link, and one of the two is elsewhere when the map comes back: it is told to drop
+// him, and must not undo the trade for her.
+BOOST_AUTO_TEST_CASE(a_trade_whose_answer_was_lost)
+{
+    Play p;
+    Proxy const proxy{p.loop, p.server.port};
+    World d{p.loop, new_key(), {proxy.itself->port(), p.server.key.fingerprint(), link::Transport::network}};
+    p.login.know({Login::process(map_a, PeerRole::map, 1, p.a.peer.key), Login::process(map_b, PeerRole::map, 1, p.b.peer.key),
+        Login::process(2010, PeerRole::map, 1, d.peer.key)});
+    BOOST_REQUIRE(d.peer.connected());
+    auto const maria = p.server.make("Maria", 12);
+    auto const bob = p.server.make("Bob", 13);
+    p.enter(maria, 12, d, 2010);
+    p.enter(bob, 13, d, 2010);
+    p.loop.call([&] {
+        proxy.itself->freeze(link::test::FaultProxy::Direction::to_client, true);
+        d.trade(maria, bob, 300);
+        d.last_write(bob);
+    });
+    for (int i = 0; i < 500 && p.server.disk(bob).held_by != 0; ++i)
+        std::this_thread::sleep_for(10ms);
+    p.enter(bob, 13, p.b, map_b);
+    p.loop.call([&] {
+        proxy.itself->freeze(link::test::FaultProxy::Direction::to_client, false);
+        proxy.itself->cut_all();
+    });
+    d.play(maria);
+    BOOST_REQUIRE(p.loop.until([&] { return d.outbox->empty() && !d.players.contains(bob); }));
+    BOOST_REQUIRE(d.settled());
+    BOOST_TEST((d.state(maria) == World::State{1, 700}));
+    BOOST_TEST(p.server.disk(maria).money + p.server.disk(bob).money == 2000);
+}
+
+BOOST_AUTO_TEST_CASE(a_start_of_the_store_is_a_new_era)
+{
+    Play p;
+    auto const maria = p.server.make("Maria", 12);
+    auto const bob = p.server.make("Bob", 13);
+    p.enter(maria, 12, p.a, map_a);
+    p.enter(bob, 13, p.b, map_b);
+    p.a.play(maria);
+    BOOST_REQUIRE(p.a.settled());
+    p.server.stop(); // no time for the maps
+    BOOST_TEST(p.server.disk(maria).held_by == map_a);
+    p.a.play(maria); // never written
+    p.server.start();
+    BOOST_REQUIRE(p.loop.until([&] { return p.a.eras == 1 && p.b.eras == 1; }));
+    BOOST_TEST(!p.a.state(maria).has_value());
+    BOOST_TEST(p.loop.call([&] { return p.a.outbox->empty(); }));
+    BOOST_TEST(p.enter(maria, 12, p.b, map_b) == 3U);
+    BOOST_TEST((p.b.state(maria) == World::State{1, 1000}));
+}
+
+BOOST_AUTO_TEST_CASE(a_planned_stop_waits_for_the_last_writes)
+{
+    Play p;
+    auto const maria = p.server.make("Maria", 12);
+    p.enter(maria, 12, p.a, map_a);
+    {
+        Faults const slow{{.sync_delay = 100ms}, p.server.dir.path()};
+        p.a.play(maria);
+        p.a.leave(maria);
+        p.server.stop(20s);
+    }
+    BOOST_TEST(p.server.disk(maria).xp == 1);
+    BOOST_TEST(p.server.disk(maria).held_by == 0U);
+    BOOST_TEST(p.loop.call([&] { return p.a.outbox->empty(); }));
+}
+
+// A map that never finishes does not hold it beyond the time it was given.
+BOOST_AUTO_TEST_CASE(a_stop_ends_in_its_time)
+{
+    Play p;
+    Peer deaf{p.loop, p.key_c, PeerRole::map, p.server.address(), [](auto const&) {}};
+    deaf.reconnector->start();
+    BOOST_REQUIRE(deaf.connected());
+    std::this_thread::sleep_for(50ms);
+    auto const begin = std::chrono::steady_clock::now();
+    p.server.stop(4s);
+    auto const took = std::chrono::steady_clock::now() - begin;
+    BOOST_TEST((took >= 900ms));
+    BOOST_TEST((took < 4s));
+}

@@ -3,6 +3,7 @@
 
 #include "vault/api/Commands.h"
 #include "vault/db/Database.h"
+#include "vault/server/Maps.h"
 
 #include <cm/admin/ApiServer.h>
 #include <cm/admin/Generic.h>
@@ -21,6 +22,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdlib>
 #include <format>
 #include <optional>
 #include <set>
@@ -39,6 +41,7 @@ namespace
 {
 
 constexpr std::chrono::milliseconds longest_beat{1000}; // between two signs of life of a thread
+constexpr std::chrono::milliseconds after_the_drain{3000}; // of the time it has to stop: the last writes, the end
 
 namespace setting
 {
@@ -51,7 +54,11 @@ constexpr SettingDef readers{.key = "database.readers", .type = SettingType::int
     .description = "Connections that read each database, besides the one that writes", .min = 1, .max = 32};
 constexpr SettingDef per_realm{.key = "characters.per_realm", .type = SettingType::integer, .default_value = "10",
     .description = "Characters an account may have on a realm (the clients show 10)", .min = 1, .max = 10};
-constexpr std::array all{log_level, readers, per_realm};
+constexpr SettingDef drain{.key = "store.drain_seconds", .type = SettingType::integer, .default_value = "30",
+    .description = "When it stops: how long the maps have to send their last saves", .min = 0, .max = 600};
+constexpr SettingDef degraded_fall{.key = "store.degraded_fall_s", .type = SettingType::integer, .default_value = "60",
+    .description = "Its database refuses every write for this long: it stops, and the server starts again (0: never)", .min = 0, .max = 86400};
+constexpr std::array all{log_level, readers, per_realm, drain, degraded_fall};
 } // namespace setting
 
 std::int64_t number(auto value)
@@ -87,7 +94,9 @@ struct VaultService::Impl
     std::unique_ptr<admin::Dispatcher> dispatcher;
     std::unique_ptr<admin::ApiServer> api_server;
     std::unique_ptr<Bases> bases;
-    std::unique_ptr<LoginDoor> door;
+    std::unique_ptr<Holders> holders;
+    std::unique_ptr<Maps> maps;
+    std::unique_ptr<Door> door;
     std::vector<std::uint8_t> told_ready; // what the login service knows
     std::set<std::uint8_t> counted;       // the realms whose numbers of characters it was given
     asio::steady_timer beat_timer{io};
@@ -96,6 +105,7 @@ struct VaultService::Impl
     store::Ticket last_committed = 0;
     std::uint64_t last_retries = 0;
     std::uint64_t commands = 0;
+    bool fallen = false;
     std::atomic<bool> stopping{false};
 
     [[nodiscard]] cm::expected<void, std::string> open();
@@ -108,7 +118,9 @@ struct VaultService::Impl
     void tell_login(bool everything);
     void tell_all_counts(std::uint8_t realm);
     void beat();
-    void do_stop();
+    void look_at_the_disk(store::WriterState const& state);
+    void do_stop(std::optional<std::chrono::milliseconds> within);
+    void end();
 };
 
 cm::expected<void, std::string> VaultService::Impl::open()
@@ -143,13 +155,36 @@ cm::expected<void, std::string> VaultService::Impl::open()
     bases = std::move(*started);
     log.info("{} realms", bases->realms().size());
 
+    holders = std::make_unique<Holders>(*bases, log, options.holder_times, unix_now,
+        [this](ProcessId process, std::uint32_t character, Epoch epoch, link::msg::ReturnReason reason) {
+            maps->ask_back(process, character, epoch, reason);
+        });
+    auto const era = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    maps = std::make_unique<Maps>(io, log, *bases, *holders, static_cast<std::uint64_t>(era));
     if (options.door)
     {
-        auto opened_door = LoginDoor::open(io, log, *options.door,
-            {.on_place = [this](link::msg::RealmPlace const& realm, std::function<void(link::msg::RealmPlaced)> const& answer) { place(realm, answer); },
-                .on_login = [this] { tell_login(true); }});
+        Door::Handlers handlers;
+        handlers.on_place = [this](link::msg::RealmPlace const& realm, Door::Say<link::msg::RealmPlaced> const& say) { place(realm, say); };
+        handlers.on_login = [this] { tell_login(true); };
+        handlers.on_reserve = [this](link::msg::LeaseReserve const& one, Door::Say<link::msg::Reserved> say) {
+            holders->reserve(one, std::move(say));
+        };
+        handlers.on_grant = [this](link::msg::LeaseGrant const& one, std::optional<std::int64_t> realm, Door::Say<link::msg::Granted> say) {
+            holders->grant(one, realm, std::move(say));
+        };
+        handlers.on_find = [this](link::msg::HolderOf const& one, Door::Say<std::optional<link::msg::Holder>> say) {
+            holders->find(one, std::move(say));
+        };
+        handlers.on_dead = [this](ProcessId process, Door::Say<bool> const& say) {
+            maps->dead(process);
+            holders->dead(process, say);
+        };
+        handlers.on_map = [this](std::shared_ptr<link::Connection> const& connection, link::RegisteredProcess const& process) {
+            maps->accept(connection, process);
+        };
+        auto opened_door = Door::open(io, log, *options.door, std::move(handlers));
         if (!opened_door)
-            return cm::unexpected("the door of the login service: " + opened_door.error());
+            return cm::unexpected("the door of the other services: " + opened_door.error());
         door = std::move(*opened_door);
     }
     add_commands();
@@ -347,6 +382,10 @@ void VaultService::Impl::status(bool brief, admin::Dispatcher::Done done)
     out["commands"] = number(commands);
     if (door)
         out["login"] = door->connected() ? "connected" : "not connected";
+    auto const players = holders->stats();
+    out["maps"] = number(maps->connected());
+    out["in_world"] = number(players.held);
+    out["saves"] = json::object{{"written", number(players.writes)}, {"refused", number(players.refused)}, {"loads", number(players.loads)}};
     json::array realms;
     for (auto const& one : bases->realms())
     {
@@ -404,6 +443,8 @@ void VaultService::Impl::beat()
         writer_watch.pet();
     last_committed = stats.committed;
     last_retries = stats.retries;
+    look_at_the_disk(stats.state);
+    holders->tick();
     tell_login(false); // a database that fell, or came back
     beat_timer.expires_after(std::min({longest_beat, options.limits.control / 4, options.limits.writer / 4}));
     beat_timer.async_wait([this](boost::system::error_code const& error) {
@@ -412,17 +453,45 @@ void VaultService::Impl::beat()
     });
 }
 
-// Nobody comes in any more. One that stops is not watched: its supervisor counts its time.
-void VaultService::Impl::do_stop()
+// A disk that refuses everything, and not one that is slow (a full queue): what is confirmed is on it, the maps keep the rest. Not
+// for ever: they would play on what may never be written.
+void VaultService::Impl::look_at_the_disk(store::WriterState const& state)
+{
+    std::chrono::seconds const limit{settings->integer(setting::degraded_fall)};
+    if (fallen || limit.count() == 0 || state.health != store::WriterHealth::degraded || state.reason == store::DegradedReason::queue_full ||
+        std::chrono::steady_clock::now() - state.since < limit)
+        return;
+    fallen = true;
+    auto const why = std::format("its database has refused every write for {} s ({}{}{})", limit.count(), store::to_string(state.reason),
+        state.detail.empty() ? "" : ": ", state.detail);
+    log.error("{}", why);
+    if (options.on_fall)
+        options.on_fall(why);
+}
+
+// Nobody takes a character any more; the maps finish. One that stops is not watched: its supervisor counts its time.
+void VaultService::Impl::do_stop(std::optional<std::chrono::milliseconds> within)
 {
     if (stopping.exchange(true))
         return;
     api_server->stop();
-    if (door)
-        door->stop();
     beat_timer.cancel();
     control_watch = {};
     writer_watch = {};
+    holders->close();
+    std::chrono::milliseconds limit = std::chrono::seconds{settings->integer(setting::drain)};
+    if (within)
+        limit = std::clamp(*within - after_the_drain, std::chrono::milliseconds{0}, limit);
+    if (maps->connected() == 0)
+        return end();
+    maps->drain(limit, [this] { end(); });
+}
+
+void VaultService::Impl::end()
+{
+    if (door)
+        door->stop();
+    maps->stop();
     bases->stop();
 }
 
@@ -443,9 +512,9 @@ void VaultService::run()
     m_impl->io.run();
 }
 
-void VaultService::stop()
+void VaultService::stop(std::optional<std::chrono::milliseconds> within)
 {
-    asio::post(m_impl->io, [impl = m_impl.get()] { impl->do_stop(); });
+    asio::post(m_impl->io, [impl = m_impl.get(), within] { impl->do_stop(within); });
 }
 
 void VaultService::place_realm(
@@ -475,6 +544,12 @@ int run_store(centre::ServiceOptions const& options)
     wanted.software = centre::ServiceHost::software;
     wanted.program_status = [&host] { return host->status(); };
     wanted.on_log_level = [&runtime](Level level) { runtime.set_log_level(level); };
+    // As a fall would end it, at once: what it confirmed is on the disk, what it could not write was never confirmed.
+    wanted.on_fall = [&host](std::string const& why) {
+        host->log().error("the store service ends, the server starts again: {}", why);
+        static_cast<void>(host->log().flush(std::chrono::seconds{2}));
+        std::_Exit(supervise::exit_code::disk_refused);
+    };
     if (auto const login = runtime.keys().peer(link::ProcessKind::login))
     {
         // On the machine itself, or where the directory says it is: relays and maps will come from others.
@@ -498,8 +573,8 @@ int run_store(centre::ServiceOptions const& options)
     }
     host->ready();
     std::thread waiter{[&] {
-        static_cast<void>(runtime.wait());
-        (*service)->stop();
+        auto const stop = runtime.wait();
+        (*service)->stop(stop.source == supervise::ServiceRuntime::Stop::Source::supervisor ? std::optional{stop.grace} : std::nullopt);
     }};
     (*service)->run();
     runtime.request_stop(); // it ended by itself: the thread above too

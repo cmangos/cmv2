@@ -2,6 +2,7 @@
 #include "vault/server/Bases.h"
 
 #include "vault/db/Database.h"
+#include "vault/db/Leases.h"
 
 #include <cm/paths/Paths.h>
 #include <cm/store/ReadPool.h>
@@ -97,6 +98,8 @@ cm::expected<Open, std::string> prepare(
         if (!*there)
             return cm::unexpected(std::format("its realm {} is not the same one: another game, or its data are elsewhere", row.realm));
     }
+    if (auto const era = begin_era(opened->db); !era)
+        return cm::unexpected(store::describe(era.error()));
     auto started = start(place, options);
     if (!started)
         return cm::unexpected(store::describe(started.error()));
@@ -238,10 +241,11 @@ struct Bases::Impl
         });
     }
 
-    void write(std::shared_ptr<Base> const& base, Body body, Done done)
+    void write(std::shared_ptr<Base> const& base, Body body, Done done, std::optional<std::size_t> grouped = {})
     {
         store::Job job;
-        job.urgent = true; // somebody waits for it
+        job.urgent = !grouped; // somebody waits for it
+        job.bytes = grouped.value_or(0);
         job.body = std::move(body);
         job.done = [done = std::move(done)](store::JobResult result) { done(std::move(result.status)); };
         job.executor = here();
@@ -266,6 +270,11 @@ cm::expected<std::unique_ptr<Bases>, store::Error> Bases::open(
     auto const rows = realm_rows(opened->db);
     if (!rows)
         return cm::unexpected(rows.error());
+    auto const held = begin_era(opened->db);
+    if (!held)
+        return cm::unexpected(held.error());
+    if (*held != 0)
+        log.info("{} characters were in the world at the last stop: as their last save left them", *held);
     auto started = start(common, impl->options);
     if (!started)
         return cm::unexpected(std::move(started).error());
@@ -320,6 +329,14 @@ void Bases::look(std::int64_t realm, Body body, Done done)
         [done = std::move(done)](Status status) { done(std::move(status)); }, m_impl->here(), base->open->last);
 }
 
+void Bases::save(std::int64_t realm, std::size_t bytes, Body body, Done done)
+{
+    auto const found = m_impl->realms.find(realm);
+    if (found != m_impl->realms.end() && found->second.base && found->second.base->open)
+        return m_impl->write(found->second.base, std::move(body), std::move(done), bytes);
+    (void)m_impl->usable(realm, done); // says why not
+}
+
 std::vector<RealmState> Bases::realms() const
 {
     std::vector<RealmState> out;
@@ -358,6 +375,12 @@ store::WriterStats Bases::common_stats() const
 bool Bases::knows(std::int64_t realm) const noexcept
 {
     return m_impl->realms.contains(realm);
+}
+
+std::optional<link::Expansion> Bases::expansion(std::int64_t realm) const
+{
+    auto const found = m_impl->realms.find(realm);
+    return found == m_impl->realms.end() ? std::nullopt : std::optional{found->second.row.expansion};
 }
 
 void Bases::place_realm(std::int64_t realm, link::Expansion expansion, std::string place, std::function<void(Result)> const& done)

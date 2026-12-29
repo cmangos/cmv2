@@ -19,7 +19,8 @@ The plan:
 | Login: the 1.12.1, 2.4.3 and 3.3.5a clients log in and see the realms; accounts, bans, authenticator codes | done |
 | Administration page: a living map of the server, its services and its realms managed from there | done |
 | `cm_extract`: what the server needs of your own client (tables and texts, icons, painted maps; the terrain later) | done |
-| Characters | **next** |
+| Characters: kept, and saved while they are played: nothing lost, nothing twice, whatever falls | done |
+| Items, mail, banks | **next** |
 | Chat, groups | to do |
 | Entering the world | to do |
 | A new core for the maps, mods in Lua | to do |
@@ -54,6 +55,8 @@ cm realm set "CM TBC" --address <ip>  as players reach it, from other PCs
 cm realm create <name>              one more, for 3.3.5a (--expansion tbc or classic: another version), on port 3724
                                     --database test.db, or mysql://user@host/name --password <it>: its characters there
 cm char list                        the characters of a realm; show, rename, delete, restore
+cm char ask_name <name>             its player gives it another name before it enters the world again
+cm char resume <name>               it was set aside, its map having written what it cannot hold: it can be played again
 cm web account add <name>           who may open the administration page (not the accounts of the players)
 cm stop                             stops everything in order
 cm help                             the rest

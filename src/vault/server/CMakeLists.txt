@@ -1,9 +1,27 @@
 # SPDX-License-Identifier: MIT
 # The store service: the databases of the realms, and what is asked of them.
-add_library(cm_vault_server STATIC Bases.cpp LoginDoor.cpp VaultService.cpp)
+add_library(cm_vault_server STATIC Bases.cpp Door.cpp Holders.cpp Maps.cpp VaultService.cpp)
 add_library(cm::vault_server ALIAS cm_vault_server)
 target_include_directories(cm_vault_server PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(cm_vault_server PUBLIC cm::admin cm::centre cm::link cm::log cm::store cm::supervise cm::vault_api cm::vault_db PRIVATE cm::paths cm_warnings)
 
 cm_add_test(cm_vault_bases_tests DOMAINS vault SOURCES tests/BasesTests.cpp TIMEOUT 200 LIBS cm::vault_server)
 cm_add_test(cm_vault_service_tests DOMAINS vault SOURCES tests/ServiceTests.cpp TIMEOUT 200 LIBS cm::vault_server)
+# The characters while they are played.
+cm_add_test(cm_vault_play_tests DOMAINS vault SOURCES tests/PlayTests.cpp TIMEOUT 200 LIBS cm::vault_server cm::link_testing)
+# Real processes, killed at any moment.
+if(CM_TESTS)
+    add_executable(cm_vault_program tests/Program.cpp)
+    cm_program(cm_vault_program)
+    target_link_libraries(cm_vault_program PRIVATE cm::vault_server cm_test_support cm_warnings)
+endif()
+cm_add_test(cm_vault_kill_tests DOMAINS vault SOURCES tests/KillTests.cpp TIMEOUT 200 LIBS cm::vault_server cm::link_testing)
+if(TARGET cm_vault_kill_tests)
+    add_dependencies(cm_vault_kill_tests cm_vault_program)
+    target_compile_definitions(cm_vault_kill_tests PRIVATE CM_VAULT_PROGRAM="$<TARGET_FILE:cm_vault_program>")
+    foreach(engine mysql postgresql) # skipped without the address of a server
+        add_test(NAME cm_vault_kill_tests_${engine} COMMAND cm_vault_kill_tests)
+        set_tests_properties(cm_vault_kill_tests_${engine} PROPERTIES TIMEOUT 300 LABELS vault SKIP_RETURN_CODE 77
+            ENVIRONMENT CM_TEST_ENGINE=${engine})
+    endforeach()
+endif()

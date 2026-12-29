@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // `cm store`: the service that keeps the players of every realm. Alone to open their databases; the others ask it.
 //
-//   `cm char ...`, `cm status` (its local socket)           later: the login service, the social service, the maps (the link)
+//   `cm char ...`, `cm status` (its local socket)           the login service, the maps (Door.h, Maps.h); later the social service
 //            |                                                                  |
 //   control thread: which realm, which base (Bases.h). It never waits: neither for a disk, nor for a server.
 //            |                                 |                                |
@@ -11,7 +11,8 @@
 
 #include "centre/Service.h"
 #include "vault/server/Bases.h"
-#include "vault/server/LoginDoor.h"
+#include "vault/server/Door.h"
+#include "vault/server/Holders.h"
 
 #include <cm/bytes/Expected.h>
 #include <cm/log/Log.h>
@@ -46,7 +47,10 @@ struct VaultServiceOptions
     std::string software = "cm";
     std::function<boost::json::object()> program_status; // what `status` says of the program (version, pid...)
     std::function<void(cm::log::Level)> on_log_level;    // the setting log.level: at the start, then at each change
-    std::optional<DoorOptions> door; // where the login service comes; nothing: nobody does
+    std::optional<DoorOptions> door; // where the login service and the maps come; nothing: nobody does
+    HolderTimes holder_times{};
+    // The common database refused every write for too long (the setting store.degraded_fall_s): called once, on the control thread.
+    std::function<void(std::string const&)> on_fall;
     std::chrono::milliseconds base_retry{10'000};
     store::WriterOptions writer{};
     VaultLimits limits{};
@@ -61,9 +65,10 @@ public:
     VaultService& operator=(VaultService const&) = delete;
     ~VaultService();
 
-    // Serves until stop(): this thread is the control one. Everything asked is on disk when it returns.
+    // Serves until stop() has ended: this thread is the control one. Everything asked is on disk when it returns.
     void run();
-    void stop(); // from any thread
+    // From any thread. The maps have the time to send their last writes: the setting store.drain_seconds, and never beyond `within`.
+    void stop(std::optional<std::chrono::milliseconds> within = {});
 
     // See Bases::place_realm. From any thread; `done` comes on the control one.
     void place_realm(std::int64_t realm, link::Expansion expansion, std::string place, std::function<void(cm::expected<void, std::string>)> done);

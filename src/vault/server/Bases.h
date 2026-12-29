@@ -8,6 +8,8 @@
 //
 // Nobody waits: a base that is slow, or does not answer, holds back its own realms only. One that cannot be opened is tried
 // again until it can. Used on one thread, the control one, where every `done` comes back; the bases are opened by another.
+//
+// A base that opens starts a new era (Leases.h): no character is held any more, until it is given again.
 #pragma once
 
 #include "vault/db/Characters.h"
@@ -80,6 +82,9 @@ public:
     // A write (durable when `done` comes), a read that sees every change before it.
     void change(std::int64_t realm, Body body, Done done);
     void look(std::int64_t realm, Body body, Done done);
+    // What the maps write while the players play, `bytes` long or so: grouped with the others, a few milliseconds. Taken even while
+    // the disk refuses: it waits for it, and `done` with it.
+    void save(std::int64_t realm, std::size_t bytes, Body body, Done done);
     // The same on the common base, for what is of no realm.
     void change_common(Body body, Done done);
     // What is durable there now, waiting for no write: a status, even when its disk is stuck.
@@ -89,6 +94,7 @@ public:
     [[nodiscard]] std::vector<BaseState> bases() const; // the common one first
     [[nodiscard]] store::WriterStats common_stats() const;
     [[nodiscard]] bool knows(std::int64_t realm) const noexcept;
+    [[nodiscard]] std::optional<link::Expansion> expansion(std::int64_t realm) const; // nothing: not here
 
     // Gives a new realm its place: `place` as an administrator writes it ("test.db", "mysql://user:password@host/game"), empty for
     // the common one. Its base is opened and made ready before anything is written: `done` says why not, for people.

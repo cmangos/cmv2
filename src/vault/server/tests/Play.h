@@ -1,0 +1,552 @@
+// SPDX-License-Identifier: MIT
+// Who plays with the store service in its tests: the login service and maps, as their processes will be, over real links. Each
+// lives on the thread of a Loop; what is asked of them from another one waits for its answer.
+#pragma once
+
+#include "vault/db/Saves.h"
+
+#include <cm/link/Command.h>
+#include <cm/link/Drain.h>
+#include <cm/link/DurableOutbox.h>
+#include <cm/link/Reconnector.h>
+#include <cm/link/Tls.h>
+#include <cm/link/msg/StoreCentre.h>
+#include <cm/link/msg/StoreMap.h>
+
+#include <boost/asio/executor_work_guard.hpp>
+#include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
+
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <functional>
+#include <future>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace cm::vault::test
+{
+
+namespace msg = link::msg;
+namespace gen = link::msg::gen;
+using namespace std::chrono_literals;
+
+inline link::KeyPair new_key()
+{
+    auto key = link::KeyPair::generate();
+    if (!key)
+        throw std::runtime_error{"no key"};
+    return *key;
+}
+
+class Loop
+{
+public:
+    Loop() : m_thread{[this] { io.run(); }} {}
+    Loop(Loop const&) = delete;
+    Loop& operator=(Loop const&) = delete;
+    ~Loop()
+    {
+        m_work.reset();
+        io.stop();
+        m_thread.join();
+    }
+
+    // Runs it there, and waits for what it gives.
+    template <class F>
+    auto call(F f) -> std::invoke_result_t<F&>
+    {
+        std::packaged_task<std::invoke_result_t<F&>()> task{std::move(f)};
+        auto result = task.get_future();
+        boost::asio::post(io, [&task] { task(); });
+        return result.get();
+    }
+    bool until(std::function<bool()> const& condition, std::chrono::milliseconds limit = 20s)
+    {
+        auto const end = std::chrono::steady_clock::now() + limit;
+        while (!call(condition))
+        {
+            if (std::chrono::steady_clock::now() >= end)
+                return false;
+            std::this_thread::sleep_for(2ms);
+        }
+        return true;
+    }
+
+    boost::asio::io_context io{1};
+
+private:
+    boost::asio::executor_work_guard<boost::asio::io_context::executor_type> m_work{io.get_executor()};
+    std::thread m_thread;
+};
+
+struct Address
+{
+    std::uint16_t port = 0;
+    link::Fingerprint store;
+    link::Transport transport = link::Transport::automatic;
+};
+
+// A link to the store, opened again when it falls.
+class Peer
+{
+public:
+    Peer(Loop& given, link::KeyPair pair, link::PeerRole role, Address const& address,
+        std::function<void(std::shared_ptr<link::Connection> const&)> connected, std::function<void()> lost = {})
+        : loop(given), key(std::move(pair))
+    {
+        link::Reconnector::Options options;
+        options.client.host = "127.0.0.1";
+        options.client.port = address.port;
+        options.client.server_key = address.store;
+        options.client.name = "test";
+        options.client.software = "test";
+        options.client.server_role = link::PeerRole::store;
+        options.client.role = role;
+        options.client.transport = address.transport;
+        options.first_delay = 10ms;
+        options.max_delay = 100ms;
+        reconnector = link::Reconnector::create(loop.io.get_executor(), link::make_tls_context(key).value(), std::move(options));
+        reconnector->on_connected(std::move(connected));
+        reconnector->on_disconnected([lost = std::move(lost)](link::Error const&) {
+            if (lost)
+                lost();
+        });
+        reconnector->on_revoked([this](link::Error const&) { revoked = true; });
+    }
+    ~Peer()
+    {
+        loop.call([this] {
+            auto const connection = reconnector->connection();
+            reconnector->stop();
+            if (connection)
+                connection->abort();
+        });
+        loop.call([] {}); // what was on its way has come
+    }
+    Peer(Peer const&) = delete;
+    Peer& operator=(Peer const&) = delete;
+
+    // Not from the loop's thread.
+    template <class T>
+    cm::expected<typename T::Reply, link::Error> ask(T const& wanted, std::chrono::milliseconds limit = 5s)
+    {
+        auto const promise = std::make_shared<std::promise<cm::expected<typename T::Reply, link::Error>>>();
+        auto answer = promise->get_future();
+        boost::asio::post(loop.io, [this, wanted, promise, limit] {
+            auto const connection = reconnector->connection();
+            if (!connection)
+                return promise->set_value(cm::unexpected(link::Error{link::Errc::closed, "not connected", {}}));
+            connection->request(wanted, [promise](auto reply) { promise->set_value(std::move(reply)); }, limit);
+        });
+        return answer.get();
+    }
+    template <class T>
+    void tell(T const& message)
+    {
+        loop.call([&] {
+            if (auto const connection = reconnector->connection())
+                (void)connection->notify(message);
+        });
+    }
+    bool connected(std::chrono::milliseconds limit = 20s)
+    {
+        return loop.until([this] { return reconnector->connection() != nullptr; }, limit);
+    }
+
+    Loop& loop;
+    link::KeyPair key;
+    std::shared_ptr<link::Reconnector> reconnector;
+    bool revoked = false; // on the loop
+};
+
+// The login service: it knows the processes, and gives them the characters.
+class Login
+{
+public:
+    Login(Loop& loop, link::KeyPair key, Address const& address)
+        : peer(loop, std::move(key), link::PeerRole::login, address,
+              [this](std::shared_ptr<link::Connection> const& connection) {
+                  (void)connection->notify(m_registry);
+                  m_commands->bind(1, connection);
+              },
+              [this] { m_commands->detach(1); }),
+          m_commands(link::CommandSender::create(loop.io.get_executor(), {.replay_after = 200ms}))
+    {
+        peer.reconnector->start();
+    }
+    ~Login() { m_commands->stop(); }
+
+    // Every process of the game there is.
+    void know(std::vector<msg::RegistryPeer> peers)
+    {
+        peer.loop.call([&] {
+            m_registry.peers = std::move(peers);
+            ++m_registry.version;
+            if (auto const connection = peer.reconnector->connection())
+                (void)connection->notify(m_registry);
+        });
+    }
+    static msg::RegistryPeer process(std::uint64_t id, link::PeerRole role, std::uint8_t realm, link::KeyPair const& key)
+    {
+        return {id, role, realm, std::string{link::to_string(role)} + std::to_string(id), key.fingerprint().digest()};
+    }
+
+    msg::ReserveResult reserve(std::uint32_t character, std::uint32_t account, std::uint64_t session, std::uint8_t realm = 1)
+    {
+        auto const answer = peer.ask(msg::LeaseReserve{character, account, realm, 1, session});
+        return answer ? answer->result : msg::ReserveResult::unavailable;
+    }
+    msg::Granted grant(std::uint32_t character, std::uint64_t session, std::uint64_t map, std::uint8_t realm = 1)
+    {
+        return peer.ask(msg::LeaseGrant{character, realm, 1, session, map}).value_or(msg::Granted{});
+    }
+    // As for a player who enters: again as long as the store says to. Its epoch.
+    std::optional<Epoch> give(
+        std::uint32_t character, std::uint32_t account, std::uint64_t map, std::uint8_t realm = 1, std::chrono::milliseconds limit = 20s)
+    {
+        auto const end = std::chrono::steady_clock::now() + limit;
+        auto const session = ++m_session;
+        for (; std::chrono::steady_clock::now() < end; std::this_thread::sleep_for(5ms))
+        {
+            auto const reserved = reserve(character, account, session, realm);
+            if (reserved == msg::ReserveResult::busy || reserved == msg::ReserveResult::unavailable)
+                continue;
+            if (reserved != msg::ReserveResult::reserved)
+                return std::nullopt;
+            auto const granted = grant(character, session, map, realm);
+            if (granted.result == msg::GrantResult::granted)
+                return granted.epoch;
+        }
+        return std::nullopt;
+    }
+    msg::Holder holder(std::uint32_t character, std::uint8_t realm = 1)
+    {
+        return peer.ask(msg::HolderOf{character, realm}).value_or(msg::Holder{});
+    }
+    // Said until the store has written it.
+    bool dead(std::uint64_t process, std::chrono::milliseconds limit = 20s)
+    {
+        auto const promise = std::make_shared<std::promise<bool>>();
+        auto heard = promise->get_future();
+        m_commands->send(1, msg::ProcessDead{0, process},
+            [promise](std::optional<msg::CommandAck> const& ack) { promise->set_value(ack && ack->result == link::CommandResult::done); });
+        return heard.wait_for(limit) == std::future_status::ready && heard.get();
+    }
+
+    Peer peer;
+
+private:
+    msg::PeerRegistry m_registry;
+    std::shared_ptr<link::CommandSender> m_commands;
+    std::uint64_t m_session = 1000;
+};
+
+// A map: its players play in memory, their characters are saved through its outbox. `money` only goes from one to another, `xp`
+// goes up by one at each change: what is on the disk can be told from what was lost, or written twice.
+class World
+{
+public:
+    struct State
+    {
+        std::int64_t xp = 0;
+        std::int64_t money = 0;
+        bool operator==(State const&) const = default;
+    };
+    struct Trade
+    {
+        Seq seq = 0;
+        std::int64_t given = 0;
+    };
+    struct Player
+    {
+        Epoch epoch = 0;
+        gen::CharacterRows rows;
+        std::map<Seq, State> written; // not confirmed yet
+        std::vector<Trade> trades;    // likewise
+        std::optional<Seq> last;      // it leaves with this one
+        [[nodiscard]] State state() const { return {rows.character_progress->xp, rows.character_progress->money}; }
+    };
+    struct Events // on the loop
+    {
+        std::function<void(std::uint32_t character, Epoch epoch, Seq seq, State const&)> confirmed;
+        std::function<void(std::uint32_t character, Epoch epoch)> left; // its last write is confirmed
+        std::function<void(std::uint32_t character, Epoch epoch, Seq seq, State const&)> writes; // before anything of it is sent
+    };
+
+    World(Loop& loop, link::KeyPair key, Address const& address, Events given = {}, link::DurableOutboxOptions options = {})
+        : outbox(link::DurableOutbox::create(loop.io.get_executor(), options)), events(std::move(given)),
+          peer(loop, std::move(key), link::PeerRole::map, address,
+              [this](std::shared_ptr<link::Connection> const& connection) { came(connection); }, [this] { outbox->detach(); })
+    {
+        outbox->on_full_state([this](link::Entity character, Epoch epoch, Seq from) { write_whole(character, epoch, from); });
+        outbox->on_dropped([this](link::Entity character, Epoch, link::WriteRefusal why, std::string const& detail) {
+            refused.emplace_back(character, why, detail);
+            players.erase(character);
+        });
+        peer.reconnector->start();
+    }
+
+    // --- From another thread ---
+
+    msg::LoadResult enter(std::uint32_t character, Epoch epoch, std::chrono::milliseconds limit = 20s)
+    {
+        auto const end = std::chrono::steady_clock::now() + limit;
+        while (true)
+        {
+            auto loaded = peer.ask(msg::LoadCharacter{character, epoch});
+            if (loaded)
+            {
+                if (loaded->result == msg::LoadResult::ok)
+                    peer.loop.call([&] { players[character] = {epoch, std::move(loaded->image.rows), {}, {}, {}}; });
+                return loaded->result;
+            }
+            if (std::chrono::steady_clock::now() >= end)
+                throw std::runtime_error{"no character: " + loaded.error().message};
+            std::this_thread::sleep_for(10ms);
+        }
+    }
+    void play(std::uint32_t character)
+    {
+        peer.loop.call([&] { change(character); });
+    }
+    void leave(std::uint32_t character)
+    {
+        peer.loop.call([&] { last_write(character); });
+    }
+    bool settled(std::chrono::milliseconds limit = 20s)
+    {
+        return peer.loop.until([this] { return outbox->empty(); }, limit);
+    }
+    std::optional<State> state(std::uint32_t character)
+    {
+        return peer.loop.call([&]() -> std::optional<State> {
+            auto const at = players.find(character);
+            return at == players.end() ? std::nullopt : std::optional{at->second.state()};
+        });
+    }
+
+    // --- On the loop ---
+
+    void change(std::uint32_t character)
+    {
+        auto const at = players.find(character);
+        if (at == players.end() || at->second.last)
+            return;
+        ++at->second.rows.character_progress->xp;
+        write(character, at->second, false);
+    }
+    void trade(std::uint32_t from, std::uint32_t to, std::int64_t amount)
+    {
+        auto const a = players.find(from);
+        auto const b = players.find(to);
+        if (a == players.end() || b == players.end() || a == b || a->second.last || b->second.last || a->second.state().money < amount)
+            return;
+        a->second.rows.character_progress->money -= amount;
+        b->second.rows.character_progress->money += amount;
+        auto const part = [](std::uint32_t character, Player const& player, Seq seq) {
+            msg::WriteEntry out{character, player.epoch, seq, {}};
+            out.difference.changes.character_progress = {gen::OneOp::put, *player.rows.character_progress};
+            return out;
+        };
+        auto const seqs = outbox->write_group<msg::CharacterWrites>({{from, a->second.epoch}, {to, b->second.epoch}},
+            [&](std::span<Seq const> given) {
+                note(from, a->second, given[0]);
+                note(to, b->second, given[1]);
+                return msg::CharacterWrites{{part(from, a->second, given[0]), part(to, b->second, given[1])}, {}};
+            });
+        if (!seqs)
+            throw std::runtime_error{"a trade is not written: " + seqs.error().message};
+        a->second.trades.push_back({seqs->at(0), amount});
+        b->second.trades.push_back({seqs->at(1), -amount});
+        a->second.written[seqs->at(0)] = a->second.state();
+        b->second.written[seqs->at(1)] = b->second.state();
+    }
+    void last_write(std::uint32_t character)
+    {
+        auto const at = players.find(character);
+        if (at == players.end() || at->second.last)
+            return;
+        at->second.last = write(character, at->second, true);
+        outbox->release(character);
+    }
+
+    std::shared_ptr<link::DurableOutbox> outbox;
+    std::map<std::uint32_t, Player> players;
+    std::vector<std::tuple<std::uint32_t, link::WriteRefusal, std::string>> refused;
+    std::vector<msg::ReturnCharacter> asked_back;
+    bool obeys = true; // gives back what it is asked for
+    std::uint64_t era = 0;
+    std::size_t eras = 0;  // it was told of another one
+    std::size_t dropped = 0; // for one
+    std::size_t whole_states = 0;
+    std::size_t caught_up = 0; // writes that were on the disk, and that it only learnt when it came back
+    Events events;
+    Peer peer;
+
+private:
+    static void put(msg::Difference& to, gen::CharacterProgressRow const& row)
+    {
+        if (to.full_state)
+            to.state.character_progress = row;
+        else
+            to.changes.character_progress = {gen::OneOp::put, row};
+    }
+    void note(std::uint32_t character, Player const& player, Seq seq) const
+    {
+        if (events.writes)
+            events.writes(character, player.epoch, seq, player.state());
+    }
+    Seq write(std::uint32_t character, Player& player, bool leaves, bool whole = false)
+    {
+        auto const& row = *player.rows.character_progress;
+        std::function<void(msg::CharacterWrite&)> fold;
+        if (!leaves && !whole)
+            fold = [this, character, &player, row](msg::CharacterWrite& unsent) {
+                note(character, player, unsent.seq);
+                put(unsent.difference, row);
+            };
+        auto const seq = outbox->write<msg::CharacterWrite>(
+            character, player.epoch,
+            [&](Seq given) {
+                note(character, player, given);
+                msg::CharacterWrite out{character, player.epoch, given, {}};
+                out.difference.full_state = whole;
+                out.difference.release = leaves;
+                out.difference.logout = leaves;
+                if (whole)
+                    out.difference.state = player.rows;
+                put(out.difference, row);
+                return out;
+            },
+            std::move(fold));
+        if (!seq)
+            throw std::runtime_error{"a character is not written: " + seq.error().message};
+        player.written[*seq] = player.state();
+        return *seq;
+    }
+    // The store asks for the whole of it. What it wrote from `from` on never happened, its trades neither; those before stand.
+    void write_whole(std::uint32_t character, Epoch epoch, Seq from)
+    {
+        auto const at = players.find(character);
+        if (at == players.end() || at->second.epoch != epoch)
+            return;
+        ++whole_states;
+        auto& player = at->second;
+        for (auto const& trade : player.trades)
+            if (trade.seq >= from)
+                player.rows.character_progress->money += trade.given;
+        std::erase_if(player.trades, [from](Trade const& one) { return one.seq >= from; });
+        player.written.erase(player.written.lower_bound(from), player.written.end());
+        auto const seq = write(character, player, player.last.has_value(), true);
+        if (player.last)
+        {
+            player.last = seq;
+            outbox->release(character);
+        }
+    }
+    // What it wrote up to there is on the disk.
+    void confirm(std::uint32_t character, Player& player, Seq seq)
+    {
+        auto const after = player.written.upper_bound(seq);
+        if (after != player.written.begin() && events.confirmed)
+            events.confirmed(character, player.epoch, std::prev(after)->first, std::prev(after)->second);
+        player.written.erase(player.written.begin(), after);
+        std::erase_if(player.trades, [seq](Trade const& one) { return one.seq <= seq; });
+    }
+    void heard(msg::DurableAck const& ack)
+    {
+        for (auto const& entry : ack.entries)
+            if (auto const at = players.find(entry.character); at != players.end() && at->second.epoch == entry.epoch)
+            {
+                confirm(entry.character, at->second, entry.seq);
+                if (at->second.last && *at->second.last <= entry.seq)
+                {
+                    players.erase(at);
+                    if (events.left)
+                        events.left(entry.character, entry.epoch);
+                }
+            }
+        outbox->acknowledge(ack);
+    }
+    void drop(std::uint32_t character)
+    {
+        outbox->drop(character);
+        dropped += players.erase(character);
+    }
+
+    void came(std::shared_ptr<link::Connection> const& connection)
+    {
+        outbox->bind(connection);
+        connection->on<msg::DurableAck>([this](msg::DurableAck const& ack) {
+            heard(ack);
+        });
+        connection->on<msg::ReturnCharacter>([this, from = std::weak_ptr{connection}](msg::ReturnCharacter const& wanted) {
+            asked_back.push_back(wanted);
+            auto const at = players.find(wanted.character);
+            auto result = link::CommandResult::done;
+            if (at == players.end())
+                result = link::CommandResult::not_loaded;
+            else if (at->second.epoch != wanted.epoch)
+                result = link::CommandResult::stale;
+            else if (obeys)
+                last_write(wanted.character);
+            if (auto const to = from.lock())
+                (void)to->notify(msg::CommandAck{.command_id = wanted.command_id, .result = result, .code = 0, .value = 0, .detail = {}});
+        });
+        link::answer_drains(connection, {link::drain_source(outbox)}, 30s);
+        hello(connection);
+    }
+    void hello(std::shared_ptr<link::Connection> const& connection)
+    {
+        msg::StoreHello out;
+        std::set<std::uint32_t> declared;
+        for (auto const& lease : outbox->leases())
+        {
+            out.leases.push_back({lease.entity, lease.epoch, lease.last_sent, lease.last_acked});
+            declared.insert(lease.entity);
+        }
+        for (auto const& [character, player] : players) // those that wrote nothing yet
+            if (!declared.contains(character))
+                out.leases.push_back({character, player.epoch, 0, 0});
+        connection->request(out, [this, from = std::weak_ptr{connection}](cm::expected<msg::StoreWelcome, link::Error> const& welcome) {
+            auto const to = from.lock();
+            if (!to)
+                return;
+            if (!welcome) // not now
+            {
+                auto const wait = std::make_shared<boost::asio::steady_timer>(peer.loop.io, 20ms);
+                return wait->async_wait([this, wait, from](boost::system::error_code const& error) {
+                    if (auto const again = from.lock(); !error && again)
+                        hello(again);
+                });
+            }
+            if (era != 0 && era != welcome->era)
+                ++eras;
+            era = welcome->era;
+            msg::DurableAck before;
+            for (auto const& lease : welcome->leases)
+                if (auto const at = players.find(lease.character); lease.verdict == msg::LeaseVerdict::keep && at != players.end())
+                    before.entries.push_back({lease.character, at->second.epoch, lease.last_applied});
+            auto const waiting = outbox->stats().entries;
+            heard(before);
+            caught_up += waiting - outbox->stats().entries;
+            for (auto const& lease : welcome->leases)
+                if (lease.verdict != msg::LeaseVerdict::keep)
+                    drop(lease.character);
+            outbox->resume();
+        });
+    }
+};
+
+} // namespace cm::vault::test
