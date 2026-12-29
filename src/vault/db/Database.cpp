@@ -240,7 +240,8 @@ std::vector<Operation> erasing()
 {
     std::vector<Operation> out;
     out.push_back(create_index(index("ix_mail_sender", "mail", {"sender_character_id"})));
-    out.push_back(create_index(index("ix_character_deleted", "character_identity", {"deleted_at"})));
+    out.push_back(create_index(index("ix_mail_text", "mail", {"text_id"}))); // whether a text still serves
+    out.push_back(create_index(index("ix_character_deleted", "character_identity", {"realm_id", "deleted_at"})));
     return out;
 }
 

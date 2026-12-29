@@ -30,6 +30,7 @@
 #include <cm/supervise/Platform.h>
 #include <cm/supervise/Process.h>
 #include <cm/test/Lazy.h>
+#include <cm/test/Server.h>
 #include <cm/test/TempDir.h>
 
 #include <boost/asio/io_context.hpp>
@@ -748,12 +749,26 @@ BOOST_AUTO_TEST_CASE(accounts_are_erased_whatever_falls)
     constexpr int characters = 6; // of each account, on each of two realms
     auto const* const given = std::getenv("CM_ERASE_ROUNDS");
     int const rounds = given != nullptr ? std::atoi(given) : 6;
+    // The realm with a database of its own has it in a file, or on the server of CM_TEST_ENGINE ("mysql", "postgresql").
+    auto const* const engine = std::getenv("CM_TEST_ENGINE");
+    std::optional<cm::test::ServerDatabase> on_server;
+    if (engine != nullptr && std::string_view{engine} != "sqlite")
+        on_server.emplace(std::string_view{engine} == "mysql" ? store::Engine::mysql : store::Engine::postgresql);
     Server const server;
     (void)choose_ports(server);
+    auto const place_of = [&](std::string const& file) {
+        return on_server && file == "beside.db" ? store::Place{on_server->options()} : store::Place{server.data / file};
+    };
+    auto const open_there = [&](std::string const& file) {
+        auto const place = place_of(file);
+        auto const* const path = std::get_if<fs::path>(&place);
+        auto db = path != nullptr ? store::Database::open(*path, {.create = false}) : store::Database::connect(std::get<store::ServerOptions>(place));
+        BOOST_REQUIRE_MESSAGE(db, (db ? std::string{} : store::describe(db.error())));
+        return std::move(*db);
+    };
     auto const count = [&](std::string const& file, std::string const& sql) {
-        auto db = store::Database::open(server.data / file, {.create = false});
-        BOOST_REQUIRE(db.has_value());
-        auto const found = db->scalar_int64(sql);
+        auto db = open_there(file);
+        auto const found = db.scalar_int64(sql);
         BOOST_REQUIRE_MESSAGE(found, (found ? std::string{} : store::describe(found.error())));
         return found->value_or(-1);
     };
@@ -761,7 +776,7 @@ BOOST_AUTO_TEST_CASE(accounts_are_erased_whatever_falls)
         Running centre{server.with_data({}), server.dir};
         StopAtTheEnd const at_the_end{server};
         BOOST_TEST_REQUIRE(eventually([&] { return server.run({"status", "--service", "login", "--json"}).code == 0; }));
-        BOOST_TEST_REQUIRE(eventually([&] { return server.run({"realm", "create", "Beside", "--id", "7", "--database", "beside.db"}).code == 0; }));
+        BOOST_TEST_REQUIRE(eventually([&] { return server.run({"realm", "create", "Beside", "--id", "7", "--database", on_server ? on_server->url() : "beside.db"}).code == 0; }));
     }
     int const accounts = rounds * each_round;
     {
@@ -790,7 +805,7 @@ BOOST_AUTO_TEST_CASE(accounts_are_erased_whatever_falls)
     };
     for (auto const& [file, realm] : std::array<std::pair<std::string, int>, 2>{{{"store.db", 1}, {"beside.db", 7}}})
     {
-        auto opened = vault::open_database(server.data / file, "test", 1);
+        auto opened = vault::open_database(place_of(file), "test", 1);
         BOOST_REQUIRE(opened.has_value());
         auto& db = opened->db;
         auto const made = db.transaction([&]() -> cm::expected<void, store::Error> {
@@ -838,8 +853,8 @@ BOOST_AUTO_TEST_CASE(accounts_are_erased_whatever_falls)
         }
         for (auto const* const file : {"store.db", "beside.db"})
         {
-            auto db = store::Database::open(server.data / file, {.create = false});
-            BOOST_REQUIRE(store::each_row(db->query("SELECT DISTINCT account_id FROM character_identity"), [&](store::Statement const& row) {
+            auto db = open_there(file);
+            BOOST_REQUIRE(store::each_row(db.query("SELECT DISTINCT account_id FROM character_identity"), [&](store::Statement const& row) {
                 BOOST_TEST(std::ranges::contains(there, row.int64(0)), "account " << row.int64(0) << " is gone, not its characters in " << file);
             }).has_value());
         }

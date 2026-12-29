@@ -455,17 +455,17 @@ BOOST_FIXTURE_TEST_CASE(the_deleted_ones_go_once_they_are_old_enough, Everything
     // One the database refuses to let go: the others do not wait for it.
     must("INSERT INTO guild (guild_id, realm_id, name, name_key, leader_id, created_at, row_version) VALUES (5000, 3, 'Odd', 'odd', ?, 0, 1)", ids[0]);
     Echo echo;
-    auto const first = db->transaction([&] { return erase_deleted(*db, echo, 3, now - month, now, {}, 2); });
-    BOOST_REQUIRE(first.has_value());
-    BOOST_TEST(first->characters == 1U);
-    BOOST_TEST(first->more);
-    BOOST_REQUIRE(first->damaged.size() == 1);
-    BOOST_TEST(first->damaged.front().id == ids[0]);
-    auto const second = db->transaction([&] { return erase_deleted(*db, echo, 3, now - month, now, first->last, 2); });
-    BOOST_REQUIRE(second.has_value());
-    BOOST_TEST(second->characters == 1U);
-    BOOST_TEST(!second->more);
-    BOOST_TEST(second->damaged.empty());
+    auto const some = db->transaction([&] { return erase_deleted(*db, echo, 3, now - month, now, {}, 2); });
+    BOOST_REQUIRE(some.has_value());
+    BOOST_TEST(some->characters == 1U);
+    BOOST_TEST(some->more);
+    BOOST_REQUIRE(some->damaged.size() == 1);
+    BOOST_TEST(some->damaged.front().id == ids[0]);
+    auto const rest = db->transaction([&] { return erase_deleted(*db, echo, 3, now - month, now, some->last, 2); });
+    BOOST_REQUIRE(rest.has_value());
+    BOOST_TEST(rest->characters == 1U);
+    BOOST_TEST(!rest->more);
+    BOOST_TEST(rest->damaged.empty());
     BOOST_TEST(deleted_before(*db, 3, now).value() == 3); // the odd one, and the two that are not old enough
     BOOST_TEST(restore_character(*db, 3, ids[3], rules).has_value());
 }
