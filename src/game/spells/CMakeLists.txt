@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MIT
+# What a spell comes to for who casts it, and whether it may be cast: tables and numbers in, an answer out. No world, no
+# database, no network, no clock: what comes from elsewhere is given.
+#   Attributes.h    the bits of a spell that count, by name
+#   CastResult.h    why one is refused, as each version's client numbers it
+#   Modifiers.h     what talents and sets change of the spells of a class
+#   Formulas.h      time, duration, recovery, cost, range, radius, amounts
+#   Cooldowns.h     what one who casts still has to wait for
+#   Targets.h       whom a spell is for
+#   Checks.h        all that may stand in the way, in order
+add_library(cm_game_spells STATIC Checks.cpp Cooldowns.cpp Formulas.cpp Modifiers.cpp Targets.cpp)
+add_library(cm::game_spells ALIAS cm_game_spells)
+target_include_directories(cm_game_spells PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(cm_game_spells PUBLIC cm::gamedata cm::link PRIVATE cm_warnings)
+target_compile_features(cm_game_spells PUBLIC cxx_std_23)
+
+# On rows written here; on the real client's too if CM_REAL_CLIENT_DATA says where they are.
+cm_add_test(cm_game_spells_tests DOMAINS spells game
+    SOURCES tests/ChecksTests.cpp tests/CooldownsTests.cpp tests/FormulasTests.cpp tests/Main.cpp tests/ModifiersTests.cpp tests/RealSpellsTests.cpp tests/TargetsTests.cpp
+    LIBS cm::game_spells cm::extract_manifest cm::paths)
