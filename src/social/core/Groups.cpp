@@ -133,9 +133,9 @@ void Groups::arrived(std::span<const Guid> guids, Clock::time_point now)
 {
     for (auto const guid : guids)
     {
-        if (m_here.contains(guid) || !m_mirrors.ready(guid) || m_presence.find(guid) == nullptr)
+        auto const* const player = m_presence.find(guid);
+        if (player == nullptr || !m_mirrors.ready(guid) || std::exchange(m_here[guid], player->route.session) == player->route.session)
             continue;
-        m_here.insert(guid);
         auto const* const group = m_mirrors.group_of(guid);
         if (group == nullptr)
             continue;

@@ -466,4 +466,89 @@ BOOST_AUTO_TEST_CASE(a_leader_offline_too_long_is_replaced)
     BOOST_TEST(realm->groups.counters().leader_handovers == 1u);
 }
 
+// Who ignores one of its group does not hear it, and no invitation of it either; the others do.
+BOOST_AUTO_TEST_CASE(who_ignores_a_member_does_not_hear_it)
+{
+    ignore(ana, {lea});
+    msg::ChatSend said;
+    said.session = 1;
+    said.account = 100 + lea;
+    said.character = lea;
+    said.type = msg::ChatType::raid;
+    said.language = 7;
+    said.text = "All here?";
+    realm->chat.on_chat(relay_a, said, now);
+    distributor.pump();
+    auto const heard = a->all<msg::ChatEvent>();
+    BOOST_REQUIRE(heard.size() == 1u);
+    BOOST_TEST((heard[0].sessions == std::vector<std::uint64_t>{1})); // Lea alone, of those on relay A
+    BOOST_TEST(b->all<msg::ChatEvent>().size() == 1u);
+}
+
+// A login while the last one is still thought to be here: its client knows nothing, and is given its group again.
+BOOST_AUTO_TEST_CASE(a_login_over_another_is_given_its_group)
+{
+    auto again = player(ana, 100 + ana, "Ana", {relay_a, 22}, 2);
+    enter(map_1, again);
+    BOOST_TEST(last(*a, 22, GroupEventKind::list).has_value());
+}
+
+BOOST_AUTO_TEST_CASE(a_full_group_invites_nobody)
+{
+    for (Guid i = 1; group.members.size() < msg::raid_size; ++i)
+    {
+        msg::GroupChanged joined;
+        joined.change = msg::GroupChange::joined;
+        joined.character = 9000 + i;
+        joined.name = "M" + std::to_string(i);
+        change(joined);
+        group.members.push_back({joined.character, 0, 0, joined.name});
+    }
+    command(lea, GroupVerb::invite, 0, "Eva");
+    BOOST_TEST((last(*a, 1, GroupEventKind::result)->code == GroupCode::full));
+    BOOST_TEST(realm->groups.invitations() == 0u);
+}
+
+BOOST_AUTO_TEST_CASE(an_invitation_lasts_a_minute)
+{
+    command(lea, GroupVerb::invite, 0, "Eva");
+    now += 61s;
+    command(eva, GroupVerb::accept); // before it was swept away
+    BOOST_TEST((last(*a, 5, GroupEventKind::result)->code == GroupCode::no_invitation));
+    BOOST_TEST(asked.empty());
+}
+
+// Not to itself, although it is still there when it asks.
+BOOST_AUTO_TEST_CASE(who_leaves_a_party_leaves_the_lead_to_another)
+{
+    group.raid = false;
+    group.version += 5;
+    realm->mirrors.disconnected();
+    realm->mirrors.connected(realm->presence.guids());
+    serve();
+    command(lea, GroupVerb::leave);
+    BOOST_REQUIRE(asked.size() == 1u);
+    BOOST_TEST(asked[0].edit.target == ana);
+}
+
+// Of its last stay on that map.
+BOOST_AUTO_TEST_CASE(old_stats_are_dropped)
+{
+    enter(map_1, player(ana, 100 + ana, "Ana", {relay_a, 2}, 5));
+    msg::GroupMemberStats stats;
+    stats.character = ana;
+    stats.epoch = 4;
+    stats.stats.mask = msg::member_stat::health;
+    realm->groups.stats(map_1, stats);
+    BOOST_TEST(realm->groups.counters().stats_ignored == 1u);
+}
+
+// Without a link to the store, nothing is changed, and it is said.
+BOOST_AUTO_TEST_CASE(without_the_store_it_is_said)
+{
+    there = false;
+    command(lea, GroupVerb::set_leader, ana);
+    BOOST_TEST((last(*a, 1, GroupEventKind::result)->code == GroupCode::unavailable));
+}
+
 BOOST_AUTO_TEST_SUITE_END()

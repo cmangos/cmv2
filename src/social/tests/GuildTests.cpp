@@ -361,6 +361,53 @@ BOOST_AUTO_TEST_CASE(a_command_waits_for_its_session)
     BOOST_TEST((last(*b, 7, GuildEventKind::result)->code == GuildCode::unavailable));
 }
 
+// One rank below its own is the highest it can give.
+BOOST_AUTO_TEST_CASE(nobody_is_made_ones_equal)
+{
+    msg::GuildChanged up;
+    up.change = msg::GuildChange::member_rank;
+    up.character = bob;
+    up.rank = 2;
+    up.actor = lea;
+    change(up);
+    command(ana, GuildVerb::promote, "Bob");
+    BOOST_TEST((last(*a, 2, GuildEventKind::result)->code == GuildCode::rank_too_high));
+    command(lea, GuildVerb::promote, "Bob");
+    BOOST_TEST(asked.size() == 1u);
+}
+
+BOOST_AUTO_TEST_CASE(who_ignores_an_officer_is_not_invited)
+{
+    auto& contacts = realm->people.contacts();
+    contacts.connected();
+    while (auto const load = contacts.next_load(now))
+    {
+        msg::ContactsLoaded out;
+        for (auto const guid : load->characters)
+        {
+            msg::ContactList list{.character = guid, .found = true, .contacts = {}};
+            if (guid == eva)
+                list.contacts.push_back({.guid = ana, .name = {}, .faction = {}, .flags = msg::contact_flag::ignored, .note = {}});
+            out.lists.push_back(std::move(list));
+        }
+        std::vector<Guid> ready;
+        contacts.loaded(*load, out, ready);
+    }
+    command(ana, GuildVerb::invite, "Eva");
+    BOOST_TEST((last(*a, 2, GuildEventKind::result)->code == GuildCode::ignoring_you));
+    BOOST_TEST(!last(*a, 5, GuildEventKind::invited).has_value());
+}
+
+// The service comes back, and the maps say who plays: nobody has just come, and nothing is told again.
+BOOST_AUTO_TEST_CASE(who_was_there_already_is_not_announced)
+{
+    enter(map_1, player(cid, 100 + cid, "Cid", {relay_b, 4}), false);
+    serve();
+    BOOST_TEST(!last(*a, 1, GuildEventKind::signed_on).has_value());
+    BOOST_TEST(!last(*b, 4, GuildEventKind::motd).has_value());
+    BOOST_TEST(above_heads.at(cid).first == 11u);
+}
+
 // There is no bank: nothing about one is asked of the store.
 BOOST_AUTO_TEST_CASE(there_is_no_bank)
 {

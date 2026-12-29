@@ -73,14 +73,10 @@ public:
     // From its session, checked, and its guild known (Chat).
     void command(Player const& asker, link::msg::GuildCommand const& command, Clock::time_point now);
     void unavailable(link::msg::Route const& to, link::msg::GuildVerb verb);
-    // They play, and their guild is known.
+    // They have just come into the world: this is told to their guilds, once these are known.
+    void logged_in(std::span<const Guid> guids) { m_coming.insert(guids.begin(), guids.end()); }
+    // Those of them whose guild is known, and whose session was not told of it.
     void arrived(std::span<const Guid> guids);
-    // They come again: their clients know nothing.
-    void forget(std::span<const Guid> guids)
-    {
-        for (auto const guid : guids)
-            m_here.erase(guid);
-    }
     // They do not play any more: said before the mirrors forget them.
     void leaving(std::span<const Guid> guids);
     // From the mirrors (Mirrors::on_guild).
@@ -143,7 +139,8 @@ private:
     UnixNow m_unix_now;
     std::uint64_t m_next_key;
     std::unordered_map<Guid, Invitation> m_invitations; // by who is invited
-    std::unordered_set<Guid> m_here;                    // those who were told of as playing
+    std::unordered_map<Guid, SessionId> m_here;         // those who were told of as playing
+    std::unordered_set<Guid> m_coming;                  // not told of yet
     GuildCounters m_counters;
 };
 

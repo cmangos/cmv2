@@ -80,12 +80,15 @@ void Guilds::arrived(std::span<const Guid> guids)
     for (auto const guid : guids)
     {
         auto const* const player = m_presence.find(guid);
-        if (m_here.contains(guid) || player == nullptr || !m_mirrors.ready(guid))
+        if (player == nullptr || !m_mirrors.ready(guid))
             continue;
-        m_here.insert(guid);
+        auto const before = std::exchange(m_here[guid], player->route.session);
+        if (before == player->route.session)
+            continue;
+        bool const comes = m_coming.erase(guid) != 0 || before != 0; // else it was there before us
         tell_map(guid); // that it has none, too: it may have left it meanwhile
         auto const* const guild = m_mirrors.guild_of(guid);
-        if (guild == nullptr)
+        if (guild == nullptr || !comes)
             continue;
         auto on = event_of(GuildEventKind::signed_on, guild->id);
         on.target = name_of(*guild, guid);
@@ -103,6 +106,7 @@ void Guilds::leaving(std::span<const Guid> guids)
     for (auto const guid : guids)
     {
         m_invitations.erase(guid);
+        m_coming.erase(guid);
         if (m_here.erase(guid) == 0)
             continue;
         auto const* const guild = m_mirrors.guild_of(guid);

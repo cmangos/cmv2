@@ -32,7 +32,6 @@
 #include <set>
 #include <span>
 #include <unordered_map>
-#include <unordered_set>
 
 namespace cm::social
 {
@@ -70,14 +69,8 @@ public:
     void command(Player const& asker, link::msg::GroupCommand const& command, Clock::time_point now);
     void unavailable(link::msg::Route const& to, link::msg::GroupVerb verb);
     void stats(ProcessId map, link::msg::GroupMemberStats const& stats);
-    // They play, and their group is known.
+    // Those of them whose group is known, and whose session was not told of it.
     void arrived(std::span<const Guid> guids, Clock::time_point now);
-    // They come again: their clients know nothing.
-    void forget(std::span<const Guid> guids)
-    {
-        for (auto const guid : guids)
-            m_here.erase(guid);
-    }
     // They do not play any more: said before the mirrors forget them.
     void leaving(std::span<const Guid> guids, Clock::time_point now);
     // From the mirrors (Mirrors::on_group).
@@ -148,7 +141,7 @@ private:
     std::map<GroupId, ReadyCheck> m_checks;
     std::map<GroupId, Icons> m_icons;
     std::map<GroupId, Clock::time_point> m_leader_away; // since when
-    std::unordered_set<Guid> m_here;                    // those who were told of as playing
+    std::unordered_map<Guid, SessionId> m_here;         // those who were told of as playing
     std::unordered_map<Guid, link::msg::MemberStats> m_stats; // the last ones, all together
     GroupCounters m_counters;
 };

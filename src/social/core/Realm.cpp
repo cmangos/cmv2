@@ -2,8 +2,6 @@
 #include "social/core/Realm.h"
 
 #include <algorithm>
-#include <iterator>
-#include <vector>
 
 namespace cm::social
 {
@@ -37,13 +35,10 @@ void Realm::apply(Presence::Changes const& changes, Clock::time_point now)
         mirrors.offline(guid);
     for (auto const guid : changes.entered)
         mirrors.entered(guid);
-    // A login while it was still here: its client knows nothing yet.
-    std::vector<Guid> again;
-    std::ranges::copy_if(changes.logins, std::back_inserter(again), [this](Guid guid) { return mirrors.ready(guid); });
-    groups.forget(again);
-    guilds.forget(again);
-    groups.arrived(again, now);
-    guilds.arrived(again);
+    // The group and the guild of these may be known already: of another session, whose end nobody saw.
+    guilds.logged_in(changes.logins);
+    groups.arrived(changes.entered, now);
+    guilds.arrived(changes.entered);
     if (!changes.entered.empty())
         chat.entered(changes.entered, now);
 }

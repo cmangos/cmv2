@@ -256,6 +256,23 @@ BOOST_AUTO_TEST_CASE(a_change_that_brings_in_a_character_loads_its_object)
     BOOST_TEST(mirrors.group(9)->version == 2u);
 }
 
+// A profile that names a later version than the one held: a change was lost on the way.
+BOOST_AUTO_TEST_CASE(a_profile_ahead_of_its_group_loads_it_again)
+{
+    auto const now = Clock::now();
+    Mirrors mirrors{1};
+    Store store;
+    store.groups[1] = group(1, 3, false, 4211, {{4211, 0, 0}, {4212, 0, 0}});
+    mirrors.connected({});
+    mirrors.entered(4211);
+    store.serve(mirrors, now);
+    store.groups[1] = group(1, 5, true, 4212, {{4211, 0, 0}, {4212, 0, 0}});
+    mirrors.entered(4212);
+    store.serve(mirrors, now);
+    BOOST_TEST(mirrors.group(1)->version == 5u);
+    BOOST_TEST(mirrors.group(1)->leader == 4212u);
+}
+
 BOOST_AUTO_TEST_CASE(a_reconnection_asks_everything_held_with_its_version)
 {
     auto const now = Clock::now();
