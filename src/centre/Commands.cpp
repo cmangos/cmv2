@@ -40,7 +40,8 @@ constexpr std::array database_args{
     service_arg,
     ArgSpec{.name = "location",
             .type = ArgType::text,
-            .help = "a file (relative to the data directory, or absolute), mysql://user@host:port/name, or postgresql://...",
+            .help = "a file (relative to the data directory, or absolute), mysql://user@host:port/name, or postgresql://... (?tls=verify or "
+                    "?ca=<file.pem> at the end: the server must prove who it is)",
             .positional = true,
             .max_length = 1024},
     ArgSpec{.name = "password", .type = ArgType::password, .help = "of the account on the server", .max_length = 256},
