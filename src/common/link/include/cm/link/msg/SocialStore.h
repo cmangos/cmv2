@@ -1,29 +1,36 @@
 // SPDX-License-Identifier: MIT
-// Family 0x18xx: the social service ↔ the store (centre-internal, may change without the game side).
-// the social service is the client: it opens the link to the store (3726) with its own client key, as the login service does, and keeps
-// **mirrors** of what it needs from the store's durable records. Defined so far: what the
-// chat of groups and guilds needs.
+// Family 0x18xx: the social service and the store, about groups and guilds. Between two services of the server only.
 //
-//   the social service → the store   MirrorLoad → MirrorLoaded (read): the social profile of characters (which group, which
-//                          guild, with their versions), and the snapshots of groups and guilds whose version differs
-//                          from the one the social service holds
-//   the store → the social service   GroupChanged, GuildChanged (state): after each commit, one change of one object, numbered
-//                          by object (its version grows by one per change); every group and guild of every realm
+// The store keeps the groups and the guilds, on its disk; the social service holds copies of those whose members play, and asks for
+// every change:
 //
-// The mirrors (src/the social service/core/Mirrors.h): an object is loaded when a character that belongs to it comes into the
-// world (its profile names it), and dropped a while after its last member left. A change of a version that follows the
-// one held is applied; an older one is ignored; a gap (a change lost, a cut) makes the social service load the object again.
-// After every connection, the social service sends what it holds (objects and versions, the characters in the world): the store
-// answers the profiles and what changed.
+//   social --> store    MirrorLoad            which group and which guild these characters have; the groups and guilds whose version is
+//                                             not the one held
+//                       GroupEdit, GuildEdit  one change, decided by the store (GroupEdit: SocialGroup.h)
+//                       GuildLogQuery         the log of a guild
+//   store --> social    GroupChanged,         what changed, once it is on the disk: every group and guild of every realm, whoever asked
+//                       GuildChanged
 //
-// Guild management: the social service checks a command on its mirror, then asks the store with GuildEdit, a keyed
-// write that names the version it checked (compare-and-set): the store decides again in its transaction (rights,
-// ranks, one guild per character, one leader) and answers after the commit; a version that moved meanwhile is refused
-// `version_conflict`, nothing written. The guild's log (GuildLogQuery) is read from the store. Groups come later.
+// A group and a guild have a version, which grows by one with each change:
 //
-// Everything is the realm's: identifiers are unique on the install, the realm says which partition.
-// Rights and flags are neutral bits: a relay renders its client's; the guild master's rank has every right in the
-// data, nothing special-cases it.
+//   the one held + 1       the change applies
+//   older, or the same     known already: ignored
+//   further, or not held   some were missed: load it again, if one of its members plays
+//
+// After every connection the social service names all it holds, with the versions, and the characters that play: it is given what
+// differs. All the store says of groups and guilds comes in the order it happened: a change that comes after an answer happened after
+// it, one that comes before is in it.
+//
+// A change names the version it was checked on. The group or the guild moved since: `version_conflict`, nothing is written, and the
+// reply gives the current version. The changes of an edit come before its reply. The same key again within 10 minutes: the same
+// reply, and nothing is done twice. After a restart of the store the version does that work: `version_conflict` then says that the
+// first one may have been written, and the changes tell.
+//
+// The store decides who may do what in a group and in a guild. It does not know who is in the world, nor whether two factions may
+// mix: that is the social service's. A character that is deleted leaves its group and its guild by itself (GroupChanged and
+// GuildChanged, `actor` 0), one that is given another name is told as `renamed`.
+//
+// The bank of a guild (rank_bank, GuildRank's allowances) is refused by the store until it keeps one: GuildResult::invalid.
 #pragma once
 
 #include <cm/link/Limits.h>
@@ -310,13 +317,14 @@ struct MirrorLoaded
     friend bool operator==(MirrorLoaded const&, MirrorLoaded const&) = default;
 };
 
-// the social service → the store (read): the profiles of `characters`, and the snapshots of the groups and guilds named whose
+// The social service → the store (read): the profiles of `characters`, and the snapshots of the groups and guilds named whose
 // current version is not the one held. A character, group or guild of another realm is not found there. the social service
 // asks at most mirror_load_characters, mirror_load_groups and mirror_load_guilds at a time.
 struct MirrorLoad
 {
     static constexpr Opcode opcode{0x1801};
     static constexpr MessageClass message_class = MessageClass::read;
+    static constexpr Priority message_priority = Priority::p1; // in one order with the edits
     using Reply = MirrorLoaded;
 
     std::uint8_t realm = min_realm;
@@ -345,20 +353,22 @@ enum class GroupChange : std::uint8_t
     disbanded, // the group is no more
     loot,      // the loot rules are `loot_method`, `loot_threshold`, and the master looter `character` (0: none)
     difficulty, // the difficulties are `dungeon_difficulty` and `raid_difficulty`
+    renamed,    // `character` is called `name` now
 };
 
-// the store → the social service (state): one change of one group, after its commit. `version` is the group's after the change:
+// The store → the social service (state): one change of one group, after its commit. `version` is the group's after the change:
 // the one held plus one applies; older is ignored; a gap reloads the group.
 struct GroupChanged
 {
     static constexpr Opcode opcode{0x1881};
     static constexpr MessageClass message_class = MessageClass::state;
+    static constexpr Priority message_priority = Priority::p1; // in one order with the edits
 
     std::uint8_t realm = min_realm;
     std::uint32_t group = 1;
     std::uint64_t version = 1;
     GroupChange change = GroupChange::joined;
-    std::uint32_t character = 0; // joined, left, leader, member
+    std::uint32_t character = 0; // joined, left, leader, member, loot, renamed
     std::uint8_t subgroup = 0;   // joined, member
     std::uint8_t flags = 0;      // joined, member: group_member bits
     bool raid = false;           // raid
@@ -367,14 +377,14 @@ struct GroupChanged
     std::uint8_t dungeon_difficulty = 0;        // difficulty
     std::uint8_t raid_difficulty = 0;
     std::uint32_t actor = 0;     // left: who removed the character (0: it left, or the store itself)
-    std::string name{};          // joined: the character's name
+    std::string name{};          // joined, renamed: the character's name
 
     static void fields(auto& self, auto& io)
     {
         io.u8(self.realm, min_realm, max_realm);
         io.u32(self.group, 1, 0xFFFFFFFF);
         io.u64(self.version, 1, 0xFFFFFFFFFFFFFFFF);
-        io.enumeration(self.change, GroupChange::difficulty);
+        io.enumeration(self.change, GroupChange::renamed);
         io.u32(self.character, 0, limits::max_character);
         io.u8(self.subgroup);
         io.u8(self.flags, 0, group_member::all);
@@ -405,24 +415,26 @@ enum class GuildChange : std::uint8_t
     officer_note, // `character`'s officer note is `text`
     rank_bank,    // `rank`'s bank allowance: on `tab`, `rights` (guild_bank_right) and `amount` items per day; or, with
                   // tab bank_no_tab, `amount` money per day
+    renamed,      // `character` is called `text` now
 };
 
-// the store → the social service (state): one change of one guild, after its commit; numbered as GroupChanged. `actor`: the
+// The store → the social service (state): one change of one guild, after its commit; numbered as GroupChanged. `actor`: the
 // member whose command made it (0: the store itself, an administrator), for the events the members are told.
 struct GuildChanged
 {
     static constexpr Opcode opcode{0x1882};
     static constexpr MessageClass message_class = MessageClass::state;
+    static constexpr Priority message_priority = Priority::p1; // in one order with the edits
 
     std::uint8_t realm = min_realm;
     std::uint32_t guild = 1;
     std::uint64_t version = 1;
     GuildChange change = GuildChange::joined;
-    std::uint32_t character = 0; // joined, left, member_rank, leader, public_note, officer_note
+    std::uint32_t character = 0; // joined, left, member_rank, leader, public_note, officer_note, renamed
     std::uint8_t rank = 0;       // joined, member_rank, rank_rights, rank_removed
     std::uint32_t rights = 0;    // rank_rights: guild_right bits
     std::uint32_t actor = 0;
-    std::string text{};          // rank_rights (the rank's name), motd, info, public_note, officer_note
+    std::string text{};          // rank_rights (the rank's name), motd, info, public_note, officer_note, renamed
     GuildMember member{};        // joined
     std::uint8_t tab = 0;        // rank_bank
     std::uint32_t amount = 0;    // rank_bank
@@ -432,7 +444,7 @@ struct GuildChanged
         io.u8(self.realm, min_realm, max_realm);
         io.u32(self.guild, 1, 0xFFFFFFFF);
         io.u64(self.version, 1, 0xFFFFFFFFFFFFFFFF);
-        io.enumeration(self.change, GuildChange::rank_bank);
+        io.enumeration(self.change, GuildChange::renamed);
         io.u32(self.character, 0, limits::max_character);
         io.u8(self.rank);
         io.u32(self.rights, 0, guild_right::all);
@@ -487,7 +499,7 @@ enum class GuildResult : std::uint8_t
     unavailable,      // the store cannot write now: ask again with the same key
 };
 
-// the social service → the store (dwk): one guild command, checked against the guild's `version` (compare-and-set). The reply
+// The social service → the store: one guild command, checked against the guild's `version` (compare-and-set). The reply
 // comes after the commit; a retry of the same key within 10 minutes gets the same result.
 struct GuildEditResult
 {
@@ -582,7 +594,7 @@ struct GuildLog
     friend bool operator==(GuildLog const&, GuildLog const&) = default;
 };
 
-// the social service → the store (read): the guild's log.
+// The social service → the store (read): the guild's log.
 struct GuildLogQuery
 {
     static constexpr Opcode opcode{0x1803};
@@ -619,6 +631,7 @@ using SocialStoreFamily = TypeList<MirrorVersion, SocialProfile, GroupMember, Gr
     case msg::GroupChange::disbanded: return "disbanded";
     case msg::GroupChange::loot: return "loot";
     case msg::GroupChange::difficulty: return "difficulty";
+    case msg::GroupChange::renamed: return "renamed";
     }
     return "?";
 }
@@ -639,6 +652,7 @@ using SocialStoreFamily = TypeList<MirrorVersion, SocialProfile, GroupMember, Gr
     case msg::GuildChange::public_note: return "public_note";
     case msg::GuildChange::officer_note: return "officer_note";
     case msg::GuildChange::rank_bank: return "rank_bank";
+    case msg::GuildChange::renamed: return "renamed";
     }
     return "?";
 }

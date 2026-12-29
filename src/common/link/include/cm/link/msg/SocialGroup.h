@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Groups. Neutral both ways
-//: the relay decodes its client's group requests into a GroupCommand and renders each GroupEvent into its
+// Groups. Neutral both ways: the relay decodes its client's group requests into a GroupCommand and renders each GroupEvent into its
 // client's packets; the map produces a member's stats as a neutral record. A realm of any version uses these messages:
 // what a version lacks (difficulties in 1.12.1, the raid difficulty before 3.3.5a) is refused by the social service from the
 // realm's expansion, never by a constant of one version.
@@ -10,12 +9,12 @@
 //                        a ready check, raid icons, a roll, a minimap ping
 //   map → the social service      GroupMemberStats (stream): a member's stats, at most one every 5 s per member, with the
 //                        members the map already served itself (those it shows the member to)
-//   the social service → the store GroupEdit → GroupEditResult (dwk): one durable change of a group, at the version the social service
+//   the social service → the store GroupEdit → GroupEditResult: one durable change of a group, at the version the social service
 //                        checked (compare-and-set); the store decides again in its transaction
 //
-// Who decides: the social service is the door. It keeps what is volatile (invitations in progress, ready checks, raid
-// icons, the members' last stats; lost at its restart, as in the legacy) and checks a command quickly on its mirror;
-// the store keeps the durable group (party, party_member) and decides in its transaction: the actor's place (leader,
+// Who decides: the social service hears the players. It keeps what is volatile (invitations in progress, ready checks, raid
+// icons, the members' last stats; lost at its restart) and checks a command quickly on its mirror;
+// the store keeps the group itself (party, party_member) and decides in its transaction: the actor's place (leader,
 // assistant), the group's size (5, or 40 in a raid; 5 per subgroup), one group per character. The members learn a
 // change when the store's GroupChanged comes back (msg/SocialStore.h), never before; their maps by the store's
 // Notice{group_changed}.
@@ -114,7 +113,7 @@ struct GroupEditResult
     friend bool operator==(GroupEditResult const&, GroupEditResult const&) = default;
 };
 
-// the social service → the store (dwk): one group command, checked against the group's `version` (compare-and-set; 0: create,
+// The social service → the store: one group command, checked against the group's `version` (compare-and-set; 0: create,
 // join and leave, whose rules the store checks whole). The reply comes after the commit, the changes (GroupChanged)
 // before it; a retry of the same key within 10 minutes gets the same result.
 struct GroupEdit

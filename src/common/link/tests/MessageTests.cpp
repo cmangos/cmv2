@@ -914,6 +914,72 @@ BOOST_AUTO_TEST_CASE(the_game_data_of_the_channels_is_bounded)
     BOOST_TEST(!decode<msg::SocialGameData>(padded).has_value());
 }
 
+// Groups and guilds, between the social service and the store: the largest of each goes, nothing beyond.
+BOOST_AUTO_TEST_CASE(the_groups_and_the_guilds_are_bounded)
+{
+    static_assert(Request<msg::MirrorLoad> && Request<msg::GroupEdit> && Request<msg::GuildEdit> && Request<msg::GuildLogQuery>);
+    static_assert(Notification<msg::GroupChanged> && Notification<msg::GuildChanged>);
+    static_assert(msg::GroupEdit::message_class == MessageClass::durable_keyed && msg::GuildEdit::message_class == MessageClass::durable_keyed);
+    // The changes come before the reply of the edit that made them, and after the answer that did not know them: one priority for all.
+    static_assert(priority_of<msg::GroupChanged>() == priority_of<msg::GroupEdit>() && priority_of<msg::GuildChanged>() == priority_of<msg::GuildEdit>());
+    static_assert(priority_of<msg::MirrorLoad>() == priority_of<msg::GroupEdit>() && priority_of<msg::MirrorLoad>() == priority_of<msg::GuildEdit>());
+
+    auto const refused = []<class T>(T wrong, auto change) {
+        BOOST_TEST(encode(wrong).has_value());
+        change(wrong);
+        return !encode(wrong).has_value();
+    };
+    msg::GroupEdit edit;
+    BOOST_TEST(refused(edit, [](msg::GroupEdit& e) { e.key = 0; }));
+    BOOST_TEST(refused(edit, [](msg::GroupEdit& e) { e.realm = 0; }));
+    BOOST_TEST(refused(edit, [](msg::GroupEdit& e) { e.op = static_cast<msg::GroupOp>(13); }));
+    BOOST_TEST(refused(edit, [](msg::GroupEdit& e) { e.actor = limits::max_character + 1; }));
+    BOOST_TEST(refused(edit, [](msg::GroupEdit& e) { e.subgroup = msg::subgroup_count; }));
+    BOOST_TEST(refused(edit, [](msg::GroupEdit& e) { e.flags = msg::group_member::all + 1; }));
+    BOOST_TEST(refused(edit, [](msg::GroupEdit& e) { e.dungeon_difficulty = msg::max_dungeon_difficulty + 1; }));
+    BOOST_TEST(refused(edit, [](msg::GroupEdit& e) { e.raid_difficulty = msg::max_raid_difficulty + 1; }));
+    msg::GuildEdit guild;
+    BOOST_TEST(refused(guild, [](msg::GuildEdit& e) { e.key = 0; }));
+    BOOST_TEST(refused(guild, [](msg::GuildEdit& e) { e.guild = 0; }));
+    BOOST_TEST(refused(guild, [](msg::GuildEdit& e) { e.version = 0; }));
+    BOOST_TEST(refused(guild, [](msg::GuildEdit& e) { e.actor = 0; }));
+    BOOST_TEST(refused(guild, [](msg::GuildEdit& e) { e.op = static_cast<msg::GuildOp>(15); }));
+    BOOST_TEST(refused(guild, [](msg::GuildEdit& e) { e.rights = msg::guild_right::all + 1; }));
+    BOOST_TEST(refused(guild, [](msg::GuildEdit& e) { e.text.assign(msg::max_guild_text_bytes + 1, 't'); }));
+
+    // Every change has a name and travels; the next value does not.
+    for (std::uint8_t i = 0; i <= static_cast<std::uint8_t>(msg::GroupChange::renamed); ++i)
+        BOOST_TEST(to_string(static_cast<msg::GroupChange>(i)) != "?");
+    for (std::uint8_t i = 0; i <= static_cast<std::uint8_t>(msg::GuildChange::renamed); ++i)
+        BOOST_TEST(to_string(static_cast<msg::GuildChange>(i)) != "?");
+    BOOST_TEST(refused(msg::GroupChanged{.change = msg::GroupChange::renamed, .character = 7, .name = "Maria"},
+        [](msg::GroupChanged& c) { c.change = static_cast<msg::GroupChange>(9); }));
+    BOOST_TEST(refused(msg::GuildChanged{.change = msg::GuildChange::renamed, .character = 7, .text = "Maria"},
+        [](msg::GuildChanged& c) { c.change = static_cast<msg::GuildChange>(13); }));
+
+    // What one MirrorLoad may ask fits in one message, however large each guild is.
+    msg::GuildMirror largest;
+    largest.ranks.assign(msg::max_guild_rank_count, msg::GuildRank{.name = std::string(msg::max_rank_name_bytes, 'r')});
+    largest.members.assign(msg::max_guild_members, msg::GuildMember{.public_note = std::string(msg::max_guild_note_bytes, 'p'),
+        .officer_note = std::string(msg::max_guild_note_bytes, 'o'), .name = std::string(msg::max_name_bytes, 'n')});
+    largest.name.assign(msg::max_guild_name_bytes, 'g');
+    largest.motd.assign(msg::max_guild_motd_bytes, 'm');
+    largest.info.assign(msg::max_guild_info_bytes, 'i');
+    msg::MirrorLoaded loaded;
+    loaded.guilds.assign(msg::mirror_load_guilds, largest);
+    auto const bytes = encode(loaded);
+    BOOST_REQUIRE(bytes.has_value());
+    auto const back = decode<msg::MirrorLoaded>(*bytes);
+    BOOST_REQUIRE(back.has_value());
+    BOOST_TEST((*back == loaded));
+    loaded = {};
+    loaded.groups.assign(msg::mirror_load_groups,
+        msg::GroupMirror{.members = std::vector<msg::GroupMember>(msg::raid_size, msg::GroupMember{.name = std::string(msg::max_name_bytes, 'n')})});
+    BOOST_TEST(encode(loaded).has_value());
+    largest.members.push_back(largest.members.front());
+    BOOST_TEST(!encode(largest).has_value());
+}
+
 BOOST_AUTO_TEST_CASE(one_version)
 {
     BOOST_TEST(protocol_version == 15);
