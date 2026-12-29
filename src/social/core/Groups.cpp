@@ -807,6 +807,11 @@ void Groups::changed(GroupState const* before, msg::GroupChanged const* change, 
         if (group != nullptr)
             for (auto const& member : group->members)
                 tell_map(member.character);
+    // The new leader may be away too: its predecessor was deleted. (One that is loaded: see arrived().)
+    if (m_presence.find(after->leader) != nullptr)
+        m_leader_away.erase(after->id);
+    else if (before != nullptr && !present(*after).empty())
+        m_leader_away.try_emplace(after->id, m_now + leader_wait(after->raid));
     // Those who are in it no more have nothing to answer: the others may all have.
     if (auto const check = m_checks.find(after->id); check != m_checks.end())
     {
@@ -846,8 +851,6 @@ void Groups::tell(GroupState const* before, msg::GroupChanged const* change, Gro
         led.target = {after.leader, after.member(after.leader) != nullptr ? after.member(after.leader)->name : std::string{}};
         send(led, present(after));
         m_leader_away.erase(after.id);
-        if (m_presence.find(after.leader) == nullptr) // the other one was deleted while nobody else could be found
-            m_leader_away[after.id] = m_now + leader_wait(after.raid);
     }
     send_list(after);
 }
