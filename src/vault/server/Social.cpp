@@ -3,6 +3,7 @@
 
 #include "vault/db/Contacts.h"
 #include "vault/db/Groups.h"
+#include "vault/db/Guilds.h"
 #include "vault/db/Mirrors.h"
 
 #include <cm/link/Idempotent.h>
@@ -24,13 +25,26 @@ constexpr std::chrono::milliseconds ask_again{1000};
 
 struct Social::Impl : std::enable_shared_from_this<Impl>
 {
-    Impl(Bases& given_bases, cm::log::Log& given_log) : bases(given_bases), log(given_log) {}
+    // What a change gives: its answer, and what it changed. Not local to serve_once: Visual Studio does not find T there.
+    template <class Reply>
+    struct Made
+    {
+        Reply reply;
+        News news;
+    };
+
+    Impl(Bases& given_bases, cm::log::Log& given_log, std::function<std::int64_t()> now)
+        : bases(given_bases), log(given_log), unix_now(std::move(now))
+    {
+    }
 
     Bases& bases;
     cm::log::Log& log;
+    std::function<std::int64_t()> unix_now;
     std::shared_ptr<link::Connection> social;
     bool stopped = false;
     link::KeyedResults<msg::GroupEdit> group_edits;
+    link::KeyedResults<msg::GuildEdit> guild_edits;
 
     // `otherwise`: what is answered when the database cannot do it now.
     template <class T>
@@ -67,9 +81,9 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
     // A change, once for its key. What it changed is told before it is answered.
     template <class T>
     void serve_once(link::Connection& from, link::KeyedResults<T>& answers,
-        cm::expected<typename T::Reply, store::Error> (*work)(store::Database&, News&, T const&))
+        std::function<cm::expected<typename T::Reply, store::Error>(store::Database&, News&, T const&)> work)
     {
-        from.on<T>([weak = weak_from_this(), &answers, work, sender = from.peer().id](T const& asked, link::Responder<T> const& answer) {
+        from.on<T>([weak = weak_from_this(), &answers, work = std::move(work), sender = from.peer().id](T const& asked, link::Responder<T> const& answer) {
             auto const self = weak.lock();
             if (!self || self->stopped)
                 return answer.fail(link::Errc::unavailable, "the store stops");
@@ -77,12 +91,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
                 return answer.fail(link::Errc::unavailable, "no such realm here", ask_again);
             if (answers.begin(sender, asked.key, answer) != link::KeyStart::run)
                 return;
-            struct Made
-            {
-                typename T::Reply reply;
-                News news;
-            };
-            auto const made = std::make_shared<Made>();
+            auto const made = std::make_shared<Made<typename T::Reply>>();
             self->bases.change(
                 asked.realm,
                 [made, work, asked](store::Database& on) -> Bases::Status {
@@ -109,7 +118,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
     void tell_all(News const& news) const
     {
         if (social && !stopped)
-            (void)(tell(news.contacts) && tell(news.groups));
+            (void)(tell(news.contacts) && tell(news.groups) && tell(news.guilds));
     }
 
     template <class T>
@@ -126,7 +135,10 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
     }
 };
 
-Social::Social(Bases& bases, cm::log::Log& log) : m_impl(std::make_shared<Impl>(bases, log)) {}
+Social::Social(Bases& bases, cm::log::Log& log, std::function<std::int64_t()> unix_now)
+    : m_impl(std::make_shared<Impl>(bases, log, std::move(unix_now)))
+{
+}
 
 Social::~Social()
 {
@@ -145,7 +157,10 @@ void Social::accept(std::shared_ptr<link::Connection> connection)
     m_impl->serve<msg::ContactsLoad>(*social, contacts_of);
     m_impl->serve<msg::ContactWrite>(*social, write_contact, msg::ContactWritten{.status = msg::ContactWriteStatus::unavailable, .contact = {}});
     m_impl->serve<msg::MirrorLoad>(*social, mirrors_of);
-    m_impl->serve_once(*social, m_impl->group_edits, edit_group);
+    m_impl->serve<msg::GuildLogQuery>(*social, guild_log);
+    m_impl->serve_once<msg::GroupEdit>(*social, m_impl->group_edits, edit_group);
+    m_impl->serve_once<msg::GuildEdit>(*social, m_impl->guild_edits,
+        [now = m_impl->unix_now](store::Database& on, News& news, msg::GuildEdit const& asked) { return edit_guild(on, news, asked, now()); });
     social->on_close([weak = std::weak_ptr{m_impl}, which = std::weak_ptr{social}](link::Error const& error) {
         auto const self = weak.lock();
         if (!self || self->social != which.lock())

@@ -3,10 +3,12 @@
 //
 //   social: ContactsLoad ------> the friends and the ignored of characters that come into the world
 //           ContactWrite ------> one of them changes: answered once it is on the disk
-//           MirrorLoad --------> the groups of characters, and those that are not as it holds them
-//           GroupEdit ---------> one change of a group, done once for its key: answered once it is on the disk
+//           MirrorLoad --------> the groups and the guilds of characters, and those that are not as it holds them
+//           GroupEdit, GuildEdit one change, done once for its key: answered once it is on the disk
+//           GuildLogQuery -----> what happened in a guild
 //   store:  ContactGone -------> a character that some have in their list was deleted, or has another name
-//           GroupChanged ------> what changed in a group, before the answer to who asked for it
+//           GroupChanged,        what changed in a group or in a guild, before the answer to who asked for it
+//           GuildChanged
 //
 // Even what only reads goes through the writer of the base: so an answer and what is told come in the order it happened, and a list
 // never shows, after it was said that somebody is gone, that he is still there.
@@ -22,6 +24,8 @@
 #include <cm/link/Connection.h>
 #include <cm/log/Log.h>
 
+#include <cstdint>
+#include <functional>
 #include <memory>
 
 namespace cm::vault
@@ -30,7 +34,7 @@ namespace cm::vault
 class Social
 {
 public:
-    Social(Bases& bases, cm::log::Log& log);
+    Social(Bases& bases, cm::log::Log& log, std::function<std::int64_t()> unix_now);
     Social(Social const&) = delete;
     Social& operator=(Social const&) = delete;
     ~Social();

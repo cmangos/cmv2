@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "vault/api/Commands.h"
 
+#include "vault/db/Guilds.h"
 #include "vault/db/Leases.h"
 
 #include <cm/admin/Generic.h>
@@ -23,6 +24,7 @@ namespace
 
 namespace json = boost::json;
 namespace code = admin::code;
+namespace msg = link::msg;
 using admin::ArgSpec;
 using admin::ArgType;
 using admin::CommandSpec;
@@ -54,7 +56,19 @@ constexpr std::array restore_args{
 constexpr std::array name_args{name, realm};
 constexpr std::array realm_args{realm};
 
-constexpr std::array<CommandSpec, 10> own{{
+constexpr ArgSpec which{.name = "guild", .type = ArgType::text, .help = "its name, or its number", .required = true, .positional = true,
+    .max_length = 4 * guild_text::name};
+constexpr std::array guild_args{which, realm};
+constexpr std::array guild_list_args{
+    ArgSpec{.name = "limit", .type = ArgType::integer, .help = "at most this many (default 100)", .min = 1, .max = 10000}, realm};
+constexpr std::array guild_create_args{
+    ArgSpec{.name = "guild", .type = ArgType::text, .help = "its name, 24 letters at most", .required = true, .positional = true,
+        .max_length = 4 * guild_text::name},
+    ArgSpec{.name = "leader", .type = ArgType::text, .help = "the character who leads it: its name, or its number", .required = true,
+        .positional = true, .max_length = name_length},
+    realm};
+
+constexpr std::array<CommandSpec, 14> own{{
     {"char.list", "list the characters of a realm", list_args, false},
     {"char.show", "show a character", who_args, false},
     {"char.rename", "give a character another name", rename_args, true},
@@ -65,6 +79,10 @@ constexpr std::array<CommandSpec, 10> own{{
     {"char.reserve", "keep a name from being taken", name_args, true},
     {"char.release", "let a reserved name be taken again", name_args, true},
     {"char.reserved", "list the reserved names", realm_args, false},
+    {"guild.list", "list the guilds of a realm", guild_list_args, false},
+    {"guild.show", "show a guild, its ranks and its members", guild_args, false},
+    {"guild.create", "make a guild, without a charter", guild_create_args, true},
+    {"guild.disband", "end a guild, for good", guild_args, true},
 }};
 constexpr auto table = admin::with_generic_commands(own);
 
@@ -129,6 +147,97 @@ cm::expected<Character, Refusal> find(store::Database& db, std::int64_t on, std:
     return find_character(db, on, std::string_view{text});
 }
 
+json::object to_json(GuildLine const& one)
+{
+    return {{"id", one.guild}, {"name", one.name}, {"leader", one.leader}, {"members", one.members}, {"created_at", one.created_at}};
+}
+
+// By its name; otherwise by its number, when it is one (a name may be made of digits).
+cm::expected<msg::GuildMirror, admin::ApiError> find_guild(store::Database& db, std::int64_t on, std::string const& text)
+{
+    auto const named = guild_list(db, on, 1, text);
+    if (!named)
+        return cm::unexpected(admin::from_store(named.error()));
+    std::uint32_t number = 0;
+    if (!named->empty())
+        number = named->front().guild;
+    else if (auto const [end, error] = std::from_chars(text.data(), text.data() + text.size(), number);
+             error != std::errc{} || end != text.data() + text.size())
+        return fail(code::not_found, "no such guild on this realm");
+    auto found = guilds_of(db, on, std::array{number});
+    if (!found)
+        return cm::unexpected(admin::from_store(found.error()));
+    if (found->empty())
+        return fail(code::not_found, "no such guild on this realm");
+    return std::move(found->begin()->second);
+}
+
+json::object to_json(msg::GuildMirror const& guild)
+{
+    json::array ranks;
+    for (auto const& one : guild.ranks)
+        ranks.push_back(json::object{{"rank", one.rank}, {"name", one.name}, {"rights", one.rights}});
+    json::array members;
+    std::string_view leader;
+    for (auto const& one : guild.members)
+    {
+        if (one.character == guild.leader)
+            leader = one.name;
+        members.push_back(json::object{{"id", one.character}, {"name", one.name}, {"rank", one.rank}, {"level", one.level}});
+    }
+    return {{"id", guild.guild}, {"name", guild.name}, {"leader", leader}, {"created_at", guild.created_at}, {"motd", guild.motd}, {"info", guild.info},
+        {"ranks", std::move(ranks)}, {"members", std::move(members)}};
+}
+
+Work guild_work(std::string_view verb, admin::Args const& args, std::int64_t on, std::int64_t now)
+{
+    auto const guild = std::string{args.text("guild").value_or("")};
+    if (verb == "guild.list")
+        return [on, limit = args.integer("limit").value_or(100)](store::Database& db, News&) -> Result {
+            auto found = guild_list(db, on, limit + 1);
+            if (!found)
+                return cm::unexpected(admin::from_store(found.error()));
+            bool const more = std::ssize(*found) > limit;
+            if (more)
+                found->pop_back();
+            json::array rows;
+            for (auto const& one : *found)
+                rows.push_back(to_json(one));
+            return json::object{{"guilds", std::move(rows)}, {"more", more}};
+        };
+    if (verb == "guild.show")
+        return [on, guild](store::Database& db, News&) -> Result {
+            return find_guild(db, on, guild).transform([](msg::GuildMirror const& found) { return json::value(to_json(found)); });
+        };
+    if (verb == "guild.disband")
+        return [on, guild](store::Database& db, News& news) -> Result {
+            auto const found = find_guild(db, on, guild);
+            if (!found)
+                return cm::unexpected(found.error());
+            if (auto const done = end_guild(db, news, on, found->guild); !done)
+                return cm::unexpected(admin::from_store(done.error()));
+            return json::object{{"id", found->guild}, {"name", found->name}, {"members", found->members.size()}, {"disbanded", true}};
+        };
+    return [on, guild, leader = std::string{args.text("leader").value_or("")}, now](store::Database& db, News& news) -> Result {
+        auto const chosen = find(db, on, leader);
+        if (!chosen)
+            return fail(chosen.error());
+        auto const made = create_guild(db, news, on, guild, chosen->id, now);
+        if (!made)
+            return cm::unexpected(admin::from_store(made.error()));
+        switch (made->result)
+        {
+        case GuildMade::made: return json::object{{"id", made->guild}, {"name", guild}, {"leader", chosen->name}};
+        case GuildMade::name_taken: return fail(code::conflict, "this name is taken on this realm");
+        case GuildMade::name_invalid: return fail(code::invalid_argument, "guild: 24 letters at most, and no space around it");
+        case GuildMade::no_leader: return fail(code::not_found, "leader: no such character on this realm");
+        case GuildMade::leader_has_one: return fail(code::conflict, "leader: this character is in a guild already");
+        case GuildMade::no_number: break;
+        }
+        return fail(code::unavailable, "no number is left for a guild");
+    };
+}
+
 } // namespace
 
 std::span<const CommandSpec> store_commands() noexcept
@@ -141,6 +250,8 @@ cm::expected<Work, admin::ApiError> prepare(
 {
     auto const text = [&](std::string_view key) { return std::string{args.text(key).value_or("")}; };
     auto const verb = command.name;
+    if (admin::domain_of(verb) == "guild")
+        return guild_work(verb, args, on, now);
     if (verb == "char.list")
         return Work{[on, begins = text("begins"), account = args.integer("account"), deleted = args.boolean("deleted").value_or(false),
                         limit = args.integer("limit").value_or(100)](store::Database& db, News&) -> Result {

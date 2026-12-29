@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "vault/db/Database.h"
 
+#include "vault/db/Guilds.h"
+
 #include <cm/link/Expansion.h>
 #include <cm/link/Limits.h>
 #include <cm/link/msg/Realm.h>
@@ -172,6 +174,40 @@ std::vector<Operation> groups()
     return out;
 }
 
+std::vector<Operation> guilds()
+{
+    auto const guild_ref = [] {
+        auto column = integer("guild_id");
+        column.references("guild", "guild_id");
+        return column;
+    };
+    auto leader = integer("leader_id");
+    leader.references("character_identity", "character_id");
+    std::vector<Operation> out;
+    out.push_back(create_table(table("guild",
+        {integer("guild_id").between(1, std::numeric_limits<std::uint32_t>::max()).primary_key(), realm_ref(), text("name", guild_text::name).not_empty(),
+            text("name_key", 2 * guild_text::name).not_empty(), leader, text("motd", guild_text::motd).default_value(""),
+            text("info", guild_text::info).default_value(""), integer("created_at"), integer("row_version").at_least(1)})));
+    out.push_back(create_index(unique_index("uq_guild_name", "guild", {"realm_id", "name_key"})));
+    out.push_back(create_index(index("ix_guild_leader", "guild", {"leader_id"})));
+    auto rank = table("guild_rank", {guild_ref(), integer("rank_index").between(0, link::msg::max_guild_rank_count - 1),
+                                        text("rank_name", guild_text::rank).not_empty(), integer("rights").between(0, link::msg::guild_right::all)});
+    rank.primary_key({"guild_id", "rank_index"});
+    out.push_back(create_table(std::move(rank)));
+    auto member = table("guild_member", {character_ref(), integer("guild_id"), integer("rank_index"),
+                                            text("public_note", guild_text::note).default_value(""),
+                                            text("officer_note", guild_text::note).default_value(""), integer("joined_at")});
+    member.references({"guild_id", "rank_index"}, "guild_rank", {"guild_id", "rank_index"});
+    out.push_back(create_table(std::move(member)));
+    out.push_back(create_index(index("ix_guild_member_of", "guild_member", {"guild_id", "rank_index"})));
+    auto event = table("guild_event", {guild_ref(), integer("event_id").at_least(1),
+                                          integer("event_kind").between(0, static_cast<std::int64_t>(link::msg::GuildLogKind::left)),
+                                          integer("actor_id").nullable(), integer("target_id").nullable(), integer("new_rank"), integer("happened_at")});
+    event.primary_key({"guild_id", "event_id"});
+    out.push_back(create_table(std::move(event)));
+    return out;
+}
+
 std::vector<Migration> migrations()
 {
     std::vector<Operation> first;
@@ -219,7 +255,7 @@ std::vector<Migration> migrations()
             integer("set_aside_at").nullable(), text("set_aside_why", limits::text).nullable()})));
     second.push_back(add_column("character_identity", integer("must_rename").between(0, 1).default_value(0)));
     return {{1, "realms, characters, names", std::move(first)}, {2, "who holds a character", std::move(second)}, {3, "items", items()}, {4, "mail", mail()},
-        {5, "friends and ignored", contacts()}, {6, "groups", groups()}};
+        {5, "friends and ignored", contacts()}, {6, "groups", groups()}, {7, "guilds", guilds()}};
 }
 
 } // namespace

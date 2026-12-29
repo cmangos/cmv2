@@ -16,6 +16,7 @@ struct News
 {
     std::vector<link::msg::ContactGone> contacts;
     std::vector<link::msg::GroupChanged> groups; // each group's in the order of its versions
+    std::vector<link::msg::GuildChanged> guilds; // likewise
 };
 
 } // namespace cm::vault

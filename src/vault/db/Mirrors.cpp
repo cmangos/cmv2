@@ -2,6 +2,7 @@
 #include "vault/db/Mirrors.h"
 
 #include "vault/db/Groups.h"
+#include "vault/db/Guilds.h"
 #include "vault/db/Leases.h"
 #include "vault/db/Several.h"
 
@@ -44,13 +45,16 @@ cm::expected<msg::MirrorLoaded, Error> mirrors_of(store::Database& db, msg::Mirr
 {
     std::map<std::uint32_t, msg::SocialProfile> profiles;
     auto const read = of_several(db,
-        "SELECT i.character_id, p.party_id, p.row_version FROM character_identity i LEFT JOIN party_member m ON m.character_id = i.character_id "
-        "LEFT JOIN party p ON p.party_id = m.party_id WHERE i.realm_id = ? AND i.deleted_at IS NULL AND i.character_id IN ",
+        "SELECT i.character_id, p.party_id, p.row_version, g.guild_id, g.row_version FROM character_identity i LEFT JOIN party_member m ON m.character_id = i.character_id "
+        "LEFT JOIN party p ON p.party_id = m.party_id LEFT JOIN guild_member s ON s.character_id = i.character_id "
+        "LEFT JOIN guild g ON g.guild_id = s.guild_id WHERE i.realm_id = ? AND i.deleted_at IS NULL AND i.character_id IN ",
         "", asked.realm, asked.characters, [&](store::Statement const& row) {
             auto& one = profiles[static_cast<std::uint32_t>(row.int64(0))];
             one.found = true;
             one.group = static_cast<std::uint32_t>(row.optional_int64(1).value_or(0));
             one.group_version = from_db(row.optional_int64(2).value_or(0));
+            one.guild = static_cast<std::uint32_t>(row.optional_int64(3).value_or(0));
+            one.guild_version = from_db(row.optional_int64(4).value_or(0));
         });
     if (!read)
         return cm::unexpected(read.error());
@@ -64,8 +68,8 @@ cm::expected<msg::MirrorLoaded, Error> mirrors_of(store::Database& db, msg::Mirr
     }
     if (auto const done = changed(asked.groups, [&](std::vector<std::uint32_t> const& ids) { return groups_of(db, asked.realm, ids); }, out.groups, out.gone_groups); !done)
         return cm::unexpected(done.error());
-    for (auto const& one : asked.guilds)
-        out.gone_guilds.push_back(one.id);
+    if (auto const done = changed(asked.guilds, [&](std::vector<std::uint32_t> const& ids) { return guilds_of(db, asked.realm, ids); }, out.guilds, out.gone_guilds); !done)
+        return cm::unexpected(done.error());
     return out;
 }
 

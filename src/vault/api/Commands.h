@@ -23,7 +23,7 @@ namespace cm::vault::api
 // A command ready to run where the realm's data are. It holds all it needs, and may run more than once: each time with no news yet.
 using Work = std::function<admin::Result(store::Database&, News&)>;
 
-// What `command` (one of char.*) does on `realm`; an error when its arguments make no sense.
+// What `command` (one of char.*, guild.*) does on `realm`; an error when its arguments make no sense.
 [[nodiscard]] cm::expected<Work, admin::ApiError> prepare(
     admin::CommandSpec const& command, admin::Args const& args, std::int64_t realm, CreationRules const& rules, std::int64_t now);
 

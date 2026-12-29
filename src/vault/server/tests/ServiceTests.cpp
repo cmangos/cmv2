@@ -233,7 +233,7 @@ BOOST_AUTO_TEST_CASE(a_new_one_is_empty_and_says_so)
     auto const status = server.ok("status");
     BOOST_TEST(status.at("realms").as_array().empty());
     BOOST_TEST(status.at("databases").as_array().size() == 1U);
-    BOOST_TEST(status.at("database").at("schema").as_int64() == 6);
+    BOOST_TEST(status.at("database").at("schema").as_int64() == 7);
     BOOST_TEST(status.at("service").as_string() == "store");
     auto const brief = server.ok("status", {{"brief", true}});
     BOOST_TEST(brief.at("databases").as_array().size() == 1U);
@@ -503,6 +503,7 @@ struct Services
         social.emplace(social_key, centre.fingerprint(), link::PeerRole::social, port, [this](std::shared_ptr<link::Connection> const& connection) {
             connection->on<link::msg::ContactGone>([this](link::msg::ContactGone one) { note(contacts, std::move(one)); });
             connection->on<link::msg::GroupChanged>([this](link::msg::GroupChanged one) { note(groups, std::move(one)); });
+            connection->on<link::msg::GuildChanged>([this](link::msg::GuildChanged one) { note(guilds, std::move(one)); });
         });
     }
     template <class T>
@@ -535,6 +536,7 @@ struct Services
     std::mutex mutex;
     std::vector<link::msg::ContactGone> contacts;
     std::vector<link::msg::GroupChanged> groups;
+    std::vector<link::msg::GuildChanged> guilds;
     std::optional<Peer> login;
     std::optional<Peer> relay;
     std::optional<Peer> social;
@@ -649,4 +651,50 @@ BOOST_AUTO_TEST_CASE(the_social_service_and_the_groups)
     BOOST_TEST((told[before + 2].change == msg::GroupChange::leader));
     BOOST_TEST(told[before + 2].character == bea);
     BOOST_TEST(told[before + 2].version == 6U);
+}
+
+// An administrator makes a guild; the social service hears it, and asks for the changes.
+BOOST_AUTO_TEST_CASE(the_guilds_by_their_commands_and_by_the_social_service)
+{
+    namespace msg = link::msg;
+    Services s;
+    auto& server = s.server;
+    BOOST_TEST(s.social->ask(msg::ContactsLoad{.realm = 3, .characters = {}}).has_value()); // it is there
+    auto const made = server.ok("guild.create", {{"guild", "Les Gardiens"}, {"leader", "maria"}});
+    auto const guild = static_cast<std::uint32_t>(made.at("id").as_int64());
+    BOOST_TEST(made.at("leader").as_string() == "Maria");
+    BOOST_TEST(server.refused("guild.create", {{"guild", "les gardiens"}, {"leader", "Bea"}}).starts_with("conflict: this name"));
+    BOOST_TEST(server.refused("guild.create", {{"guild", "Others"}, {"leader", "Maria"}}).starts_with("conflict: leader"));
+    BOOST_TEST(server.refused("guild.create", {{"guild", "Others"}, {"leader", "Nobody"}}).starts_with("not_found"));
+    BOOST_TEST(server.refused("guild.create", {{"guild", " "}, {"leader", "Bea"}}).starts_with("invalid_argument"));
+    BOOST_REQUIRE(eventually([&] { return s.heard(s.guilds).size() == 1; }));
+    BOOST_TEST(s.heard(s.guilds).front().version == 1U);
+
+    auto const maria = s.number("Maria");
+    auto const bea = s.number("Bea");
+    msg::GuildEdit const join{.key = 5, .realm = 3, .guild = guild, .version = 1, .op = msg::GuildOp::join, .actor = maria, .target = bea, .text = {}};
+    auto const joined = s.social->ask(join);
+    BOOST_REQUIRE(joined.has_value());
+    BOOST_TEST((*joined == msg::GuildEditResult{msg::GuildResult::ok, 2}));
+    BOOST_TEST(s.heard(s.guilds).size() == 2U); // told before the answer
+    BOOST_TEST((s.social->ask(join).value() == *joined));
+    BOOST_TEST(s.heard(s.guilds).size() == 2U);
+    BOOST_TEST(s.social->ask(msg::GuildLogQuery{.realm = 3, .guild = guild})->entries.size() == 2U);
+    auto const mirrors = s.social->ask(msg::MirrorLoad{.realm = 3, .characters = {bea}, .groups = {}, .guilds = {{guild, 0}}}).value();
+    BOOST_TEST(mirrors.profiles.at(0).guild == guild);
+    BOOST_TEST(mirrors.guilds.at(0).members.size() == 2U);
+
+    BOOST_TEST(server.ok("guild.list").at("guilds").at(0).at("members").as_int64() == 2);
+    auto const shown = server.ok("guild.show", {{"guild", "LES gardiens"}});
+    BOOST_TEST(shown.at("leader").as_string() == "Maria");
+    BOOST_TEST(shown.at("members").at(1).at("name").as_string() == "Bea");
+    BOOST_TEST(server.ok("guild.show", {{"guild", std::to_string(guild)}}).at("name").as_string() == "Les Gardiens");
+    BOOST_TEST(server.refused("guild.show", {{"guild", "Nothing"}}).starts_with("not_found"));
+    BOOST_TEST(server.refused("guild.show", {{"guild", "77"}}).starts_with("not_found"));
+    server.ok("char.delete", {{"character", "Maria"}});
+    BOOST_TEST(server.ok("guild.show", {{"guild", "Les Gardiens"}}).at("leader").as_string() == "Bea");
+    server.ok("guild.disband", {{"guild", "Les Gardiens"}});
+    BOOST_TEST(server.ok("guild.list").at("guilds").as_array().empty());
+    BOOST_REQUIRE(eventually([&] { return s.heard(s.guilds).size() == 6; })); // leader, rank, left, disbanded
+    BOOST_TEST((s.heard(s.guilds).back().change == msg::GuildChange::disbanded));
 }

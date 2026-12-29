@@ -3,6 +3,7 @@
 
 #include "vault/db/Contacts.h"
 #include "vault/db/Groups.h"
+#include "vault/db/Guilds.h"
 #include "vault/db/Items.h"
 #include "vault/db/Leases.h"
 #include "vault/db/Several.h"
@@ -364,7 +365,8 @@ cm::expected<std::string, Refusal> rename_character(
             return refuse(done.error());
         if (free->name != found->name)
             if (auto const done = contact_renamed(db, news, realm, id, free->name)
-                                    .and_then([&] { return group_member_renamed(db, news, id, free->name); });
+                                    .and_then([&] { return group_member_renamed(db, news, id, free->name); })
+                                    .and_then([&] { return guild_member_renamed(db, news, id, free->name); });
                 !done)
                 return refuse(done.error());
         return free->name;
@@ -405,7 +407,10 @@ cm::expected<void, Refusal> delete_character(
             return refuse(Why::not_found);
         if (auto const done = db.exec("DELETE FROM character_name WHERE character_id = ?", id); !done)
             return refuse(done.error());
-        if (auto const done = contact_deleted(db, news, realm, id).and_then([&] { return group_member_deleted(db, news, id); }); !done)
+        if (auto const done = contact_deleted(db, news, realm, id)
+                                  .and_then([&] { return group_member_deleted(db, news, id); })
+                                  .and_then([&] { return guild_member_deleted(db, news, id, now); });
+            !done)
             return refuse(done.error());
         return {};
     });

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// What the social service holds of the groups, as they are now: asked by it when it comes, when a character comes into the world, and
+// What the social service holds of the groups and of the guilds, as they are now: asked by it when it comes, when a character comes into the world, and
 // when it missed a change. Only reads.
 #pragma once
 

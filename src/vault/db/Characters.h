@@ -160,7 +160,8 @@ struct RealmRow
 // From now on it does not enter the world until its player has given it another name; it keeps its own until then. In the world
 // already, it stays there. False when it was so already.
 [[nodiscard]] cm::expected<bool, Refusal> ask_for_a_name(store::Database& db, std::int64_t realm, std::int64_t id);
-// Its name is free at once, and it is in nobody's list any more; the rest stays.
+// Its name is free at once, and it is in nobody's list, in no group and in no guild any more (Guilds.h: who leads it then); the
+// rest stays.
 [[nodiscard]] cm::expected<void, Refusal> delete_character(store::Database& db, News& news, std::int64_t realm, std::int64_t id,
     std::int64_t now, std::optional<std::int64_t> player = {});
 // Gives a deleted one back, under its name, or under `name` when that one was taken meanwhile.

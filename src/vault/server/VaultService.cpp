@@ -166,7 +166,7 @@ cm::expected<void, std::string> VaultService::Impl::open()
         });
     auto const era = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     maps = std::make_unique<Maps>(io, log, *bases, *holders, static_cast<std::uint64_t>(era), unix_now, options.old_mail_every);
-    social = std::make_unique<Social>(*bases, log);
+    social = std::make_unique<Social>(*bases, log, unix_now);
     screens = std::make_unique<Screens>(*bases, log,
         Screens::Handlers{.rules = [this] { return rules(); },
             .now = unix_now,
@@ -230,7 +230,7 @@ void VaultService::Impl::add_commands()
 {
     dispatcher = std::make_unique<admin::Dispatcher>(admin::to_string(admin::Service::store), api::store_commands());
     for (auto const& command : api::store_commands())
-        if (admin::domain_of(command.name) == "char")
+        if (auto const domain = admin::domain_of(command.name); domain == "char" || domain == "guild")
             dispatcher->add_async(command.name, [this, &command](admin::Args const& args, admin::Caller const&, admin::Dispatcher::Done done) {
                 run_command(command, args, std::move(done));
             });
@@ -252,8 +252,8 @@ void VaultService::Impl::add_commands()
             }});
     dispatcher->set_observer([this](admin::CommandSpec const& command, admin::Args const& args, admin::Caller const& caller,
                                  admin::Result const& result) {
-        // Only the character or the name it is about.
-        auto const about = args.text("character").value_or(args.text("name").value_or(std::string_view{}));
+        // Only the character, the guild or the name it is about.
+        auto const about = args.text("guild").value_or(args.text("character").value_or(args.text("name").value_or(std::string_view{})));
         log.print(command.writes ? Level::info : Level::debug, "command of {}: {}{}{}{}", caller.name, command.name, about.empty() ? "" : " ", about,
             result ? std::string{} : std::format(": refused ({}: {})", result.error().code, result.error().message));
     });

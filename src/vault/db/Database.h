@@ -21,6 +21,10 @@
 //   character_contact    the friends and the ignored of a character (Contacts.h)
 //   party                a group of players: who leads it, what it is, how it shares what it finds (Groups.h)
 //   party_member         who is in it, and where; one group for each character
+//   guild                a guild: its name, one of each on a realm, its master, its texts (Guilds.h)
+//   guild_rank           what each rank may do, the master's first
+//   guild_member         who is in it, at which rank; one guild for each character
+//   guild_event          its log, the last entries
 //   high_mark            the next number of what has one: items, mails, texts (Ids.h)
 //   id_reserve           the numbers given to a map for the items it will make
 //
