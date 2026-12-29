@@ -878,6 +878,7 @@ BOOST_AUTO_TEST_CASE(the_page_shows_the_server_as_it_lives)
     BOOST_TEST(page.status == 200, page.body);
     BOOST_TEST(page.body.contains("<title>CMV2</title>"), page.body);
     BOOST_TEST_REQUIRE(browser.login("admin", "cmangos").status == 200, screen);
+    BOOST_TEST_REQUIRE(browser.send("POST", "/api/password", R"({"current":"cmangos","password":"the first one"})").status == 200, screen);
     BOOST_TEST(server.ok({"web", "account", "list"}).contains("admin"));
     (void)server.ok({"realm", "create", "Beside", "--database", "beside.db"});
 
@@ -911,10 +912,10 @@ BOOST_AUTO_TEST_CASE(the_page_shows_the_server_as_it_lives)
     BOOST_TEST(of(*back, "social").at("restarts").as_int64() == 1);
     BOOST_TEST(of(*back, "social").at("history").as_array().size() == 3U);
 
-    auto const changed = browser.send("POST", "/api/password", R"({"current":"cmangos","password":"a better one"})");
+    auto const changed = browser.send("POST", "/api/password", R"({"current":"the first one","password":"a better one"})");
     BOOST_TEST_REQUIRE(changed.status == 200, changed.body);
     BOOST_TEST(live.wait_for_the_end() == 4001);
-    BOOST_TEST(web::Browser{server.web_port}.login("admin", "cmangos").status == 401);
+    BOOST_TEST(web::Browser{server.web_port}.login("admin", "the first one").status == 401);
 
     // The page itself falls: the game does not notice, the supervisor brings it back, and its user is still in.
     // A session is written just after its answer: on the disk first, here.

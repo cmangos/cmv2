@@ -36,7 +36,9 @@ function enter(session: Session) {
   }
   server.over = false;
   server.user = 'in';
-  connect();
+  // With its first password, a session changes it and does nothing else: there is no map to wait for.
+  if (session.own_default_password) disconnect();
+  else connect();
 }
 
 function leave(over: boolean) {
@@ -139,6 +141,6 @@ export async function changePassword(current: string, password: string) {
   try {
     server.session = await api.password(current, password);
   } finally {
-    connect();
+    if (!server.session.own_default_password) connect();
   }
 }

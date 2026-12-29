@@ -33,6 +33,7 @@ export const en = {
   'events.title': 'Last events',
   'account.password': 'Change my password',
   'account.logout': 'Log out',
+  'first.text': 'Everybody knows the first password. Choose yours: the page opens right after.',
   'password.title': 'Change my password',
   'password.current': 'Current password',
   'password.new': 'New password',
@@ -46,7 +47,6 @@ export const en = {
   'default.short': 'First password still in use',
   'default.title': 'This server still has its first password.',
   'default.text': 'Everybody knows it. Until it is changed, this page opens on this machine only.',
-  'default.change': 'Change it now',
   'default.other': 'The account that still has it: cm web account list. To change it: cm web account password <name>',
 
   'error.wrong_name_or_password': 'Wrong name or password.',

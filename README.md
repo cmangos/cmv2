@@ -93,8 +93,9 @@ cm_extract --client /games/wotlk --locale frFR                         for a cli
 `cm` serves it on http://127.0.0.1:8090/: every service, its database, the links between them, as they live. From there, one
 starts, restarts and stops the services, makes, changes, locks and closes the realms, makes, changes and bans the accounts of the
 players; who asked what is in the log of `cm web`. The last lines of every log are there to read, and the data of the game (spells,
-items, zones, talents...) once `cm_extract` has taken them from your client. The first account is `admin`, password `cmangos`. Until this password is changed (on the page, or `cm web account
-password admin`), the page opens on the machine of the server only.
+items, zones, talents...) once `cm_extract` has taken them from your client. The first account is `admin`, password `cmangos`.
+It serves to choose another one, and for nothing else; until then (there, or `cm web account password admin`), the page opens on the
+machine of the server only.
 
 ```
 cm setting set web.address 0.0.0.0 --service web        from other machines too: put it behind HTTPS

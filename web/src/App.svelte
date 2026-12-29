@@ -6,6 +6,7 @@
   import Icon from './lib/Icon.svelte';
   import { t, type Key } from './lib/i18n.svelte.ts';
   import { keep, kept } from './lib/storage.ts';
+  import FirstPassword from './lib/FirstPassword.svelte';
   import Login from './lib/Login.svelte';
   import Accounts from './accounts/Accounts.svelte';
   import Logs from './logs/Logs.svelte';
@@ -75,6 +76,8 @@
   <p class="splash" role="status">{t('app.loading')}</p>
 {:else if server.user === 'out'}
   <Login />
+{:else if server.session.own_default_password}
+  <FirstPassword />
 {:else}
   <div class={["page", { narrow }]}>
   <nav aria-label={t('nav.label')}>
@@ -108,8 +111,7 @@
           <summary><svg class="warn" viewBox="-10 -10 20 20" width="16" height="16"><Sign tone="warn" /></svg>{t('default.short')}</summary>
           <div>
             <p><b>{t('default.title')}</b> {t('default.text')}</p>
-            {#if server.session.own_default_password === false}<p>{t('default.other')}</p>
-            {:else}<button class="primary" onclick={() => (changing = true)}>{t('default.change')}</button>{/if}
+            <p>{t('default.other')}</p>
           </div>
         </details>
       {/if}

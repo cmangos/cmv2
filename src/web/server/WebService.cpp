@@ -276,6 +276,7 @@ struct WebService::Impl
     // --- The page ---
     [[nodiscard]] std::optional<HttpReply> refused(HttpRequest const& request) const;
     [[nodiscard]] std::optional<HttpReply> refused_change(HttpRequest const& request) const;
+    [[nodiscard]] bool is_first_password(HttpRequest const& request) const;
     asio::awaitable<HttpReply> answer(HttpRequest request);
     [[nodiscard]] cm::expected<HttpServer::Owner, HttpReply> admit(HttpRequest const& request);
     [[nodiscard]] HttpReply file(HttpRequest const& request) const;
@@ -390,7 +391,7 @@ cm::expected<void, std::string> WebService::Impl::open_accounts(bool is_new)
     for (auto& one : *read)
         accounts.emplace(one.id, std::move(one));
     if (has_default_password())
-        log.print(is_new ? Level::info : Level::warning, "the account {} still has the password it was made with: the page is served to this machine only. "
+        log.print(is_new ? Level::info : Level::warning, "the account {} still has the password it was made with: the page is served to this machine only, to change it. "
                   "To change it: cm web account password {}", default_name, default_name);
     return {};
 }
@@ -800,6 +801,14 @@ std::optional<HttpReply> WebService::Impl::refused_change(HttpRequest const& req
     return std::nullopt;
 }
 
+// Everybody knows the password an account was made with: it opens a session that can change it, and nothing else.
+bool WebService::Impl::is_first_password(HttpRequest const& request) const
+{
+    auto const found = sessions.peek(token_in(request), options.clock());
+    auto const account = found ? accounts.find(found->account) : accounts.end();
+    return account != accounts.end() && account->second.has_default_password;
+}
+
 cm::expected<HttpServer::Owner, HttpReply> WebService::Impl::admit(HttpRequest const& request)
 {
     if (auto no = refused(request))
@@ -811,6 +820,8 @@ cm::expected<HttpServer::Owner, HttpReply> WebService::Impl::admit(HttpRequest c
     auto const session_found = sessions.find(token_in(request), options.clock());
     if (!session_found || !accounts.contains(session_found->account))
         return cm::unexpected(error_reply(401, "not_logged_in"));
+    if (is_first_password(request))
+        return cm::unexpected(error_reply(403, "first_password"));
     return session_found->key;
 }
 
@@ -826,6 +837,8 @@ asio::awaitable<HttpReply> WebService::Impl::answer(HttpRequest request)
     request.peer = who_asks(request.peer, forwarded, proxies);
     if (request.method == "GET" || request.method == "HEAD")
     {
+        if (request.path.starts_with(game_pictures) && is_first_password(request))
+            co_return error_reply(403, "first_password");
         if (request.path.starts_with(game_pictures))
             co_return co_await game_picture(std::move(request));
         co_return request.path == "/api/session" ? session(request) : file(request);
@@ -843,6 +856,8 @@ asio::awaitable<HttpReply> WebService::Impl::answer(HttpRequest request)
         co_return logout(request);
     if (request.path == "/api/password")
         co_return co_await own_password(std::move(request));
+    if (is_first_password(request))
+        co_return error_reply(403, "first_password");
     if (request.path == "/api/order")
         co_return co_await order(std::move(request));
     if (request.path == "/api/logs")

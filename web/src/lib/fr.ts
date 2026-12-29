@@ -34,6 +34,7 @@ export const fr: Record<Key, string> = {
   'events.title': 'Derniers événements',
   'account.password': 'Changer mon mot de passe',
   'account.logout': 'Se déconnecter',
+  'first.text': 'Tout le monde connaît le premier mot de passe. Choisissez le vôtre : la page s’ouvre juste après.',
   'password.title': 'Changer mon mot de passe',
   'password.current': 'Mot de passe actuel',
   'password.new': 'Nouveau mot de passe',
@@ -47,7 +48,6 @@ export const fr: Record<Key, string> = {
   'default.short': 'Premier mot de passe à changer',
   'default.title': 'Ce serveur a encore son premier mot de passe.',
   'default.text': 'Tout le monde le connaît. Tant qu’il n’est pas changé, cette page ne s’ouvre que sur ce PC.',
-  'default.change': 'Le changer maintenant',
   'default.other': 'Le compte qui l’a encore : cm web account list. Pour le changer : cm web account password <nom>',
 
   'error.wrong_name_or_password': 'Nom ou mot de passe incorrect.',

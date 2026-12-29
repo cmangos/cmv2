@@ -9,7 +9,8 @@
 // Who gets in, in this order:
 //   - while an account has the password it was made with, this machine only, whatever web.address says;
 //   - under one of our names (Access.h, is_our_host), and for a request that does something, or a WebSocket, from our own page;
-//   - with an account of the page (its own, nothing to do with those of the players), a password, then a session (Sessions.h).
+//   - with an account of the page (its own, nothing to do with those of the players), a password, then a session (Sessions.h);
+//     with the password the account was made with, that session changes the password, and does nothing else.
 //
 // HTTP: GET / and the files of the page; GET /api/session; POST /api/login, /api/logout, /api/password, /api/order,
 // /api/logs (the last lines of every service, LogTail.h), /api/game (what the client says of the game, GameData.h), GET /game/... (its

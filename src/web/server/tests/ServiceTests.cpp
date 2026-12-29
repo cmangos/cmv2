@@ -152,9 +152,15 @@ struct Server
         return result.error().code + ": " + result.error().message;
     }
     [[nodiscard]] Browser browser() const { return Browser{port}; }
-    // One that is in.
-    [[nodiscard]] Browser logged_in(std::string const& password = "cmangos") const
+    // One that is in; with nothing given, after the first password was changed: it does nothing else.
+    [[nodiscard]] Browser logged_in(std::string password = {}) const
     {
+        if (password.empty())
+        {
+            if (ok("web.account.list").at("accounts").as_array().front().at("default_password").as_bool())
+                ok("web.account.password", {{"name", "admin"}, {"password", "a better one"}});
+            password = "a better one";
+        }
         auto out = browser();
         auto const reply = out.login("admin", password);
         BOOST_TEST_REQUIRE(reply.status == 200, reply.body);
@@ -390,9 +396,12 @@ BOOST_AUTO_TEST_CASE(the_first_account_opens_the_page_and_changes_its_password)
     BOOST_TEST(cookie.contains("; HttpOnly; SameSite=Strict"), cookie);
     BOOST_TEST(browser.cookie.size() == std::string{"cm_session="}.size() + 64); // 256 bits
     BOOST_TEST(!cookie.contains("Secure"));
-    LivePage page{browser};
-    BOOST_TEST_REQUIRE(page.opening.status == 101);
-    BOOST_TEST(json::parse(page.text().value()).at("default_password").as_bool());
+    // To change it, and for nothing else.
+    BOOST_TEST(in.json().at("own_default_password").as_bool());
+    BOOST_TEST(LivePage{browser}.opening.status == 403);
+    for (auto const* path : {"/api/order", "/api/logs", "/api/game"})
+        BOOST_TEST(browser.send("POST", path, "{}").error() == "first_password", path);
+    BOOST_TEST(browser.get("/game/icons/any.png").error() == "first_password");
 
     auto const change = [&](std::string const& current, std::string const& wanted) {
         return browser.send("POST", "/api/password", json::serialize(json::object{{"current", current}, {"password", wanted}}));
@@ -401,12 +410,16 @@ BOOST_AUTO_TEST_CASE(the_first_account_opens_the_page_and_changes_its_password)
     BOOST_TEST(change("cmangos", "short").error() == "password_length");
     BOOST_TEST(change("cmangos", "cmangos").error() == "default_password");
     auto old = browser;
-    auto elsewhere = server.logged_in();
+    auto elsewhere = server.logged_in("cmangos");
     auto const changed = change("cmangos", "a better one");
     BOOST_TEST_REQUIRE(changed.status == 200, changed.body);
     BOOST_TEST(!changed.json().at("default_password").as_bool());
-    // Every session of before is over, the pages too; this browser has a new one.
-    BOOST_TEST(page.wait_for_the_end() == 4001);
+    // Every session of before is over; this browser has a new one, which does everything.
+    LivePage page{browser};
+    BOOST_TEST_REQUIRE(page.opening.status == 101);
+    BOOST_TEST(!json::parse(page.text().value()).at("default_password").as_bool());
+    BOOST_TEST(change("a better one", "a better one").status == 200);
+    BOOST_TEST(page.wait_for_the_end() == 4001); // the pages of before too
     BOOST_TEST(old.get("/api/session").json().at("name").is_null());
     BOOST_TEST(elsewhere.get("/api/session").json().at("name").is_null());
     BOOST_TEST(browser.get("/api/session").json().at("name").as_string() == "admin");
@@ -431,7 +444,7 @@ BOOST_AUTO_TEST_CASE(until_the_first_password_is_changed_this_machine_only)
     Server server{[&](WebServiceOptions& options) { options.is_here = [&](auto const&, auto const&) { return here.load(); }; }};
     server.set(setting::address.key, "0.0.0.0");
     server.start();
-    auto browser = server.logged_in();
+    auto browser = server.logged_in("cmangos");
     here = false;
     for (auto const* path : {"/", "/api/session", "/assets/app-1.js", "/nothing"})
         BOOST_TEST(browser.get(path).status == 403, path);
@@ -494,7 +507,7 @@ BOOST_AUTO_TEST_CASE(another_site_gets_nothing)
     }
     BOOST_TEST(browser.get("/api/session").header("cache-control") == "no-store");
     BOOST_TEST(browser.get("/assets/app-1.js").header("cache-control").contains("immutable"));
-    BOOST_TEST(browser.login("admin", "cmangos", {{"Host", "cm.example.org"}, {"Origin", "https://cm.example.org"}}).header("set-cookie").contains("; Secure"));
+    BOOST_TEST(browser.login("admin", "a better one", {{"Host", "cm.example.org"}, {"Origin", "https://cm.example.org"}}).header("set-cookie").contains("; Secure"));
 }
 
 BOOST_AUTO_TEST_CASE(a_wrong_password_and_an_unknown_name_look_the_same)
