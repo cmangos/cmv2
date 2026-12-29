@@ -298,6 +298,7 @@ cm::expected<void, std::string> ServiceRuntime::init()
 
     auto& impl = *m_impl;
     impl.log_orders = LogOrders::create(impl.io.get_executor(), m_log, m_options.outputs, m_options.log_level);
+    impl.log_orders->remember_start();
     impl.work.emplace(impl.io.get_executor());
     if (m_options.handle_signals)
     {

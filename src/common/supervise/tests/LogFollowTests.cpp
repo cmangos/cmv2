@@ -97,6 +97,54 @@ BOOST_FIXTURE_TEST_CASE(nobody_follows_nothing_is_sent, Process)
     BOOST_TEST(orders->follow_counters().batches == 0U);
 }
 
+// A service speaks before its supervisor's order to follow it has come.
+BOOST_FIXTURE_TEST_CASE(what_was_said_at_the_start_is_told_to_the_first_who_follows, Process)
+{
+    orders->remember_start();
+    log.info("ready");
+    log.warning("something lacks");
+    orders->follow(Level::warning, deliver());
+    log.info("not asked");
+    log.warning("later");
+    BOOST_TEST(run_until([this] { return lines().size() >= 2; }));
+    BOOST_REQUIRE(lines().size() == 2U);
+    BOOST_TEST(lines()[0].text == "something lacks");
+    BOOST_TEST(lines()[1].text == "later");
+    BOOST_TEST(lost() == 0U);
+    // The next one is told nothing old.
+    orders->follow(Level::info, deliver());
+    log.info("now");
+    BOOST_TEST(run_until([this] { return lines().size() >= 3; }));
+    BOOST_TEST(lines().back().text == "now");
+    BOOST_TEST(lines().size() == 3U);
+}
+
+BOOST_FIXTURE_TEST_CASE(the_start_is_forgotten_after_a_while, Process)
+{
+    orders->remember_start(50ms);
+    log.warning("old");
+    io.restart();
+    io.run_for(200ms);
+    BOOST_TEST(io.stopped()); // nothing waits any more
+    orders->follow(Level::info, deliver());
+    log.info("now");
+    BOOST_TEST(run_until([this] { return !lines().empty(); }));
+    BOOST_REQUIRE(lines().size() == 1U);
+    BOOST_TEST(lines()[0].text == "now");
+}
+
+// A process that stops at once is not held by it.
+BOOST_FIXTURE_TEST_CASE(a_start_that_is_remembered_holds_no_stop, Process)
+{
+    orders->remember_start();
+    io.restart();
+    io.run_for(20ms);
+    orders->stop();
+    io.restart();
+    io.run_for(2s);
+    BOOST_TEST(io.stopped());
+}
+
 BOOST_FIXTURE_TEST_CASE(a_follow_sends_the_lines_at_its_level_in_batches, Process)
 {
     orders->set_configured(Level::debug);

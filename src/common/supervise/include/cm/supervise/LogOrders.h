@@ -123,6 +123,11 @@ public:
     // `serve` does it for a LogFollow, delivering on its connection; the supervisor does it for its own log.
     link::msg::LogLevelState follow(cm::log::Level level, Deliver deliver);
     void unfollow();
+    // What the process says before anyone follows it is kept for this long, and told to the first who does: a service says what
+    // matters most in its first instants, before its supervisor's order to follow it has come.
+    static constexpr std::chrono::milliseconds start_time{10'000};
+    static constexpr FollowLimits start_limits{.lines = 256, .bytes = std::size_t{1} << 16U};
+    void remember_start(std::chrono::milliseconds time = start_time);
     [[nodiscard]] bool following() const;
     void set_follow_limits(FollowLimits limits);
     [[nodiscard]] FollowCounters follow_counters() const;
@@ -136,6 +141,7 @@ private:
         cm::log::Level configured);
     // Under m_mutex: the outputs at `level`, and `text` written in them at whatever level.
     void change_locked(cm::log::Level level, std::string const& text);
+    void forget_start();
     void unfollow(std::uint64_t generation); // that follow, if it is still there
     [[nodiscard]] link::msg::LogLevelState state_locked(Clock::time_point now) const; // under m_mutex
     // On the executor: the timer set to `until`, or cancelled (nothing).
@@ -165,6 +171,8 @@ private:
     mutable std::mutex m_follow_mutex;
     std::shared_ptr<FollowBuffer> m_buffer; // while following: what the output fills
     cm::log::Output m_follower;             // its output in the log
+    std::shared_ptr<FollowBuffer> m_start; // remember_start(), until a follow takes it or its time ends
+    cm::log::Output m_start_output;
     Deliver m_deliver;
     std::uint64_t m_follow_generation = 0; // one per follow and unfollow: the timer of an older one stops
     std::uint64_t m_behind = 0;            // of the lines the output lost, those counted already

@@ -41,6 +41,8 @@ public:
             // Fit for the link whatever the message holds (a client's name in Latin-1, a NUL): never refused there.
             out.text = link::sanitize_text(line, link::limits::log_line);
             std::lock_guard const lock{m_mutex};
+            if (out.level > m_least)
+                return; // written before begin(), and on its way until now
             if (m_lines.size() >= m_limits.lines || m_bytes + out.text.size() > m_limits.bytes)
             {
                 m_lost.fetch_add(1, std::memory_order_relaxed);
@@ -67,9 +69,22 @@ public:
         return {std::move(lines), m_lost.exchange(0, std::memory_order_relaxed)};
     }
 
+    // Followed from now on: of what it holds already, the lines at `level` or more important.
+    void begin(FollowLimits limits, cm::log::Level level)
+    {
+        std::lock_guard const lock{m_mutex};
+        m_limits = limits;
+        m_least = wire_level(level);
+        std::erase_if(m_lines, [this](link::msg::LogLine const& line) { return line.level > m_least; });
+        m_bytes = 0;
+        for (auto const& line : m_lines)
+            m_bytes += line.text.size();
+    }
+
 private:
-    FollowLimits const m_limits;
     std::mutex m_mutex;
+    FollowLimits m_limits;
+    link::LogLevel m_least = link::LogLevel::debug;
     std::vector<link::msg::LogLine> m_lines;
     std::size_t m_bytes = 0;
     std::atomic<std::uint64_t> m_lost{0};
@@ -117,6 +132,8 @@ LogOrders::~LogOrders()
     // A follow's output leaves the log (which outlives this object).
     if (m_buffer)
         m_log.remove(m_follower);
+    if (m_start)
+        m_log.remove(m_start_output);
 }
 
 void LogOrders::change_locked(cm::log::Level level, std::string const& text)
@@ -191,7 +208,51 @@ void LogOrders::stop()
         ++m_generation; // a timer armed from now on does nothing
     }
     unfollow();
-    asio::post(m_executor, [self = shared_from_this()] { self->m_timer.cancel(); });
+    asio::post(m_executor, [self = shared_from_this()] {
+        self->m_timer.cancel();
+        self->m_follow_timer.cancel();
+    });
+}
+
+void LogOrders::remember_start(std::chrono::milliseconds time)
+{
+    {
+        std::lock_guard const lock{m_follow_mutex};
+        if (m_start || m_buffer)
+            return;
+        m_start = std::make_shared<FollowBuffer>(start_limits);
+        m_start_output = m_log.add_function({.level = cm::log::Level::info,
+            .pattern = FollowBuffer::pattern,
+            .call = [buffer = m_start](cm::log::Level of, std::string_view line) { buffer->add(of, line); }});
+    }
+    asio::post(m_executor, [weak = weak_from_this(), time] {
+        auto const self = weak.lock();
+        if (!self)
+            return;
+        {
+            std::scoped_lock const lock{self->m_mutex, self->m_follow_mutex};
+            if (!self->m_start || self->m_stopped)
+                return; // followed already
+        }
+        self->m_follow_timer.expires_after(time);
+        self->m_follow_timer.async_wait([weak](const boost::system::error_code& error) {
+            if (auto const orders = weak.lock(); orders && !error)
+                orders->forget_start();
+        });
+    });
+}
+
+void LogOrders::forget_start()
+{
+    cm::log::Output output;
+    {
+        std::lock_guard const lock{m_follow_mutex};
+        if (!m_start)
+            return;
+        m_start.reset();
+        output = std::exchange(m_start_output, {});
+    }
+    m_log.remove(output);
 }
 
 link::msg::LogLevelState LogOrders::follow(cm::log::Level level, Deliver deliver)
@@ -209,10 +270,20 @@ link::msg::LogLevelState LogOrders::follow(cm::log::Level level, Deliver deliver
         generation = ++m_follow_generation;
         m_carried = 0;
         m_behind = 0;
-        m_buffer = std::make_shared<FollowBuffer>(m_follow_limits);
-        m_follower = m_log.add_function({.level = level,
-            .pattern = FollowBuffer::pattern,
-            .call = [buffer = m_buffer](cm::log::Level of, std::string_view line) { buffer->add(of, line); }});
+        if (m_start) // the same output goes on: no line is lost between the two, nor told twice
+        {
+            m_buffer = std::exchange(m_start, nullptr);
+            m_follower = std::exchange(m_start_output, {});
+            m_follower.set_level(level);
+            m_buffer->begin(m_follow_limits, level);
+        }
+        else
+        {
+            m_buffer = std::make_shared<FollowBuffer>(m_follow_limits);
+            m_follower = m_log.add_function({.level = level,
+                .pattern = FollowBuffer::pattern,
+                .call = [buffer = m_buffer](cm::log::Level of, std::string_view line) { buffer->add(of, line); }});
+        }
     }
     arm_follow(generation);
     return state();
