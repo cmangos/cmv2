@@ -52,6 +52,7 @@
       );
     if (box.id === 'relay')
       out.push([t('metric.at_characters'), count(service?.at_characters)], [t('metric.sessions'), count(service?.sessions)], [t('metric.turned_away'), count(service?.turned_away)]);
+    if (box.id === 'map') out.push([t('metric.in_world'), count(service?.players)], [t('metric.entered'), count(service?.entered)]);
     if (box.id === 'web') out.push([t('metric.pages'), count(service?.pages)]);
     return out;
   });
@@ -68,6 +69,10 @@
   {#if service?.memory_alarm}<p class="note">{t('detail.memory_alarm')}</p>{/if}
   {#each service?.no_creation ?? [] as lacks (lacks.version)}
     <h3>{t('state.no_creation')} ({versions[lacks.version] ?? lacks.version})</h3>
+    <p class="said">{lacks.why_not}</p>
+  {/each}
+  {#each service?.lacks ?? [] as lacks (lacks.name)}
+    <h3>{t('detail.lacks')} ({lacks.name})</h3>
     <p class="said">{lacks.why_not}</p>
   {/each}
   {#if why}

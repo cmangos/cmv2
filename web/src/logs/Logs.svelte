@@ -9,7 +9,7 @@
 
   let { live, paused = $bindable() }: { live: boolean; paused: boolean } = $props();
 
-  const services = ['all', 'supervisor', 'login', 'store', 'social', 'relay', 'web'] as const;
+  const services = ['all', 'supervisor', 'login', 'store', 'social', 'relay', 'map', 'web'] as const;
   const levels = ['problems', 'all', 'detail'] as const;
   let service = $state<string>('all');
   let level = $state<(typeof levels)[number]>('all');

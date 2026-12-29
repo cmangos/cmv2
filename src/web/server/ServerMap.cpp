@@ -111,6 +111,17 @@ json::object draw_service(Seen const& seen, Seen const& supervisor)
         if (seen.service == Service::relay)
             if (auto const* players = object_in(seen.data, "clients"))
                 copy(out, *players, {"at_characters", "sessions", "turned_away"});
+        if (seen.service == Service::map)
+        {
+            copy(out, seen.data, {"players", "entered"});
+            json::array lacks;
+            if (auto const* worlds = array_in(seen.data, "worlds"))
+                for (auto const& one : *worlds)
+                    if (auto const* world = one.if_object(); world != nullptr && !text_in(*world, "lacks").empty())
+                        lacks.push_back(json::object{{"name", text_in(*world, "name")}, {"why_not", text_in(*world, "lacks")}});
+            if (!lacks.empty())
+                out["lacks"] = std::move(lacks);
+        }
     }
     return out;
 }
@@ -293,6 +304,7 @@ json::object ServerMap::draw(AllSeen const& seen)
     };
     out["login_store"] = between(login, "login", store, "store");
     out["login_relay"] = between(login, "login", of(seen, Service::relay), "relay");
+    out["relay_map"] = between(of(seen, Service::relay), "relay", of(seen, Service::map), "map");
     return out;
 }
 

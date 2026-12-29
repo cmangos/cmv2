@@ -33,6 +33,7 @@
   import Globe from '@lucide/svelte/icons/globe';
   import Layers from '@lucide/svelte/icons/layers';
   import MapPicture from '@lucide/svelte/icons/map';
+  import Mountain from '@lucide/svelte/icons/mountain';
   import PawPrint from '@lucide/svelte/icons/paw-print';
   import Sparkles from '@lucide/svelte/icons/sparkles';
   import Ban from '@lucide/svelte/icons/ban';
@@ -44,7 +45,7 @@
   let { of, size = 22 }: { of: string; size?: number } = $props();
 
   const icons = {
-    supervisor: ShieldCheck, login: KeyRound, store: Database, social: MessagesSquare, web: PanelsTopLeft, relay: DoorOpen, clients: Monitor,
+    supervisor: ShieldCheck, login: KeyRound, store: Database, social: MessagesSquare, web: PanelsTopLeft, relay: DoorOpen, map: Mountain, clients: Monitor,
     overview: LayoutDashboard, realms: Castle, accounts: Users, logs: ScrollText, arrivals: Activity, memory: MemoryStick, logout: LogOut, password: KeyRound,
     reduce: PanelLeftClose, widen: PanelLeftOpen,
     start: Play, restart: RefreshCw, stop: Square, power: Power, add: Plus, edit: Pencil, lock: Lock, unlock: LockOpen,

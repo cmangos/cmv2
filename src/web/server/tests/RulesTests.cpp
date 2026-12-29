@@ -293,6 +293,25 @@ BOOST_FIXTURE_TEST_CASE(the_relay_and_what_it_lacks, Round)
     BOOST_TEST(draw().at("login_relay").as_string() == "down");
 }
 
+BOOST_FIXTURE_TEST_CASE(the_map_and_who_is_in_its_worlds, Round)
+{
+    BOOST_TEST(draw().at("relay_map").as_string() == "unknown");
+    says(admin::Service::relay, R"({"pid":15,"state":"ready","login":"connected","map":"connected"})");
+    says(admin::Service::map, R"({"pid":16,"state":"ready","login":"connected","relay":"connected","port":12345,"players":2,"entered":7,"worlds":[
+        {"realm":1,"name":"Ashwood","players":2,"lacks":"run cm_extract"},{"realm":2,"name":"Northgate","players":0}]})");
+    auto const drawn = draw();
+    BOOST_TEST(drawn.at("relay_map").as_string() == "up");
+    auto const box = named(drawn, "services", "name", "map");
+    BOOST_TEST(box.at("players").as_int64() == 2);
+    BOOST_TEST(box.at("entered").as_int64() == 7);
+    BOOST_TEST_REQUIRE(box.at("lacks").as_array().size() == 1U);
+    BOOST_TEST(box.at("lacks").at(0).at("name").as_string() == "Ashwood");
+    BOOST_TEST(box.at("lacks").at(0).at("why_not").as_string() == "run cm_extract");
+    BOOST_TEST(!json::serialize(drawn).contains("12345"));
+    says(admin::Service::relay, R"({"pid":15,"state":"ready","login":"connected","map":"not connected"})");
+    BOOST_TEST(draw().at("relay_map").as_string() == "down");
+}
+
 BOOST_FIXTURE_TEST_CASE(a_speed_is_between_two_answers_of_one_process, Round)
 {
     BOOST_TEST(!named(draw(), "databases", "owner", "login").contains("per_second"));

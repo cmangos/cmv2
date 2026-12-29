@@ -19,6 +19,7 @@
     if (service?.memory_kb === undefined && service?.uptime === undefined && !clients) return []; // it does not run
     if (box.id === 'store') return [[count(sum((one) => one.database.per_second)), 'metric.writes'], [count(sum((one) => one.database.waiting)), 'metric.queue'], size];
     if (box.id === 'relay') return [[count(service?.at_characters), 'metric.at_characters'], size];
+    if (box.id === 'map') return [[count(service?.players), 'metric.in_world'], size];
     return [[duration(service?.uptime), 'metric.uptime'], size];
   }
   const players = (box: Box): [Key, number | undefined][] => [
@@ -118,7 +119,7 @@
   .main { flex: 1; display: flex; flex-direction: column; border: 0; border-radius: 0; background: none; }
   .main:focus-visible { outline-offset: -3px; }
   .box { position: relative; display: flex; flex-direction: column; min-width: 0; border-radius: 14px; border: 1.5px solid var(--line-strong); background: var(--surface); overflow: hidden; }
-  .box.relay { grid-column: 2; } /* under login; the maps will come beside it */
+  .box.relay { grid-column: 2; } /* under login, the map beside it */
   :is(.main, .beside):hover { background: var(--surface-hover); }
   :is(.box, .beside).selected { border-color: var(--own); }
   .box.selected { box-shadow: 0 0 0 3px color-mix(in srgb, var(--own) 28%, transparent); }

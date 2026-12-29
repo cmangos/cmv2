@@ -33,6 +33,10 @@ export interface Service {
   sessions?: number;
   turned_away?: number;
   no_creation?: { version: string; why_not: string }[];
+  // The map's: the players in its worlds, those that came since it runs; the worlds that miss the data of the client.
+  players?: number;
+  entered?: number;
+  lacks?: { name: string; why_not: string }[];
 }
 
 export interface Supervisor extends Service {
@@ -111,4 +115,5 @@ export interface ServerMap {
   realms?: RealmInfo[]; // none said: login was never heard
   login_store: 'up' | 'down' | 'unknown';
   login_relay?: 'up' | 'down' | 'unknown';
+  relay_map?: 'up' | 'down' | 'unknown';
 }

@@ -35,6 +35,7 @@
   --own-supervisor: #6fd6b6;
   --own-web: #f08fc0;
   --own-relay: #7fd3e6;
+  --own-map: #b5d867;
   --own-clients: #f4f2f8;
   --own-items: #ffc24d;
   --own-factions: #ff8a8a;
@@ -69,6 +70,7 @@
   --own-supervisor: #0f7d61;
   --own-web: #b02f74;
   --own-relay: #0e7490;
+  --own-map: #4d7c0f;
   --own-clients: #3d3947;
   --own-items: #946000;
   --own-factions: #c62f36;
@@ -81,6 +83,7 @@
 .supervisor { --own: var(--own-supervisor); }
 .web { --own: var(--own-web); }
 .relay { --own: var(--own-relay); }
+.map { --own: var(--own-map); }
 .clients { --own: var(--own-clients); }
 /* So has a kind of things of the game. */
 .spells { --own: var(--own-store); }
