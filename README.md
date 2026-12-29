@@ -30,18 +30,30 @@ It is written for Linux, Windows and macOS.
 
 ## Building
 
-CMake 3.25, a C++23 compiler (GCC 14, Clang 19, Visual Studio 2022) and OpenSSL 3. The rest is downloaded if it is missing,
-but for libpq (PostgreSQL): without it, `cm` is built for SQLite and MySQL / MariaDB only.
+CMake 3.25, Ninja, a C and C++23 compiler (GCC 14, Clang 19, Visual Studio 2022) and OpenSSL 3. The rest is downloaded if it is
+missing, but for libpq (PostgreSQL): without it, `cm` is built for SQLite and MySQL / MariaDB only.
+
+On Ubuntu 24.04, whose usual compiler is too old (hence `CC` and `CXX`, needed the first time only):
 
 ```
-cmake --preset release
-cmake --build --preset release
-ctest --preset release
+sudo apt install git cmake ninja-build gcc-14 g++-14 libssl-dev libpq-dev
+git clone https://github.com/cmangos/cmv2.git
+cd cmv2
+CC=gcc-14 CXX=g++-14 cmake --preset release
+```
+
+Elsewhere, `cmake --preset release` alone if your compiler is one of these. Then:
+
+```
+cmake --build --preset release      a few minutes; the program is build/release/bin/cm
+ctest --preset release              the tests, if you like: those of the MySQL and PostgreSQL servers are skipped
 ```
 
 On Windows: `cmake -B build -G "Visual Studio 17 2022" -A x64`, then `cmake --build build --config Release`.
 
 ## Running
+
+From the folder of the program, `build/release/bin` (type `./cm` there, or `cm` on Windows); in another terminal for all but the first:
 
 ```
 cm                                  the whole server; Ctrl-C stops it
@@ -59,6 +71,7 @@ cm realm create <name>              one more, for 3.3.5a (--expansion tbc or cla
 cm char list                        the characters of a realm; show, rename, delete, restore
 cm char ask_name <name>             its player gives it another name before it enters the world again
 cm char resume <name>               it was set aside, its map having written what it cannot hold: it can be played again
+cm guild create <guild> <leader>    a guild, without a charter; list, show, disband
 cm web account add <name>           who may open the administration page (not the accounts of the players)
 cm stop                             stops everything in order
 cm help                             the rest
