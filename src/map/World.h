@@ -53,6 +53,9 @@ struct WorldRules
     std::chrono::milliseconds order{3'000}; // a client that does not say it obeyed
 };
 
+// How a player is, for those of its group who do not see it (link::msg::member_status), from what the others would see. In its version.
+[[nodiscard]] std::uint16_t member_status(Fields const& fields);
+
 class World
 {
 public:
@@ -222,7 +225,6 @@ private:
     void on_emote(Player& player, std::span<const std::uint8_t> body);
     void on_stand_state(Player& player, std::span<const std::uint8_t> body);
     void on_low_level_raids(Player& player, std::span<const std::uint8_t> body);
-    [[nodiscard]] static std::uint16_t member_status(Player const& player);
     void away(Player& player, bool afk, std::string_view text);
     void changed(Player const& player) const;
     [[nodiscard]] bool may_speak(Player const& player) const;

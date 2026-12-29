@@ -330,9 +330,45 @@ bool has_a_group(Player& player)
     return answer->at(0) == 2;
 }
 
+// Until it sees this character marked as one that leads its group, or as one that does not.
+void sees_leading(Player& player, std::uint64_t guid, bool leads)
+{
+    VersionOf const scope{player.version()};
+    auto const at = client::slot(client::Field::PLAYER_FLAGS).value().position;
+    for (;;)
+    {
+        auto const body = player.wait_for(Opcode::SMSG_UPDATE_OBJECT);
+        BOOST_REQUIRE_MESSAGE(body.has_value(), "never told whether " << guid << " leads");
+        if (auto const changes = client::read_values_update(*body);
+            changes && changes->guid == guid && at < changes->set.size() && changes->set[at] && ((changes->values[at] & 1U) != 0) == leads)
+            return;
+    }
+}
+
 } // namespace
 
 BOOST_AUTO_TEST_SUITE(groups)
+
+// The crown over the head is on the character itself: all who see it know, in its group or not.
+BOOST_AUTO_TEST_CASE(who_leads_is_marked)
+{
+    SocialBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& anna = bench.in_world(version, "Anna");
+            auto& bella = bench.in_world(version, "Bella");
+            auto& cora = bench.in_world(version, "Cora"); // of no group
+            auto const guid = bench.guid(version, "Anna");
+            SocialBench::invite(anna, bella, "Bella");
+            sees_leading(cora, guid, true);
+            SocialBench::ask(anna, Opcode::CMSG_GROUP_SET_LEADER, SocialBench::number(bench.guid(version, "Bella")));
+            sees_leading(cora, guid, false);
+            sees_leading(cora, bench.guid(version, "Bella"), true);
+        }
+    }
+}
 
 BOOST_AUTO_TEST_CASE(three_players_and_their_group)
 {

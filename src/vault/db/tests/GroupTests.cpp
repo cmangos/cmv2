@@ -491,6 +491,7 @@ BOOST_AUTO_TEST_CASE(the_next_leader_plays)
     auto const group = group_of(ana, bob);
     for (auto const other : {cid, dan})
         BOOST_REQUIRE((run(group, GroupOp::join, ana, other).result == GroupResult::ok));
+    BOOST_REQUIRE((goes(bob, plays(bob), link::Expansion::classic, false) == Verdict::applied)); // he played, and was cut
     auto const epoch = plays(ana);
     (void)plays(cid);
     (void)plays(dan);

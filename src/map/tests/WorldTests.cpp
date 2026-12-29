@@ -922,11 +922,34 @@ BOOST_DATA_TEST_CASE(how_it_is_from_afar, boost::unit_test::data::make(versions)
     BOOST_TEST(play.world->afar(1)->stats.status == (link::msg::member_status::online | link::msg::member_status::afk));
     play.talk(1, ChatType::CHAT_MSG_DND, client::language_common, "a fight");
     BOOST_TEST(play.world->afar(1)->stats.status == (link::msg::member_status::online | link::msg::member_status::dnd));
-    auto dead = Play::character(4);
-    dead.progress.health = 0;
-    play.enter(std::move(dead));
-    auto const its = play.world->afar(4).value().stats;
-    BOOST_TEST(its.status == (link::msg::member_status::online | (its.health == 0 ? link::msg::member_status::dead : 0)));
+}
+
+// Nothing kills yet, nor fights. The marks of the fight between players are not where they were in 3.3.5a, and the old ones mean nothing.
+BOOST_DATA_TEST_CASE(dead_a_ghost_or_fighting, boost::unit_test::data::make(versions), version)
+{
+    VersionOf const scope{version};
+    namespace is = link::msg::member_status;
+    bool const wotlk = version == Expansion::wotlk;
+    Fields fields;
+    fields.set(Field::UNIT_FIELD_HEALTH, 1);
+    BOOST_TEST(member_status(fields) == is::online);
+    fields.set(Field::UNIT_FIELD_FLAGS, 0x1000);
+    fields.set(Field::PLAYER_FLAGS, 0x80);
+    BOOST_TEST(member_status(fields) == (wotlk ? is::online : is::online | is::pvp | is::ffa_pvp));
+    if (wotlk)
+    {
+        fields.set(Field::UNIT_FIELD_BYTES_2, 0x0100);
+        BOOST_TEST(member_status(fields) == (is::online | is::pvp));
+        fields.set(Field::UNIT_FIELD_BYTES_2, 0x0400);
+        BOOST_TEST(member_status(fields) == (is::online | is::ffa_pvp));
+        fields.set(Field::UNIT_FIELD_BYTES_2, 0);
+    }
+    fields.set(Field::UNIT_FIELD_FLAGS, 0);
+    fields.set(Field::PLAYER_FLAGS, 0);
+    fields.set(Field::UNIT_FIELD_HEALTH, 0);
+    BOOST_TEST(member_status(fields) == (is::online | is::dead));
+    fields.set(Field::PLAYER_FLAGS, 0x10); // it released its body: a ghost, dead no more
+    BOOST_TEST(member_status(fields) == (is::online | is::ghost));
 }
 
 BOOST_DATA_TEST_CASE(who_leads_its_group_is_marked, boost::unit_test::data::make(versions), version)

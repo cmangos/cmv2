@@ -197,21 +197,21 @@ void World::on_low_level_raids(Player& player, std::span<const std::uint8_t> bod
 
 // As its own client would say it: the clients make the same bits of a player they see. Where the fight between players is marked changed
 // with 3.3.5a.
-std::uint16_t World::member_status(Player const& player)
+std::uint16_t member_status(Fields const& fields)
 {
     namespace is = link::msg::member_status;
-    auto const flags = player.fields.get(Field::PLAYER_FLAGS);
+    auto const flags = fields.get(Field::PLAYER_FLAGS);
     bool pvp = false;
     bool ffa_pvp = false;
     if (client::since(link::Expansion::wotlk))
     {
-        auto const marks = player.fields.get(Field::UNIT_FIELD_BYTES_2) >> 8U;
+        auto const marks = fields.get(Field::UNIT_FIELD_BYTES_2) >> 8U;
         pvp = (marks & 0x01U) != 0;
         ffa_pvp = (marks & 0x04U) != 0;
     }
     else
     {
-        pvp = (player.fields.get(Field::UNIT_FIELD_FLAGS) & 0x1000U) != 0;
+        pvp = (fields.get(Field::UNIT_FIELD_FLAGS) & 0x1000U) != 0;
         ffa_pvp = (flags & 0x80U) != 0;
     }
     std::uint16_t out = is::online;
@@ -219,7 +219,7 @@ std::uint16_t World::member_status(Player const& player)
     add(pvp, is::pvp);
     add(ffa_pvp, is::ffa_pvp);
     add((flags & is_ghost) != 0, is::ghost);
-    add((flags & is_ghost) == 0 && player.fields.get(Field::UNIT_FIELD_HEALTH) == 0, is::dead);
+    add((flags & is_ghost) == 0 && fields.get(Field::UNIT_FIELD_HEALTH) == 0, is::dead);
     add((flags & is_afk) != 0, is::afk);
     add((flags & is_dnd) != 0, is::dnd);
     return out;
@@ -236,7 +236,7 @@ std::optional<World::Afar> World::afar(Guid guid) const
     Afar out;
     auto& stats = out.stats;
     stats.mask = stat::status | stat::health | stat::max_health | stat::power_type | stat::power | stat::max_power | stat::level | stat::zone | stat::position;
-    stats.status = member_status(p);
+    stats.status = member_status(p.fields);
     stats.health = p.fields.get(Field::UNIT_FIELD_HEALTH);
     stats.max_health = p.fields.get(Field::UNIT_FIELD_MAXHEALTH);
     stats.power_type = static_cast<std::uint8_t>(p.fields.get(Field::UNIT_FIELD_BYTES_0) >> 24U);
