@@ -456,6 +456,7 @@ BOOST_AUTO_TEST_CASE(settings_written_through_the_service_writer)
     auto settings = load_settings(*reader);
     std::mutex lock;
     std::vector<std::string> changed;
+    std::chrono::milliseconds patience = std::chrono::seconds{30}; // a busy disk takes its time
     Dispatcher dispatcher{"cm_thing", table};
     add_setting_commands(dispatcher,
         SettingsContext{.db = *reader, // never written: the writes go through the writer
@@ -467,7 +468,7 @@ BOOST_AUTO_TEST_CASE(settings_written_through_the_service_writer)
                 changed.emplace_back(key);
                 return std::vector<std::string>{};
             },
-            .write = through_writer(**writer, std::chrono::milliseconds{300}),
+            .write = [&](SettingWrite write) { return through_writer(**writer, patience)(std::move(write)); },
             .lock = &lock});
     Caller const caller{"tester"};
     auto const run = [&](std::string_view name, json::object args) {
@@ -500,6 +501,7 @@ BOOST_AUTO_TEST_CASE(settings_written_through_the_service_writer)
     BOOST_REQUIRE(tool.has_value());
     auto held = tool->begin();
     BOOST_REQUIRE(held.has_value());
+    patience = std::chrono::milliseconds{300}; // no answer will come
     auto refused = run("setting.set", {{"key", "thing.mode"}, {"value", "slow"}});
     BOOST_REQUIRE(!refused.has_value());
     BOOST_TEST(refused.error().code == "unavailable");
