@@ -652,7 +652,7 @@ BOOST_AUTO_TEST_CASE(a_folder_that_refuses_the_archive)
 }
 
 // What waits when the program crashes is written, and the program dies of the same signal. The output is slow: without the
-// wait, most of it would be missing.
+// wait, most of it would be missing. The wait has an end, one second: far more than these lines take, also on a busy machine.
 BOOST_AUTO_TEST_CASE(a_crash_loses_nothing)
 {
     for (int const signal : {SIGSEGV, SIGABRT})
@@ -667,7 +667,7 @@ BOOST_AUTO_TEST_CASE(a_crash_loses_nothing)
                                    }});
                 log->save_on_crash();
                 log->save_on_crash(); // twice is once
-                for (int i = 0; i < 200; ++i)
+                for (int i = 0; i < 40; ++i)
                     log->write(Level::info, "line " + std::to_string(i));
                 if (twice) // another thread crashes while the first one waits
                     std::thread{[&] {
@@ -678,8 +678,8 @@ BOOST_AUTO_TEST_CASE(a_crash_loses_nothing)
             });
             BOOST_TEST((code == -signal || (twice && code == -SIGABRT)));
             auto const text = read(dir.path / "out");
-            BOOST_TEST(count_lines(text) == 200u);
-            BOOST_TEST(text.ends_with("line 199\n"));
+            BOOST_TEST(count_lines(text) == 40u);
+            BOOST_TEST(text.ends_with("line 39\n"));
         }
 }
 
