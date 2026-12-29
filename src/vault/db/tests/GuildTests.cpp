@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The guilds, on SQLite or on the server of CM_TEST_ENGINE.
+#include "Copies.h"
 #include "Game.h"
 
 #include "vault/db/Guilds.h"
@@ -84,38 +85,6 @@ private:
     std::int64_t m_account = 100;
     std::int64_t m_time = now;
 };
-
-// What somebody who holds a copy makes of what is told.
-msg::GuildMirror follow(msg::GuildMirror held, std::vector<msg::GuildChanged> const& told)
-{
-    for (auto const& one : told)
-    {
-        BOOST_TEST(one.version == held.version + 1);
-        held.version = one.version;
-        auto const it = std::ranges::find(held.members, one.character, &msg::GuildMember::character);
-        switch (one.change)
-        {
-        case GuildChange::joined: held.members.push_back(one.member); break;
-        case GuildChange::left: held.members.erase(it); break;
-        case GuildChange::member_rank: it->rank = one.rank; break;
-        case GuildChange::rank_rights:
-            if (one.rank == held.ranks.size())
-                held.ranks.emplace_back();
-            held.ranks[one.rank] = {.rank = one.rank, .rights = one.rights, .name = one.text};
-            break;
-        case GuildChange::rank_removed: held.ranks.pop_back(); break;
-        case GuildChange::leader: held.leader = one.character; break;
-        case GuildChange::disbanded: held.members.clear(); break;
-        case GuildChange::motd: held.motd = one.text; break;
-        case GuildChange::info: held.info = one.text; break;
-        case GuildChange::public_note: it->public_note = one.text; break;
-        case GuildChange::officer_note: it->officer_note = one.text; break;
-        case GuildChange::rank_bank: BOOST_ERROR("there is no bank"); break;
-        case GuildChange::renamed: it->name = one.text; break;
-        }
-    }
-    return held;
-}
 
 bool same(msg::GuildMirror a, msg::GuildMirror b)
 {

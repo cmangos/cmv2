@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The groups of players, on SQLite or on the server of CM_TEST_ENGINE.
+#include "Copies.h"
 #include "Game.h"
 
 #include "vault/db/Groups.h"
@@ -69,40 +70,6 @@ private:
     std::int64_t m_account = 100;
 };
 
-// What somebody who holds a copy makes of what is told: the copy must be what the disk says.
-msg::GroupMirror follow(msg::GroupMirror held, std::vector<msg::GroupChanged> const& told)
-{
-    for (auto const& one : told)
-    {
-        BOOST_TEST(one.version == held.version + 1);
-        held.version = one.version;
-        auto const it = std::ranges::find(held.members, one.character, &msg::GroupMember::character);
-        switch (one.change)
-        {
-        case GroupChange::joined: held.members.push_back({one.character, one.subgroup, one.flags, one.name}); break;
-        case GroupChange::left: held.members.erase(it); break;
-        case GroupChange::leader: held.leader = one.character; break;
-        case GroupChange::member:
-            it->subgroup = one.subgroup;
-            it->flags = one.flags;
-            break;
-        case GroupChange::raid: held.raid = one.raid; break;
-        case GroupChange::disbanded: held.members.clear(); break;
-        case GroupChange::loot:
-            held.loot_method = one.loot_method;
-            held.loot_threshold = one.loot_threshold;
-            held.looter = one.character;
-            break;
-        case GroupChange::difficulty:
-            held.dungeon_difficulty = one.dungeon_difficulty;
-            held.raid_difficulty = one.raid_difficulty;
-            break;
-        case GroupChange::renamed: it->name = one.name; break;
-        }
-    }
-    return held;
-}
-
 } // namespace
 
 BOOST_FIXTURE_TEST_SUITE(groups, Groups)
@@ -147,7 +114,7 @@ BOOST_AUTO_TEST_CASE(a_group_is_made_joined_raided_and_kept)
     }
     BOOST_REQUIRE(news.groups.size() == 2U + 3 + 1 + 7);
     BOOST_TEST(news.groups[0].character == lead); // the leader joins first
-    BOOST_TEST((follow({.group = group, .version = 0, .leader = lead, .members = {}}, news.groups) == kept));
+    BOOST_TEST((follow(msg::GroupMirror{.group = group, .version = 0, .leader = lead, .members = {}}, news.groups) == kept));
 
     // The one who asks holds it, or another version, or one that is no more.
     auto const loaded = mirrors_of(*db, {.realm = 3, .characters = {players[3], 0x7000, players[11]}, .groups = {{group, 0}, {group + 1000, 1}}, .guilds = {}}).value();
@@ -316,7 +283,7 @@ BOOST_AUTO_TEST_CASE(loot_assistants_roles_and_subgroups)
     BOOST_TEST(after.raid_difficulty == 3U);
     std::vector<msg::GroupMember> const members{{ana, 3, 0, "Ana"}, {bob, 0, static_cast<std::uint8_t>(bits::assistant | bits::main_tank), "Bob"}, {cid, 0, 0, "Cid"}};
     BOOST_TEST((after.members == members));
-    BOOST_TEST((follow({.group = group, .version = 0, .leader = ana, .members = {}}, news.groups) == after));
+    BOOST_TEST((follow(msg::GroupMirror{.group = group, .version = 0, .leader = ana, .members = {}}, news.groups) == after));
 }
 
 BOOST_AUTO_TEST_CASE(a_subgroup_has_five)

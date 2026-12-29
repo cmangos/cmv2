@@ -13,6 +13,7 @@
 #define BOOST_TEST_MODULE cm_vault_kill
 #include <boost/test/included/unit_test.hpp>
 
+#include "Killed.h"
 #include "Play.h"
 
 #include "../../db/tests/Game.h"
@@ -42,7 +43,6 @@ using namespace cm::vault;
 using namespace cm::vault::test;
 using link::PeerRole;
 namespace fs = std::filesystem;
-namespace platform = cm::supervise::platform;
 
 namespace
 {
@@ -51,66 +51,6 @@ constexpr std::uint32_t actors = 10;
 constexpr std::int64_t money_of_each = 1000;
 constexpr std::uint32_t treasures_of_each = 3;
 std::string const treasure_word = std::format("={}x1", treasure);
-
-int runs()
-{
-    auto const* const given = std::getenv("CM_VAULT_KILL_RUNS");
-    return given != nullptr ? std::max(1, std::atoi(given)) : 12;
-}
-
-void write_text(fs::path const& file, std::string const& text)
-{
-    std::ofstream{file, std::ios::binary} << text;
-}
-
-class Process
-{
-public:
-    Process(fs::path const& dir, std::vector<std::string> arguments)
-    {
-        supervise::LaunchSpec spec;
-        spec.program = CM_VAULT_PROGRAM;
-        spec.arguments = std::move(arguments);
-        spec.working_dir = dir;
-        spec.output = dir / "output.txt";
-        auto const launched = supervise::launch(spec);
-        BOOST_REQUIRE_MESSAGE(launched, (launched ? std::string{} : launched.error()));
-        m_process = *launched;
-    }
-    ~Process()
-    {
-        if (!m_ended)
-            kill();
-    }
-    Process(Process const&) = delete;
-    Process& operator=(Process const&) = delete;
-
-    void kill()
-    {
-        platform::kill_process(m_process.pid);
-        (void)ended();
-    }
-    // Its exit code, once it ended.
-    std::optional<int> ended(std::chrono::milliseconds limit = 30s)
-    {
-        auto const end = std::chrono::steady_clock::now() + limit;
-        while (std::chrono::steady_clock::now() < end)
-        {
-            auto const seen = platform::check_process(m_process.pid, m_process.tag);
-            if (seen.liveness != platform::Liveness::running)
-            {
-                m_ended = true;
-                return seen.exit_code.value_or(-1);
-            }
-            std::this_thread::sleep_for(1ms);
-        }
-        return std::nullopt;
-    }
-
-private:
-    supervise::Launched m_process;
-    bool m_ended = false;
-};
 
 struct Line
 {
