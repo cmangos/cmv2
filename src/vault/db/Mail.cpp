@@ -494,37 +494,48 @@ cm::expected<bool, Error> some_are_too_old(store::Database& db, std::int64_t rea
     return one->has_value();
 }
 
-cm::expected<TooOld, Error> clear_too_old(store::Database& db, std::int64_t realm, std::int64_t now, std::int64_t limit)
+cm::expected<TooOld, Error> clear_too_old(store::Database& db, std::int64_t realm, std::int64_t now, LookedAt const& after, std::int64_t limit)
 {
-    return store::atomically(db, [&]() -> cm::expected<TooOld, Error> {
-        TooOld out;
-        auto const old = letters(db, "realm_id = ? AND expire_at <= ? ORDER BY expire_at, mail_id LIMIT ?", realm, now, limit);
-        if (!old)
-            return cm::unexpected(old.error());
-        out.more = std::ssize(*old) == limit;
-        for (auto const& letter : *old)
-        {
+    auto const old = letters(db, "realm_id = ? AND expire_at <= ? AND (expire_at > ? OR (expire_at = ? AND mail_id > ?)) ORDER BY expire_at, mail_id LIMIT ?",
+        realm, now, after.expire_at, after.expire_at, after.id, limit);
+    if (!old)
+        return cm::unexpected(old.error());
+    TooOld out;
+    out.last = old->empty() ? after : LookedAt{old->back().expire_at, old->back().id};
+    out.more = std::ssize(*old) == limit;
+    for (auto const& letter : *old)
+    {
+        std::optional<Told> told; // it went back
+        auto const wrong = done_or_damaged(db, [&]() -> cm::expected<void, Error> {
             auto const items = items_in(db, letter);
             if (!items)
                 return cm::unexpected(items.error());
             if (letter.can_go_back() && (*items != 0 || letter.money != 0))
             {
                 // As long there as it was here. One that never was: at least a day, or it would be gone the next minute.
-                auto const told = send_back(db, letter, now, std::max<std::int64_t>(letter.expire_at - letter.deliver_at, 86'400));
-                if (!told)
-                    return cm::unexpected(told.error());
-                out.told.push_back(*told);
-                ++out.returned;
-                continue;
+                auto const sent = send_back(db, letter, now, std::max<std::int64_t>(letter.expire_at - letter.deliver_at, 86'400));
+                if (!sent)
+                    return cm::unexpected(sent.error());
+                told = *sent;
+                return {};
             }
             if (auto const gone = db.exec("DELETE FROM item WHERE holder_kind = ? AND holder_id = ?", HolderKind::mail, letter.id); !gone)
                 return cm::unexpected(gone.error());
-            if (auto const gone = remove(db, letter); !gone)
-                return cm::unexpected(gone.error());
-            ++out.gone;
+            return remove(db, letter);
+        });
+        if (!wrong)
+            return cm::unexpected(wrong.error());
+        if (auto const& why = *wrong)
+            out.damaged.push_back({letter.id, *why});
+        else if (told)
+        {
+            out.told.push_back(*told);
+            ++out.returned;
         }
-        return out;
-    });
+        else
+            ++out.gone;
+    }
+    return out;
 }
 
 } // namespace cm::vault

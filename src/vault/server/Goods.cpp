@@ -7,7 +7,10 @@
 #include "vault/db/Mail.h"
 
 #include <algorithm>
+#include <format>
+#include <iterator>
 #include <limits>
+#include <string>
 #include <utility>
 
 namespace cm::vault
@@ -211,57 +214,93 @@ void Goods::tick()
             },
             [this, some, realm = one.realm](Bases::Status const& status) {
                 if (status && some->old_mail)
-                    clear_too_old(realm);
+                    clear_too_old({.realm = realm});
                 if (status && some->auctions)
-                    end_auctions(realm);
+                    end_auctions({.realm = realm});
             });
     }
 }
 
-void Goods::clear_too_old(std::int64_t realm)
+void Goods::clear_too_old(Pass pass)
 {
     auto const done = std::make_shared<TooOld>();
+    auto const realm = pass.realm;
+    auto const after = pass.after; // `pass` goes to the second one
     m_bases.change(
         realm,
-        [done, realm, at = m_unix_now()](store::Database& db) -> Bases::Status {
-            auto cleared = vault::clear_too_old(db, realm, at);
+        [done, realm, after, at = m_unix_now()](store::Database& db) -> Bases::Status {
+            auto cleared = vault::clear_too_old(db, realm, at, after);
             if (!cleared)
                 return cm::unexpected(cleared.error());
             *done = std::move(*cleared);
             return {};
         },
-        [this, done, realm](Bases::Status const& status) {
+        [this, done, pass = std::move(pass)](Bases::Status const& status) mutable {
             if (!status)
-                return m_log.warning("the old mail of realm {} is not cleared, tried again later: {}", realm, store::describe(status.error()));
-            m_log.info("old mail of realm {}: {} sent back, {} gone", realm, done->returned, done->gone);
+                return m_log.warning("the old mail of realm {} is not cleared, tried again later: {}", pass.realm, store::describe(status.error()));
+            if (done->returned + done->gone != 0)
+                m_log.info("old mail of realm {}: {} sent back, {} gone", pass.realm, done->returned, done->gone);
             for (auto const& told : done->told)
-                tell(realm, told);
-            if (done->more)
-                clear_too_old(realm);
+                tell(pass.realm, told);
+            std::ranges::move(done->damaged, std::back_inserter(pass.damaged));
+            if (!done->more)
+                return say_damaged("letters that are too old", m_damaged_mails, pass);
+            pass.after = done->last;
+            clear_too_old(std::move(pass));
         });
 }
 
-void Goods::end_auctions(std::int64_t realm)
+void Goods::end_auctions(Pass pass)
 {
     auto const done = std::make_shared<AuctionsOver>();
+    auto const realm = pass.realm;
+    auto const after = pass.after; // `pass` goes to the second one
     m_bases.change(
         realm,
-        [done, realm, at = m_unix_now()](store::Database& db) -> Bases::Status {
-            auto ended = vault::end_auctions(db, realm, at);
+        [done, realm, after, at = m_unix_now()](store::Database& db) -> Bases::Status {
+            auto ended = vault::end_auctions(db, realm, at, after);
             if (!ended)
                 return cm::unexpected(ended.error());
             *done = std::move(*ended);
             return {};
         },
-        [this, done, realm](Bases::Status const& status) {
+        [this, done, pass = std::move(pass)](Bases::Status const& status) mutable {
             if (!status)
-                return m_log.warning("the auctions of realm {} that are over do not end, tried again later: {}", realm, store::describe(status.error()));
-            m_log.info("auctions of realm {}: {} sold, {} not", realm, done->sold, done->unsold);
+                return m_log.warning("the auctions of realm {} that are over do not end, tried again later: {}", pass.realm, store::describe(status.error()));
+            if (done->sold + done->unsold != 0)
+                m_log.info("auctions of realm {}: {} sold, {} not", pass.realm, done->sold, done->unsold);
             for (auto const& told : done->told)
-                tell(realm, told);
-            if (done->more)
-                end_auctions(realm);
+                tell(pass.realm, told);
+            std::ranges::move(done->damaged, std::back_inserter(pass.damaged));
+            if (!done->more)
+                return say_damaged("auctions that are over", m_damaged_auctions, pass);
+            pass.after = done->last;
+            end_auctions(std::move(pass));
         });
+}
+
+void Goods::say_damaged(std::string_view what, std::map<std::int64_t, std::set<std::int64_t>>& known, Pass const& pass)
+{
+    constexpr std::size_t named = 5;
+    auto& before = known[pass.realm];
+    std::set<std::int64_t> now;
+    std::string list;
+    std::size_t fresh = 0;
+    for (auto const& one : pass.damaged)
+    {
+        now.insert(one.id);
+        if (before.contains(one.id))
+            continue;
+        if (++fresh <= named)
+            list += std::format("{}{} ({})", fresh == 1 ? "" : ", ", one.id, one.why);
+    }
+    before = std::move(now);
+    if (fresh == 0)
+        return;
+    if (fresh > named)
+        list += std::format(", and {} more", fresh - named);
+    m_log.error("realm {}: {} {} cannot be ended, something of them is missing in the database. They stay there as they are, the others go on: {}",
+        pass.realm, fresh, what, list);
 }
 
 void Goods::stop()

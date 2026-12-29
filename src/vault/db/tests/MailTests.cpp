@@ -460,13 +460,41 @@ BOOST_AUTO_TEST_CASE(too_old_a_few_at_a_time)
         (void)sent(one);
     }
     at += day;
-    BOOST_TEST(clear_too_old(*db, 3, at, 2)->more);
-    BOOST_TEST(clear_too_old(*db, 3, at, 2)->more);
-    auto const last = clear_too_old(*db, 3, at, 2).value();
+    auto const one = clear_too_old(*db, 3, at, {}, 2).value();
+    BOOST_TEST(one.more);
+    BOOST_TEST(clear_too_old(*db, 3, at, one.last, 2)->more);
+    auto const last = clear_too_old(*db, 3, at, {}, 2).value(); // what is done is not there any more
     BOOST_TEST(!last.more);
     BOOST_TEST(last.returned == 1U);
     BOOST_TEST(!some_are_too_old(*db, 3, at).value());
     BOOST_TEST(box(maria, m).total == 5U);
+}
+
+// The player it should go back to is not in the database at all: it stays, is named, and the others go.
+BOOST_AUTO_TEST_CASE(too_old_and_damaged_it_holds_up_nobody)
+{
+    auto const damaged = sent(send(300, 0, {in_bags(maria, sword, 30)}));
+    auto const good = sent(send(500));
+    auto const empty = sent(send(0));
+    BOOST_REQUIRE(db->exec("UPDATE mail SET sender_character_id = 999999 WHERE mail_id = ?", to_db(damaged)).value() == 1);
+    at += 30 * day;
+    auto const start = coins();
+    auto const first_time = clear_too_old(*db, 3, at, {}, 1).value();
+    BOOST_TEST(first_time.more);
+    BOOST_TEST(first_time.returned + first_time.gone == 0U);
+    BOOST_REQUIRE(first_time.damaged.size() == 1U);
+    BOOST_TEST(first_time.damaged[0].id == to_db(damaged));
+    BOOST_TEST(!first_time.damaged[0].why.empty());
+    auto const others = db->transaction([&] { return clear_too_old(*db, 3, at, first_time.last); }).value(); // as the writer does
+    BOOST_TEST(others.returned == 1U);
+    BOOST_TEST(others.gone == 1U);
+    BOOST_TEST(others.damaged.empty());
+    BOOST_TEST(in(good, "receiver_id") == maria);
+    BOOST_TEST(in(empty, "mail_id") == -1);
+    BOOST_TEST(in(damaged, "receiver_id") == bob);
+    BOOST_TEST(in(damaged, "money") == 300);
+    BOOST_TEST((place(sword)->holder.kind == HolderKind::mail));
+    BOOST_TEST(coins() == start);
 }
 
 // --- What every action goes through ---

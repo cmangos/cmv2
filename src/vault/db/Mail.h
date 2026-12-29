@@ -17,6 +17,7 @@
 #pragma once
 
 #include "vault/db/Economy.h"
+#include "vault/db/Overdue.h"
 
 #include <cm/bytes/Expected.h>
 #include <cm/link/msg/StoreAuction.h>
@@ -73,10 +74,12 @@ struct TooOld
     std::size_t returned = 0;
     std::size_t gone = 0;
     std::vector<Told> told;
-    bool more = false; // `limit` was not enough
+    std::vector<Damaged> damaged; // they stay as they are
+    LookedAt last;
+    bool more = false; // `limit` was not enough: go on after `last`
 };
 [[nodiscard]] cm::expected<bool, store::Error> some_are_too_old(store::Database& db, std::int64_t realm, std::int64_t now);
 [[nodiscard]] cm::expected<TooOld, store::Error> clear_too_old(
-    store::Database& db, std::int64_t realm, std::int64_t now, std::int64_t limit = 500);
+    store::Database& db, std::int64_t realm, std::int64_t now, LookedAt const& after = {}, std::int64_t limit = 500);
 
 } // namespace cm::vault

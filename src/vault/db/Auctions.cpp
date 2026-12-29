@@ -170,6 +170,28 @@ cm::expected<void, Refused> sell(store::Database& db, Lot const& lot, std::int64
     return remove(db, lot);
 }
 
+// By the clock: to who offered the most, or back to who sells it.
+cm::expected<void, Refused> end(store::Database& db, Lot const& lot, std::int64_t now, std::vector<Told>& told)
+{
+    auto const goods = goods_of(db, lot);
+    if (!goods)
+        return cm::unexpected(goods.error());
+    Letters letters{db, lot, *goods, now};
+    cm::expected<void, Refused> done;
+    if (lot.bidder != 0)
+        done = sell(db, lot, lot.bidder, lot.bid, letters);
+    else
+    {
+        letters.tell(lot.seller, NoticeKind::auction_expired, 0, 0);
+        done = letters.write(lot.seller, "expired", 0, 0, 0)
+                   .and_then([&](std::int64_t mail) { return letters.put_the_item_in(mail); })
+                   .and_then([&] { return remove(db, lot); });
+    }
+    if (done)
+        told = std::move(letters.told);
+    return done;
+}
+
 // As the map shows it, and not over.
 cm::expected<Lot, Refused> as_shown(store::Database& db, Acting const& by, std::uint64_t auction, std::uint32_t version)
 {
@@ -404,43 +426,36 @@ cm::expected<bool, Error> some_auctions_are_over(store::Database& db, std::int64
     });
 }
 
-cm::expected<AuctionsOver, Error> end_auctions(store::Database& db, std::int64_t realm, std::int64_t now, std::int64_t limit)
+cm::expected<AuctionsOver, Error> end_auctions(store::Database& db, std::int64_t realm, std::int64_t now, LookedAt const& after, std::int64_t limit)
 {
-    auto const to_error = [](Refused const& refused) {
-        return refused.error ? *refused.error : Error{store::ErrorKind::constraint, 0, refused.why};
-    };
-    return store::atomically(db, [&]() -> cm::expected<AuctionsOver, Error> {
-        AuctionsOver out;
-        auto const over = lots(db, "realm_id = ? AND expire_at <= ? ORDER BY expire_at, auction_id LIMIT ?", realm, now, limit);
-        if (!over)
-            return cm::unexpected(over.error());
-        out.more = std::ssize(*over) == limit;
-        for (auto const& lot : *over)
+    auto const over = lots(db, "realm_id = ? AND expire_at <= ? AND (expire_at > ? OR (expire_at = ? AND auction_id > ?)) ORDER BY expire_at, auction_id LIMIT ?",
+        realm, now, after.expire_at, after.expire_at, after.id, limit);
+    if (!over)
+        return cm::unexpected(over.error());
+    AuctionsOver out;
+    out.last = over->empty() ? after : LookedAt{over->back().expire_at, over->back().id};
+    out.more = std::ssize(*over) == limit;
+    for (auto const& lot : *over)
+    {
+        std::vector<Told> told;
+        auto const wrong = done_or_damaged(db, [&]() -> cm::expected<void, Error> {
+            auto done = end(db, lot, now, told);
+            if (done)
+                return {};
+            // Without an error of the database it is no fault of this auction: no number is left for a letter, and none can end.
+            return cm::unexpected(done.error().error.value_or(Error{store::ErrorKind::sql, 0, done.error().why}));
+        });
+        if (!wrong)
+            return cm::unexpected(wrong.error());
+        if (auto const& why = *wrong)
         {
-            auto const goods = goods_of(db, lot);
-            if (!goods)
-                return cm::unexpected(to_error(goods.error()));
-            Letters letters{db, lot, *goods, now};
-            cm::expected<void, Refused> done;
-            if (lot.bidder != 0)
-            {
-                done = sell(db, lot, lot.bidder, lot.bid, letters);
-                ++out.sold;
-            }
-            else
-            {
-                letters.tell(lot.seller, NoticeKind::auction_expired, 0, 0);
-                done = letters.write(lot.seller, "expired", 0, 0, 0)
-                           .and_then([&](std::int64_t mail) { return letters.put_the_item_in(mail); })
-                           .and_then([&] { return remove(db, lot); });
-                ++out.unsold;
-            }
-            if (!done)
-                return cm::unexpected(to_error(done.error()));
-            std::ranges::move(letters.told, std::back_inserter(out.told));
+            out.damaged.push_back({lot.id, *why});
+            continue;
         }
-        return out;
-    });
+        ++(lot.bidder != 0 ? out.sold : out.unsold);
+        std::ranges::move(told, std::back_inserter(out.told));
+    }
+    return out;
 }
 
 } // namespace cm::vault

@@ -1066,6 +1066,37 @@ BOOST_AUTO_TEST_CASE(a_letter_and_a_fall)
     BOOST_TEST(p.money() == 3000);
 }
 
+// One has lost its item: the other ends all the same, and the log says it once, however often the clock looks.
+BOOST_AUTO_TEST_CASE(a_damaged_auction_holds_up_no_other)
+{
+    Post p{[](VaultServiceOptions& options) { options.old_mail_every = 20ms; }};
+    auto const thing = [&](std::int64_t which) { return *std::ranges::find(p.a.players.at(p.maria).rows.item, which, &gen::ItemRow::item_id); };
+    auto const count_lines = [&](std::string_view what) {
+        std::lock_guard const lock{p.server.mutex};
+        std::size_t out = 0;
+        for (auto at = p.server.lines.find(what); at != std::string::npos; at = p.server.lines.find(what, at + 1))
+            ++out;
+        return out;
+    };
+    {
+        auto db = store::Database::open(p.server.dir / "store.db", {.create = false});
+        BOOST_REQUIRE(db->exec("INSERT INTO item_holder (holder_kind, holder_id, realm_id) VALUES (3, 900, 1)").has_value());
+        BOOST_REQUIRE(db->exec("INSERT INTO auction (auction_id, realm_id, seller_id, house, start_bid, cut_permille, expire_at, mail_stays) VALUES (900, 1, ?, 0, 1, 50, 1, 60)",
+            p.maria).has_value());
+    }
+    BOOST_CHECK(p.loop.until([&] { return count_lines("cannot be ended") == 1; }));
+    p.loop.call([&] { p.a.sell(p.maria, thing(p.sword), 100, 0, 1, 40, 100); }); // over in a second
+    BOOST_REQUIRE(p.loop.until([&] { return p.a.notices.size() >= 1; }));
+    BOOST_TEST((p.a.notices[0].kind == msg::NoticeKind::auction_expired));
+    BOOST_TEST(p.mailbox(p.a, p.maria, 1).at(0).items.item.at(0).item_id == p.sword);
+    std::this_thread::sleep_for(300ms); // some fifteen looks
+    BOOST_TEST(count_lines("cannot be ended") == 1U);
+    BOOST_TEST(count_lines("do not end, tried again") == 0U);
+    BOOST_TEST(count_lines("has no item") == 1U);
+    BOOST_TEST(count_lines("0 sold, 0 not") == 0U);
+    BOOST_TEST(p.server.count("auction") == 1);
+}
+
 BOOST_AUTO_TEST_CASE(a_letter_that_is_too_old_comes_back)
 {
     Post p{[](VaultServiceOptions& options) { options.old_mail_every = 50ms; }};

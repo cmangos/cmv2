@@ -22,6 +22,7 @@
 #pragma once
 
 #include "vault/db/Economy.h"
+#include "vault/db/Overdue.h"
 #include "vault/server/Holders.h"
 
 #include <cm/link/Connection.h>
@@ -37,6 +38,8 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -84,8 +87,17 @@ private:
     void read(std::shared_ptr<link::Connection> const& connection, MapOf const& from, Work<T> work);
 
     void tell(std::int64_t realm, Told const& told);
-    void clear_too_old(std::int64_t realm);
-    void end_auctions(std::int64_t realm);
+    // What the clock ends in one realm, a few at a time, from the oldest to the last.
+    struct Pass
+    {
+        std::int64_t realm = 0;
+        LookedAt after{};
+        std::vector<Damaged> damaged{};
+    };
+    void clear_too_old(Pass pass);
+    void end_auctions(Pass pass);
+    // Said once, not at each look: they are looked at again, and may have been repaired.
+    void say_damaged(std::string_view what, std::map<std::int64_t, std::set<std::int64_t>>& known, Pass const& pass);
 
     cm::log::Log& m_log;
 
@@ -107,6 +119,8 @@ private:
     link::KeyedResults<link::msg::AuctionBid> m_bids;
     link::KeyedResults<link::msg::AuctionBuyout> m_bought;
     link::KeyedResults<link::msg::AuctionCancel> m_cancelled;
+    std::map<std::int64_t, std::set<std::int64_t>> m_damaged_mails;    // by realm: those already said
+    std::map<std::int64_t, std::set<std::int64_t>> m_damaged_auctions; // the same
     std::vector<std::pair<std::int64_t, Told>> m_not_heard; // by realm: told again at the next tick
     Clock::time_point m_look_at{};
 };

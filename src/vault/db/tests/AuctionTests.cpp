@@ -79,9 +79,9 @@ struct House : Bags
     {
         return ask(msg::AuctionCancel{.key = ++key, .seller = party(who), .auction = which, .version = version}, map_of(who));
     }
-    AuctionsOver end(std::int64_t limit = 100)
+    AuctionsOver end(std::int64_t limit = 100, LookedAt const& after = {})
     {
-        auto const done = db->transaction([&] { return end_auctions(*db, 3, at, limit); });
+        auto const done = db->transaction([&] { return end_auctions(*db, 3, at, after, limit); });
         BOOST_REQUIRE_MESSAGE(done, (done ? std::string{} : store::describe(done.error())));
         return *done;
     }
@@ -343,6 +343,71 @@ BOOST_AUTO_TEST_CASE(many_are_over_a_few_at_a_time)
     BOOST_TEST(coins() == start);
     for (int i = 0; i < 5; ++i)
         BOOST_TEST(mailed_to(first + 10 + i) == maria);
+}
+
+// Two whose item is gone, one of them with an offer: they stay as they are, are named, and hold up nobody.
+BOOST_AUTO_TEST_CASE(damaged_ones_hold_up_nobody)
+{
+    std::vector<gen::ItemRow> rings;
+    for (int i = 0; i < 5; ++i)
+        rings.push_back(item(first + 10 + i, static_cast<std::int16_t>(40 + i)));
+    applied(of_maria(seqs[maria]++, rings, 10'000));
+    std::vector<std::int64_t> all;
+    for (int i = 0; i < 5; ++i) // all over at the same time: their number decides
+        all.push_back(to_db(posted(posting(first + 10 + i, static_cast<std::uint16_t>(40 + i), 10, 0))));
+    BOOST_REQUIRE((bid(bob, from_db(all[1]), 0, 1200).reply.result == EconomyResult::ok));
+    BOOST_REQUIRE((bid(cid, from_db(all[3]), 0, 1300).reply.result == EconomyResult::ok));
+    BOOST_REQUIRE(db->exec("DELETE FROM item WHERE holder_kind = 3 AND holder_id IN (?, ?)", all[0], all[1]).value() == 2);
+    auto const start = coins();
+    at += hour;
+    auto const one = end(2);
+    BOOST_TEST(one.more);
+    BOOST_TEST(one.sold + one.unsold == 0U);
+    BOOST_TEST(one.told.empty());
+    BOOST_REQUIRE(one.damaged.size() == 2U);
+    BOOST_TEST(one.damaged[0].id == all[0]);
+    BOOST_TEST(one.damaged[0].why == std::format("auction {} has no item", all[0]));
+    BOOST_TEST(one.damaged[1].id == all[1]);
+    auto const two = end(2, one.last);
+    BOOST_TEST(two.more);
+    BOOST_TEST(two.sold == 1U);
+    BOOST_TEST(two.unsold == 1U);
+    BOOST_TEST(two.damaged.empty());
+    auto const three = end(2, two.last);
+    BOOST_TEST(!three.more);
+    BOOST_TEST(three.unsold == 1U);
+    BOOST_TEST(end(2, three.last).damaged.empty());
+    kept += 100 + 100 + 65;
+    BOOST_TEST(mailed_to(first + 12) == maria);
+    BOOST_TEST(mailed_to(first + 13) == cid);
+    BOOST_TEST(mailed_to(first + 14) == maria);
+    // Nothing of the damaged ones is lost, the offer neither.
+    BOOST_TEST(count("auction") == 2);
+    BOOST_TEST(by_mail(bob) == 0);
+    BOOST_TEST(db->scalar_int64("SELECT current_bid FROM auction WHERE auction_id = ?", all[1]).value().value_or(0) == 1200);
+    BOOST_TEST(coins() == start);
+}
+
+// It fails when a part of it is already written: the letters go with it.
+BOOST_AUTO_TEST_CASE(a_damaged_one_leaves_nothing_half_done)
+{
+    auto const lot = posted(posting(sword, 30, 1000, 0));
+    auto const other = posted(posting(shield, 31, 1000, 0));
+    BOOST_REQUIRE((bid(bob, lot, 0, 1200).reply.result == EconomyResult::ok));
+    // Two items in one auction: the second keeps it from being removed, once all the letters are written.
+    BOOST_REQUIRE(db->exec("UPDATE item SET holder_id = ?, slot = 1 WHERE item_id = ?", to_db(lot), shield).value() == 1);
+    BOOST_REQUIRE(db->exec("DELETE FROM auction WHERE auction_id = ?", to_db(other)).value() == 1);
+    at += hour;
+    auto const done = end();
+    BOOST_REQUIRE(done.damaged.size() == 1U);
+    BOOST_TEST(done.told.empty());
+    BOOST_TEST(count("mail") == 0);
+    BOOST_TEST(count("auction") == 1);
+    BOOST_TEST((place(sword)->holder == Holder{HolderKind::auction, to_db(lot), 3}));
+    // Repaired by hand, it ends.
+    BOOST_REQUIRE(db->exec("DELETE FROM item WHERE item_id = ?", shield).value() == 1);
+    BOOST_TEST(end().sold == 1U);
+    BOOST_TEST(mailed_to(sword) == bob);
 }
 
 // Two maps on the same version: one wins, the other pays nothing.
