@@ -117,7 +117,11 @@ struct RelayService::Impl
                 reader.join();
             reader = std::thread{[this] {
                 auto creation = Creation::read(options.client_data, options.start_places);
-                asio::post(io, [this, creation = std::move(creation)] { take(creation); });
+                auto names = std::make_shared<ChannelNames>();
+                for (std::size_t i = 0; i < names->size(); ++i) // what lacks is said by the creation already
+                    if (auto its = gamedata::GameChannels::read(options.client_data, static_cast<link::Expansion>(i)))
+                        names->at(i) = std::move(*its);
+                asio::post(io, [this, creation = std::move(creation), names = std::move(names)] { take(creation, names); });
             }};
         }
         look_timer.expires_after(options.look_again);
@@ -127,12 +131,13 @@ struct RelayService::Impl
         });
     }
 
-    void take(std::shared_ptr<Creation const> const& creation)
+    void take(std::shared_ptr<Creation const> const& creation, std::shared_ptr<ChannelNames const> const& names)
     {
         reading = false;
         if (stopping)
             return;
         relay->set_creation(creation);
+        relay->set_channels(names);
     }
 
     void do_stop()
@@ -185,6 +190,7 @@ int run_relay(centre::ServiceOptions const& options)
     wanted.program_status = [&host] { return host->status(); };
     wanted.relay = RelayOptions{.login = {runtime.directory().login.host, runtime.directory().login.port},
         .store = {runtime.directory().store.host, runtime.directory().store.port},
+        .social = {runtime.directory().social.host, runtime.directory().social.port},
         .key = runtime.keys().client,
         .centre_key = runtime.directory().centre_key,
         .software = std::string{centre::ServiceHost::software},

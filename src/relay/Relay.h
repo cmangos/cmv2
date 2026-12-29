@@ -13,13 +13,14 @@
 //                 answer that does not come is told as a failure, and the lock stays until the list says what became of it.
 //                 The lock is the session's: without either, nothing is left of it
 //   the world     its character given to the map by the login service, the client's packets go there and come back, read by the map
-//                 alone. Whatever ends it, the client is back at its characters: a logout, the map or the store that falls
+//                 alone; but what it says from afar and asks of the others: the social service's (Social.h). Whatever ends it, the client is back at its characters: a logout, the map or the store that falls
 //
 // It faces the Internet: clients at once in all, from one address and before their proof, the size of what they send, their
 // silence, what waits for them: all of it bounded. Everything is on one thread, which waits for nothing.
 #pragma once
 
 #include "relay/Creation.h"
+#include "relay/Social.h"
 
 #include <cm/bytes/Expected.h>
 #include <cm/link/Connection.h>
@@ -65,6 +66,7 @@ struct RelayOptions
     };
     Service login;
     Service store;
+    Service social; // port 0: none, nobody talks from afar
     link::KeyPair key;            // the relay's
     link::Fingerprint centre_key; // of the services
     std::string software = "cm";
@@ -97,6 +99,8 @@ public:
 
     // Without it, no character is created.
     void set_creation(std::shared_ptr<Creation const> creation);
+    // Without them, no channel of the game has a name when a player goes to another zone.
+    void set_channels(std::shared_ptr<ChannelNames const> names);
     [[nodiscard]] boost::json::object status() const;
     [[nodiscard]] std::size_t clients() const noexcept;
     void stop();

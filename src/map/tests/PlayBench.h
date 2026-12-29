@@ -36,7 +36,8 @@ public:
     };
 
     PlayBench() : PlayBench(Rules{}) {}
-    explicit PlayBench(Rules rules, Bench::Wanted wanted = {}) : Bench(with_map(std::move(wanted))), m_rules(rules)
+    explicit PlayBench(Rules rules, Bench::Wanted wanted = {})
+        : Bench(with_map(wanted)), m_rules(rules), m_social(wanted.social), m_names(std::move(wanted.names))
     {
         m_to_store = std::make_unique<link::test::FaultProxy>(m_between, boost::asio::ip::tcp::endpoint{boost::asio::ip::address_v4::loopback(), store_link()});
         m_between_thread = std::thread{[this] {
@@ -72,7 +73,12 @@ public:
         options.store.every = m_rules.saves;
         options.turn = 20ms;
         options.rules.logout = m_rules.logout;
-        auto opened = Map::open(*m_io, its_log(), std::make_shared<Tables>(), std::move(options));
+        options.social.port = m_social;
+        auto tables = std::make_shared<Tables>();
+        for (auto const version : versions)
+            if (auto const* const its = m_names ? &m_names->at(static_cast<std::size_t>(version)) : nullptr; its != nullptr && *its)
+                tables->set_channels(version, **its);
+        auto opened = Map::open(*m_io, its_log(), std::move(tables), std::move(options));
         BOOST_REQUIRE_MESSAGE(opened, (opened ? "" : opened.error()));
         m_map = std::move(*opened);
         m_thread = std::thread{[this] { m_io->run(); }};
@@ -156,6 +162,8 @@ public:
 
 private:
     Rules m_rules;
+    std::uint16_t m_social = 0;
+    std::shared_ptr<relay::ChannelNames const> m_names;
     boost::asio::io_context m_between{1};
     std::unique_ptr<link::test::FaultProxy> m_to_store;
     std::thread m_between_thread;

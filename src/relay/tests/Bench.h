@@ -95,6 +95,9 @@ public:
         bool exempt_loopback = true;
         std::vector<Expansion> realms{Expansion::classic, Expansion::tbc, Expansion::wotlk}; // all on one port
         std::optional<link::Fingerprint> map{}; // of one that may come to the login service
+        std::uint16_t social = 0;               // where a social service is
+        std::optional<link::Fingerprint> social_key{};
+        std::shared_ptr<ChannelNames const> names{}; // of the channels of the game
     };
 
     Bench() : Bench(Wanted{}) {}
@@ -149,7 +152,7 @@ public:
         options.data_dir = m_dir;
         options.database = m_dir / "store.db";
         options.log = &m_log;
-        options.door = vault::DoorOptions{.listen = {asio::ip::address_v4::loopback(), m_store_link}, .key = m_centre, .login = m_login_key.fingerprint(), .relay = m_relay_key.fingerprint(), .software = "test", .transport = link::Transport::network};
+        options.door = vault::DoorOptions{.listen = {asio::ip::address_v4::loopback(), m_store_link}, .key = m_centre, .login = m_login_key.fingerprint(), .relay = m_relay_key.fingerprint(), .social = m_wanted.social_key, .software = "test", .transport = link::Transport::network};
         BOOST_REQUIRE(eventually([&] {
             auto opened = vault::VaultService::open(options);
             if (opened)
@@ -197,13 +200,15 @@ public:
     void start_relay()
     {
         m_relay_io = std::make_unique<asio::io_context>(1);
-        RelayOptions options{.login = {"127.0.0.1", m_login_link}, .store = {"127.0.0.1", m_proxy->port()}, .key = m_relay_key, .centre_key = m_centre.fingerprint(),
+        RelayOptions options{.login = {"127.0.0.1", m_login_link}, .store = {"127.0.0.1", m_proxy->port()}, .social = {"127.0.0.1", m_wanted.social}, .key = m_relay_key, .centre_key = m_centre.fingerprint(),
             .software = "test", .transport = link::Transport::network, .on_ports = {}, .times = m_wanted.times, .exempt_loopback = m_wanted.exempt_loopback};
         auto opened = Relay::open(*m_relay_io, m_log, std::move(options));
         BOOST_REQUIRE_MESSAGE(opened, (opened ? "" : opened.error()));
         m_relay = std::move(*opened);
         if (m_wanted.with_creation)
             m_relay->set_creation(small_creation(m_wanted.places));
+        if (m_wanted.names)
+            m_relay->set_channels(m_wanted.names);
         m_relay_thread = std::thread{[this] { m_relay_io->run(); }};
     }
     void stop_relay()

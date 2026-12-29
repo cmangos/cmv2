@@ -164,6 +164,7 @@ struct Client
     std::uint64_t writes = 0; // begun: a list asked before the last one is old
 
     std::uint32_t character = 0; // in the world, or on its way there
+    std::uint64_t epoch = 0;     // the last one it was given under
     Clock::time_point enter_until;
     std::uint64_t entries = 0; // begun: what comes of an older one is not for it any more
 
@@ -211,6 +212,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
     std::shared_ptr<link::Reconnector> login;
     std::shared_ptr<link::Reconnector> store;
     std::shared_ptr<link::Connection> login_link; // welcomed there
+    std::unique_ptr<Social> social;
     std::shared_ptr<link::Reconnector> map; // where the login service says it is
     std::pair<std::string, std::uint16_t> map_at;
     std::map<std::uint8_t, bool> worlds; // by realm: it can be entered
@@ -268,12 +270,17 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         login = connect(*tls, options.login, link::PeerRole::login, "login", [this](auto const& to) { login_is_there(to); },
             [this] { login_is_gone(); });
         store = connect(*tls, options.store, link::PeerRole::store, "store", [](auto const&) {}, [] {});
+        if (options.social.port != 0)
+            social = std::make_unique<Social>(io, log, *tls, to(options.social, link::PeerRole::social),
+                [this](std::uint64_t session, Opcode opcode, std::span<const std::uint8_t> body) {
+                    if (auto const at = clients.find(session); at != clients.end() && at->second->state == State::playing)
+                        send(ClientPtr{at->second}, opcode, body);
+                });
         sweep();
         return {};
     }
 
-    std::shared_ptr<link::Reconnector> connect(link::TlsContext const& tls, RelayOptions::Service const& where, link::PeerRole role,
-        std::string const& name, std::function<void(std::shared_ptr<link::Connection> const&)> there, std::function<void()> gone)
+    [[nodiscard]] link::Reconnector::Options to(RelayOptions::Service const& where, link::PeerRole role) const
     {
         link::Reconnector::Options wanted;
         wanted.client.host = where.host;
@@ -284,7 +291,13 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         wanted.client.server_role = role;
         wanted.client.role = link::PeerRole::relay;
         wanted.client.transport = options.transport;
-        auto out = link::Reconnector::create(io.get_executor(), tls, std::move(wanted));
+        return wanted;
+    }
+
+    std::shared_ptr<link::Reconnector> connect(link::TlsContext const& tls, RelayOptions::Service const& where, link::PeerRole role,
+        std::string const& name, std::function<void(std::shared_ptr<link::Connection> const&)> there, std::function<void()> gone)
+    {
+        auto out = link::Reconnector::create(io.get_executor(), tls, to(where, role));
         auto const weak = weak_from_this();
         out->on_connected([weak, name, there = std::move(there)](std::shared_ptr<link::Connection> const& connection) {
             auto const self = weak.lock();
@@ -336,6 +349,8 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         store->stop(link::GoodbyeReason::shutdown, "the relay stops", std::chrono::seconds{2});
         if (map)
             map->stop(link::GoodbyeReason::shutdown, "the relay stops", std::chrono::seconds{2});
+        if (social)
+            social->stop();
         login_link.reset();
     }
 
@@ -403,7 +418,11 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         for (auto const& fact : facts)
             for (auto const& one : clients)
                 if (one.second->has_session() && one.second->account.account == fact.account)
+                {
                     one.second->account = fact;
+                    if (social)
+                        social->account(one.first, fact);
+                }
     }
 
     void on_kick(msg::Kick const& kick)
@@ -718,7 +737,8 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             }
             if (c->state == State::playing && opcode != client::wire(Opcode::CMSG_PING) && opcode != client::wire(Opcode::CMSG_UPDATE_ACCOUNT_DATA))
             {
-                to_world(c, static_cast<std::uint16_t>(opcode), body);
+                if (!social || !social->take(c->id, static_cast<std::uint16_t>(opcode), body))
+                    to_world(c, static_cast<std::uint16_t>(opcode), body);
                 continue;
             }
             auto const* const handler = opcode <= 0xFFFF ? handlers.at(static_cast<std::size_t>(*c->version))->find(static_cast<std::uint16_t>(opcode)) : nullptr;
@@ -1265,15 +1285,24 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
     void back_to_its_characters(ClientPtr const& c)
     {
         c->state = State::screen;
+        not_among_the_people(*c);
         c->character = 0;
         c->active = Clock::now();
         VersionOf const scope{*c->version};
         send(c, Opcode::SMSG_LOGOUT_COMPLETE, {});
     }
 
+    void not_among_the_people(Client& c) const
+    {
+        auto const epoch = std::exchange(c.epoch, 0);
+        if (social)
+            social->goes(c.id, epoch);
+    }
+
     void leave_world(ClientPtr const& c)
     {
         ++c->entries;
+        not_among_the_people(*c);
         if (map)
             if (auto const to = map->connection())
                 (void)to->notify(msg::WorldLeave{.session = c->id});
@@ -1335,6 +1364,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         auto const world = map ? map->connection() : nullptr;
         if (!world)
             return again();
+        c->epoch = epoch;
         world->request(msg::WorldEnter{.session = c->id, .realm = c->realm.realm, .character = c->character, .epoch = epoch, .account = c->account},
             [weak = weak_from_this(), c, its = c->entries, again](cm::expected<msg::WorldEntered, link::Error> const& entered) {
                 auto const self = weak.lock();
@@ -1344,6 +1374,8 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                     return again();
                 c->state = State::playing;
                 self->log.info("{} is in the world of {}", c->session.account, c->realm.name);
+                if (self->social)
+                    self->social->is_in(c->id);
                 VersionOf const scope{*c->version};
                 self->process(c); // what it said meanwhile
             },
@@ -1378,6 +1410,8 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         c->state = State::entering;
         c->character = known->first;
         c->enter_until = Clock::now() + options.times.screen;
+        if (social)
+            social->comes(c->id, *c->version, c->realm.realm, c->character, c->account);
         enter_world(c);
     }
 
@@ -1473,7 +1507,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             if (auto const why = creation ? creation->why_not(version) : std::string{"the data of the client are being read"}; !why.empty())
                 not_created.push_back(json::object{{"version", link::to_string(version)}, {"why_not", why}});
         return {{"login", login_link ? "connected" : "not connected"}, {"store", store->connection() ? "connected" : "not connected"},
-            {"map", map && map->connection() ? "connected" : "not connected"}, {"address", realms.address}, {"realms", std::move(its_realms)}, {"no_creation", std::move(not_created)},
+            {"map", map && map->connection() ? "connected" : "not connected"}, {"social", social && social->connected() ? "connected" : "not connected"}, {"address", realms.address}, {"realms", std::move(its_realms)}, {"no_creation", std::move(not_created)},
             {"clients", json::object{{"open", number(clients.size())}, {"at_characters", players}, {"in_world", playing}, {"proving", number(unproven)},
                             {"max", number(realms.max_clients)}, {"accepted", number(accepted)}, {"sessions", number(opened)}, {"refused", number(refused)},
                             {"turned_away", number(turned_away)}}}};
@@ -1501,6 +1535,12 @@ void Relay::set_creation(std::shared_ptr<Creation const> creation)
 {
     m_impl->creation = std::move(creation);
     m_impl->say_what_lacks();
+}
+
+void Relay::set_channels(std::shared_ptr<ChannelNames const> names)
+{
+    if (m_impl->social)
+        m_impl->social->set_channels(std::move(names));
 }
 
 json::object Relay::status() const

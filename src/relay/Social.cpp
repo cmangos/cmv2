@@ -1,0 +1,747 @@
+// SPDX-License-Identifier: MIT
+#include "relay/Social.h"
+
+#include "relay/Channels.h"
+#include "relay/Chat.h"
+#include "relay/People.h"
+
+#include "game/client/Handlers.h"
+#include "game/client/Languages.h"
+#include "game/client/Version.h"
+
+#include <cm/link/msg/Social.h>
+#include <cm/link/msg/SocialPeople.h>
+
+#include <boost/asio/post.hpp>
+#include <boost/asio/steady_timer.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <deque>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace cm::relay
+{
+
+namespace asio = boost::asio;
+namespace msg = link::msg;
+using client::Opcode;
+using client::VersionOf;
+using link::Expansion;
+using Clock = std::chrono::steady_clock;
+
+namespace
+{
+
+// What is asked for the players without them: at most so many at a time, 1 000 a second. The social service keeps what it is asked of
+// a player it does not know yet, but not for everyone at once.
+constexpr std::size_t asks_per_turn = 100;
+constexpr std::chrono::milliseconds asks_every{100};
+constexpr std::chrono::seconds look_every{1};
+
+struct Session
+{
+    Expansion version = Expansion::classic;
+    std::uint8_t realm = 0;
+    std::uint32_t character = 0;
+    msg::AccountFact account;
+    bool in_world = false; // else on its way
+    bool gone = false;     // out, and forgotten as soon as nobody looks at it: a client that is sent something may be cut for it
+    ChannelTable channels;
+    ContactSession contacts;
+    PeopleLimits limits;
+    FloodGuard flood;
+    Clock::time_point asked{}; // the last thing its player asked for
+    bool queued = false;       // in `asks`
+};
+
+} // namespace
+
+struct Social::Impl : std::enable_shared_from_this<Impl>
+{
+    using Handler = void (Impl::*)(std::uint64_t, Session&, Opcode, std::span<const std::uint8_t>);
+
+    Impl(asio::io_context& given_io, cm::log::Log& given_log, Send given) : io(given_io), log(given_log), to_client(std::move(given)), asks_timer(io), look_timer(io) {}
+
+    asio::io_context& io;
+    cm::log::Log& log;
+    Send to_client;
+    std::shared_ptr<link::Reconnector> reconnector;
+    std::shared_ptr<link::Connection> link; // while it is there
+    std::shared_ptr<ChannelNames const> names = std::make_shared<ChannelNames const>();
+    std::array<client::HandlerTable<Handler>, link::expansion_count> tables;
+    std::map<std::uint64_t, Session> sessions;
+    std::deque<std::uint64_t> asks; // sessions for which something is to be asked
+    asio::steady_timer asks_timer;
+    asio::steady_timer look_timer;
+    bool asking = false;
+    bool stopped = false;
+    std::string last_error;
+    std::uint64_t silenced = 0;
+
+    void open(link::TlsContext const& tls, link::Reconnector::Options options)
+    {
+        for (auto const version : {Expansion::classic, Expansion::tbc, Expansion::wotlk})
+        {
+            VersionOf const scope{version};
+            auto& table = tables.at(static_cast<std::size_t>(version));
+            (void)table.on(Opcode::CMSG_MESSAGECHAT, &Impl::on_chat);
+            (void)table.on(Opcode::CMSG_TEXT_EMOTE, &Impl::on_text_emote);
+            (void)table.on(Opcode::CMSG_JOIN_CHANNEL, &Impl::on_join);
+            (void)table.on(Opcode::CMSG_LEAVE_CHANNEL, &Impl::on_leave);
+            for (auto const& one : channel_opcodes())
+                (void)table.on(one.opcode, &Impl::on_channel);
+            for (auto const opcode : people_opcodes())
+                (void)table.on(opcode, &Impl::on_people);
+        }
+        auto const weak = weak_from_this();
+        reconnector = link::Reconnector::create(io.get_executor(), tls, std::move(options));
+        reconnector->on_connected([weak](std::shared_ptr<link::Connection> const& connection) {
+            if (auto const self = weak.lock(); self && !self->stopped)
+                self->came(connection);
+        });
+        reconnector->on_disconnected([weak](link::Error const& error) {
+            auto const self = weak.lock();
+            if (!self || self->stopped)
+                return;
+            self->log.warning("the social service is gone: {}. Those who play go on, but talk only around them", error.message);
+            self->link.reset();
+            for (auto& [id, session] : self->sessions)
+                session.contacts.unlinked();
+        });
+        reconnector->on_failed([weak](link::Error const& error, std::chrono::milliseconds) {
+            auto const self = weak.lock();
+            if (self && !self->stopped && std::exchange(self->last_error, error.message) != error.message)
+                self->log.print(cm::log::Level::detail, "the social service cannot be reached yet: {}", error.message);
+        });
+        reconnector->start();
+        look();
+    }
+
+    void stop()
+    {
+        if (std::exchange(stopped, true))
+            return;
+        asks_timer.cancel();
+        look_timer.cancel();
+        link.reset();
+        reconnector->stop(link::GoodbyeReason::shutdown, "the relay stops", std::chrono::seconds{2});
+    }
+
+    // --- The link ---
+
+    void came(std::shared_ptr<link::Connection> const& connection)
+    {
+        last_error.clear();
+        log.info("connected to the social service ({})", connection->local() ? "same machine" : "network");
+        link = connection;
+        hear<msg::ChatEvent>([](Impl& self, msg::ChatEvent const& event) {
+            if (event.type == msg::ChatEventType::channel)
+                return self.show_channel_line(event);
+            self.show(event.sessions, [&] { return render(event); });
+        });
+        hear<msg::AddonEvent>([](Impl& self, msg::AddonEvent const& event) { self.show(event.sessions, [&] { return render(event); }); });
+        hear<msg::ChannelEvent>([](Impl& self, msg::ChannelEvent const& event) { self.show_channel(event); });
+        hear<msg::SystemEvent>([](Impl& self, msg::SystemEvent const& event) { self.show_system(event); });
+        hear<msg::ContactEvent>([](Impl& self, msg::ContactEvent const& event) {
+            for (auto const id : event.sessions)
+                if (auto* const session = self.in_world(id))
+                {
+                    VersionOf const scope{session->version};
+                    for (auto const& packet : render(event, session->contacts))
+                        self.to_client(id, packet.opcode, packet.body);
+                }
+        });
+        hear<msg::WhoResult>([](Impl& self, msg::WhoResult const& result) { self.show(result.sessions, [&] { return shown(render(result)); }); });
+        hear<msg::WhoisResult>([](Impl& self, msg::WhoisResult const& result) { self.show(result.sessions, [&] { return shown(render(result)); }); });
+        hear<msg::AnnounceEvent>([](Impl& self, msg::AnnounceEvent const& event) { self.show(event.sessions, [&] { return Rendered{render(event)}; }); });
+
+        msg::SocialPlayers all{.full = true, .players = {}};
+        for (auto const& [id, session] : sessions)
+            if (!session.gone)
+                all.players.push_back(player(id, session));
+        tell(all);
+        for (auto& [id, session] : sessions)
+            if (session.in_world)
+            {
+                session.channels.new_link();
+                for (auto const& mine : session.channels.own())
+                {
+                    auto command = make_command(id, session, msg::ChannelVerb::resume, {0, 0, mine.name});
+                    command.argument = mine.password;
+                    command.rights = mine.rights;
+                    tell(command);
+                }
+                ask_for(id, session);
+            }
+        ask_turn();
+    }
+
+    template <class M, class F>
+    void hear(F work)
+    {
+        link->on<M>([weak = weak_from_this(), from = std::weak_ptr{link}, work](M const& message) {
+            if (auto const self = weak.lock(); self && !self->stopped && self->link == from.lock())
+                work(*self, message);
+        });
+    }
+
+    // False: it is not there, or takes nothing more.
+    template <class M>
+    [[nodiscard]] bool give(M const& message) const
+    {
+        return link && link->notify(message).has_value();
+    }
+    // What it must know: lost, the link starts again.
+    template <class M>
+    void tell(M const& message) const
+    {
+        if (link && !link->notify(message))
+            link->close();
+    }
+
+    [[nodiscard]] static msg::SocialPlayer player(std::uint64_t id, Session const& session)
+    {
+        return {.session = id, .realm = session.realm, .character = session.character, .account = session.account};
+    }
+
+    [[nodiscard]] static msg::ChannelCommand make_command(std::uint64_t id, Session const& session, msg::ChannelVerb verb, msg::ChannelRef channel)
+    {
+        msg::ChannelCommand out;
+        out.session = id;
+        out.account = session.account.account;
+        out.character = session.character;
+        out.verb = verb;
+        out.channel = std::move(channel);
+        return out;
+    }
+
+    [[nodiscard]] Session* in_world(std::uint64_t id)
+    {
+        auto const at = sessions.find(id);
+        return at != sessions.end() && at->second.in_world ? &at->second : nullptr;
+    }
+    [[nodiscard]] gamedata::GameChannels const* names_of(Session const& session) const
+    {
+        auto const& its = names->at(static_cast<std::size_t>(session.version));
+        return its ? &*its : nullptr;
+    }
+
+    // --- What comes back ---
+
+    using Rendered = cm::expected<std::optional<ChatPacket>, std::string>;
+    [[nodiscard]] static Rendered shown(ChatPacket packet) { return std::optional{std::move(packet)}; }
+
+    // Those of one event are in the same realm: one version, one packet.
+    template <class F>
+    void show(std::vector<std::uint64_t> const& to, F make)
+    {
+        std::optional<Rendered> packet;
+        for (auto const id : to)
+        {
+            auto const* const session = in_world(id);
+            if (session == nullptr)
+                continue; // just gone
+            VersionOf const scope{session->version};
+            if (!packet)
+                packet = make();
+            if (!*packet)
+                return log.debug("an event of the social service is not shown: {}", packet->error());
+            if (**packet)
+                to_client(id, (**packet)->opcode, (**packet)->body);
+        }
+    }
+
+    // As show(), but each client has its own name of the channel.
+    void show_channel_line(msg::ChatEvent const& event)
+    {
+        std::optional<std::string> written_for;
+        Rendered packet;
+        for (auto const id : event.sessions)
+        {
+            auto* const session = in_world(id);
+            auto const name = session != nullptr ? session->channels.name(event.channel) : std::nullopt;
+            if (!name)
+                continue;
+            VersionOf const scope{session->version};
+            if (!written_for || *written_for != *name)
+            {
+                packet = render_channel_line(event, *name);
+                written_for = *name;
+            }
+            if (!packet)
+                return log.debug("an event of the social service is not shown: {}", packet.error());
+            if (*packet)
+                to_client(id, (*packet)->opcode, (*packet)->body);
+        }
+    }
+
+    void show_channel(msg::ChannelEvent const& event)
+    {
+        std::optional<std::string> written_for;
+        std::optional<ChatPacket> packet;
+        for (auto const id : event.sessions)
+        {
+            auto* const session = in_world(id);
+            if (session == nullptr)
+                continue;
+            VersionOf const scope{session->version};
+            auto const* const data = names_of(*session);
+            bool const closes = event.kind == msg::ChannelEventKind::throttled && event.channel.game == 0 && session->channels.pending(event.channel);
+            auto const name = session->channels.apply(event, data);
+            if (!name)
+                continue;
+            if (!written_for || *written_for != *name)
+            {
+                packet = render(event, *name, data);
+                written_for = *name;
+            }
+            if (packet)
+                to_client(id, packet->opcode, packet->body);
+            if (closes) // it does not free the place its client keeps for its join
+            {
+                msg::ChannelEvent left;
+                left.kind = msg::ChannelEventKind::you_left;
+                left.channel = event.channel;
+                if (auto const out = render(left, *name, data))
+                    to_client(id, out->opcode, out->body);
+                session->channels.apply(left, data);
+            }
+        }
+    }
+
+    void show_system(msg::SystemEvent const& event)
+    {
+        auto to = event.sessions;
+        auto const now = Clock::now();
+        if (event.kind == msg::SystemKind::chat_unavailable)
+        {
+            // It does not say of what. Its player is told only when it asked for something itself.
+            std::erase_if(to, [&](std::uint64_t id) {
+                auto const* const session = in_world(id);
+                return session == nullptr || ((session->channels.requested_lately(now) || session->contacts.list_requested_lately(now)) &&
+                                                 now - session->asked > join_answer_timeout);
+            });
+            for (auto const id : event.sessions)
+                if (auto* const session = in_world(id))
+                {
+                    VersionOf const scope{session->version};
+                    close_joins(id, *session, now - presence_wait);
+                    session->channels.unavailable(now);
+                    session->contacts.unavailable(now);
+                }
+        }
+        show(to, [&] { return Rendered{render(event)}; });
+    }
+
+    // The joins of the players' own channels asked by then and not answered: as if they were refused for now.
+    void close_joins(std::uint64_t id, Session& session, Clock::time_point before)
+    {
+        for (auto const& entry : session.channels.take_pending(before))
+            for (auto const kind : {msg::ChannelEventKind::throttled, msg::ChannelEventKind::you_left})
+            {
+                msg::ChannelEvent answer;
+                answer.kind = kind;
+                answer.channel = {0, 0, entry.name};
+                if (auto const packet = render(answer, entry.name))
+                    to_client(id, packet->opcode, packet->body);
+            }
+    }
+
+    // --- What is asked for the players ---
+
+    void ask_for(std::uint64_t id, Session& session)
+    {
+        if (!std::exchange(session.queued, true))
+            asks.push_back(id);
+    }
+
+    void ask_turn()
+    {
+        if (asking || !link || asks.empty())
+            return;
+        std::size_t asked = 0;
+        auto const now = Clock::now();
+        while (!asks.empty() && asked < asks_per_turn)
+        {
+            auto const id = asks.front();
+            asks.pop_front();
+            auto const at = sessions.find(id);
+            if (at == sessions.end())
+                continue;
+            auto& session = at->second;
+            session.queued = false;
+            if (!session.in_world)
+                continue;
+            for (auto const number : session.channels.take_leaves(now))
+            {
+                (void)give(make_command(id, session, msg::ChannelVerb::leave, {number, 0, {}}));
+                ++asked;
+            }
+            for (auto const& channel : session.channels.take_asks(now))
+            {
+                (void)give(make_command(id, session, msg::ChannelVerb::join, channel));
+                ++asked;
+            }
+            // The friends are given at the entry, unasked, and again when the social service comes back.
+            if (session.contacts.list_due(now))
+            {
+                session.contacts.list_asked(now);
+                msg::ContactCommand list;
+                list.session = id;
+                list.account = session.account.account;
+                list.character = session.character;
+                (void)give(list);
+                ++asked;
+            }
+        }
+        if (asks.empty())
+            return;
+        asking = true;
+        asks_timer.expires_after(asks_every);
+        asks_timer.async_wait([weak = weak_from_this()](boost::system::error_code const& error) {
+            auto const self = weak.lock();
+            if (!self)
+                return;
+            self->asking = false;
+            if (!error && !self->stopped)
+                self->ask_turn();
+        });
+    }
+
+    void look()
+    {
+        auto const now = Clock::now();
+        for (auto& [id, session] : sessions)
+        {
+            if (!session.in_world)
+                continue;
+            VersionOf const scope{session.version};
+            close_joins(id, session, now - join_answer_timeout);
+            if (link && (session.channels.asks_due(now) || session.contacts.list_due(now)))
+                ask_for(id, session);
+        }
+        ask_turn();
+        look_timer.expires_after(look_every);
+        look_timer.async_wait([weak = weak_from_this()](boost::system::error_code const& error) {
+            if (auto const self = weak.lock(); self && !error && !self->stopped)
+                self->look();
+        });
+    }
+
+    // --- What a client says ---
+
+    [[nodiscard]] static bool game_master(Session const& session) noexcept { return session.account.security > 0; }
+
+    void send(std::uint64_t id, ChatPacket const& packet) const { to_client(id, packet.opcode, packet.body); }
+
+    // Made to be silent: it is told until when.
+    bool silent(std::uint64_t id, Session const& session) const
+    {
+        auto const left = game_master(session) ? std::nullopt : session.flood.silent(Clock::now());
+        if (left)
+            to_client(id, Opcode::SMSG_NOTIFICATION, client::write_notification(wait_notice(*left)));
+        return left.has_value();
+    }
+
+    bool to_the_map = false; // what is being read: not ours
+
+    void on_text_emote(std::uint64_t id, Session& session, Opcode /*its own*/, std::span<const std::uint8_t> /*body*/) { to_the_map = !silent(id, session); }
+
+    void on_chat(std::uint64_t id, Session& session, Opcode /*its own*/, std::span<const std::uint8_t> body)
+    {
+        auto const said = client::read_chat_request(body);
+        if (!said)
+            return;
+        auto const type = said->type;
+        bool const addon = said->language == client::language_addon;
+        bool const away = type == client::ChatType::CHAT_MSG_AFK || type == client::ChatType::CHAT_MSG_DND;
+        if (!addon && !away)
+        {
+            if (silent(id, session))
+                return;
+            if (!game_master(session) && session.flood.count(Clock::now(), FloodRules{}))
+            {
+                ++silenced;
+                log.info("the character {} talks too much: it is silent for {} s", session.character, FloodRules{}.silence.count());
+            }
+        }
+        if (!addon && client::reads_commands(type) && client::is_chat_command(said->text))
+        {
+            to_the_map = true;
+            return;
+        }
+        switch (chat_route(type))
+        {
+        case ChatRoute::social: return addon ? say_addon(id, session, *said) : say(id, session, *said);
+        case ChatRoute::channel:
+            if (!addon)
+                say(id, session, *said);
+            return;
+        case ChatRoute::map: to_the_map = !addon; return;
+        case ChatRoute::none: return;
+        }
+    }
+
+    void say(std::uint64_t id, Session& session, client::ChatRequest const& said)
+    {
+        auto const type = social_type(said.type);
+        if (!type)
+            return;
+        msg::ChatSend out;
+        out.session = id;
+        out.account = session.account.account;
+        out.character = session.character;
+        out.type = *type;
+        out.language = said.language;
+        out.text = chat_text(said.text);
+        if (*type == msg::ChatType::whisper)
+            out.target = chat_target(said.target);
+        else if (*type == msg::ChatType::channel)
+        {
+            auto channel = session.channels.channel(channel_text(said.target));
+            out.channel = channel.game;
+            if (channel.game == 0)
+                out.target = std::move(channel.name);
+        }
+        session.asked = Clock::now();
+        if (!give(out))
+            send(id, chat_unavailable());
+    }
+
+    // "prefix TAB message". Never answered.
+    void say_addon(std::uint64_t id, Session const& session, client::ChatRequest const& said) const
+    {
+        auto const type = social_type(said.type);
+        if (!type || !addon_type(said.type))
+            return;
+        auto const tab = said.text.find('\t');
+        msg::AddonSend out;
+        out.session = id;
+        out.account = session.account.account;
+        out.character = session.character;
+        out.type = *type;
+        if (*type == msg::ChatType::whisper)
+            out.target = chat_target(said.target);
+        out.prefix = addon_prefix(said.text.substr(0, tab));
+        if (tab != std::string_view::npos)
+            out.text = chat_text(said.text.substr(tab + 1));
+        (void)give(out);
+    }
+
+    // --- Its channels ---
+
+    // Without the social service, answered as it would when it cannot: "please wait".
+    void ask_channel(std::uint64_t id, Session& session, msg::ChannelCommand command)
+    {
+        using V = msg::ChannelVerb;
+        bool const by_itself = command.verb == V::member_count || command.verb == V::roster || (command.verb == V::join && command.channel.game != 0);
+        if (!by_itself)
+            session.asked = Clock::now();
+        if (give(command) || by_itself)
+            return;
+        if (command.verb == V::join && session.channels.pending(command.channel))
+            return close_joins(id, session, Clock::time_point::max());
+        wait_please(id, command.channel, std::string{session.channels.name(command.channel).value_or(command.channel.name)});
+    }
+
+    void wait_please(std::uint64_t id, msg::ChannelRef const& channel, std::string const& name) const
+    {
+        msg::ChannelEvent answer;
+        answer.kind = msg::ChannelEventKind::throttled;
+        answer.channel = channel;
+        if (auto const packet = render(answer, name))
+            send(id, *packet);
+    }
+
+    void on_join(std::uint64_t id, Session& session, Opcode /*its own*/, std::span<const std::uint8_t> body)
+    {
+        auto const join = client::read_channel_join(body);
+        if (!join)
+            return;
+        auto const name = channel_text(join->name);
+        auto const password = channel_password(join->password);
+        // 1.12.1's client gives no number. The others' name says at least in which language it speaks.
+        auto const* const data = names_of(session);
+        auto const found = data != nullptr ? data->find(name) : std::nullopt;
+        bool const by_name = session.version == Expansion::classic;
+        auto const number = by_name && found ? found->number : join->number;
+        ChannelSaid said;
+        if (found && found->number == number)
+            said = {.zone = by_name ? found->zone : 0, .language = found->language};
+        session.channels.joining(number, name, Clock::now(), password, said);
+        auto command = make_command(id, session, msg::ChannelVerb::join, number != 0 ? msg::ChannelRef{number, said.zone, {}} : msg::ChannelRef{0, 0, name});
+        if (number == 0)
+            command.argument = password;
+        ask_channel(id, session, std::move(command));
+    }
+
+    void on_leave(std::uint64_t id, Session& session, Opcode /*its own*/, std::span<const std::uint8_t> body)
+    {
+        auto const leave = client::read_channel_leave(body);
+        if (!leave)
+            return;
+        auto const channel = leave->number != 0 ? msg::ChannelRef{leave->number, 0, {}} : session.channels.channel(channel_text(leave->name));
+        auto const command = make_command(id, session, msg::ChannelVerb::leave, channel);
+        if (channel.game == 0)
+            return ask_channel(id, session, command);
+        // One of the game: its client is told at once, and the social service in any case.
+        auto const held = session.channels.name(channel);
+        if (!held)
+            return;
+        std::string const name{*held};
+        bool const sent = give(command);
+        if (!sent && !session.channels.pending(channel))
+            return wait_please(id, channel, name);
+        session.channels.leave(channel.game, sent, Clock::now());
+        msg::ChannelEvent left;
+        left.kind = msg::ChannelEventKind::you_left;
+        left.channel = channel;
+        if (auto const packet = render(left, name, names_of(session)))
+            send(id, *packet);
+    }
+
+    void on_channel(std::uint64_t id, Session& session, Opcode opcode, std::span<const std::uint8_t> body)
+    {
+        auto const all = channel_opcodes();
+        auto const which = std::ranges::find(all, opcode, &ChannelOpcode::opcode);
+        if (which == all.end())
+            return;
+        auto const read = client::read_channel_request(body, which->with_argument);
+        if (!read)
+            return;
+        auto command = make_command(id, session, which->verb, session.channels.channel(channel_text(read->channel)));
+        if (which->verb == msg::ChannelVerb::password)
+        {
+            command.argument = channel_password(read->argument);
+            session.channels.new_password(command.channel, command.argument);
+        }
+        else
+            command.target = channel_text(read->argument);
+        ask_channel(id, session, std::move(command));
+    }
+
+    // --- Its friends, and who is there ---
+
+    void on_people(std::uint64_t id, Session& session, Opcode opcode, std::span<const std::uint8_t> body)
+    {
+        if (!session.limits.take(opcode, Clock::now()))
+            return;
+        auto request = people_request(opcode, body, session.contacts, game_master(session));
+        auto const ask = [&](auto& message) {
+            message.session = id;
+            message.account = session.account.account;
+            message.character = session.character;
+            session.asked = Clock::now();
+            if (give(message))
+                return;
+            session.contacts.lost();
+            if (auto const answer = unanswered(message))
+                send(id, *answer);
+        };
+        if (auto* const query = std::get_if<msg::WhoQuery>(&request))
+            ask(*query);
+        else if (auto* const command = std::get_if<msg::ContactCommand>(&request))
+            ask(*command);
+        else if (auto const* const answer = std::get_if<ChatPacket>(&request))
+            send(id, *answer);
+    }
+};
+
+Social::Social(asio::io_context& io, cm::log::Log& log, link::TlsContext const& tls, link::Reconnector::Options options, Send send)
+    : m_impl(std::make_shared<Impl>(io, log, std::move(send)))
+{
+    m_impl->open(tls, std::move(options));
+}
+
+Social::~Social() // NOLINT(bugprone-exception-escape): a link that cannot be closed is the end
+{
+    m_impl->stop();
+}
+
+void Social::set_channels(std::shared_ptr<ChannelNames const> names)
+{
+    m_impl->names = std::move(names);
+}
+
+void Social::comes(std::uint64_t id, Expansion version, std::uint8_t realm, std::uint32_t character, msg::AccountFact const& account)
+{
+    auto& session = m_impl->sessions[id];
+    session = Session{};
+    session.version = version;
+    session.realm = realm;
+    session.character = character;
+    session.account = account;
+    session.channels = ChannelTable{character};
+    m_impl->tell(msg::SocialPlayers{.full = false, .players = {Impl::player(id, session)}});
+}
+
+void Social::is_in(std::uint64_t id)
+{
+    if (auto const at = m_impl->sessions.find(id); at != m_impl->sessions.end())
+    {
+        at->second.in_world = true;
+        m_impl->ask_for(id, at->second);
+        m_impl->ask_turn();
+    }
+}
+
+void Social::goes(std::uint64_t id, std::uint64_t epoch)
+{
+    auto const at = m_impl->sessions.find(id);
+    if (at == m_impl->sessions.end() || std::exchange(at->second.gone, true))
+        return;
+    at->second.in_world = false;
+    m_impl->tell(msg::SocialPlayerGone{.session = id, .epoch = epoch});
+    asio::post(m_impl->io, [weak = std::weak_ptr{m_impl}, id] {
+        auto const self = weak.lock();
+        if (!self)
+            return;
+        if (auto const it = self->sessions.find(id); it != self->sessions.end() && it->second.gone)
+            self->sessions.erase(it);
+    });
+}
+
+void Social::account(std::uint64_t id, msg::AccountFact const& account)
+{
+    auto const at = m_impl->sessions.find(id);
+    if (at == m_impl->sessions.end() || at->second.gone)
+        return;
+    at->second.account = account;
+    m_impl->tell(msg::SocialPlayers{.full = false, .players = {Impl::player(id, at->second)}});
+}
+
+bool Social::take(std::uint64_t id, std::uint16_t number, std::span<const std::uint8_t> body)
+{
+    auto* const session = m_impl->in_world(id);
+    if (session == nullptr)
+        return false;
+    auto const* const handler = m_impl->tables.at(static_cast<std::size_t>(session->version)).find(number);
+    if (handler == nullptr)
+        return false;
+    VersionOf const scope{session->version};
+    auto const opcode = client::find_opcode(number);
+    m_impl->to_the_map = false;
+    ((*m_impl).**handler)(id, *session, *opcode, body);
+    return !m_impl->to_the_map;
+}
+
+bool Social::connected() const noexcept
+{
+    return m_impl->link != nullptr;
+}
+
+boost::json::object Social::status() const
+{
+    return {{"link", connected() ? "connected" : "not connected"}, {"silenced", static_cast<std::int64_t>(m_impl->silenced)}};
+}
+
+void Social::stop()
+{
+    m_impl->stop();
+}
+
+} // namespace cm::relay
