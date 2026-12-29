@@ -14,6 +14,7 @@
 #include "login/server/Disk.h"
 #include "login/server/RelayDoor.h"
 #include "login/server/StoreLink.h"
+#include "login/server/Trash.h"
 
 #include <cm/bytes/Expected.h>
 #include <cm/log/Log.h>
@@ -55,6 +56,7 @@ struct LoginServiceOptions
     std::optional<StoreLinkOptions> store; // where the characters are; nothing: there is none to ask
     std::optional<RelayDoorOptions> relay; // where the relay comes; nothing: there is none to wait for
     bool first_realms = false; // a new server gets one realm for each version of the game, once the store is there
+    TrashTimes trash{};
     DiskOptions disk{};
     WatchLimits limits{};
 };

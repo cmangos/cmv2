@@ -26,7 +26,7 @@ constexpr std::int64_t max_u32 = 4294967295;
 constexpr std::array<Choice, 4> expansions{{{"classic", 0}, {"vanilla", 0}, {"tbc", 1}, {"wotlk", 2}}};
 constexpr std::array<Choice, 4> realm_types{{{"normal", 0}, {"pvp", 1}, {"rp", 6}, {"rppvp", 8}}};
 constexpr std::array<Choice, 2> ban_kinds{{{"account", 1}, {"ip", 2}}};
-constexpr std::array<Choice, 3> account_list_kinds{{{"all", 0}, {"gm", 1}, {"banned", 2}}};
+constexpr std::array<Choice, 4> account_list_kinds{{{"all", 0}, {"gm", 1}, {"banned", 2}, {"trash", 3}}};
 constexpr std::array<Choice, 3> ban_list_kinds{{{"all", 0}, {"account", 1}, {"ip", 2}}};
 
 // --- Arguments shared by several commands ---------------------------------------------------------------------
@@ -66,6 +66,13 @@ constexpr ArgSpec duration{.name = "duration",
 constexpr std::array account_create_args{account_name, password, clients,
     ArgSpec{.name = "gm", .type = ArgType::integer, .help = "GM level, 0 (default) to 3", .min = 0, .max = 3}, email};
 constexpr std::array account_name_only{account_name};
+constexpr std::array account_erase_args{account_name, admin::confirmation};
+constexpr std::array account_empty_trash_args{admin::confirmation,
+    ArgSpec{.name = "count",
+        .type = ArgType::integer,
+        .help = "how many are thought to be there: nothing is done if there are more, or fewer",
+        .min = 0,
+        .max = max_u32}};
 constexpr std::array account_password_args{account_name, password};
 constexpr std::array account_set_args{account_name, gm, clients,
     ArgSpec{.name = "locked", .type = ArgType::boolean, .help = "allow logins from locked_ip only"},
@@ -94,9 +101,9 @@ constexpr std::array account_list_args{
     ArgSpec{.name = "offset", .type = ArgType::integer, .help = "skip this many first", .min = 0, .max = max_u32},
     ArgSpec{.name = "only",
         .type = ArgType::choice,
-        .help = "all (default), gm: those with a GM level, banned: those under a ban now",
+        .help = "all (default), gm: those with a GM level, banned: those under a ban now, trash: the deleted ones, which are in no other list",
         .min = 0,
-        .max = 2,
+        .max = 3,
         .choices = account_list_kinds}};
 constexpr std::array account_totp_args{account_name,
     ArgSpec{.name = "enable",
@@ -223,9 +230,12 @@ constexpr std::array realm_setting_set_args{realm_ref, realm_setting_key,
         .max_length = link::limits::setting_value}};
 constexpr std::array realm_setting_key_args{realm_ref, realm_setting_key};
 
-constexpr std::array<CommandSpec, 19> own_commands{{
+constexpr std::array<CommandSpec, 22> own_commands{{
     {"account.create", "create an account", account_create_args, true},
-    {"account.delete", "delete an account and its history", account_name_only, true},
+    {"account.delete", "put an account in the trash: it can be given back for account.trash_days, then it is erased", account_name_only, true},
+    {"account.restore", "take an account back from the trash, with its characters", account_name_only, true},
+    {"account.erase", "erase an account for good, with its characters on every realm, in the trash or not", account_erase_args, true},
+    {"account.empty_trash", "erase all the accounts of the trash for good, with their characters", account_empty_trash_args, true},
     {"account.password", "change an account's password", account_password_args, true},
     {"account.set", "change an account's GM level, clients, lock, e-mail, silence or flags", account_set_args, true},
     {"account.show", "show an account", account_name_only, false},

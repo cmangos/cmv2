@@ -124,6 +124,8 @@ struct Api
         return std::move(*result);
     }
 
+    void settings_set(std::string_view key, std::string_view value) { BOOST_REQUIRE(settings.set(db, key, value, start_time).has_value()); }
+
     api::Result run(std::string_view name, json::object args = {})
     {
         std::optional<api::Result> result;
@@ -449,20 +451,82 @@ BOOST_AUTO_TEST_CASE(password_changes_and_forgets_the_session_key)
     BOOST_TEST(api.error("account.password", {{"name", "nobody"}, {"password", "x"}}) == "not_found");
 }
 
-BOOST_AUTO_TEST_CASE(delete_takes_the_history_along)
+BOOST_AUTO_TEST_CASE(a_deleted_account_is_in_the_trash_and_can_be_given_back)
 {
     Api api;
     api.keys.put(key_of("PLAYER"));
-    BOOST_REQUIRE(api.db.exec("INSERT INTO account_logon (account_id, ip, logged_at) VALUES (?, '1.2.3.4', 5)", player_id)
-                      .has_value());
+    auto const everybody = api.ok("account.list").at("total").as_int64();
     auto const deleted = api.ok("account.delete", {{"name", "player"}});
     BOOST_TEST(deleted.at("id").as_int64() == player_id);
-    BOOST_TEST(!api.account("PLAYER").has_value());
-    BOOST_TEST(api.value("SELECT count(*) FROM account_logon WHERE account_id = 1") == 0);
+    BOOST_TEST(deleted.at("deleted_at").as_int64() == start_time);
+    BOOST_TEST(deleted.at("erase_at").as_int64() == start_time + 30 * 86'400);
+    BOOST_TEST(field(deleted, "to_restore") == "cm account restore PLAYER");
+    BOOST_TEST(api.account("PLAYER")->deleted);
     BOOST_TEST(!api.keys.find("PLAYER", start_time).has_value());
-    BOOST_TEST(api.error("account.delete", {{"name", "player"}}) == "not_found");
-    // Ids are never given again.
-    BOOST_TEST(api.ok("account.create", {{"name", "player"}, {"password", "p"}}).at("id").as_int64() >= 10);
+
+    // In its own list only; and nothing else of it changes.
+    BOOST_TEST(api.ok("account.list").at("total").as_int64() == everybody - 1);
+    BOOST_TEST(api.ok("account.list", {{"pattern", "PLAYER"}}).at("total").as_int64() == 0);
+    api.settings_set("account.trash_days", "7");
+    auto const trash = api.ok("account.list", {{"only", "trash"}});
+    BOOST_TEST(trash.at("total").as_int64() == 1);
+    auto const& one = trash.at("accounts").at(0).as_object();
+    BOOST_TEST(field(one, "name") == "PLAYER");
+    BOOST_TEST(one.at("erase_at").as_int64() == start_time + 7 * 86'400);
+    BOOST_TEST(!one.at("erasing").as_bool());
+    BOOST_TEST(one.at("characters").is_null()); // nobody knows
+    auto const shown = api.ok("account.show", {{"name", "player"}});
+    BOOST_TEST(shown.at("deleted_at").as_int64() == start_time);
+    BOOST_TEST(!api.ok("account.show", {{"name", "gm"}}).contains("deleted_at"));
+    for (auto const& [name, args] : std::vector<std::pair<std::string, json::object>>{{"account.delete", {}}, {"account.create", {{"password", "p"}}},
+             {"account.password", {{"password", "p"}}}, {"account.set", {{"gm", 1}}}, {"account.totp", {{"enable", true}}}, {"ban.account", {{"duration", "1h"}}}})
+    {
+        auto all = args;
+        all["name"] = "player";
+        BOOST_TEST(api.error(name, all) == "conflict", name);
+    }
+    BOOST_TEST(api.ok("status").at("totals").at("accounts_in_trash").as_int64() == 1);
+
+    BOOST_TEST(field(api.ok("account.restore", {{"name", "player"}}), "name") == "PLAYER");
+    BOOST_TEST(!api.account("PLAYER")->deleted);
+    BOOST_TEST(api.error("account.restore", {{"name", "player"}}) == "conflict");
+    BOOST_TEST(api.error("account.restore", {{"name", "nobody"}}) == "not_found");
+    BOOST_TEST(api.ok("account.list").at("total").as_int64() == everybody);
+}
+
+BOOST_AUTO_TEST_CASE(erasing_is_confirmed_marks_and_cannot_be_undone)
+{
+    Api api;
+    int begun = 0;
+    api.context.on_erase = [&] { ++begun; };
+    api.context.characters = [](std::int64_t account) { return std::optional<std::uint32_t>{static_cast<std::uint32_t>(account)}; };
+    api.context.why_still_there = [](std::int64_t) { return std::string{"realm 2: it does not answer"}; };
+    api.keys.put(key_of("PLAYER"));
+    BOOST_TEST(api.error("account.erase", {{"name", "player"}}) == "invalid_argument");
+    BOOST_TEST(api.error("account.erase", {{"name", "player"}, {"yes", false}}) == "invalid_argument");
+    BOOST_TEST(api.error("account.empty_trash", {{"yes", false}}) == "invalid_argument");
+    BOOST_TEST(!api.account("PLAYER")->deleted);
+    BOOST_TEST(begun == 0);
+
+    BOOST_TEST(api.ok("account.erase", {{"name", "player"}, {"yes", true}}).at("erasing").as_bool()); // not in the trash before
+    BOOST_TEST(begun == 1);
+    BOOST_TEST(!api.keys.find("PLAYER", start_time).has_value());
+    BOOST_TEST(api.account("PLAYER")->deleted);
+    BOOST_TEST(api.error("account.restore", {{"name", "player"}}) == "conflict");
+    BOOST_TEST(field(api.ok("account.show", {{"name", "player"}}), "still_there") == "realm 2: it does not answer");
+
+    for (auto const* name : {"gm", "totp"})
+        api.ok("account.delete", {{"name", name}});
+    auto const trash = api.ok("account.list", {{"only", "trash"}});
+    BOOST_TEST(trash.at("total").as_int64() == 3);
+    BOOST_TEST(trash.at("to_empty").at("accounts").as_int64() == 2);
+    BOOST_TEST(trash.at("to_empty").at("characters").as_int64() == gm_id + totp_id);
+    BOOST_TEST(api.error("account.empty_trash", {{"yes", true}, {"count", 1}}) == "conflict"); // one more since it was looked at
+    BOOST_TEST(api.value("SELECT count(*) FROM account WHERE is_erasing = 1") == 1);
+    BOOST_TEST(api.ok("account.empty_trash", {{"yes", true}, {"count", 2}}).at("accounts").as_int64() == 2);
+    BOOST_TEST(begun == 2);
+    BOOST_TEST(api.value("SELECT count(*) FROM account WHERE is_erasing = 1") == 3);
+    BOOST_TEST(api.ok("account.empty_trash", {{"yes", true}}).at("accounts").as_int64() == 0);
 }
 
 BOOST_AUTO_TEST_CASE(set_fields)

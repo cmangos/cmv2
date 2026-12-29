@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # The tables of the login service, and what it reads and writes in them.
-add_library(cm_login_db STATIC Accounts.cpp Database.cpp Image.cpp Settings.cpp)
+add_library(cm_login_db STATIC Accounts.cpp Database.cpp Image.cpp Settings.cpp Trash.cpp)
 add_library(cm::login_db ALIAS cm_login_db)
 target_include_directories(cm_login_db PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_compile_features(cm_login_db PUBLIC cxx_std_23)
@@ -26,7 +26,7 @@ function(cm_login_add_tests name)
 endfunction()
 
 cm_login_add_tests(cm_login_db_tests
-    SOURCES tests/DbTests.cpp tests/AccountsTests.cpp tests/PortabilityTests.cpp
+    SOURCES tests/DbTests.cpp tests/AccountsTests.cpp tests/PortabilityTests.cpp tests/TrashTests.cpp
     LIBS cm_login_testdata cm::login_testing)
 if(TARGET cm_login_db_tests)
     target_compile_definitions(cm_login_db_tests PRIVATE CM_LOGIN_SOURCE_DIR="${PROJECT_SOURCE_DIR}/src/login")

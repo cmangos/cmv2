@@ -51,7 +51,7 @@ struct AccountRecord
     std::optional<std::int64_t> muted_until; // Unix time; nothing: not muted
     std::uint32_t flags = 0;
     bool bot = false; // played by the server, not by a client
-    bool deleting = false; // its deletion was asked: no new game session
+    bool deleted = false; // in the trash, or being erased: for its player, there is none
 };
 
 class AccountSource

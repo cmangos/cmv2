@@ -106,6 +106,7 @@ struct LoginService::Impl
     std::unique_ptr<Sessions> sessions; // control thread
     std::unique_ptr<Worlds> worlds; // only with a relay
     std::unique_ptr<RelayDoor> relay_door;
+    std::unique_ptr<Trash> trash; // control thread
     bool wants_first_realms = false; // until they are asked for
     std::unique_ptr<api::AdminContext> admin_context;
     std::unique_ptr<admin::Dispatcher> dispatcher;
@@ -197,6 +198,18 @@ cm::expected<void, std::string> LoginService::Impl::open()
         return linked;
     if (auto const opened_door = open_relay_door(); !opened_door)
         return opened_door;
+    trash = std::make_unique<Trash>(*disk, [this](cm::move_only_function<void()> work) { asio::post(io_control, std::move(work)); }, log, options.trash,
+        Trash::Handlers{.now = [this] { return clock.unix_now(); },
+            .days = [this] { return settings->integer(setting::trash_days); },
+            .plays = [this](std::uint32_t account) { return sessions && sessions->plays(account); },
+            .store_is_there = [this] { return !store_link || store_link->connected(); },
+            .erase_characters =
+                [this](std::uint32_t account, std::function<void(Trash::Erased const&)> done) {
+                    if (store_link)
+                        store_link->erase(account, std::move(done));
+                    else
+                        done(0U); // nobody keeps characters
+                }});
     add_commands();
     if (auto const listening = api_server->listen(admin::socket_path(options.data_dir, admin::Service::login)); !listening)
         return cm::unexpected(listening.error());
@@ -298,6 +311,8 @@ cm::expected<void, std::string> LoginService::Impl::open_store()
                         relay_door->tell_store_all();
                         worlds->tell_store();
                     }
+                    if (trash)
+                        trash->soon();
                     if (std::exchange(wants_first_realms, false))
                         make_first_realms();
                 },
@@ -460,6 +475,10 @@ void LoginService::Impl::add_commands()
         .write_setting = [this](admin::SettingWrite write, std::function<void(Disk::Status)> done) {
             disk->change(std::move(write), std::move(done), [this](cm::move_only_function<void()> work) { asio::post(io_control, std::move(work)); });
         }});
+    if (store_link)
+        admin_context->characters = [this](std::int64_t account) { return realms.characters(static_cast<std::uint32_t>(account)); };
+    admin_context->why_still_there = [this](std::int64_t account) { return trash->why_still_there(account); };
+    admin_context->on_erase = [this] { trash->soon(); };
     if (relay_door)
         admin_context->players = [this](std::int64_t realm) { return realms.players(static_cast<std::uint8_t>(realm)); };
     if (store_link)
@@ -737,6 +756,7 @@ void LoginService::Impl::control_beat()
             realms.set_players(id, relay_door->connected() ? sessions->players(id) : 0);
         }
     }
+    trash->look();
     control_timer.expires_after(std::min(longest_beat, options.limits.control / 4));
     control_timer.async_wait([this](error_code const& error) {
         if (!error)
@@ -775,6 +795,7 @@ void LoginService::Impl::do_stop()
         writer_watch = {};
     });
     api_server->stop();
+    trash->stop();
     if (relay_door)
     {
         relay_door->stop();

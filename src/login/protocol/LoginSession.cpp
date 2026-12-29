@@ -205,6 +205,8 @@ bool LoginSession::begin_challenge(std::span<const std::uint8_t> frame, Command 
         return false;
     }
     m_account = std::move(*found);
+    if (m_account && m_account->deleted)
+        m_account.reset(); // said to be unknown, as one that never was
     return true;
 }
 

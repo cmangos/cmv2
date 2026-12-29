@@ -136,12 +136,15 @@ public:
         std::uint8_t count = 0;
     };
     void set_counts(std::span<Count const> counts, bool all);
+    // The same over all the realms; nothing while it is not known of each.
+    [[nodiscard]] std::optional<std::uint32_t> characters(std::uint32_t account) const;
 
 private:
     mutable std::mutex m_mutex;
     std::optional<std::set<std::uint8_t>> m_ready; // nothing: there is no store to ask
     std::optional<std::set<std::uint8_t>> m_doors; // nothing: there is no relay to wait for
     std::map<std::uint32_t, std::uint32_t> m_players; // by realm
+    bool m_counted = false;
     std::unordered_map<std::uint64_t, std::uint8_t> m_counts; // by account and realm; none is 0
     std::shared_ptr<const std::vector<RealmEntry>> m_realms = std::make_shared<const std::vector<RealmEntry>>();
 };

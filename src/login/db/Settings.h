@@ -195,6 +195,13 @@ inline constexpr SettingDef totp_issuer{.key = "account.totp_issuer",
     .default_value = "CMaNGOS",
     .description = "Name an authenticator app shows next to the account (otpauth:// issuer)"};
 
+inline constexpr SettingDef trash_days{.key = "account.trash_days",
+    .type = SettingType::integer,
+    .default_value = "30",
+    .description = "How long a deleted account can be given back, in days; then it is erased for good, with its characters",
+    .min = 1,
+    .max = 3650};
+
 inline constexpr std::array<std::string_view, 6> log_levels{"error", "warning", "info", "basic", "detail", "debug"};
 inline constexpr SettingDef log_level{.key = "log.level",
     .type = SettingType::text,
@@ -205,7 +212,7 @@ inline constexpr SettingDef log_level{.key = "log.level",
 inline constexpr std::array all{login_address, login_port, login_step_timeout, login_challenge_timeout,
     login_idle_timeout, login_refused_timeout, session_key_lifetime, totp_window, strict_version_check, login_max_pending,
     login_queue_wait, login_max_per_address, login_per_address_per_minute, login_exempt_loopback, hide_offline_realms,
-    wrong_pass_max_count, wrong_pass_ban_time, wrong_pass_ban_type, totp_issuer, first_realms_made, game_address, game_port, game_max_clients, game_max_per_address,
+    wrong_pass_max_count, wrong_pass_ban_time, wrong_pass_ban_type, totp_issuer, trash_days, first_realms_made, game_address, game_port, game_max_clients, game_max_per_address,
     game_per_address_per_minute, log_level};
 
 // Whether a change applies to the running server at once (true) or at its next start (false: the listening

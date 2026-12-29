@@ -6,6 +6,7 @@
 //   account         one row per account. username: ASCII, upper case, as the client sends it for SRP6. The password is never
 //                   there: only its salt and its verifier, 32 bytes each, little-endian as on the wire
 //                   clients: the ones it may use ("classic tbc"), empty for any
+//                   deleted_at: since when it is in the trash; is_erasing: it leaves for good (Trash.h)
 //   account_ban     every ban an account ever had. In force: not lifted, not expired; expires_at NULL: for good
 //   ip_ban          the banned addresses, one row each
 //   account_logon   one row per full login
@@ -87,11 +88,6 @@ using ServerSecret = std::array<std::uint8_t, 32>;
 // A full login, for the journal; its id.
 [[nodiscard]] cm::expected<std::int64_t, store::Error> add_logon(
     store::Database& db, std::int64_t account_id, std::string_view ip, std::int64_t logged_at);
-
-// Deletes an account, with its bans and its logons. The one place an account goes away: once the store keeps characters, the
-// account will first be marked (AccountRecord::deleting: no login meanwhile), and this will run when the store has answered
-// that its characters are gone.
-[[nodiscard]] cm::expected<void, store::Error> remove_account(store::Database& db, std::int64_t account_id);
 
 // ASCII letters in lower case: a realm's name as its unique key (realm.name_key), the key of a game setting.
 [[nodiscard]] std::string ascii_lower(std::string_view text);

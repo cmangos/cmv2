@@ -82,7 +82,7 @@ Sessions::Opening Sessions::open(std::uint64_t relay, msg::SessionOpen const& as
     if (!account)
         return out; // unavailable
     auto const* const found = *account ? &account->value() : nullptr; // NOLINT(bugprone-unchecked-optional-access): asked just before
-    if (found == nullptr || found->deleting)
+    if (found == nullptr || found->deleted)
     {
         answer.verdict = Verdict::unknown_account;
         return out;
@@ -195,7 +195,7 @@ void Sessions::forget(Id id)
 std::optional<msg::KickReason> Sessions::why_not(std::uint32_t account, std::int64_t now) const
 {
     auto const known = m_accounts.find_by_id(account, now);
-    if (!known || known->deleting)
+    if (!known || known->deleted)
         return msg::KickReason::deleted;
     if (is_banned(*known, now))
         return msg::KickReason::banned;

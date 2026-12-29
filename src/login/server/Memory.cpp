@@ -342,6 +342,18 @@ std::uint8_t RealmMemory::character_count(std::uint32_t account_id, std::uint32_
     return found == m_counts.end() ? std::uint8_t{0} : found->second;
 }
 
+std::optional<std::uint32_t> RealmMemory::characters(std::uint32_t account) const
+{
+    std::lock_guard const lock{m_mutex};
+    if (!m_counted || (m_ready && !std::ranges::all_of(*m_realms, [this](RealmEntry const& one) { return m_ready->contains(static_cast<std::uint8_t>(one.id)); })))
+        return std::nullopt;
+    std::uint32_t out = 0;
+    for (std::uint32_t realm = 0; realm <= 0xFF; ++realm) // the store counts those of a realm that was deleted here too
+        if (auto const found = m_counts.find(key_of(account, realm)); found != m_counts.end())
+            out += found->second;
+    return out;
+}
+
 void RealmMemory::set_ready(std::set<std::uint8_t> ready)
 {
     std::lock_guard const lock{m_mutex};
@@ -370,6 +382,7 @@ std::uint32_t RealmMemory::players(std::uint8_t realm) const
 void RealmMemory::set_counts(std::span<Count const> counts, bool all)
 {
     std::lock_guard const lock{m_mutex};
+    m_counted = true;
     if (all)
         m_counts.clear();
     for (auto const& one : counts)

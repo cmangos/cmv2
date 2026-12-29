@@ -182,7 +182,7 @@ BOOST_FIXTURE_TEST_CASE(what_an_account_or_a_realm_does_not_allow, World)
         change(0, [](AccountRecord& one) { one = bob(); });
         sessions.close({relay, 1}, now);
     };
-    refused(Verdict::unknown_account, [](AccountRecord& one) { one.deleting = true; });
+    refused(Verdict::unknown_account, [](AccountRecord& one) { one.deleted = true; });
     refused(Verdict::locked_to_other_ip, [](AccountRecord& one) { one.ip_locked = true, one.locked_ip = "192.0.2.9"; });
     refused(Verdict::ok, [](AccountRecord& one) { one.ip_locked = true, one.locked_ip = "192.0.2.1"; });
     refused(Verdict::build_refused, [](AccountRecord& one) { one.clients = *AllowedClients::parse("tbc"); });

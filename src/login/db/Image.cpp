@@ -29,7 +29,7 @@ std::uint32_t to_u32(std::int64_t value) noexcept
 
 constexpr std::string_view account_columns =
     "SELECT account_id, username, salt, verifier, security_level, is_locked, locked_ip, totp_secret, failed_logins, "
-    "clients, muted_until, flags FROM account";
+    "clients, muted_until, flags, deleted_at FROM account";
 
 AccountImage account_of(store::Statement const& row)
 {
@@ -52,6 +52,7 @@ AccountImage account_of(store::Statement const& row)
     account.clients = AllowedClients::stored(row.text_view(9));
     account.muted_until = row.optional_int64(10);
     account.flags = to_u32(row.int64(11));
+    account.deleted = !row.is_null(12);
     return image;
 }
 

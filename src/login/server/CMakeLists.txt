@@ -5,7 +5,7 @@ add_library(cm::login_admission ALIAS cm_login_admission)
 target_include_directories(cm_login_admission PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(cm_login_admission PUBLIC cm::login_db cm::store PRIVATE cm_warnings)
 
-add_library(cm_login_server STATIC Disk.cpp LoginServer.cpp LoginService.cpp Memory.cpp RelayDoor.cpp Sessions.cpp StoreLink.cpp Worlds.cpp)
+add_library(cm_login_server STATIC Disk.cpp LoginServer.cpp LoginService.cpp Memory.cpp RelayDoor.cpp Sessions.cpp StoreLink.cpp Trash.cpp Worlds.cpp)
 add_library(cm::login_server ALIAS cm_login_server)
 target_include_directories(cm_login_server PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(cm_login_server PUBLIC cm::admin cm::centre cm::link cm::log cm::login_admission cm::login_api cm::login_db cm::login_protocol cm::store

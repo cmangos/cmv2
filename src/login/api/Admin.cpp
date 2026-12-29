@@ -7,6 +7,7 @@
 #include "login/db/Image.h"
 #include "login/db/Rows.h"
 #include "login/db/Settings.h"
+#include "login/db/Trash.h"
 #include "login/protocol/Builds.h"
 
 #include <cm/crypto/Srp6.h>
@@ -20,6 +21,7 @@
 #include <array>
 #include <charconv>
 #include <format>
+#include <limits>
 #include <memory>
 #include <utility>
 
@@ -162,19 +164,37 @@ struct Ref
 {
     std::int64_t id = 0;
     std::string name;
+    std::optional<std::int64_t> deleted_at{}; // of an account in the trash
+    bool erasing = false;
 };
 
 cm::expected<Ref, ApiError> find_account(store::Database& db, std::string_view given)
 {
     auto const name = crypto::srp6::upper_latin(given);
     std::optional<Ref> found;
-    auto const read = for_rows(db.query("SELECT account_id, username FROM account WHERE username = ?", name),
-        [&](store::Statement const& row) { found = Ref{row.int64(0), row.text(1)}; });
+    auto const read = for_rows(db.query("SELECT account_id, username, deleted_at, is_erasing FROM account WHERE username = ?", name),
+        [&](store::Statement const& row) { found = Ref{row.int64(0), row.text(1), row.optional_int64(2), row.int64(3) != 0}; });
     if (!read)
         return cm::unexpected(read.error());
     if (!found)
         return fail(code::not_found, std::format("no account {}", name));
     return *found;
+}
+
+cm::unexpected<ApiError> in_the_trash(Ref const& account)
+{
+    if (account.erasing)
+        return fail(code::conflict, std::format("{} is being erased", account.name));
+    return fail(code::conflict, std::format("{} is in the trash (cm account restore {})", account.name, account.name));
+}
+
+// One that is not in the trash: nothing else of one that is there can change.
+cm::expected<Ref, ApiError> find_live_account(store::Database& db, std::string_view given)
+{
+    auto found = find_account(db, given);
+    if (found && found->deleted_at)
+        return in_the_trash(*found);
+    return found;
 }
 
 cm::expected<Ref, ApiError> find_realm(store::Database& db, std::string_view given)
@@ -548,11 +568,20 @@ public:
                             admin->m_context.forget_session_key(account); // durable now: no reconnect with the old key
                         done(std::move(result));
                     };
+                if (spec->name == "account.erase" || spec->name == "account.empty_trash")
+                    done = [admin, done = std::move(done)](Result result) {
+                        if (result && admin->m_context.on_erase)
+                            admin->m_context.on_erase();
+                        done(std::move(result));
+                    };
                 admin->run(*spec, std::move(*handler), std::move(done));
             });
         };
         add("account.create", &Admin::account_create);
         add("account.delete", &Admin::account_delete, true);
+        add("account.restore", &Admin::account_restore);
+        add("account.erase", &Admin::account_erase, true);
+        add("account.empty_trash", &Admin::account_empty_trash);
         add("account.password", &Admin::account_password, true);
         add("account.set", &Admin::account_set);
         add("account.show", &Admin::account_show);
@@ -606,11 +635,11 @@ private:
                    clients = clients->value_or(AllowedClients{}).text(), email = std::string{args.text("email").value_or("")},
                    now = now(), events = m_context.events](store::Database& db) {
             return in_transaction(db, [&]() -> Result {
-                auto const taken = scalar(db, "SELECT account_id FROM account WHERE username = ?", name);
-                if (!taken)
+                auto const taken = find_account(db, name);
+                if (taken)
+                    return taken->deleted_at ? in_the_trash(*taken) : fail(code::conflict, std::format("account {} already exists", name));
+                if (taken.error().code != code::not_found)
                     return cm::unexpected(taken.error());
-                if (taken->has_value())
-                    return fail(code::conflict, std::format("account {} already exists", name));
                 auto const inserted = exec(db,
                     "INSERT INTO account (username, salt, verifier, security_level, clients, email, created_at) "
                     "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -624,17 +653,73 @@ private:
         };
     }
 
+    [[nodiscard]] std::int64_t kept_for() const { return m_context.settings.integer(setting::trash_days) * db::seconds_a_day; }
+
     Prepared account_delete(Args const& args, Caller const& /*caller*/) const
     {
-        return [args, events = m_context.events](store::Database& db) {
+        return [args, now = now(), kept = kept_for(), events = m_context.events](store::Database& db) {
+            return in_transaction(db, [&]() -> Result {
+                auto const account = find_live_account(db, args.required_text("name"));
+                if (!account)
+                    return cm::unexpected(account.error());
+                if (auto const done = db::put_in_trash(db, account->id, now); !done)
+                    return fail(done.error());
+                account_written(events, account->id, true);
+                return json::object{{"id", account->id}, {"name", account->name}, {"deleted_at", now}, {"erase_at", now + kept},
+                    {"to_restore", std::format("cm account restore {}", account->name)}};
+            });
+        };
+    }
+
+    Prepared account_restore(Args const& args, Caller const& /*caller*/) const
+    {
+        return [args, now = now(), events = m_context.events](store::Database& db) {
             return in_transaction(db, [&]() -> Result {
                 auto const account = find_account(db, args.required_text("name"));
                 if (!account)
                     return cm::unexpected(account.error());
-                if (auto const removed = db::remove_account(db, account->id); !removed)
-                    return fail(removed.error());
+                if (!account->deleted_at)
+                    return fail(code::conflict, std::format("{} is not in the trash", account->name));
+                if (account->erasing)
+                    return fail(code::conflict, std::format("{} is being erased: it cannot be given back any more", account->name));
+                if (auto const done = db::take_from_trash(db, account->id); !done)
+                    return fail(done.error());
+                account_written(events, account->id);
+                return account_json(db, account->id, now);
+            });
+        };
+    }
+
+    Prepared account_erase(Args const& args, Caller const& /*caller*/) const
+    {
+        if (!args.required_boolean("yes"))
+            return fail(code::invalid_argument, admin::not_confirmed);
+        return [args, now = now(), events = m_context.events](store::Database& db) {
+            return in_transaction(db, [&]() -> Result {
+                auto const account = find_account(db, args.required_text("name"));
+                if (!account)
+                    return cm::unexpected(account.error());
+                if (auto const done = db::mark_to_erase(db, account->id, now); !done)
+                    return fail(done.error());
                 account_written(events, account->id, true);
-                return json::object{{"id", account->id}, {"name", account->name}};
+                return json::object{{"id", account->id}, {"name", account->name}, {"erasing", true}};
+            });
+        };
+    }
+
+    Prepared account_empty_trash(Args const& args, Caller const& /*caller*/) const
+    {
+        if (!args.required_boolean("yes"))
+            return fail(code::invalid_argument, admin::not_confirmed);
+        return [wanted = args.integer("count")](store::Database& db) {
+            return in_transaction(db, [&]() -> Result {
+                // Whatever the clock said when they were put there.
+                auto const marked = db::mark_old_ones(db, std::numeric_limits<std::int64_t>::max());
+                if (!marked)
+                    return fail(marked.error());
+                if (wanted && *wanted != *marked)
+                    return fail(code::conflict, std::format("the trash holds {} accounts now, not {}: nothing was done", *marked, *wanted));
+                return json::object{{"accounts", *marked}, {"erasing", *marked != 0}};
             });
         };
     }
@@ -647,7 +732,7 @@ private:
             return cm::unexpected(credentials.error());
         return [name = std::move(name), credentials = *credentials, events = m_context.events](store::Database& db) {
             return in_transaction(db, [&]() -> Result {
-                auto const account = find_account(db, name);
+                auto const account = find_live_account(db, name);
                 if (!account)
                     return cm::unexpected(account.error());
                 auto const updated =
@@ -703,7 +788,7 @@ private:
 
         return [args, clients = *allowed, mute_until, locked_ip, at, events = m_context.events](store::Database& db) {
             return in_transaction(db, [&]() -> Result {
-                auto const account = find_account(db, args.required_text("name"));
+                auto const account = find_live_account(db, args.required_text("name"));
                 if (!account)
                     return cm::unexpected(account.error());
                 auto const id = account->id;
@@ -753,13 +838,42 @@ private:
 
     Prepared account_show(Args const& args, Caller const& /*caller*/) const
     {
-        return [args, now = now()](store::Database& db) -> Result {
+        return [args, now = now(), more = about_the_trash()](store::Database& db) -> Result {
             auto const account = find_account(db, args.required_text("name"));
             if (!account)
                 return cm::unexpected(account.error());
-            return account_json(db, account->id, now);
+            auto out = account_json(db, account->id, now);
+            if (!out)
+                return cm::unexpected(out.error());
+            out->insert_or_assign("characters", more.count(account->id));
+            if (account->deleted_at)
+                more.add(*out, *account);
+            return std::move(*out);
         };
     }
+
+    // What is said of an account in the trash.
+    struct TrashFacts
+    {
+        std::int64_t kept = 0;
+        std::function<std::optional<std::uint32_t>(std::int64_t)> characters;
+        std::function<std::string(std::int64_t)> why;
+
+        [[nodiscard]] json::value count(std::int64_t id) const
+        {
+            auto const known = characters ? characters(id) : std::nullopt;
+            return known ? json::value(std::int64_t{*known}) : json::value(nullptr);
+        }
+        void add(json::object& out, Ref const& account) const
+        {
+            out["deleted_at"] = optional_value(account.deleted_at);
+            out["erase_at"] = account.deleted_at.value_or(0) + kept;
+            out["erasing"] = account.erasing;
+            if (auto const reason = account.erasing && why ? why(account.id) : std::string{}; !reason.empty())
+                out["still_there"] = reason;
+        }
+    };
+    [[nodiscard]] TrashFacts about_the_trash() const { return {kept_for(), m_context.characters, m_context.why_still_there}; }
 
     Prepared account_list(Args const& args, Caller const& /*caller*/) const
     {
@@ -785,9 +899,10 @@ private:
         static constexpr std::string_view banned = "EXISTS (SELECT 1 FROM account_ban b WHERE b.account_id = account.account_id AND "
                                                    "b.lifted_at IS NULL AND (b.expires_at IS NULL OR b.expires_at > ?))";
         auto const only = args.integer("only").value_or(0);
-        auto const where = std::format("username LIKE ? ESCAPE '!' AND {}",
+        bool const trash = only == 3;
+        auto const where = std::format("username LIKE ? ESCAPE '!' AND deleted_at IS {}NULL AND {}", trash ? "NOT " : "",
             only == 2 ? std::string{banned} : std::string{only == 1 ? "security_level > 0 AND ? >= 0" : "? >= 0"});
-        return [like, where, limit = args.integer("limit").value_or(default_list_limit),
+        return [like, where, trash, more = about_the_trash(), limit = args.integer("limit").value_or(default_list_limit),
                    offset = args.integer("offset").value_or(0), now = now()](store::Database& db) -> Result {
             auto const total = scalar(db, "SELECT count(*) FROM account WHERE " + where, like, now);
             if (!total)
@@ -796,19 +911,38 @@ private:
             auto const read = for_rows(
                 db.query(std::format("SELECT account_id, username, security_level, clients, is_locked, "
                                      "CASE WHEN totp_secret <> '' THEN 1 ELSE 0 END, CASE WHEN {} THEN 1 ELSE 0 END, "
-                                     "(SELECT max(logged_at) FROM account_logon l WHERE l.account_id = account.account_id), muted_until "
-                                     "FROM account WHERE {} ORDER BY account_id LIMIT ? OFFSET ?",
-                             banned, where),
+                                     "(SELECT max(logged_at) FROM account_logon l WHERE l.account_id = account.account_id), muted_until, "
+                                     "deleted_at, is_erasing FROM account WHERE {} ORDER BY {}account_id LIMIT ? OFFSET ?",
+                             banned, where, trash ? "deleted_at, " : ""),
                     now, like, now, limit, offset),
                 [&](store::Statement const& row) {
                     accounts.push_back(json::object{{"id", row.int64(0)}, {"name", row.text_view(1)},
                         {"gm", row.int64(2)}, {"clients", clients_json(row.text_view(3))}, {"locked", row.int64(4) != 0},
                         {"totp", row.int64(5) != 0}, {"banned", row.int64(6) != 0},
                         {"last_logon_at", column_or_null(row, 7)}, {"muted", row.optional_int64(8).value_or(0) > now}});
+                    if (!trash)
+                        return;
+                    auto& one = accounts.back().get_object();
+                    one["characters"] = more.count(row.int64(0));
+                    more.add(one, Ref{row.int64(0), {}, row.optional_int64(9), row.int64(10) != 0});
                 });
             if (!read)
                 return cm::unexpected(read.error());
-            return json::object{{"total", total->value_or(0)}, {"accounts", std::move(accounts)}};
+            json::object out{{"total", total->value_or(0)}, {"accounts", std::move(accounts)}};
+            if (!trash)
+                return out;
+            // What emptying it would erase, whatever is shown.
+            std::int64_t left = 0;
+            std::optional<std::int64_t> characters = 0;
+            auto const counted = for_rows(db.query("SELECT account_id FROM account WHERE deleted_at IS NOT NULL AND is_erasing = 0"), [&](store::Statement const& row) {
+                ++left;
+                auto const known = more.characters ? more.characters(row.int64(0)) : std::nullopt;
+                characters = characters && known ? std::optional{*characters + *known} : std::nullopt;
+            });
+            if (!counted)
+                return cm::unexpected(counted.error());
+            out["to_empty"] = json::object{{"accounts", left}, {"characters", optional_value(characters)}};
+            return out;
         };
     }
 
@@ -825,7 +959,7 @@ private:
         return [name = std::string{args.required_text("name")}, secret, issuer = m_context.settings.text(setting::totp_issuer),
                    events = m_context.events](store::Database& db) {
             return in_transaction(db, [&]() -> Result {
-                auto const account = find_account(db, name);
+                auto const account = find_live_account(db, name);
                 if (!account)
                     return cm::unexpected(account.error());
                 auto const present = scalar(db, "SELECT 1 FROM account WHERE account_id = ? AND totp_secret <> ''", account->id);
@@ -872,7 +1006,7 @@ private:
         return [name = std::string{args.required_text("name")}, ban = ban_of(args, caller), events = m_context.events](
                    store::Database& db) {
             return in_transaction(db, [&]() -> Result {
-                auto const account = find_account(db, name);
+                auto const account = find_live_account(db, name);
                 if (!account)
                     return cm::unexpected(account.error());
                 auto const id =
@@ -1372,8 +1506,9 @@ private:
     static cm::expected<json::object, ApiError> count_totals(store::Database& db, std::int64_t now)
     {
         json::object totals;
-        for (auto const& [name, sql] : std::array<std::pair<std::string_view, std::string_view>, 3>{
-                 {{"accounts", "SELECT count(*) FROM account"}, {"realms", "SELECT count(*) FROM realm"},
+        for (auto const& [name, sql] : std::array<std::pair<std::string_view, std::string_view>, 4>{
+                 {{"accounts", "SELECT count(*) FROM account WHERE deleted_at IS NULL"},
+                     {"accounts_in_trash", "SELECT count(*) FROM account WHERE deleted_at IS NOT NULL"}, {"realms", "SELECT count(*) FROM realm"},
                      {"realms_online", "SELECT count(*) FROM realm WHERE is_online = 1"}}})
         {
             auto const value = scalar(db, sql);

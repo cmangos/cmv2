@@ -15,6 +15,7 @@ namespace
 {
 // A database on another machine may be long to say no; the one who asked waits 30 s.
 constexpr std::chrono::seconds place_limit{20};
+constexpr std::chrono::seconds erase_limit{60}; // it goes on without us, and says so when it is asked again
 } // namespace
 
 struct StoreLink::Impl
@@ -110,6 +111,22 @@ void StoreLink::sessions(msg::SessionTable const& table, std::function<void(bool
     if (!connection)
         return done(false);
     connection->request(table, [done = std::move(done)](cm::expected<msg::SessionTableApplied, link::Error> const& answer) { done(answer.has_value()); });
+}
+
+void StoreLink::erase(std::uint32_t account, std::function<void(cm::expected<std::uint32_t, std::string>)> done)
+{
+    auto const connection = m_impl->reconnector->connection();
+    if (!connection)
+        return done(cm::unexpected(std::string{"the store service, which keeps the characters, does not answer"}));
+    connection->request(msg::AccountErase{.account = account},
+        [done = std::move(done)](cm::expected<msg::AccountErased, link::Error> const& answer) {
+            if (!answer)
+                return done(cm::unexpected("the store service did not answer: " + answer.error().message));
+            if (!answer->done)
+                return done(cm::unexpected(answer->why_not));
+            done(answer->characters);
+        },
+        erase_limit);
 }
 
 std::shared_ptr<link::Connection> StoreLink::connection() const

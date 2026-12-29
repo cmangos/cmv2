@@ -7,6 +7,7 @@
 #include "login/db/Database.h"
 #include "login/db/Image.h"
 #include "login/db/Settings.h"
+#include "login/db/Trash.h"
 #include "login/db/tests/TestData.h"
 
 #include <cm/store/Migrations.h>
@@ -231,7 +232,8 @@ BOOST_AUTO_TEST_CASE(deleting_an_account_deletes_what_refers_to_it)
     BOOST_TEST(!db::add_logon(db, 99, "x", 1).has_value());
     BOOST_TEST(!db::add_account_ban(db, 99, 5, std::nullopt, "", "").has_value());
 
-    BOOST_REQUIRE(db::remove_account(db, player_id).has_value());
+    BOOST_REQUIRE(db::mark_to_erase(db, player_id, 6).has_value());
+    BOOST_REQUIRE(db::erase_account(db, player_id).value_or(false));
     BOOST_TEST(db.scalar_int64("SELECT count(*) FROM account_logon")->value_or(-1) == 1);
     BOOST_TEST(db.scalar_int64("SELECT count(*) FROM account_ban")->value_or(-1) == 2);
     BOOST_TEST(db.scalar_int64("SELECT count(*) FROM account")->value_or(-1) == 8);

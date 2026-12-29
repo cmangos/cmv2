@@ -111,8 +111,12 @@ std::vector<store::Migration> migrations()
     third.push_back(sql("UPDATE realm SET state = CASE WHEN (flags & 128) <> 0 THEN 'full' WHEN (flags & 32) <> 0 THEN 'recommended' "
                         "WHEN (flags & 64) <> 0 THEN 'new' ELSE 'normal' END"));
     third.push_back(sql("UPDATE realm SET flags = flags & 4"));
+    std::vector<Operation> fourth;
+    fourth.push_back(add_column("account", integer("deleted_at").nullable()));
+    fourth.push_back(add_column("account", yes_or_no("is_erasing", 0)));
+    fourth.push_back(create_index(index("ix_account_deleted", "account", {"deleted_at"})));
     return {{1, "accounts, bans, logons, realms", std::move(first)}, {2, "the clients an account may use", std::move(second)},
-        {3, "the state of a realm, its most players", std::move(third)}};
+        {3, "the state of a realm, its most players", std::move(third)}, {4, "the trash of the accounts", std::move(fourth)}};
 }
 
 } // namespace
@@ -229,13 +233,6 @@ cm::expected<std::int64_t, store::Error> add_logon(
     if (!inserted)
         return cm::unexpected(inserted.error());
     return db.last_insert_id();
-}
-
-cm::expected<void, store::Error> remove_account(store::Database& db, std::int64_t account_id)
-{
-    if (auto const deleted = db.exec("DELETE FROM account WHERE account_id = ?", account_id); !deleted)
-        return cm::unexpected(deleted.error());
-    return {};
 }
 
 std::string ascii_lower(std::string_view text)

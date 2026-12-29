@@ -79,6 +79,12 @@ struct AdminContext
     std::function<void(std::function<void(boost::json::object)> done)> live_status{}; // NOLINT(readability-redundant-member-init)
     // How many play on a realm now, asked on any thread. Without it, nobody can tell.
     std::function<std::uint32_t(std::int64_t realm)> players{}; // NOLINT(readability-redundant-member-init)
+    // How many characters an account has, over all the realms, the deleted ones apart. Asked on any thread; nothing: not known now.
+    std::function<std::optional<std::uint32_t>(std::int64_t account)> characters{}; // NOLINT(readability-redundant-member-init)
+    // Why an account to erase is still there, for people. Asked on any thread; empty: nothing to say.
+    std::function<std::string(std::int64_t account)> why_still_there{}; // NOLINT(readability-redundant-member-init)
+    // Some are to be erased, from now on. Called once it is durable.
+    std::function<void()> on_erase{}; // NOLINT(readability-redundant-member-init)
     AdminEvents* events = nullptr;
     RealmPlacer place_realm{}; // NOLINT(readability-redundant-member-init): nothing: there is no store to ask
     CommandRunner run{};                  // NOLINT(readability-redundant-member-init)

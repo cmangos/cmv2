@@ -6,6 +6,7 @@
 #include "login/db/Accounts.h"
 #include "login/db/Database.h"
 #include "login/db/Image.h"
+#include "login/db/Trash.h"
 #include "login/db/tests/TestData.h"
 #include "login/protocol/RealmList.h"
 #include "login/protocol/testing/TestWorld.h"
@@ -314,7 +315,8 @@ BOOST_AUTO_TEST_CASE(memory_learns_what_a_write_changed)
     db::begin_tracking();
     BOOST_REQUIRE(db::add_account_ban(db, player_id, now, std::nullopt, "x", "").has_value());
     BOOST_REQUIRE(db::ban_address(db, "192.0.2.9", now, now + 5, "x", "", true).has_value());
-    BOOST_REQUIRE(db::remove_account(db, gm_id).has_value());
+    BOOST_REQUIRE(db::mark_to_erase(db, gm_id, now).has_value());
+    BOOST_REQUIRE(db::erase_account(db, gm_id).value_or(false));
     db::note_account(player_id);
     db::note_account(gm_id);
     db::note_ip("192.0.2.9");

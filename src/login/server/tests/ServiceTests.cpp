@@ -14,7 +14,10 @@
 #include <cm/crypto/Totp.h>
 #include <cm/link/Reconnector.h>
 #include <cm/link/Tls.h>
+#include <cm/link/PeerAuthority.h>
+#include <cm/link/ServerPort.h>
 #include <cm/link/msg/Session.h>
+#include <cm/link/msg/StoreCentre.h>
 #include <cm/link/test/Ports.h>
 #include <cm/log/Log.h>
 #include <cm/store/Database.h>
@@ -494,7 +497,9 @@ BOOST_AUTO_TEST_CASE(a_change_is_seen_at_the_next_login)
     BOOST_TEST(server.refused("account.create", {{"name", "CARL"}, {"password", "x"}}).starts_with("conflict"));
     server.ok("account.delete", {{"name", "carl"}});
     BOOST_TEST((server.answer("carl", "new-one") == AuthResult::unknown_account));
-    BOOST_TEST(server.refused("account.show", {{"name", "carl"}}).starts_with("not_found"));
+    server.ok("account.restore", {{"name", "carl"}});
+    BOOST_TEST(server.gets_in(12340, "carl", "new-one"));
+    server.ok("account.delete", {{"name", "carl"}});
 
     server.account("dave");
     server.ok("realm.create", {{"name", "Here"}, {"expansion", "wotlk"}, {"online", true}});
@@ -1084,6 +1089,21 @@ public:
         call([&] { std::erase_if(m_sessions, [session](msg::RelaySession const& one) { return one.session == session; }); });
         BOOST_TEST(ask(msg::SessionClose{.session = session}).freed);
     }
+    // Who was sent away, and it is done.
+    void hold_on(bool to_him)
+    {
+        call([&] {
+            m_holds_on = to_him;
+            if (to_him || !m_link || !m_link->connection())
+                return;
+            for (auto const command : std::exchange(m_not_done, {}))
+                (void)m_link->connection()->notify(msg::CommandAck{.command_id = command, .result = cm::link::CommandResult::done, .code = 0, .value = 0, .detail = {}});
+        });
+    }
+    std::vector<std::uint64_t> kicked()
+    {
+        return call([&] { return m_kicked; });
+    }
     // How long an account is silenced for, as it was told last; and how many times it was told.
     std::pair<std::uint32_t, std::size_t> mute_of(std::uint32_t account)
     {
@@ -1100,6 +1120,14 @@ private:
     void came(std::shared_ptr<cm::link::Connection> const& connection)
     {
         connection->on<msg::AccountFacts>([this](msg::AccountFacts const& facts) { m_facts.insert(m_facts.end(), facts.accounts.begin(), facts.accounts.end()); });
+        connection->on<msg::Kick>([this, weak = std::weak_ptr{connection}](msg::Kick const& kick) {
+            m_kicked.push_back(kick.session);
+            std::erase_if(m_sessions, [&](msg::RelaySession const& one) { return one.session == kick.session; });
+            if (m_holds_on)
+                return m_not_done.push_back(kick.command_id);
+            if (auto const to = weak.lock())
+                (void)to->notify(msg::CommandAck{.command_id = kick.command_id, .result = cm::link::CommandResult::done, .code = 0, .value = 0, .detail = {}});
+        });
         connection->on<msg::RelayRealms>([weak = std::weak_ptr{connection}](msg::RelayRealms const& realms) {
             msg::RelayServes serves;
             for (auto const& one : realms.realms)
@@ -1146,6 +1174,9 @@ private:
     std::shared_ptr<cm::link::Reconnector> m_link;
     std::vector<msg::RelaySession> m_sessions;
     std::vector<msg::AccountFact> m_facts;
+    std::vector<std::uint64_t> m_kicked;
+    std::vector<std::uint64_t> m_not_done; // the orders
+    bool m_holds_on = false;
     bool m_welcomed = false;
     std::thread m_thread{[this] { m_io.run(); }};
 };
@@ -1158,6 +1189,7 @@ struct WithRelay
     Server server{{}, [this](LoginServiceOptions& options) {
                       options.relay = RelayDoorOptions{.listen = {boost::asio::ip::address_v4::loopback(), door}, .key = centre, .relay = relay_key.fingerprint(), .map = {},
                           .software = "test", .transport = cm::link::Transport::network};
+                      options.trash = {.look = 100ms, .again = 50ms};
                   }};
     std::optional<RelaySide> relay;
 
@@ -1291,3 +1323,237 @@ BOOST_AUTO_TEST_CASE(a_realm_fills_and_says_so)
 }
 
 BOOST_AUTO_TEST_SUITE_END()
+
+// --- The trash ---
+
+namespace
+{
+
+// The store service, for what the trash asks of it. It can be away, or say no.
+class StoreSide
+{
+public:
+    StoreSide(std::uint16_t port, cm::link::KeyPair key, cm::link::Fingerprint login) : m_port(port), m_key(std::move(key)), m_login(login) { start(); }
+    ~StoreSide()
+    {
+        stop();
+        m_work.reset();
+        m_thread.join();
+    }
+    StoreSide(StoreSide const&) = delete;
+    StoreSide& operator=(StoreSide const&) = delete;
+
+    void start()
+    {
+        call([&] {
+            auto authority = std::make_shared<cm::link::PeerAuthority>();
+            authority->pin_centre(m_login, cm::link::PeerRole::login, 1, "login");
+            cm::link::ServerOptions options;
+            options.name = "store";
+            options.role = cm::link::PeerRole::store;
+            options.software = "test";
+            options.transport = cm::link::Transport::network;
+            auto listening = cm::link::Listener::listen(m_io.get_executor(), cm::link::make_tls_context(m_key).value(), {boost::asio::ip::address_v4::loopback(), m_port},
+                std::move(authority), std::move(options), [this](std::shared_ptr<cm::link::Connection> connection) { came(std::move(connection)); });
+            BOOST_REQUIRE(listening.has_value());
+            m_listener = std::move(*listening);
+        });
+    }
+    void stop()
+    {
+        call([&] {
+            if (m_listener)
+                m_listener->stop();
+            m_listener.reset();
+            if (m_connection)
+                m_connection->abort();
+            m_connection.reset();
+        });
+    }
+    // Why it erases nothing; empty: it does.
+    void say_no(std::string why)
+    {
+        call([&] { m_why = std::move(why); });
+    }
+    std::vector<std::uint32_t> asked()
+    {
+        return call([&] { return m_asked; });
+    }
+
+private:
+    void came(std::shared_ptr<cm::link::Connection> connection)
+    {
+        m_connection = std::move(connection);
+        m_connection->on<msg::RealmPlace>([](msg::RealmPlace const&, cm::link::Responder<msg::RealmPlace> const& answer) { (void)answer.reply({.done = true, .why_not = {}}); });
+        m_connection->on<msg::SessionTable>(
+            [](msg::SessionTable const& table, cm::link::Responder<msg::SessionTable> const& answer) { (void)answer.reply({.version = table.version}); });
+        m_connection->on<msg::AccountErase>([this](msg::AccountErase const& wanted, cm::link::Responder<msg::AccountErase> const& answer) {
+            m_asked.push_back(wanted.account);
+            (void)answer.reply({.done = m_why.empty(), .characters = 2, .why_not = m_why});
+        });
+        (void)m_connection->notify(msg::RealmsReady{});
+        (void)m_connection->notify(msg::CharacterCounts{.full = true, .counts = {{.account = 1, .realm = 1, .count = 3}, {.account = 1, .realm = 9, .count = 1}}});
+    }
+    template <class F>
+    auto call(F f) -> std::invoke_result_t<F&>
+    {
+        std::packaged_task<std::invoke_result_t<F&>()> task{std::move(f)};
+        auto result = task.get_future();
+        boost::asio::post(m_io, [&task] { task(); });
+        return result.get();
+    }
+
+    std::uint16_t m_port;
+    cm::link::KeyPair m_key;
+    cm::link::Fingerprint m_login;
+    boost::asio::io_context m_io{1};
+    std::optional<boost::asio::executor_work_guard<boost::asio::io_context::executor_type>> m_work{m_io.get_executor()};
+    // On its thread.
+    std::shared_ptr<cm::link::Listener> m_listener;
+    std::shared_ptr<cm::link::Connection> m_connection;
+    std::vector<std::uint32_t> m_asked;
+    std::string m_why;
+    std::thread m_thread{[this] { m_io.run(); }};
+};
+
+struct WithStore
+{
+    cm::link::KeyPair centre = cm::link::KeyPair::generate().value();
+    cm::link::KeyPair login_key = cm::link::KeyPair::generate().value();
+    std::uint16_t port = cm::link::test::pick_port();
+    Server server{{}, [this](LoginServiceOptions& options) {
+                      options.store = StoreLinkOptions{.host = "127.0.0.1", .port = port, .key = login_key, .centre_key = centre.fingerprint(), .software = "test",
+                          .transport = cm::link::Transport::network};
+                      options.trash = {.look = 100ms, .again = 50ms};
+                  }};
+    std::optional<StoreSide> store;
+
+    void open_store() { store.emplace(port, centre, login_key.fingerprint()); }
+    [[nodiscard]] std::int64_t accounts() const { return server.value("SELECT count(*) FROM account"); }
+    [[nodiscard]] std::string still_there(std::string const& name) const
+    {
+        auto const shown = server.ok("account.show", {{"name", name}});
+        auto const* why = shown.as_object().if_contains("still_there");
+        return why != nullptr ? std::string{why->as_string()} : std::string{};
+    }
+};
+
+} // namespace
+
+BOOST_FIXTURE_TEST_SUITE(the_trash, WithStore)
+
+BOOST_AUTO_TEST_CASE(a_deleted_account_looks_as_if_it_never_was)
+{
+    open_store();
+    server.start().account("ann");
+    for (auto const build : clients)
+        BOOST_TEST(server.gets_in(build, "ann", "ann"));
+    server.ok("account.delete", {{"name", "ann"}});
+    for (auto const build : clients)
+        BOOST_TEST_CONTEXT("build " << build)
+        {
+            auto const deleted = server.login(build, "ann", "ann");
+            auto const unknown = server.login(build, "nobody", "nobody");
+            BOOST_REQUIRE(deleted.challenge && deleted.proof && unknown.proof);
+            BOOST_TEST(deleted.challenge->challenge.has_value());
+            BOOST_TEST((deleted.proof->result == AuthResult::unknown_account));
+            BOOST_TEST((unknown.proof->result == AuthResult::unknown_account));
+        }
+    server.stop(); // kept
+    server.start();
+    BOOST_TEST((server.answer("ann", "ann") == AuthResult::unknown_account));
+    BOOST_TEST(store->asked().empty()); // its day has not come
+    BOOST_TEST(server.refused("account.create", {{"name", "ann"}, {"password", "x"}}).contains("cm account restore ANN"));
+    BOOST_TEST(eventually([&] { return server.ok("account.show", {{"name", "ann"}}).at("characters") == json::value(4); }));
+    server.ok("account.restore", {{"name", "ann"}});
+    BOOST_TEST(server.gets_in(12340, "ann", "ann"));
+}
+
+// The row goes last, and only once the store said so. What stands in the way is said, and tried again.
+BOOST_AUTO_TEST_CASE(an_account_is_erased_once_its_characters_are)
+{
+    server.start().account("ann");
+    server.account("ben");
+    server.account("cid");
+    BOOST_TEST(server.refused("account.erase", {{"name", "ann"}}).starts_with("invalid_argument"));
+    server.ok("account.erase", {{"name", "ann"}, {"yes", true}});
+    BOOST_TEST(eventually([&] { return still_there("ann").contains("does not answer"); }));
+    BOOST_TEST(server.refused("account.restore", {{"name", "ann"}}).contains("being erased"));
+    BOOST_TEST(accounts() == 3);
+
+    open_store();
+    store->say_no("realm 2: its database is on fire");
+    BOOST_TEST(eventually([&] { return still_there("ann") == "realm 2: its database is on fire"; }));
+    BOOST_TEST(accounts() == 3);
+    server.stop(); // it falls, and the store after it: nothing is forgotten
+    store->stop();
+    store->start();
+    server.start();
+    auto const before = store->asked().size();
+    BOOST_TEST(eventually([&] { return store->asked().size() > before + 1; }));
+    BOOST_TEST(accounts() == 3);
+    store->say_no({});
+    BOOST_TEST(eventually([&] { return accounts() == 2; }));
+    BOOST_TEST(server.log().contains("account ANN is erased for good, with 2 characters"));
+    BOOST_TEST(server.refused("account.show", {{"name", "ann"}}).starts_with("not_found"));
+
+    // Its name is free, its number is not.
+    server.account("ann");
+    BOOST_TEST(server.value("SELECT account_id FROM account WHERE username = 'ANN'") == 4);
+    server.ok("account.erase", {{"name", "ann"}, {"yes", true}});
+    BOOST_TEST(eventually([&] { return accounts() == 2; }));
+    server.stop();
+    server.start().account("ann");
+    BOOST_TEST(server.value("SELECT account_id FROM account WHERE username = 'ANN'") == 5);
+
+    for (auto const* name : {"ben", "cid"})
+        server.ok("account.delete", {{"name", name}});
+    BOOST_TEST(server.refused("account.empty_trash", {{"yes", true}, {"count", 1}}).contains("2 accounts now"));
+    server.ok("account.empty_trash", {{"yes", true}, {"count", 2}});
+    BOOST_TEST(eventually([&] { return accounts() == 1; }));
+}
+
+BOOST_AUTO_TEST_CASE(what_stayed_long_enough_goes_by_itself)
+{
+    open_store();
+    server.start();
+    for (auto const* name : {"old", "young", "alive"})
+        server.account(name);
+    server.ok("account.delete", {{"name", "old"}});
+    server.ok("account.delete", {{"name", "young"}});
+    server.stop();
+    {
+        auto db = cm::store::Database::open(server.place(), {.create = false});
+        BOOST_REQUIRE(db.has_value());
+        constexpr std::int64_t days = 86'400;
+        BOOST_REQUIRE(db->exec("UPDATE account SET deleted_at = deleted_at - ? WHERE username = 'OLD'", 30 * days + 5).has_value());
+        BOOST_REQUIRE(db->exec("UPDATE account SET deleted_at = deleted_at - ? WHERE username = 'YOUNG'", 29 * days).has_value());
+    }
+    server.start();
+    BOOST_TEST(eventually([&] { return accounts() == 2; }));
+    BOOST_TEST(server.log().contains("1 accounts were in the trash for 30 days"));
+    std::this_thread::sleep_for(400ms);
+    BOOST_TEST(accounts() == 2);
+    BOOST_TEST(store->asked().size() == 1U);
+    server.ok("setting.set", {{"key", "account.trash_days"}, {"value", "28"}});
+    BOOST_TEST(eventually([&] { return accounts() == 1; }));
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+// Who plays is sent away first; only then are his characters erased.
+BOOST_AUTO_TEST_CASE(a_player_is_sent_away_before_his_account_is_erased)
+{
+    WithRelay with;
+    with.server.account("ann");
+    with.server.ok("realm.create", {{"name", "Here"}, {"expansion", "wotlk"}});
+    BOOST_REQUIRE((with.relay->open(7, 1, with.logged_in(12340, "ann"), 5).verdict == msg::SessionVerdict::ok));
+    with.relay->hold_on(true); // it has not let him go yet
+    with.server.ok("account.erase", {{"name", "ann"}, {"yes", true}});
+    BOOST_TEST(eventually([&] { return with.relay->kicked() == std::vector<std::uint64_t>{7}; }));
+    std::this_thread::sleep_for(300ms);
+    BOOST_TEST(with.server.value("SELECT count(*) FROM account") == 1);
+    BOOST_TEST(std::string{with.server.ok("account.show", {{"name", "ann"}}).at("still_there").as_string()} == "its player is still connected");
+    with.relay->hold_on(false);
+    BOOST_TEST(with.server.becomes("SELECT count(*) FROM account", 0));
+}

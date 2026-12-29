@@ -98,6 +98,7 @@ public:
     [[nodiscard]] std::vector<Held> all() const;
     [[nodiscard]] std::size_t size() const noexcept { return m_held.size(); }
     [[nodiscard]] Held const* find(Id id) const;
+    [[nodiscard]] bool plays(std::uint32_t account) const { return m_by_account.contains(account); }
     // At their characters or in the world.
     [[nodiscard]] std::uint32_t players(std::uint8_t realm) const;
 
