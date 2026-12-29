@@ -31,6 +31,7 @@
 #include <fstream>
 #include <functional>
 #include <future>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -515,22 +516,20 @@ BOOST_AUTO_TEST_CASE(a_wrong_password_and_an_unknown_name_look_the_same)
     Server server{[](WebServiceOptions& options) { options.cost = {.log_n = 14, .r = 8, .p = 1}; }};
     server.start();
     auto browser = server.browser();
-    using Clock = std::chrono::steady_clock;
-    std::string times; // of each, and of the processor: for a failure
+    std::string times; // for a failure
+    // The time of the processor, not of the clock: the same work took 21 ms, then 70, on a machine that was too busy.
     auto const took = [&](std::string const& name) {
-        auto const from = Clock::now();
-        auto const work = std::clock();
+        auto const from = std::clock();
         auto const reply = browser.login(name, "not this one");
         BOOST_TEST(reply.status == 401);
         BOOST_TEST(reply.body == R"({"error":"wrong_name_or_password"})");
-        auto const time = Clock::now() - from;
-        times += std::format("{} {} ms ({} of work); ", name == "admin" ? "known" : "unknown", std::chrono::duration_cast<std::chrono::milliseconds>(time).count(),
-            (std::clock() - work) * 1000 / CLOCKS_PER_SEC);
+        auto const time = std::clock() - from;
+        times += std::format("{} {} ms; ", name == "admin" ? "known" : "unknown", time * 1000 / CLOCKS_PER_SEC);
         return time;
     };
     // The quickest of each: the least disturbed one.
-    auto known = Clock::duration::max();
-    auto unknown = Clock::duration::max();
+    auto known = std::numeric_limits<std::clock_t>::max();
+    auto unknown = known;
     for (int i = 0; i < 3; ++i)
     {
         known = std::min(known, took("admin"));
