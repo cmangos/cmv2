@@ -675,6 +675,35 @@ BOOST_AUTO_TEST_CASE(ip_bans)
     BOOST_TEST(api.error("ban.lift", {{"kind", "ip"}, {"target", "nope"}}) == "invalid_argument");
 }
 
+// Who has an IPv6 address has 2^64 of them: a ban closes them all, and is lifted by any of them, or as the list shows it.
+BOOST_AUTO_TEST_CASE(an_ipv6_ban_closes_the_whole_range_of_its_owner)
+{
+    Api api;
+    StoredAccounts accounts{api.db};
+    auto const banned = [&](std::string_view ip) { return accounts.is_ip_banned(ip, start_time).value(); };
+    BOOST_TEST(field(api.ok("ban.ip", {{"ip", "2001:db8:1:2::1"}, {"duration", "1h"}}), "ip") == "2001:db8:1:2::/64");
+    BOOST_TEST(banned("2001:db8:1:2::1"));
+    BOOST_TEST(banned("2001:db8:1:2:ffff:1::9"));
+    BOOST_TEST(!banned("2001:db8:1:3::1"));
+    api.ok("ban.ip", {{"ip", "2001:db8:1:2::77"}, {"duration", "2h"}}); // the same range: one ban
+    BOOST_TEST(api.ok("ban.list", {{"kind", "ip"}}).at("ips").as_array().size() == 1u);
+    api.ok("ban.lift", {{"kind", "ip"}, {"target", "2001:db8:1:2::5"}});
+    BOOST_TEST(!banned("2001:db8:1:2::1"));
+    api.ok("ban.ip", {{"ip", "2001:db8:1:2::/64"}, {"duration", "1h"}});
+    BOOST_TEST(banned("2001:db8:1:2::1"));
+    api.ok("ban.lift", {{"kind", "ip"}, {"target", "2001:db8:1:2::/64"}});
+    BOOST_TEST(!banned("2001:db8:1:2::1"));
+    // This machine is one address, and a range is IPv6's only.
+    BOOST_TEST(field(api.ok("ban.ip", {{"ip", "::1"}, {"duration", "1h"}}), "ip") == "::1");
+    BOOST_TEST(api.error("ban.ip", {{"ip", "10.1.2.3/64"}, {"duration", "1h"}}) == "invalid_argument");
+    // One banned alone, by an older version: still closed, still lifted.
+    BOOST_REQUIRE(api.db.exec("INSERT INTO ip_ban (ip, created_at) VALUES ('2001:db8:9::1', 0)").has_value());
+    BOOST_TEST(banned("2001:db8:9::1"));
+    BOOST_TEST(!banned("2001:db8:9::2"));
+    api.ok("ban.lift", {{"kind", "ip"}, {"target", "2001:db8:9::1"}});
+    BOOST_TEST(!banned("2001:db8:9::1"));
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE(api_realms)

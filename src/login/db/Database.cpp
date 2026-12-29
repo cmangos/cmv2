@@ -6,6 +6,9 @@
 #include <cm/crypto/Srp6.h>
 #include <cm/link/Limits.h>
 
+#include <boost/asio/ip/address.hpp>
+
+#include <algorithm>
 #include <variant>
 #include <vector>
 
@@ -170,9 +173,26 @@ cm::expected<ServerSecret, store::Error> login_secret(
     });
 }
 
-cm::expected<bool, store::Error> ban_address(store::Database& db, std::string_view ip, std::int64_t created_at,
+std::string banned_range(std::string_view ip)
+{
+    namespace net = boost::asio::ip;
+    constexpr std::string_view suffix = "/64";
+    boost::system::error_code not_an_address;
+    auto const address = net::make_address(ip.ends_with(suffix) ? ip.substr(0, ip.size() - suffix.size()) : ip, not_an_address);
+    if (not_an_address || address.is_v4() || address.is_loopback())
+        return std::string{ip};
+    auto const v6 = address.to_v6();
+    if (v6.is_v4_mapped())
+        return net::make_address_v4(net::v4_mapped, v6).to_string();
+    auto bytes = v6.to_bytes();
+    std::fill(bytes.begin() + 8, bytes.end(), static_cast<unsigned char>(0));
+    return net::address_v6{bytes}.to_string() + std::string{suffix};
+}
+
+cm::expected<bool, store::Error> ban_address(store::Database& db, std::string_view given, std::int64_t created_at,
     std::optional<std::int64_t> expires_at, std::string_view author, std::string_view reason, bool replace)
 {
+    auto const ip = banned_range(given);
     if (!replace)
     {
         // A ban for good stays, so does a longer one.

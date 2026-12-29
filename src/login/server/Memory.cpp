@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "login/server/Memory.h"
 
+#include "login/db/Database.h"
 #include "login/protocol/RealmList.h"
 
 #include <algorithm>
@@ -99,11 +100,14 @@ std::optional<AccountRecord> AccountMemory::find_by_id(std::uint32_t id, std::in
 
 cm::expected<bool, StoreError> AccountMemory::is_ip_banned(std::string_view ip, std::int64_t now)
 {
+    auto const range = db::banned_range(ip);
     std::lock_guard const lock{m_mutex};
-    if (auto const it = m_ip_bans.find(ip); it != m_ip_bans.end() && in_force(it->second, now))
-        return true;
+    // The address alone too: an IPv6 one banned before its whole range was.
+    for (auto const text : {std::string_view{range}, ip})
+        if (auto const it = m_ip_bans.find(text); it != m_ip_bans.end() && in_force(it->second, now))
+            return true;
     return std::ranges::any_of(m_pending, [&](PendingBan const& ban) {
-        return ban.target == AppliedEvent::Ban::ip && ban.ip == ip && ban.expires_at > now;
+        return ban.target == AppliedEvent::Ban::ip && ban.ip == range && ban.expires_at > now;
     });
 }
 
@@ -123,7 +127,7 @@ AccountMemory::WrongPassword AccountMemory::wrong_password(
     out.expires_at = now + policy.ban_time.count();
     out.pending = m_next_pending++;
     out.ban = policy.target == WrongPassPolicy::Target::ip ? AppliedEvent::Ban::ip : AppliedEvent::Ban::account;
-    m_pending.push_back(PendingBan{out.pending, out.ban, account_id, ip, out.expires_at});
+    m_pending.push_back(PendingBan{out.pending, out.ban, account_id, db::banned_range(ip), out.expires_at});
     return out;
 }
 

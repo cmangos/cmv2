@@ -890,7 +890,7 @@ private:
 
     Prepared ban_ip(Args const& args, Caller const& caller) const
     {
-        auto const ip = normalise_ip(args.required_text("ip"));
+        auto const ip = normalise_banned(args.required_text("ip"));
         if (!ip)
             return fail(code::invalid_argument, "ip: an IPv4 or IPv6 address");
         return [ip = *ip, ban = ban_of(args, caller), events = m_context.events](store::Database& db) {
@@ -914,20 +914,22 @@ private:
         auto const target = args.required_text("target");
         if (args.required_integer("kind") == 2)
         {
-            auto const ip = normalise_ip(target);
+            auto const ip = normalise_banned(target);
             if (!ip)
                 return fail(code::invalid_argument, "target: an IPv4 or IPv6 address");
-            return [ip = *ip, now = now()](store::Database& db) {
+            // An IPv6 address may have been banned alone, before its whole range was.
+            return [ip = *ip, alone = normalise_ip(target).value_or(*ip), now = now()](store::Database& db) {
                 return in_transaction(db, [&]() -> Result {
-                    auto const in_force = scalar(
-                        db, "SELECT 1 FROM ip_ban WHERE ip = ? AND (expires_at IS NULL OR expires_at > ?)", ip, now);
+                    auto const in_force = scalar(db,
+                        "SELECT 1 FROM ip_ban WHERE (ip = ? OR ip = ?) AND (expires_at IS NULL OR expires_at > ?) LIMIT 1", ip, alone, now);
                     if (!in_force)
                         return cm::unexpected(in_force.error());
                     if (!in_force->has_value())
                         return fail(code::not_found, std::format("{} is not banned", ip));
-                    if (auto const done = exec(db, "DELETE FROM ip_ban WHERE ip = ?", ip); !done)
+                    if (auto const done = exec(db, "DELETE FROM ip_ban WHERE ip = ? OR ip = ?", ip, alone); !done)
                         return cm::unexpected(done.error());
                     db::note_ip(ip);
+                    db::note_ip(alone);
                     return json::object{{"ip", ip}, {"lifted", 1}};
                 });
             };
@@ -1405,6 +1407,16 @@ std::optional<std::string> normalise_ip(std::string_view text)
     if (address.is_v6() && address.to_v6().is_v4_mapped())
         return boost::asio::ip::make_address_v4(boost::asio::ip::v4_mapped, address.to_v6()).to_string();
     return address.to_string();
+}
+
+std::optional<std::string> normalise_banned(std::string_view text)
+{
+    constexpr std::string_view range = "/64";
+    bool const is_range = text.ends_with(range);
+    auto const address = normalise_ip(is_range ? text.substr(0, text.size() - range.size()) : text);
+    if (!address || (is_range && !address->contains(':')))
+        return std::nullopt;
+    return db::banned_range(*address);
 }
 
 void add_admin_commands(admin::Dispatcher& dispatcher, AdminContext& context)

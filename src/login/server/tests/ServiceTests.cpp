@@ -828,6 +828,26 @@ BOOST_AUTO_TEST_CASE(memory_follows_the_login_and_durable_writes)
     BOOST_TEST(memory.bytes() > 0U);
 }
 
+BOOST_AUTO_TEST_CASE(an_ipv6_ban_closes_a_whole_range)
+{
+    AccountMemory memory;
+    memory.load({db::AccountImage{account(1, "ALICE"), 0}},
+        {db::IpBanImage{"2001:db8:1:2::/64", std::nullopt}, db::IpBanImage{"2001:db8:9::1", std::nullopt}});
+    auto const banned = [&](std::string_view ip) { return memory.is_ip_banned(ip, 1000).value(); };
+    BOOST_TEST(banned("2001:db8:1:2::1"));
+    BOOST_TEST(banned("2001:db8:1:2:aaaa::9"));
+    BOOST_TEST(!banned("2001:db8:1:3::1"));
+    BOOST_TEST(banned("2001:db8:9::1")); // alone, by an older version
+    BOOST_TEST(!banned("2001:db8:9::2"));
+    // The one a login makes: at once, then once it is written.
+    WrongPassPolicy const policy{.max_count = 1, .ban_time = std::chrono::seconds{60}, .target = WrongPassPolicy::Target::ip};
+    auto const made = memory.wrong_password(1, "2001:db8:5:6::7", 1000, policy);
+    BOOST_TEST(banned("2001:db8:5:6::8"));
+    memory.ban_written(made.pending, true);
+    BOOST_TEST(banned("2001:db8:5:6::8"));
+    BOOST_TEST(!memory.is_ip_banned("2001:db8:5:6::8", 1061).value());
+}
+
 BOOST_AUTO_TEST_CASE(a_realm_fills)
 {
     RealmMemory memory;

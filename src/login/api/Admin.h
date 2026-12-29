@@ -89,5 +89,7 @@ void add_admin_commands(admin::Dispatcher& dispatcher, AdminContext& context);
 // "1.2.3.4", "::ffff:1.2.3.4" → "1.2.3.4"; "::1" → "::1": addresses as the login compares them. Nothing if `text` is not an
 // address.
 [[nodiscard]] std::optional<std::string> normalise_ip(std::string_view text);
+// What a ban names: an address, or a whole /64 of IPv6 as `ban.list` shows it. As it is stored (db::banned_range).
+[[nodiscard]] std::optional<std::string> normalise_banned(std::string_view text);
 
 } // namespace cm::login::api

@@ -233,7 +233,7 @@ constexpr std::array<CommandSpec, 19> own_commands{{
     {"account.totp", "add an authenticator to an account (shows its secret once), or remove it", account_totp_args,
         true},
     {"ban.account", "ban an account", ban_account_args, true},
-    {"ban.ip", "ban an address", ban_ip_args, true},
+    {"ban.ip", "ban an address (an IPv6 one with its whole /64)", ban_ip_args, true},
     {"ban.lift", "lift the bans of an account, or an address's ban", ban_lift_args, true},
     {"ban.list", "list the bans in force", ban_list_args, false},
     {"realm.create", "create a realm", realm_create_args, true},

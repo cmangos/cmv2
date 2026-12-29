@@ -40,8 +40,8 @@ cm::expected<std::optional<AccountRecord>, StoreError> StoredAccounts::find_acco
 
 cm::expected<bool, StoreError> StoredAccounts::is_ip_banned(std::string_view ip, std::int64_t now)
 {
-    auto const banned =
-        m_db.scalar_int64("SELECT 1 FROM ip_ban WHERE ip = ? AND (expires_at IS NULL OR expires_at > ?)", ip, now);
+    auto const banned = m_db.scalar_int64(
+        "SELECT 1 FROM ip_ban WHERE (ip = ? OR ip = ?) AND (expires_at IS NULL OR expires_at > ?)", ip, db::banned_range(ip), now);
     if (!banned)
         return cm::unexpected(report(banned.error()));
     return banned->has_value();

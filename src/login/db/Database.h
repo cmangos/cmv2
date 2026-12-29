@@ -68,9 +68,13 @@ using ServerSecret = std::array<std::uint8_t, 32>;
 [[nodiscard]] cm::expected<ServerSecret, store::Error> login_secret(
     store::Database& db, crypto::RandomSource& random, std::int64_t now);
 
+// What a ban of this address closes, as it is stored and compared: an IPv4 address alone ("203.0.113.7"), the whole /64 of an IPv6
+// one ("2001:db8:1:2::/64"), for its owner takes another address in it at will. A text that is not an address: itself.
+[[nodiscard]] std::string banned_range(std::string_view ip);
+
 // --- In the caller's write transaction ---
 
-// Bans an address. `replace`: the ban takes the place of the address's previous one (an explicit ban); otherwise it never
+// Bans an address (its banned_range). `replace`: the ban takes the place of the address's previous one (an explicit ban); otherwise it never
 // shortens one in place. True when written.
 [[nodiscard]] cm::expected<bool, store::Error> ban_address(store::Database& db, std::string_view ip,
     std::int64_t created_at, std::optional<std::int64_t> expires_at, std::string_view author, std::string_view reason,
