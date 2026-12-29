@@ -774,7 +774,7 @@ BOOST_AUTO_TEST_CASE(a_raid_invites_nobody_below_its_level)
 {
     for (auto const version : versions)
         for (bool const raid : {true, false})
-            for (auto const [level, allows] : {std::pair{9, false}, {9, true}, {10, false}})
+            for (auto const& [level, allows] : {std::pair{9, false}, {9, true}, {10, false}})
             {
                 again(version, raid);
                 auto facts = realm->presence.find(eva)->facts;
