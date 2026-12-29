@@ -44,14 +44,14 @@
       </div>
     {/if}
   {:else}
-  <div class="acts">
-    {#if account.banned}<button class="primary" disabled={!can} onclick={onlift}>{t('do.lift')}</button>
-    {:else}<button class="red" disabled={!can} onclick={() => onask('ban')}><Icon of="ban" size={17} />{t('do.ban')}</button>{/if}
-    <button disabled={!can} onclick={() => onask('edit')}><Icon of="edit" size={17} />{t('do.edit')}</button>
-    <button disabled={!can} onclick={() => onask('password')}><Icon of="password" size={17} />{t('login.password')}</button>
-    {#if account.totp}<button disabled={!can} onclick={onauthenticator}><Icon of="authenticator" size={17} />{t('do.authenticator')}</button>{/if}
-    <button disabled={!can} onclick={ondelete}><Icon of="trash" size={17} />{t('do.delete')}</button>
-  </div>
+    <div class="acts">
+      {#if account.banned}<button class="primary" disabled={!can} onclick={onlift}>{t('do.lift')}</button>
+      {:else}<button class="red" disabled={!can} onclick={() => onask('ban')}><Icon of="ban" size={17} />{t('do.ban')}</button>{/if}
+      <button disabled={!can} onclick={() => onask('edit')}><Icon of="edit" size={17} />{t('do.edit')}</button>
+      <button disabled={!can} onclick={() => onask('password')}><Icon of="password" size={17} />{t('login.password')}</button>
+      {#if account.totp}<button disabled={!can} onclick={onauthenticator}><Icon of="authenticator" size={17} />{t('do.authenticator')}</button>{/if}
+      <button disabled={!can} onclick={ondelete}><Icon of="trash" size={17} />{t('do.delete')}</button>
+    </div>
   {/if}
 </aside>
 
