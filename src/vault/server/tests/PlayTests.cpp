@@ -1097,6 +1097,49 @@ BOOST_AUTO_TEST_CASE(a_damaged_auction_holds_up_no_other)
     BOOST_TEST(p.server.count("auction") == 1);
 }
 
+// Her account is erased while a map has her: it gives her back first. What he sent her to be paid for is his again, and he is told.
+BOOST_AUTO_TEST_CASE(an_account_is_erased_once_the_maps_let_go)
+{
+    Post p{times({.other_leaves = 100ms})};
+    p.loop.call([&] { p.a.post(p.maria, "Bob", 0, p.sword, 0); });
+    BOOST_REQUIRE(p.loop.until([&] { return p.b.notices.size() == 1; }));
+    auto const letter = p.mailbox(p.b, p.bob, 1).at(0);
+    p.loop.call([&] { p.b.take_item(p.bob, letter, letter.items.item.at(0)); });
+    BOOST_REQUIRE(p.b.settled());
+    p.loop.call([&] { p.b.post(p.bob, "Maria", 0, p.sword, 200); }); // 200 to pay
+    BOOST_REQUIRE(p.loop.until([&] { return p.a.notices.size() == 1; }));
+
+    auto const ask = [&] { return p.login.peer.ask(msg::AccountErase{.account = 12}).value(); };
+    p.loop.call([&] { p.a.obeys = false; });
+    auto const first = ask();
+    BOOST_TEST(!first.done);
+    BOOST_TEST(first.why_not == "one of its characters is still in the world");
+    std::this_thread::sleep_for(150ms);
+    BOOST_TEST(!ask().done);
+    BOOST_REQUIRE(p.asked(p.a, 1)); // it did not leave by itself
+    BOOST_TEST(p.server.disk(p.maria).name == "Maria");
+    p.a.leave(p.maria);
+    BOOST_REQUIRE(p.a.settled());
+    auto erased = ask();
+    BOOST_TEST(erased.done);
+    BOOST_TEST(erased.characters == 1U);
+    BOOST_TEST(p.server.count("character_identity") == 1);
+    BOOST_REQUIRE(p.loop.until([&] { return p.b.notices.size() == 2; }));
+    auto const back = p.mailbox(p.b, p.bob, 2).at(1); // behind the one he emptied
+    BOOST_TEST(back.returned);
+    BOOST_TEST(back.cod == 0U);
+    BOOST_TEST(back.sender == p.maria); // nobody has this number any more
+    BOOST_TEST(back.items.item.at(0).item_id == p.sword);
+    BOOST_TEST(p.b.peer.ask(msg::NameQuery{.characters = {p.maria}}).value().names.at(0).name.empty());
+    BOOST_REQUIRE((p.login.reserve(p.maria, 12, 90) == msg::ReserveResult::not_found));
+
+    // A map that is gone holds nobody back.
+    p.login.dead(map_b);
+    BOOST_TEST(p.login.peer.ask(msg::AccountErase{.account = 13}).value().done);
+    BOOST_TEST(p.server.count("character_identity") == 0);
+    BOOST_TEST(p.server.count("item") == 0);
+}
+
 BOOST_AUTO_TEST_CASE(a_letter_that_is_too_old_comes_back)
 {
     Post p{[](VaultServiceOptions& options) { options.old_mail_every = 50ms; }};

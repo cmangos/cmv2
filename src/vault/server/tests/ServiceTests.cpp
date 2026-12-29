@@ -28,8 +28,10 @@
 #include <format>
 #include <fstream>
 #include <future>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -697,4 +699,146 @@ BOOST_AUTO_TEST_CASE(the_guilds_by_their_commands_and_by_the_social_service)
     BOOST_TEST(server.ok("guild.list").at("guilds").as_array().empty());
     BOOST_REQUIRE(eventually([&] { return s.heard(s.guilds).size() == 6; })); // leader, rank, left, disbanded
     BOOST_TEST((s.heard(s.guilds).back().change == msg::GuildChange::disbanded));
+}
+
+namespace
+{
+
+struct WithLogin
+{
+    link::KeyPair centre = link::KeyPair::generate().value();
+    link::KeyPair login_key = link::KeyPair::generate().value();
+    std::uint16_t port = link::test::pick_port();
+    Server server{[this](VaultServiceOptions& options) {
+        options.door = DoorOptions{.listen = {boost::asio::ip::address_v4::loopback(), port}, .key = centre, .login = login_key.fingerprint(), .relay = {},
+            .software = "test", .transport = link::Transport::network};
+        options.old_mail_every = 200ms;
+    }};
+    std::mutex mutex;
+    std::map<int, int> counts; // by realm, of the account 7
+    std::optional<Peer> login;
+
+    void come()
+    {
+        login.emplace(login_key, centre.fingerprint(), link::PeerRole::login, port, [this](std::shared_ptr<link::Connection> const& connection) {
+            connection->on<link::msg::CharacterCounts>([this](link::msg::CharacterCounts const& told) {
+                std::lock_guard const lock{mutex};
+                for (auto const& one : told.counts)
+                    if (one.account == 7)
+                        counts[one.realm] = one.count;
+            });
+        });
+    }
+    link::msg::AccountErased erase(std::uint32_t account) { return login->ask(link::msg::AccountErase{.account = account}).value(); }
+    bool counted(std::map<int, int> const& wanted)
+    {
+        return eventually([&] {
+            std::lock_guard const lock{mutex};
+            return counts == wanted;
+        });
+    }
+    std::int64_t left(std::string const& file, std::string_view where = "1 = 1")
+    {
+        auto db = store::Database::open(server.dir / file, {.create = false});
+        BOOST_REQUIRE(db.has_value());
+        return db->scalar_int64(std::format("SELECT count(*) FROM character_identity WHERE {}", where)).value().value_or(-1);
+    }
+};
+
+} // namespace
+
+// On every realm, in every database; one that does not answer holds back the account, not the other realms.
+BOOST_FIXTURE_TEST_CASE(all_the_characters_of_an_account_are_erased, WithLogin)
+{
+    std::vector<std::string> many;
+    for (char c = 'a'; c < 'a' + 23; ++c)
+        many.push_back(std::string{"Many"} + c);
+    for (auto const& name : many) // more than an account may have at once: most were deleted
+    {
+        server.make(3, 7, {name});
+        auto db = open_database(server.dir / "store.db", "test", 1);
+        BOOST_REQUIRE(db->db.exec("UPDATE character_identity SET deleted_at = 1900000000 WHERE name <> 'Manya'").has_value());
+        BOOST_REQUIRE(db->db.exec("DELETE FROM character_name WHERE character_id IN (SELECT character_id FROM character_identity WHERE deleted_at IS NOT NULL)")
+                          .has_value());
+    }
+    server.make(3, 8, {"Bea"});
+    server.make(4, 7, {"Four", "Fourth"});
+    server.start();
+    BOOST_REQUIRE(server.place(5, "own.db").empty());
+    server.stop();
+    server.make(5, 7, {"Five"}, "own.db");
+    fs::rename(server.dir / "own.db", server.dir / "away.db");
+    std::ofstream{server.dir / "own.db"} << "not a database, for now";
+    server.start();
+    come();
+    BOOST_TEST(counted({{3, 1}, {4, 2}}));
+
+    auto const partly = erase(7);
+    BOOST_TEST(!partly.done);
+    BOOST_TEST(partly.why_not.starts_with("realm 5: "), partly.why_not);
+    BOOST_TEST(partly.characters == 25U);
+    BOOST_TEST(counted({{3, 0}, {4, 0}}));
+    BOOST_TEST(left("store.db") == 1); // Bea
+    fs::remove(server.dir / "own.db");
+    fs::rename(server.dir / "away.db", server.dir / "own.db");
+    BOOST_TEST(eventually([&] { return erase(7).done; }));
+    BOOST_TEST(left("own.db") == 0);
+    BOOST_TEST(counted({{3, 0}, {4, 0}, {5, 0}}));
+    auto const again = erase(7);
+    BOOST_TEST(again.done);
+    BOOST_TEST(again.characters == 0U);
+    BOOST_TEST(erase(99).done);
+    BOOST_TEST(server.names({{"realm", 3}}) == "Bea ");
+}
+
+BOOST_FIXTURE_TEST_CASE(not_while_its_player_is_there, WithLogin)
+{
+    server.make(3, 7, {"Maria"});
+    server.start();
+    come();
+    link::msg::SessionTable table{.version = 1, .full = true, .opened = {}, .closed = {}};
+    table.opened.push_back({.relay = 1, .session = 50, .account = 7, .security = 0, .expansion = Expansion::wotlk, .client_family = "wotlk-3.3.5a"});
+    BOOST_REQUIRE(login->ask(table).has_value());
+    BOOST_TEST(erase(7).why_not == "its player is still connected");
+    BOOST_TEST(left("store.db") == 1);
+    BOOST_REQUIRE(login->ask(link::msg::SessionTable{.version = 2, .full = false, .opened = {}, .closed = {{.relay = 1, .session = 50}}}).has_value());
+    BOOST_TEST(erase(7).done);
+    BOOST_TEST(left("store.db") == 0);
+}
+
+// By the clock, or at once when an administrator says so.
+BOOST_FIXTURE_TEST_CASE(deleted_characters_are_erased_in_the_end, WithLogin)
+{
+    server.make(3, 7, {"Old", "Older", "Young", "Alive"});
+    auto const now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    {
+        auto opened = open_database(server.dir / "store.db", "test", 1);
+        News news;
+        for (auto const& [name, days] : {std::pair{"Old", 31}, {"Older", 400}, {"Young", 29}})
+        {
+            auto const id = find_character(opened->db, 3, std::string_view{name}).value().id;
+            BOOST_REQUIRE(delete_character(opened->db, news, 3, id, now - std::int64_t{days} * 86'400).has_value());
+        }
+    }
+    server.start();
+    BOOST_TEST(eventually([&] { return left("store.db") == 2; }));
+    BOOST_TEST(eventually([&] { return server.said("realm 3: 2 characters are erased for good"); }));
+    BOOST_TEST(server.said("realm 3: 2 characters were deleted more than 30 days ago: they are erased for good, a few at a time"));
+    std::this_thread::sleep_for(500ms);
+    BOOST_TEST(server.names({{"deleted", true}}) == "Young ");
+
+    auto const young = server.ok("char.list", {{"deleted", true}}).at("characters").at(0).at("id").as_int64();
+    auto const alive = server.ok("char.show", {{"character", "Alive"}}).at("id").as_int64();
+    BOOST_TEST(server.refused("char.erase", {{"number", young}}).starts_with("invalid_argument"));
+    BOOST_TEST(server.refused("char.erase", {{"number", young}, {"yes", false}}).starts_with("invalid_argument"));
+    BOOST_TEST(server.refused("char.erase", {{"number", alive}, {"yes", true}}).contains("not deleted"));
+    BOOST_TEST(server.ok("char.erase", {{"number", young}, {"yes", true}}).at("name").as_string() == "Young");
+    BOOST_TEST(server.refused("char.restore", {{"number", young}}).starts_with("not_found"));
+    BOOST_TEST(server.names({{"deleted", true}}).empty());
+    BOOST_TEST(server.names() == "Alive ");
+
+    server.ok("char.delete", {{"character", "Alive"}});
+    BOOST_TEST(server.names({{"deleted", true}}) == "Alive ");
+    server.ok("char.restore", {{"number", alive}});
+    BOOST_TEST(server.names() == "Alive ");
 }
