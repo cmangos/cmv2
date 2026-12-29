@@ -441,6 +441,12 @@ void World::named(client::NameAnswer const& who)
         send(to, Opcode::SMSG_NAME_QUERY_RESPONSE, *answer);
 }
 
+void World::renamed(Guid guid)
+{
+    if (!m_players.contains(guid))
+        m_names.erase(guid);
+}
+
 void World::on_played(Player& player, std::span<const std::uint8_t> body)
 {
     auto const show = client::read_played_time(body);

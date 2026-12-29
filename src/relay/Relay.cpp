@@ -1220,9 +1220,27 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             c->known[asked.character] = false;
             told.now = {.guid = asked.character, .name = done->name};
             log.info("{} renamed the character {} of {}: {}", c->session.account, asked.character, c->realm.name, done->name);
+            forget_name(c->realm.realm, asked.character);
         }
         if (auto const body = client::write_char_renamed(told))
             send(c, Opcode::SMSG_CHAR_RENAME, *body);
+    }
+
+    // Those who play may show its old name for as long as they do: each asks for it again. The map first, which answers them.
+    void forget_name(std::uint8_t realm, std::uint32_t character)
+    {
+        if (auto const world = map ? map->connection() : nullptr; world && !world->notify(msg::WorldRenamed{.realm = realm, .character = character}))
+            world->close();
+        auto const body = client::write_invalidate_player(character);
+        std::vector<ClientPtr> to;
+        for (auto const& [id, c] : clients)
+            if (c->state == State::playing && c->realm.realm == realm)
+                to.push_back(c);
+        for (auto const& c : to)
+        {
+            VersionOf const scope{*c->version};
+            send(c, Opcode::SMSG_INVALIDATE_PLAYER, body);
+        }
     }
 
     // --- The world ---

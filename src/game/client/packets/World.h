@@ -133,5 +133,7 @@ struct NameAnswer
 };
 [[nodiscard]] cm::expected<std::vector<std::uint8_t>, std::string> write_name_query_response(NameAnswer const& answer);
 [[nodiscard]] cm::expected<NameAnswer, std::string> read_name_query_response(std::span<const std::uint8_t> body);
+// SMSG_INVALIDATE_PLAYER: u64 GUID. Its client forgets the name, and asks for it when it has to show it.
+[[nodiscard]] std::vector<std::uint8_t> write_invalidate_player(std::uint64_t guid);
 
 } // namespace cm::client

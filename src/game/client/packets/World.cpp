@@ -301,6 +301,13 @@ cm::expected<std::vector<std::uint8_t>, std::string> write_name_query_response(N
     return out;
 }
 
+std::vector<std::uint8_t> write_invalidate_player(std::uint64_t guid)
+{
+    bytes::Writer w{8};
+    w.u64(guid);
+    return std::move(w).take();
+}
+
 cm::expected<NameAnswer, std::string> read_name_query_response(std::span<const std::uint8_t> body)
 {
     bytes::Reader r{body};

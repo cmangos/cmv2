@@ -5,6 +5,8 @@
 
 #include "SocialBench.h"
 
+#include "relay/People.h"
+
 using namespace cm;
 using namespace cm::map::test;
 
@@ -236,6 +238,33 @@ BOOST_AUTO_TEST_CASE(friends)
             // Taken out.
             anna.send(Opcode::CMSG_DEL_FRIEND, client::write_contact_change({.guid = its, .note = {}}, false));
             BOOST_TEST(SocialBench::friend_status(anna).result == FriendResult::removed);
+        }
+    }
+}
+
+// Renamed at its characters, while others who saw it play.
+BOOST_AUTO_TEST_CASE(a_friend_who_is_renamed)
+{
+    SocialBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& anna = bench.in_world(version, "Anna");
+            auto& bella = bench.in_world(version, "Bella");
+            auto const its = bench.guid(version, "Bella");
+            SocialBench::add_friend(anna, "Bella");
+            BOOST_TEST(SocialBench::friend_status(anna).result == FriendResult::added_online);
+            PlayBench::log_out(bella);
+            bench.ok("char.ask_name", {{"character", "Bella"}, {"realm", relay::test::realm_of(version)}});
+            BOOST_REQUIRE(bella.list().has_value());
+            BOOST_REQUIRE((bella.rename(its, "Zoe").code == ResponseCode::RESPONSE_SUCCESS));
+            VersionOf const scope{version};
+            auto const told = anna.wait_for(Opcode::SMSG_INVALIDATE_PLAYER);
+            BOOST_REQUIRE(told.has_value());
+            BOOST_TEST((*told == client::write_player_login(its))); // its number, no more
+            anna.send(Opcode::CMSG_NAME_QUERY, client::write_player_login(its));
+            BOOST_TEST(client::read_name_query_response(anna.wait_for(Opcode::SMSG_NAME_QUERY_RESPONSE).value())->name == "Zoe");
         }
     }
 }

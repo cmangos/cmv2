@@ -879,6 +879,27 @@ BOOST_DATA_TEST_CASE(the_name_of_one_that_never_came_in, boost::unit_test::data:
     BOOST_TEST((version == Expansion::wotlk ? nobody == Bytes{1, 51, 1} : nobody.at(0) == 51 && nobody.at(8) == 0));
 }
 
+// Renamed at its characters: its old name is nowhere any more. One that plays keeps its own.
+BOOST_DATA_TEST_CASE(the_name_of_one_that_was_renamed, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.enter(2);
+    play.remove(1);
+    play.say(2, Opcode::CMSG_NAME_QUERY, client::write_player_login(1));
+    BOOST_TEST(client::read_name_query_response(play.heard(2, Opcode::SMSG_NAME_QUERY_RESPONSE).at(0)).value().name == "Playerb");
+    play.world->renamed(1);
+    play.world->renamed(2);
+    play.say(2, Opcode::CMSG_NAME_QUERY, client::write_player_login(1));
+    play.say(2, Opcode::CMSG_NAME_QUERY, client::write_player_login(2));
+    BOOST_TEST((play.asked == std::vector<Guid>{1}));
+    play.named({.guid = 1, .name = "Zoe", .race = 1, .gender = 1, .class_id = 8, .declined_names = {}});
+    auto const told = play.heard(2, Opcode::SMSG_NAME_QUERY_RESPONSE);
+    BOOST_REQUIRE(told.size() == 3U);
+    BOOST_TEST(client::read_name_query_response(told[1]).value().name == "Playerc");
+    BOOST_TEST(client::read_name_query_response(told[2]).value().name == "Zoe");
+}
+
 BOOST_DATA_TEST_CASE(what_is_known_of_it_from_afar, boost::unit_test::data::make(versions), version)
 {
     Play play{version};

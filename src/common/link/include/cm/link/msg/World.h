@@ -6,7 +6,8 @@
 //   map → the login service   WorldsHosted (state): its port, and which worlds can be entered. The store is told their keys
 //                             (PeerRegistry), the relay their port (ProcessDirectory)
 //   relay → map               WorldEnter → WorldEntered: a character that was given to this world (WorldEntry), for a client;
-//                             ClientPacket; WorldLeave: its client is gone, or must go; WorldAccount: what changed of its account
+//                             ClientPacket; WorldLeave: its client is gone, or must go; WorldAccount: what changed of its account;
+//                             WorldRenamed: a character that is not in the world has another name
 //   map → relay               ServerPacket: one packet of the game, for one client or several; WorldLeft: a player is out, its
 //                             character written
 //
@@ -160,6 +161,23 @@ struct WorldAccount
     friend bool operator==(WorldAccount const&, WorldAccount const&) = default;
 };
 
+// Relay → map (state): this character was renamed, before the clients in the world are told to forget its name and ask for it again.
+struct WorldRenamed
+{
+    static constexpr Opcode opcode{0x0D16};
+    static constexpr MessageClass message_class = MessageClass::state;
+
+    std::uint8_t realm = 1;
+    std::uint32_t character = limits::min_character;
+
+    static void fields(auto& self, auto& io)
+    {
+        io.u8(self.realm, limits::min_realm_id, limits::max_realm_id);
+        io.u32(self.character, limits::min_character, limits::max_character);
+    }
+    friend bool operator==(WorldRenamed const&, WorldRenamed const&) = default;
+};
+
 struct ClientPacket
 {
     static constexpr Opcode opcode{0x0D12};
@@ -222,7 +240,7 @@ struct WorldLeft
 };
 
 using WorldFamily = TypeList<WorldRealm, WorldRealms, HostedWorld, WorldsHosted, WorldEntered, WorldEnter, WorldLeave, ClientPacket,
-                             ServerPacket, WorldLeft, WorldAccount>;
+                             ServerPacket, WorldLeft, WorldAccount, WorldRenamed>;
 
 } // namespace msg
 

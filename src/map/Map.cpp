@@ -460,6 +460,13 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
             if (auto const realm = self->realms.find(session.realm); session.in_world && realm != self->realms.end())
                 realm->second.world->set_account(session.guid, session.account, session.account_at);
         });
+        relay->on<msg::WorldRenamed>([weak, which](msg::WorldRenamed const& who) {
+            auto const self = weak.lock();
+            if (!self || self->relay != which.lock())
+                return;
+            if (auto const realm = self->realms.find(who.realm); realm != self->realms.end())
+                realm->second.world->renamed(who.character);
+        });
         relay->on<msg::ClientPacket>([weak, which](msg::ClientPacket const& packet) {
             if (auto const self = weak.lock(); self && self->relay == which.lock())
                 self->packet(packet);

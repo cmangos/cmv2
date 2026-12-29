@@ -86,6 +86,8 @@ public:
     [[nodiscard]] std::uint32_t account(Guid guid) const;
     // Its name, empty when there is no such character: a client takes it out of its lists then. Never say so without knowing.
     void named(client::NameAnswer const& who);
+    // It was renamed while it was not here: who asks for its name learns the new one.
+    void renamed(Guid guid);
     // 0: none.
     void set_guild(Guid guid, std::uint32_t guild, std::uint8_t rank);
     // Of its group: all who see it know.
