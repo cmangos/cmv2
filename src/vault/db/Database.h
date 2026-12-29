@@ -16,11 +16,14 @@
 //   item_holder          what can have items: a character, a mail (Items.h)
 //   item                 one row for each item there is, wherever it is; item_enchantment, item_spell_charge, item_gift (what it was
 //                        before it was wrapped) and item_loot (what is left in it) go with it
+//   mail                 the letters: who sends, who receives, the money, when it arrives and when it is too old (Mail.h)
+//   item_text            what is written in one; it never changes, and an item may name it too
 //   high_mark            the next number of what has one: items, mails, texts (Ids.h)
 //   id_reserve           the numbers given to a map for the items it will make
 //
 // Each table has one writer: the map that holds the character writes its place, its progress and its items (schema/character/
-// describes what travels: a column there and here), the store the rest.
+// describes what travels: a column there and here), the store the rest. What a mail does goes through the store: it alone writes the
+// money and the items of the character then (Economy.h).
 //
 // A table comes with what uses it, by a migration. Dates are Unix seconds (UTC). The number of a character is never given twice;
 // everywhere else, a character is named by its realm and its number.

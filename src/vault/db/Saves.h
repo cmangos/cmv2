@@ -21,6 +21,7 @@
 #include "vault/db/Leases.h"
 
 #include <cm/bytes/Expected.h>
+#include <cm/link/Durable.h>
 #include <cm/link/Expansion.h>
 #include <cm/link/msg/StoreMap.h>
 #include <cm/store/Database.h>
@@ -63,12 +64,29 @@ struct Answer
     [[nodiscard]] bool operator==(Answer const&) const = default;
 };
 
+// Takes the number of a write, when it is the next one of who holds the character; otherwise says why not, or that it was applied
+// already (`fresh` is false then too).
+struct Numbering
+{
+    bool fresh = false;
+    Answer answer;
+};
+struct WriteKind
+{
+    bool whole = false; // the whole character: any number after the last one
+    bool last = false;  // it is given back with it
+};
+[[nodiscard]] cm::expected<Numbering, store::Error> take_number(
+    store::Database& db, MapOf const& map, link::Numbered const& write, WriteKind kind = {});
+// After a gap: nothing but the whole character is taken any more.
+[[nodiscard]] cm::expected<void, store::Error> ask_for_the_whole(store::Database& db, MapOf const& map, link::Numbered const& write);
+
 // One answer per character, in their order: all applied, or none. The refusal of one is a gap for the others.
 [[nodiscard]] cm::expected<std::vector<Answer>, store::Error> save(store::Database& db, MapOf const& map,
     std::span<link::msg::WriteEntry const> writes, std::span<link::msg::ItemUnits const> consumed, std::int64_t now);
 
 // The character as its last write left it, for the map that holds it. Reads only.
 [[nodiscard]] cm::expected<link::msg::CharacterImageReply, store::Error> load(
-    store::Database& db, MapOf const& map, std::int64_t character, Epoch epoch);
+    store::Database& db, MapOf const& map, std::int64_t character, Epoch epoch, std::int64_t now);
 
 } // namespace cm::vault

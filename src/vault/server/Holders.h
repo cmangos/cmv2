@@ -66,6 +66,13 @@ public:
     void reserve(link::msg::LeaseReserve const& wanted, std::function<void(link::msg::Reserved)> done);
     // `realm`: the one the map serves; nothing: no such map.
     void grant(link::msg::LeaseGrant const& wanted, std::optional<std::int64_t> realm, std::function<void(link::msg::Granted)> done);
+    struct Now
+    {
+        ProcessId process = 0;
+        Epoch epoch = 0;
+    };
+    // The map that has it, on the disk; nothing: none.
+    [[nodiscard]] std::optional<Now> held_now(std::int64_t realm, std::uint32_t character) const;
     // Nothing: it cannot be known now.
     void find(link::msg::HolderOf const& wanted, std::function<void(std::optional<link::msg::Holder>)> done);
     // The map is gone for good. False: not written yet, to ask again.

@@ -5,9 +5,11 @@
 #include <cm/link/Limits.h>
 #include <cm/link/msg/Realm.h>
 #include <cm/link/msg/StoreData.h>
+#include <cm/link/msg/StoreMail.h>
 #include <cm/store/Tables.h>
 
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <utility>
 #include <variant>
@@ -98,6 +100,38 @@ std::vector<Operation> items()
     return out;
 }
 
+Column yes_or_no(std::string name)
+{
+    auto column = integer(std::move(name));
+    column.between(0, 1).default_value(0);
+    return column;
+}
+
+std::vector<Operation> mail()
+{
+    std::vector<Operation> out;
+    out.push_back(create_index(index("ix_item_text", "item", {"text_id"})));
+    out.push_back(create_table(table("item_text",
+        {integer("text_id").between(1, std::numeric_limits<std::uint32_t>::max()).primary_key(), realm_ref(), text("body_text"),
+            integer("created_at")})));
+    auto letter = table("mail",
+        {integer("mail_id").between(1, std::numeric_limits<std::uint32_t>::max()).primary_key(),
+            integer("holder_kind").between(2, 2).default_value(2), integer("realm_id"),
+            integer("receiver_id").references("character_identity", "character_id"),
+            integer("sender_kind").between(0, static_cast<std::int64_t>(link::msg::MailSenderKind::system)),
+            integer("sender_character_id").nullable(), integer("sender_entry").nullable(), integer("stationery").default_value(41),
+            integer("mail_template_id").nullable(), text("subject", link::msg::max_mail_subject).default_value(""),
+            integer("text_id").nullable().references("item_text", "text_id"), integer("money").at_least(0).default_value(0),
+            integer("cod").at_least(0).default_value(0), yes_or_no("is_read"), yes_or_no("is_returned"), yes_or_no("is_copied"),
+            yes_or_no("is_cod_payment"), integer("deliver_at"), integer("expire_at")});
+    // It goes only with its row of item_holder, which stays as long as an item is in it.
+    letter.references({"holder_kind", "mail_id", "realm_id"}, "item_holder", {"holder_kind", "holder_id", "realm_id"});
+    out.push_back(create_table(std::move(letter)));
+    out.push_back(create_index(index("ix_mail_receiver", "mail", {"receiver_id", "deliver_at"})));
+    out.push_back(create_index(index("ix_mail_expire", "mail", {"realm_id", "expire_at"})));
+    return out;
+}
+
 std::vector<Migration> migrations()
 {
     std::vector<Operation> first;
@@ -144,7 +178,7 @@ std::vector<Migration> migrations()
             integer("needs_full").between(0, 1).default_value(0), integer("process_id").nullable(), integer("granted_at").nullable(),
             integer("set_aside_at").nullable(), text("set_aside_why", limits::text).nullable()})));
     second.push_back(add_column("character_identity", integer("must_rename").between(0, 1).default_value(0)));
-    return {{1, "realms, characters, names", std::move(first)}, {2, "who holds a character", std::move(second)}, {3, "items", items()}};
+    return {{1, "realms, characters, names", std::move(first)}, {2, "who holds a character", std::move(second)}, {3, "items", items()}, {4, "mail", mail()}};
 }
 
 } // namespace

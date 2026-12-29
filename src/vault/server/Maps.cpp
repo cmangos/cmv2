@@ -34,8 +34,11 @@ std::string_view reason_of(msg::RefusalReason reason)
 
 } // namespace
 
-Maps::Maps(asio::io_context& io, cm::log::Log& log, Bases& bases, Holders& holders, std::uint64_t era, std::function<std::int64_t()> unix_now)
-    : m_io(io), m_log(log), m_bases(bases), m_holders(holders), m_goods(bases, std::move(unix_now)), m_era(era),
+Maps::Maps(asio::io_context& io, cm::log::Log& log, Bases& bases, Holders& holders, std::uint64_t era, std::function<std::int64_t()> unix_now,
+    std::chrono::milliseconds old_mail_every)
+    : m_io(io), m_log(log), m_bases(bases), m_holders(holders), m_goods(log, bases, holders, std::move(unix_now), old_mail_every,
+          [this](ProcessId process, msg::Notice const& notice, std::function<void(bool)> done) { tell(process, notice, std::move(done)); }),
+      m_era(era),
       m_acks(
           [this](std::uint64_t process, msg::DurableAck const& ack) {
               // One that does not leave: the map sends its writes again, and is told again.
@@ -59,6 +62,7 @@ Maps::~Maps()
 
 void Maps::stop()
 {
+    m_goods.stop();
     m_commands->stop();
 }
 
@@ -211,6 +215,14 @@ void Maps::ask_back(ProcessId process, std::uint32_t character, Epoch epoch, msg
             if (!still.expired() && ack && ack->result == link::CommandResult::not_loaded)
                 m_holders.not_loaded(process, character, epoch);
         });
+}
+
+void Maps::tell(ProcessId process, msg::Notice const& notice, std::function<void(bool)> done)
+{
+    m_commands->send(process, notice, [still = std::weak_ptr{m_alive}, done = std::move(done)](std::optional<msg::CommandAck> const& ack) {
+        if (!still.expired()) // a map that is gone does not have it
+            done(ack && ack->result != link::CommandResult::not_loaded && ack->result != link::CommandResult::stale);
+    });
 }
 
 void Maps::dead(ProcessId process)

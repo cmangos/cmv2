@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The items of the characters: made, moved, given, destroyed, never lost and never twice; and the numbers they have.
-#include "Played.h"
-
-#include "vault/db/Ids.h"
-#include "vault/db/Items.h"
+#include "Bags.h"
 
 #include <cm/link/msg/RowOps.h>
 #include <cm/store/Migrations.h>
@@ -16,111 +13,19 @@ using namespace cm;
 using namespace cm::vault;
 using namespace cm::vault::test;
 
-namespace
-{
-
-struct Bags : Play
-{
-    Epoch m = taken(maria);
-    Epoch b = taken(bob);
-    std::int64_t first = numbers(100); // of the map `here`
-
-    std::int64_t numbers(std::uint32_t count, MapOf const& map = here)
-    {
-        auto const range = reserve_ids(*db, map.process, msg::ReserveKind::item, count, now);
-        BOOST_REQUIRE(range.has_value());
-        BOOST_REQUIRE((range->result == msg::IdResult::ok));
-        return static_cast<std::int64_t>(range->first);
-    }
-    static gen::ItemRow item(std::int64_t id, std::int16_t slot, std::int32_t entry = 25, std::int32_t count = 1, std::int64_t bag = 0)
-    {
-        gen::ItemRow out;
-        out.item_id = id;
-        out.slot = slot;
-        out.entry = entry;
-        out.stack_count = count;
-        out.container = bag;
-        return out;
-    }
-    static msg::WriteEntry with(msg::WriteEntry write, std::vector<gen::ItemRow> items)
-    {
-        (write.difference.full_state ? write.difference.state.item : write.difference.changes.item.put) = std::move(items);
-        return write;
-    }
-    msg::WriteEntry of_maria(Seq seq, std::vector<gen::ItemRow> items, std::int64_t money = 0) const
-    {
-        return with(write(maria, m, seq, money), std::move(items));
-    }
-    msg::WriteEntry of_bob(Seq seq, std::vector<gen::ItemRow> items, std::int64_t money = 0) const
-    {
-        return with(write(bob, b, seq, money), std::move(items));
-    }
-    void applied(msg::WriteEntry const& write)
-    {
-        auto const answer = one(write);
-        BOOST_REQUIRE_MESSAGE((answer.verdict == Verdict::applied), answer.why);
-    }
-    // Nothing of it is kept: the character is set aside, and can be played again afterwards.
-    void refused(msg::WriteEntry write, std::string_view because)
-    {
-        BOOST_TEST_CONTEXT(because)
-        {
-            auto const items = all();
-            auto const before = lease(write.character);
-            write.difference.changes.character_progress.row.money += 1;
-            auto const answer = one(write);
-            BOOST_TEST((answer.verdict == Verdict::invalid));
-            BOOST_TEST(answer.why.contains(because), answer.why);
-            BOOST_TEST((all() == items));
-            BOOST_TEST(money(write.character) != write.difference.changes.character_progress.row.money);
-            BOOST_TEST(lease(write.character).last_seq == before.last_seq);
-            BOOST_TEST(lease(write.character).set_aside);
-            BOOST_REQUIRE(put_back(*db, 3, write.character).has_value());
-            BOOST_REQUIRE(db->exec("UPDATE character_lease SET process_id = ? WHERE character_id = ?", to_db(here.process), write.character).has_value());
-        }
-    }
-    // Where each is: all of them, on the disk.
-    std::map<std::int64_t, Item> all()
-    {
-        std::map<std::int64_t, Item> out;
-        std::vector<std::int64_t> ids;
-        BOOST_REQUIRE(store::each_row(db->query("SELECT item_id FROM item"), [&](store::Statement const& row) { ids.push_back(row.int64(0)); }).has_value());
-        for (auto const id : ids)
-            out[id] = find_item(*db, id).value().value();
-        return out;
-    }
-    std::optional<ItemPlace> place(std::int64_t id)
-    {
-        auto const found = find_item(*db, id).value();
-        return found ? std::optional{found->place} : std::nullopt;
-    }
-    static ItemPlace at(std::uint32_t character, std::int64_t slot, std::int64_t bag = 0) { return {{HolderKind::character, character, 3}, bag, slot}; }
-    gen::ItemRows of(std::uint32_t character) { return read_items(*db, {HolderKind::character, character, 3}).value(); }
-};
-
-} // namespace
-
-namespace cm::vault
-{
-static bool operator==(Item const& a, Item const& b)
-{
-    return a.place == b.place && a.entry == b.entry && a.count == b.count;
-}
-} // namespace cm::vault
-
 BOOST_FIXTURE_TEST_SUITE(items, Bags)
 
 BOOST_AUTO_TEST_CASE(made_moved_and_destroyed)
 {
     applied(of_maria(1, {item(first, 0), item(first + 1, 1)}));
-    BOOST_TEST((place(first) == at(maria, 0)));
+    BOOST_TEST((place(first) == at_own(maria, 0)));
 
     // Two change places in one write; a third was made and destroyed since the last one.
     auto swap = of_maria(2, {item(first, 1, 25), item(first + 1, 0, 26)});
     swap.difference.changes.item.deleted = {{first + 50}};
     applied(swap);
-    BOOST_TEST((place(first) == at(maria, 1)));
-    BOOST_TEST((place(first + 1) == at(maria, 0)));
+    BOOST_TEST((place(first) == at_own(maria, 1)));
+    BOOST_TEST((place(first + 1) == at_own(maria, 0)));
 
     auto gone = of_maria(3, {});
     gone.difference.changes.item.deleted = {{first}};
@@ -130,7 +35,7 @@ BOOST_AUTO_TEST_CASE(made_moved_and_destroyed)
     // The whole character: what it does not list is gone, and its place free for another.
     applied(with(whole(maria, m, 5, 0), {item(first + 2, 0), item(first + 3, 7)}));
     BOOST_TEST(!place(first + 1));
-    BOOST_TEST((place(first + 2) == at(maria, 0)));
+    BOOST_TEST((place(first + 2) == at_own(maria, 0)));
     BOOST_TEST(count("item") == 2);
     BOOST_TEST(of(bob).empty());
 }
@@ -250,7 +155,7 @@ BOOST_AUTO_TEST_CASE(what_a_write_may_not_do_with_items)
     auto moved = of_maria(2, {item(first + 2, 3, 118, 5, first + 3)});
     moved.difference.changes.item.deleted = {{first + 1}};
     applied(moved);
-    BOOST_TEST((place(first + 2) == at(maria, 3, first + 3)));
+    BOOST_TEST((place(first + 2) == at_own(maria, 3, first + 3)));
 }
 
 BOOST_AUTO_TEST_CASE(what_a_version_does_not_have)
@@ -275,7 +180,7 @@ BOOST_AUTO_TEST_CASE(a_trade_moves_items_and_makes_none)
     for (int i = 0; i < 2; ++i) // sent again: once only
         for (auto const& answer : together(trade))
             BOOST_REQUIRE_MESSAGE((answer.verdict == Verdict::applied), answer.why);
-    BOOST_TEST((place(first) == at(bob, 3)));
+    BOOST_TEST((place(first) == at_own(bob, 3)));
     BOOST_TEST(count("item") == 4);
     BOOST_TEST(money(maria) + money(bob) == 600);
 
@@ -290,8 +195,8 @@ BOOST_AUTO_TEST_CASE(a_trade_moves_items_and_makes_none)
     // They exchange what is in the same place of each.
     BOOST_REQUIRE((one(of_maria(4, {item(first + 20, 3)}, 400)).verdict == Verdict::applied));
     BOOST_TEST((together({of_maria(5, {item(first, 3)}, 400), of_bob(4, {item(first + 20, 3)}, 200)})[0].verdict == Verdict::applied));
-    BOOST_TEST((place(first) == at(maria, 3)));
-    BOOST_TEST((place(first + 20) == at(bob, 3)));
+    BOOST_TEST((place(first) == at_own(maria, 3)));
+    BOOST_TEST((place(first + 20) == at_own(bob, 3)));
 }
 
 BOOST_AUTO_TEST_CASE(a_trade_that_does_not_add_up)
@@ -346,7 +251,7 @@ BOOST_AUTO_TEST_CASE(a_trade_that_does_not_add_up)
 
     // A bag with what is in it: that is fine.
     BOOST_TEST((together({of_maria(2, {}), of_bob(2, {item(first + 2, 19, 4500), item(first + 3, 0, 30, 1, first + 2)})})[0].verdict == Verdict::applied));
-    BOOST_TEST((place(first + 3) == at(bob, 0, first + 2)));
+    BOOST_TEST((place(first + 3) == at_own(bob, 0, first + 2)));
 }
 
 BOOST_AUTO_TEST_CASE(a_trade_with_one_who_left_changes_nothing)
@@ -357,7 +262,7 @@ BOOST_AUTO_TEST_CASE(a_trade_with_one_who_left_changes_nothing)
     auto const late = together({of_maria(2, {}, 200), of_bob(2, {item(first, 3)}, 200)});
     BOOST_TEST((late[0].verdict == Verdict::stale_epoch));
     BOOST_TEST((late[1] == Answer{.verdict = Verdict::gap, .last_applied = 1}));
-    BOOST_TEST((place(first) == at(maria, 5)));
+    BOOST_TEST((place(first) == at_own(maria, 5)));
     applied(with(whole(bob, b, 3, 100), {}));
     BOOST_TEST(money(bob) == 100);
 }
@@ -414,7 +319,7 @@ BOOST_AUTO_TEST_CASE(a_kind_that_has_none_left)
     BOOST_TEST(last == static_cast<std::int64_t>(msg::max_item_id));
     BOOST_TEST((reserve_ids(*db, here.process, msg::ReserveKind::item, 1, now)->result == msg::IdResult::exhausted));
     applied(of_maria(1, {item(last, 0)}));
-    BOOST_TEST((place(last) == at(maria, 0)));
+    BOOST_TEST((place(last) == at_own(maria, 0)));
 }
 
 // --- The tables themselves ---

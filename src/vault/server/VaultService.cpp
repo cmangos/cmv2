@@ -163,7 +163,7 @@ cm::expected<void, std::string> VaultService::Impl::open()
             maps->ask_back(process, character, epoch, reason);
         });
     auto const era = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-    maps = std::make_unique<Maps>(io, log, *bases, *holders, static_cast<std::uint64_t>(era), unix_now);
+    maps = std::make_unique<Maps>(io, log, *bases, *holders, static_cast<std::uint64_t>(era), unix_now, options.old_mail_every);
     screens = std::make_unique<Screens>(*bases, log,
         Screens::Handlers{.rules = [this] { return rules(); },
             .now = unix_now,
@@ -468,6 +468,7 @@ void VaultService::Impl::beat()
     last_retries = stats.retries;
     look_at_the_disk(stats.state);
     holders->tick();
+    maps->tick();
     tell_login(false); // a database that fell, or came back
     beat_timer.expires_after(std::min({longest_beat, options.limits.control / 4, options.limits.writer / 4}));
     beat_timer.async_wait([this](boost::system::error_code const& error) {

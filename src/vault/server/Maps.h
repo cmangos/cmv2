@@ -5,8 +5,9 @@
 //        LoadCharacter ---------------> the character, once its last write is on disk
 //        CharacterWrite(s) -----------> DurableAck once on disk, one for all those of a commit; or WriteRefused; or nothing, when it
 //                                       cannot be written now: the map sends it again
-//        numbers for its items -------> Goods.h
+//        items, mail -----------------> Goods.h
 //   store: ReturnCharacter -----------> its last write, and that it heard
+//          Notice --------------------> that it heard
 //
 // On the control thread of the store service.
 #pragma once
@@ -36,7 +37,8 @@ class Maps
 {
 public:
     // `era`: of this run of the store, never the one of another.
-    Maps(boost::asio::io_context& io, cm::log::Log& log, Bases& bases, Holders& holders, std::uint64_t era, std::function<std::int64_t()> unix_now);
+    Maps(boost::asio::io_context& io, cm::log::Log& log, Bases& bases, Holders& holders, std::uint64_t era, std::function<std::int64_t()> unix_now,
+        std::chrono::milliseconds old_mail_every);
     Maps(Maps const&) = delete;
     Maps& operator=(Maps const&) = delete;
     ~Maps();
@@ -49,6 +51,7 @@ public:
 
     // Each is told that the store stops, sends its last writes and says so; `limit` at most. Then their links are closed.
     void drain(std::chrono::milliseconds limit, std::function<void()> done);
+    void tick() { m_goods.tick(); } // about once a second
     // Nothing is sent again any more.
     void stop();
     [[nodiscard]] std::size_t connected() const noexcept { return m_links.size(); }
@@ -57,6 +60,7 @@ private:
     // What its realm is now; nothing: its database is not known here.
     [[nodiscard]] std::optional<MapOf> map_of(ProcessId process, std::int64_t realm) const;
     void write(ProcessId process, std::int64_t realm, std::vector<link::msg::WriteEntry> writes, std::vector<link::msg::ItemUnits> consumed);
+    void tell(ProcessId process, link::msg::Notice const& notice, std::function<void(bool heard)> done);
     void answer(ProcessId process, link::Numbered const& write, Answer const& answer);
 
     boost::asio::io_context& m_io;

@@ -49,6 +49,7 @@ struct VaultServiceOptions
     std::function<void(cm::log::Level)> on_log_level;    // the setting log.level: at the start, then at each change
     std::optional<DoorOptions> door; // where the login service and the maps come; nothing: nobody does
     HolderTimes holder_times{};
+    std::chrono::milliseconds old_mail_every{60'000}; // how often letters that are too old are looked for
     // The common database refused every write for too long (the setting store.degraded_fall_s): called once, on the control thread.
     std::function<void(std::string const&)> on_fall;
     std::chrono::milliseconds base_retry{10'000};

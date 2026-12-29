@@ -3,7 +3,7 @@
 //   0x1301-0x1307  the mail's economy actions (map → the store): keyed **and** numbered durable writes on the frame of
 //                  msg/StoreEconomy.h (each carries its party, the character whose mailbox or bags it touches, and
 //                  gets an EconomyReply after the commit, applied by the map only then), and the mailbox's read
-//   0x1402         Notice (the store → the holder of a character): a mail arrived, or will (durable)
+//   0x1402         Notice (the store → the holder of a character): a mail arrived, or will
 //   0x1707         ItemText (relay or map → the store): the text of a mail or of a written item
 //
 // A mail is a record of the store: its items have the mail for holder, at (0, the attachment
@@ -62,8 +62,8 @@ enum class MailSenderKind : std::uint8_t
 
 // map → the store (dwk, in the sender's sequence): a new mail. The money and the items leave the sender into the mail,
 // the postage is destroyed; the cash on delivery is paid later, by the recipient, when it takes an item. Reply
-// (EconomyReply): `record` the mail id; the sender's change (money, items_removed). The recipient's holder gets its
-// Notices (stored in the same transaction): mail_pending at once if the mail is on its way, new_mail when it arrives.
+// (EconomyReply): `record` the mail id; the sender's change (money, items_removed). The recipient's holder, if any, gets a
+// Notice after the commit: new_mail, or mail_pending when the mail is on its way (the map counts the seconds).
 struct MailSend
 {
     static constexpr Opcode opcode{0x1301};
@@ -294,7 +294,7 @@ struct MailReturn
 };
 
 // map → the store (dwk, in the receiver's sequence): the mail deleted; only once it carries neither item nor money.
-// Its text stays (an item may name it); a sweep purges it once unnamed.
+// Its text goes with it, unless an item names it.
 struct MailDelete
 {
     static constexpr Opcode opcode{0x1307};
@@ -331,11 +331,10 @@ enum class NoticeKind : std::uint8_t
                        // subgroups, difficulty); `version` orders them
 };
 
-// the store → the map holding the character (command): something for the player, after its commit. Durable:
-// stored in the transaction of its cause, given to the character's holder until one acknowledges it `done` (after the
-// commit, after each load, at each StoreHello, at a mail's arrival, every 3 s); `stale`: given again to the holder of
-// the moment (the same one 3 s later: the command may overtake its image). Without a holder: after the next load. The
-// command id is drawn per delivery; the map applies a notice as news (idempotent).
+// the store → the map holding the character (command): something for the player, after its commit. Given again until
+// that map acknowledges it `done`; `stale` or `not_loaded` (the command may overtake the image): given again to the
+// holder of the moment. Not kept when nobody holds the character, nor by a store that starts again: the next load says
+// the same (CharacterImage::mail). The map applies a notice as news (idempotent).
 struct Notice
 {
     static constexpr Opcode opcode{0x1402};

@@ -11,6 +11,7 @@
 #include <cm/admin/Client.h>
 #include <cm/link/test/FaultProxy.h>
 #include <cm/log/Log.h>
+#include <cm/store/Units.h>
 #include <cm/store/Vfs.h>
 #include <cm/test/TempDir.h>
 
@@ -762,7 +763,7 @@ BOOST_AUTO_TEST_CASE(numbers_for_the_items_of_a_map)
     BOOST_TEST((p.a.peer.ask(msg::IdReserve{8, msg::ReserveKind::item, 10}).value().first == 21U));
     {
         Faults const refuses{{.fail_write = true}, p.server.dir.path()};
-        auto const not_now = p.a.peer.ask(msg::IdReserve{9, msg::ReserveKind::item, 10});
+        auto const not_now = p.a.peer.ask(msg::IdReserve{9, msg::ReserveKind::item, 10}, 500ms);
         BOOST_REQUIRE(!not_now);
         BOOST_TEST(link::is_temporary(not_now.error().code));
     }
@@ -781,6 +782,210 @@ BOOST_AUTO_TEST_CASE(numbers_for_the_items_of_a_map)
     for (int i = 0; i < 2000 && p.server.count("id_reserve") != 1; ++i)
         std::this_thread::sleep_for(10ms);
     BOOST_TEST(p.server.count("id_reserve") == 1); // those of the other map
+}
+
+// --- The mail ---
+
+namespace
+{
+
+// Maria is on the map A, with a sword; Bob on the map B.
+struct Post : Play
+{
+    explicit Post(std::function<void(VaultServiceOptions&)> change = {}) : Play(std::move(change))
+    {
+        enter(maria, 12, a, map_a);
+        enter(bob, 13, b, map_b);
+        loop.call([&] { a.rummage(maria, 0); }); // asks for numbers
+        BOOST_REQUIRE(loop.until([&] { return !a.numbers.empty(); }));
+        loop.call([&] { a.rummage(maria, 0); });
+        BOOST_REQUIRE(a.settled());
+        sword = a.players.at(maria).rows.item.at(0).item_id;
+    }
+    std::int64_t money() const
+    {
+        auto db = store::Database::open(server.dir / "store.db", {.create = false, .read_only = true});
+        std::int64_t sum = 0;
+        for (auto const* const sql : {"SELECT money FROM character_progress", "SELECT money FROM mail"})
+            BOOST_REQUIRE(store::each_row(db->query(sql), [&](store::Statement const& row) { sum += row.int64(0); }).has_value());
+        return sum;
+    }
+    // What he was shown when he opened it.
+    std::vector<msg::MailEntry> mailbox(World& map, std::uint32_t character, std::size_t letters)
+    {
+        BOOST_REQUIRE(loop.until([&] {
+            map.open_mailbox(character);
+            return map.players.at(character).mailbox.size() == letters;
+        }));
+        return loop.call([&] { return map.players.at(character).mailbox; });
+    }
+
+    // Nothing comes back from the store any more by there.
+    void mute(Proxy const& proxy)
+    {
+        loop.call([&] { proxy.itself->freeze(link::test::FaultProxy::Direction::to_client, true); });
+    }
+
+    std::uint32_t maria = server.make("Maria", 12);
+    std::uint32_t bob = server.make("Bob", 13);
+    std::int64_t sword = 0;
+};
+
+} // namespace
+
+BOOST_FIXTURE_TEST_CASE(a_letter_from_one_map_to_another, Post)
+{
+    loop.call([&] { a.post(maria, "bob", 300, sword, 200); });
+    BOOST_REQUIRE(loop.until([&] { return b.notices.size() == 1; }));
+    BOOST_REQUIRE(a.settled());
+    BOOST_TEST((b.notices[0].kind == msg::NoticeKind::new_mail));
+    BOOST_TEST(b.notices[0].character == bob);
+    BOOST_TEST(b.notices[0].from == maria);
+    BOOST_TEST((a.state(maria) == World::State{1, 700}));
+    BOOST_TEST(server.disk(maria).money == 700);
+
+    auto const letter = mailbox(b, bob, 1).at(0);
+    BOOST_TEST(letter.mail == b.notices[0].record);
+    BOOST_TEST(b.peer.ask(msg::ItemText{letter.text}).value().text == "A letter.");
+    BOOST_TEST(!b.peer.ask(msg::ItemText{letter.text + 1}).value().found);
+    BOOST_TEST((a.peer.ask(msg::MailList{bob, 1, 50}).value().result == msg::MailListResult::not_holder));
+    loop.call([&] { b.take_item(bob, letter, letter.items.item.at(0)); });
+    BOOST_REQUIRE(b.settled());
+    BOOST_TEST(b.state(bob)->money == 800);
+    BOOST_TEST(b.state(bob)->items.starts_with(std::to_string(sword)));
+    BOOST_REQUIRE(loop.until([&] { return a.notices.size() == 1; })); // she is paid
+    BOOST_TEST(mailbox(a, maria, 1).at(0).money == 200U);
+    BOOST_TEST(money() == 2000);
+
+    // What he does next goes on from there.
+    b.play(bob);
+    b.leave(bob);
+    BOOST_REQUIRE(b.settled());
+    BOOST_TEST(server.disk(bob).money == 800);
+    BOOST_TEST(server.disk(bob).held_by == 0U);
+}
+
+// The answer is lost with the link, several times: the same one comes in the end, and it is done once.
+BOOST_FIXTURE_TEST_CASE(a_letter_whose_answer_was_lost, Post)
+{
+    Proxy const proxy{loop, server.port};
+    World d{loop, new_key(), {proxy.itself->port(), server.key.fingerprint(), link::Transport::network}};
+    login.know({Login::process(map_a, PeerRole::map, 1, a.peer.key), Login::process(map_b, PeerRole::map, 1, b.peer.key),
+        Login::process(2010, PeerRole::map, 1, d.peer.key)});
+    BOOST_REQUIRE(d.peer.connected());
+    auto const carl = server.make("Carl", 14);
+    enter(carl, 14, d, 2010);
+    mute(proxy);
+    loop.call([&] { d.post(carl, "Bob", 300); });
+    BOOST_REQUIRE(loop.until([&] { return b.notices.size() == 1; }));
+    BOOST_TEST(loop.call([&] { return d.players.at(carl).acts; }));
+    loop.call([&] {
+        d.change(carl); // nothing of it changes before the answer
+        d.last_write(carl);
+        proxy.itself->freeze(link::test::FaultProxy::Direction::to_client, false);
+        proxy.itself->cut_all();
+    });
+    BOOST_REQUIRE(loop.until([&] { return !d.players.contains(carl); })); // it leaves once it knows
+    BOOST_TEST(loop.call([&] { return d.answers[msg::EconomyResult::ok]; }) == 1U);
+    BOOST_TEST(loop.call([&] { return d.refused.size() + d.whole_states; }) == 0U);
+    BOOST_TEST(server.count("mail") == 1);
+    BOOST_TEST(server.disk(carl).money == 700);
+    BOOST_TEST(server.disk(carl).held_by == 0U);
+    BOOST_TEST(money() == 3000);
+}
+
+// A character on its way to a map when a letter comes: its map is told once it has it. Nowhere: it finds it when it comes.
+BOOST_FIXTURE_TEST_CASE(a_letter_for_one_who_is_not_there, Post)
+{
+    b.leave(bob);
+    BOOST_REQUIRE(b.settled());
+    loop.call([&] { a.post(maria, "Bob", 1); });
+    BOOST_REQUIRE(a.settled());
+    auto const epoch = login.give(bob, 13, map_b).value();
+    loop.call([&] { a.post(maria, "Bob", 2, 0, 0, 86'400, 3600); });
+    BOOST_REQUIRE(a.settled());
+    BOOST_REQUIRE(loop.until([&] { return b.too_early >= 2; })); // told, and told again
+    BOOST_TEST(loop.call([&] { return b.notices.size(); }) == 0U);
+    auto const image = b.peer.ask(msg::LoadCharacter{bob, epoch}).value().image;
+    BOOST_TEST(image.mail.unread == 1U);
+    BOOST_TEST(image.mail.next_pending);
+    BOOST_REQUIRE((b.enter(bob, epoch) == msg::LoadResult::ok));
+    BOOST_REQUIRE(loop.until([&] { return b.notices.size() == 1; }));
+    BOOST_TEST((b.notices[0].kind == msg::NoticeKind::mail_pending));
+    BOOST_TEST(b.notices[0].delay > 3500U);
+    BOOST_TEST(b.notices[0].delay <= 3600U);
+}
+
+// The map he was given to falls before it heard: the next one finds the letter with him.
+BOOST_FIXTURE_TEST_CASE(a_letter_and_the_fall_of_his_map, Post)
+{
+    b.leave(bob);
+    BOOST_REQUIRE(b.settled());
+    BOOST_REQUIRE(login.give(bob, 13, map_b).has_value());
+    loop.call([&] { a.post(maria, "Bob", 1); });
+    BOOST_REQUIRE(a.settled());
+    BOOST_REQUIRE(loop.until([&] { return b.too_early >= 1; }));
+    BOOST_REQUIRE(login.dead(map_b));
+    auto const epoch = login.give(bob, 13, map_a).value();
+    BOOST_TEST(a.peer.ask(msg::LoadCharacter{bob, epoch}).value().image.mail.unread == 1U);
+    BOOST_TEST(loop.call([&] { return b.notices.size(); }) == 0U);
+}
+
+BOOST_FIXTURE_TEST_CASE(a_letter_while_the_disk_refuses, Post)
+{
+    {
+        Faults const refuses{{.fail_write = true}, server.dir.path()};
+        loop.call([&] { a.post(maria, "Bob", 100, sword); });
+        std::this_thread::sleep_for(300ms);
+        BOOST_TEST(loop.call([&] { return a.players.at(maria).acts; }));
+        BOOST_TEST(loop.call([&] { return b.notices.size() + a.answers.size(); }) == 0U);
+    }
+    BOOST_REQUIRE(a.settled());
+    BOOST_TEST((a.state(maria) == World::State{1, 900}));
+    BOOST_TEST(server.count("mail") == 1);
+    BOOST_TEST(money() == 2000);
+}
+
+// The store falls once it is written, before it is said: a new era, and she is read as she is.
+BOOST_AUTO_TEST_CASE(a_letter_and_a_fall)
+{
+    Post p;
+    Proxy const proxy{p.loop, p.server.port};
+    World d{p.loop, new_key(), {proxy.itself->port(), p.server.key.fingerprint(), link::Transport::network}};
+    p.login.know({Login::process(map_a, PeerRole::map, 1, p.a.peer.key), Login::process(map_b, PeerRole::map, 1, p.b.peer.key),
+        Login::process(2010, PeerRole::map, 1, d.peer.key)});
+    BOOST_REQUIRE(d.peer.connected());
+    auto const carl = p.server.make("Carl", 14);
+    p.enter(carl, 14, d, 2010);
+    p.mute(proxy);
+    p.loop.call([&] { d.post(carl, "Bob", 300); });
+    BOOST_REQUIRE(p.loop.until([&] { return p.b.notices.size() == 1; }));
+    BOOST_TEST(p.loop.call([&] { return d.players.at(carl).acts; }));
+    p.server.stop();
+    p.loop.call([&] {
+        proxy.itself->freeze(link::test::FaultProxy::Direction::to_client, false);
+        proxy.itself->cut_all();
+    });
+    p.server.start();
+    BOOST_REQUIRE(p.loop.until([&] { return d.eras == 1 && !d.players.contains(carl); }));
+    BOOST_REQUIRE(d.settled());
+    p.enter(carl, 14, d, 2010);
+    BOOST_TEST(d.state(carl)->money == 700);
+    BOOST_TEST(p.server.count("mail") == 1);
+    BOOST_TEST(p.money() == 3000);
+}
+
+BOOST_AUTO_TEST_CASE(a_letter_that_is_too_old_comes_back)
+{
+    Post p{[](VaultServiceOptions& options) { options.old_mail_every = 50ms; }};
+    p.loop.call([&] { p.a.post(p.maria, "Bob", 100, p.sword, 0, 1); });
+    BOOST_REQUIRE(p.loop.until([&] { return p.a.notices.size() == 1; }));
+    auto const back = p.mailbox(p.a, p.maria, 1).at(0);
+    BOOST_TEST(back.returned);
+    BOOST_TEST(back.sender == p.bob);
+    BOOST_TEST(back.items.item.at(0).item_id == p.sword);
+    p.mailbox(p.b, p.bob, 0);
+    BOOST_TEST(p.money() == 2000);
 }
 
 BOOST_AUTO_TEST_CASE(a_start_of_the_store_is_a_new_era)

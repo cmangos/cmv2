@@ -2,8 +2,10 @@
 #include "vault/server/Goods.h"
 
 #include "vault/db/Ids.h"
+#include "vault/db/Mail.h"
 
-#include <chrono>
+#include <algorithm>
+#include <limits>
 #include <utility>
 
 namespace cm::vault
@@ -14,18 +16,34 @@ namespace msg = link::msg;
 namespace
 {
 
+constexpr std::chrono::seconds ask_again{1};
+
 link::Error not_now()
 {
-    return {link::Errc::unavailable, "the database of its realm does not answer now", std::chrono::milliseconds{1000}};
+    return {link::Errc::unavailable, "the database of its realm does not answer now", ask_again};
+}
+
+// Whether an answer is the last word: otherwise the same request, asked again, is done.
+template <class Reply>
+bool is_final(Reply const&)
+{
+    return true;
+}
+bool is_final(msg::EconomyReply const& reply)
+{
+    return reply.result != msg::EconomyResult::unavailable;
 }
 
 } // namespace
 
-Goods::Goods(Bases& bases, std::function<std::int64_t()> unix_now) : m_bases(bases), m_unix_now(std::move(unix_now)) {}
+Goods::Goods(cm::log::Log& log, Bases& bases, Holders const& holders, std::function<std::int64_t()> unix_now,
+    std::chrono::milliseconds look_every, Tell tell)
+    : m_log(log), m_bases(bases), m_holders(holders), m_unix_now(std::move(unix_now)), m_look_every(look_every), m_tell(std::move(tell))
+{
+}
 
 template <class T>
-void Goods::once(std::shared_ptr<link::Connection> const& connection, MapOf const& from, link::KeyedResults<T>& answers,
-    std::function<cm::expected<typename T::Reply, store::Error>(store::Database&, MapOf const&, T const&)> work)
+void Goods::once(std::shared_ptr<link::Connection> const& connection, MapOf const& from, link::KeyedResults<T>& answers, Work<T> work)
 {
     connection->on<T>([this, still = std::weak_ptr{m_alive}, from, &answers, work = std::move(work)](
                           T const& wanted, link::Responder<T> const& responder) {
@@ -34,20 +52,56 @@ void Goods::once(std::shared_ptr<link::Connection> const& connection, MapOf cons
         auto const expansion = m_bases.expansion(from.realm);
         if (!expansion)
             return answers.finish(from.process, wanted.key, cm::unexpected(not_now()));
-        auto const reply = std::make_shared<typename T::Reply>();
+        auto const made = std::make_shared<Made<T>>();
         m_bases.change(
             from.realm,
-            [reply, work, wanted, map = MapOf{from.process, from.realm, *expansion}](store::Database& db) -> Bases::Status {
-                auto made = work(db, map, wanted);
-                if (!made)
-                    return cm::unexpected(made.error());
-                *reply = std::move(*made);
+            [made, work, wanted, map = MapOf{from.process, from.realm, *expansion}](store::Database& db) -> Bases::Status {
+                auto done = work(db, map, wanted);
+                if (!done)
+                    return cm::unexpected(done.error());
+                *made = std::move(*done);
                 return {};
             },
-            [reply, &answers, process = from.process, key = wanted.key](Bases::Status const& status) {
+            [this, made, &answers, from, key = wanted.key](Bases::Status const& status) {
                 if (!status)
-                    return answers.finish(process, key, cm::unexpected(not_now()));
-                answers.finish(process, key, std::move(*reply));
+                    return answers.finish(from.process, key, cm::unexpected(not_now()));
+                bool const last_word = is_final(made->reply);
+                answers.finish(from.process, key, std::move(made->reply), last_word);
+                for (auto const& told : made->told)
+                    tell(from.realm, told);
+            });
+    });
+}
+
+template <class T>
+void Goods::act_once(std::shared_ptr<link::Connection> const& connection, MapOf const& from, link::KeyedResults<T>& answers)
+{
+    once<T>(connection, from, answers, [now = m_unix_now](store::Database& db, MapOf const& map, T const& wanted) {
+        return mail(db, map, wanted, now()).transform([](Acted&& done) { return Made<T>{std::move(done.reply), std::move(done.told)}; });
+    });
+}
+
+template <class T>
+void Goods::read(std::shared_ptr<link::Connection> const& connection, MapOf const& from, Work<T> work)
+{
+    connection->on<T>([this, still = std::weak_ptr{m_alive}, from, work = std::move(work)](T const& wanted, link::Responder<T> const& responder) {
+        if (still.expired())
+            return;
+        auto const made = std::make_shared<Made<T>>();
+        m_bases.look(
+            from.realm,
+            [made, work, wanted, from](store::Database& db) -> Bases::Status {
+                auto done = work(db, from, wanted);
+                if (!done)
+                    return cm::unexpected(done.error());
+                *made = std::move(*done);
+                return {};
+            },
+            [made, responder](Bases::Status const& status) {
+                if (status)
+                    (void)responder.reply(made->reply);
+                else
+                    responder.fail(link::Errc::unavailable, "it cannot be read now", ask_again);
             });
     });
 }
@@ -57,7 +111,21 @@ void Goods::accept(std::shared_ptr<link::Connection> const& connection, ProcessI
     m_realms[process] = realm;
     MapOf const from{.process = process, .realm = realm};
     once<msg::IdReserve>(connection, from, m_ids, [now = m_unix_now](store::Database& db, MapOf const& map, msg::IdReserve const& wanted) {
-        return reserve_ids(db, map.process, wanted.kind, wanted.count, now());
+        return reserve_ids(db, map.process, wanted.kind, wanted.count, now()).transform([](msg::IdRange&& range) {
+            return Made<msg::IdReserve>{range};
+        });
+    });
+    act_once(connection, from, m_sent);
+    act_once(connection, from, m_items_taken);
+    act_once(connection, from, m_money_taken);
+    act_once(connection, from, m_read);
+    act_once(connection, from, m_returned);
+    act_once(connection, from, m_deleted);
+    read<msg::MailList>(connection, from, [now = m_unix_now](store::Database& db, MapOf const& map, msg::MailList const& wanted) {
+        return mailbox(db, map, wanted, now()).transform([](msg::MailListReply&& box) { return Made<msg::MailList>{std::move(box)}; });
+    });
+    read<msg::ItemText>(connection, from, [](store::Database& db, MapOf const& map, msg::ItemText const& wanted) {
+        return item_text(db, map.realm, to_db(wanted.text)).transform([](msg::ItemTextReply&& text) { return Made<msg::ItemText>{std::move(text)}; });
     });
 }
 
@@ -66,6 +134,82 @@ void Goods::forget(ProcessId process)
     auto const known = m_realms.extract(process);
     if (known) // if it cannot be written now, a few rows stay that nobody reads
         m_bases.change(known.mapped(), [process](store::Database& db) { return forget_reserves(db, process); }, [](Bases::Status const&) {});
+}
+
+void Goods::tell(std::int64_t realm, Told const& told)
+{
+    auto const holder = m_holders.held_now(realm, told.character);
+    if (!holder)
+        return;
+    auto const left = told.arrives_at - m_unix_now();
+    msg::Notice notice;
+    notice.character = told.character;
+    notice.epoch = holder->epoch;
+    notice.kind = left > 0 ? msg::NoticeKind::mail_pending : msg::NoticeKind::new_mail;
+    notice.record = from_db(told.mail);
+    notice.from = told.from;
+    notice.delay = static_cast<std::uint32_t>(std::clamp<std::int64_t>(left, 0, std::numeric_limits<std::uint32_t>::max()));
+    m_tell(holder->process, notice, [this, still = std::weak_ptr{m_alive}, realm, told](bool heard) {
+        if (!heard && !still.expired()) // it is loading it, or it gave it back since
+            m_not_heard.emplace_back(realm, told);
+    });
+}
+
+void Goods::tick()
+{
+    for (auto const& [realm, told] : std::exchange(m_not_heard, {}))
+        tell(realm, told);
+    auto const now = Clock::now();
+    if (now < m_look_at)
+        return;
+    m_look_at = now + m_look_every;
+    for (auto const& one : m_bases.realms())
+    {
+        if (one.why_not)
+            continue;
+        auto const some = std::make_shared<bool>(false);
+        m_bases.look(
+            one.realm,
+            [some, realm = one.realm, at = m_unix_now()](store::Database& db) -> Bases::Status {
+                auto const found = some_are_too_old(db, realm, at);
+                if (!found)
+                    return cm::unexpected(found.error());
+                *some = *found;
+                return {};
+            },
+            [this, some, realm = one.realm](Bases::Status const& status) {
+                if (status && *some)
+                    clear_too_old(realm);
+            });
+    }
+}
+
+void Goods::clear_too_old(std::int64_t realm)
+{
+    auto const done = std::make_shared<TooOld>();
+    m_bases.change(
+        realm,
+        [done, realm, at = m_unix_now()](store::Database& db) -> Bases::Status {
+            auto cleared = vault::clear_too_old(db, realm, at);
+            if (!cleared)
+                return cm::unexpected(cleared.error());
+            *done = std::move(*cleared);
+            return {};
+        },
+        [this, done, realm](Bases::Status const& status) {
+            if (!status)
+                return m_log.warning("the old mail of realm {} is not cleared, tried again later: {}", realm, store::describe(status.error()));
+            m_log.info("old mail of realm {}: {} sent back, {} gone", realm, done->returned, done->gone);
+            for (auto const& told : done->told)
+                tell(realm, told);
+            if (done->more)
+                clear_too_old(realm);
+        });
+}
+
+void Goods::stop()
+{
+    m_alive.reset();
 }
 
 } // namespace cm::vault

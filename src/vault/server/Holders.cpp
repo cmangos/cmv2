@@ -265,6 +265,12 @@ void Holders::grant(msg::LeaseGrant const& wanted, std::optional<std::int64_t> r
         });
 }
 
+std::optional<Holders::Now> Holders::held_now(std::int64_t realm, std::uint32_t character) const
+{
+    auto const at = m_held.find({realm, character});
+    return at == m_held.end() || at->second.changing ? std::nullopt : std::optional{Now{at->second.process, at->second.epoch}};
+}
+
 void Holders::find(msg::HolderOf const& wanted, std::function<void(std::optional<msg::Holder>)> done)
 {
     auto const answer = std::make_shared<msg::Holder>();
@@ -379,8 +385,8 @@ void Holders::load(
     auto const reply = std::make_shared<msg::CharacterImageReply>();
     m_bases.look(
         map.realm,
-        [reply, map, character, epoch](store::Database& db) -> Bases::Status {
-            auto read = vault::load(db, map, character, epoch);
+        [reply, map, character, epoch, now = m_unix_now()](store::Database& db) -> Bases::Status {
+            auto read = vault::load(db, map, character, epoch, now);
             if (!read)
                 return cm::unexpected(read.error());
             *reply = std::move(*read);

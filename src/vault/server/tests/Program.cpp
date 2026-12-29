@@ -67,6 +67,7 @@ int run_store(fs::path const& dir, std::uint16_t port)
     options.database = supervise::parse_place(text_of(dir / "place"), dir).value();
     options.log = &log;
     options.writer.batch_window = std::chrono::milliseconds{1 + port % 4};
+    options.old_mail_every = 100ms;
     options.writer.passive_checkpoint_pages = 64; // often, so that some are cut too
     options.writer.truncate_checkpoint_pages = 128;
     options.door = DoorOptions{.listen = {boost::asio::ip::address_v4::loopback(), port}, .key = key_of(dir / "store.key"),
@@ -116,7 +117,19 @@ int run_map(fs::path const& dir, std::string const& id)
         {
             auto const any = [&] { return std::next(world.players.begin(), static_cast<std::ptrdiff_t>(random() % world.players.size()))->first; };
             auto const what = random() % 100;
-            if (what < 25)
+            auto const with = any();
+            if (what < 8)
+            {
+                // To one of the names that the administrator gives, which somebody has or not; a price, or money; too old at once.
+                auto const& things = world.players.at(with).rows.item;
+                auto const item = things.empty() || random() % 3 == 0 ? 0 : things[random() % things.size()].item_id;
+                bool const cod = item != 0 && random() % 3 == 0;
+                auto const money = static_cast<std::uint32_t>(random() % 40);
+                world.post(with, {'n', 'e', static_cast<char>('a' + random() % 12)}, cod ? 0 : money, item, cod ? money : 0, random() % 3 == 0 ? 1 : 86'400);
+            }
+            else if (what < 38)
+                world.use_mailbox(with, static_cast<std::uint32_t>(random()));
+            else if (what < 45)
                 world.change(any());
             else if (what < 60)
                 world.rummage(any(), static_cast<std::uint32_t>(random()));
@@ -156,7 +169,17 @@ int run_map(fs::path const& dir, std::string const& id)
         for (auto const character : all)
             world.last_write(character);
     });
-    return world.settled(10s) ? 0 : 3;
+    if (world.settled(10s))
+        return 0;
+    loop.call([&] {
+        auto const stats = world.outbox->stats();
+        std::cerr << "map " << id << " did not finish: " << stats.entries << " writes wait, " << stats.in_flight << " of them sent, "
+                  << stats.resent << " sent again; connected " << (world.peer.reconnector->connection() != nullptr) << '\n';
+        for (auto const& [character, player] : world.players)
+            std::cerr << "  " << character << ": " << world.outbox->pending(character) << " wait, an action " << player.acts << ", its last write "
+                      << player.last.value_or(0) << '\n';
+    });
+    return 3;
 }
 
 } // namespace

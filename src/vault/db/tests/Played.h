@@ -69,7 +69,7 @@ struct Play : Game
     std::int64_t money(std::uint32_t character) { return read(character).money; }
     msg::CharacterImageReply loaded(std::uint32_t character, Epoch epoch, MapOf const& map = here)
     {
-        return load(*db, map, character, epoch).value();
+        return load(*db, map, character, epoch, now).value();
     }
 };
 

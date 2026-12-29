@@ -8,10 +8,12 @@
 #include <cm/link/Command.h>
 #include <cm/link/Drain.h>
 #include <cm/link/DurableOutbox.h>
+#include <cm/link/Idempotent.h>
 #include <cm/link/Reconnector.h>
 #include <cm/link/Tls.h>
 #include <cm/link/msg/RowOps.h>
 #include <cm/link/msg/StoreCentre.h>
+#include <cm/link/msg/StoreMail.h>
 #include <cm/link/msg/StoreMap.h>
 
 #include <boost/asio/executor_work_guard.hpp>
@@ -281,6 +283,10 @@ public:
         std::string items = "-"; // words_of()
         bool operator==(State const&) const = default;
     };
+    static State state_of(gen::CharacterRows const& rows)
+    {
+        return {rows.character_progress->xp, rows.character_progress->money, words_of(rows.item)};
+    }
     struct Trade
     {
         Seq seq = 0;
@@ -296,10 +302,10 @@ public:
         std::map<Seq, State> written; // not confirmed yet
         std::vector<Trade> trades;    // likewise
         std::optional<Seq> last;      // it leaves with this one
-        [[nodiscard]] State state() const
-        {
-            return {rows.character_progress->xp, rows.character_progress->money, words_of(rows.item)};
-        }
+        bool acts = false;            // an answer is awaited: nothing of it changes meanwhile
+        bool leaves = false;          // once it is there
+        std::vector<msg::MailEntry> mailbox{}; // as it was shown last
+        [[nodiscard]] State state() const { return state_of(rows); }
         [[nodiscard]] std::int16_t free_slot() const
         {
             std::int16_t slot = 23;
@@ -372,7 +378,7 @@ public:
     void change(std::uint32_t character)
     {
         auto const at = players.find(character);
-        if (at == players.end() || at->second.last)
+        if (at == players.end() || at->second.last || at->second.acts)
             return;
         ++at->second.rows.character_progress->xp;
         write(character, at->second, false);
@@ -381,7 +387,7 @@ public:
     void rummage(std::uint32_t character, std::uint32_t any)
     {
         auto const at = players.find(character);
-        if (at == players.end() || at->second.last)
+        if (at == players.end() || at->second.last || at->second.acts)
             return;
         auto& items = at->second.rows.item;
         if (items.empty() || (items.size() < 8 && any % 3 == 0))
@@ -424,7 +430,7 @@ public:
     {
         auto const a = players.find(from);
         auto const b = players.find(to);
-        if (a == players.end() || b == players.end() || a == b || a->second.last || b->second.last || a->second.state().money < amount)
+        if (a == players.end() || b == players.end() || a == b || a->second.last || b->second.last || a->second.acts || b->second.acts || a->second.state().money < amount)
             return;
         a->second.rows.character_progress->money -= amount;
         b->second.rows.character_progress->money += amount;
@@ -465,14 +471,123 @@ public:
         auto const at = players.find(character);
         if (at == players.end() || at->second.last)
             return;
+        if (at->second.acts)
+        {
+            at->second.leaves = true;
+            return;
+        }
         at->second.last = write(character, at->second, true);
         outbox->release(character);
+    }
+
+    // --- The mail ---
+
+    // Asked of the store, which alone does it: the answer says what the character has then. `would_be`: if it is done.
+    template <class T>
+    void act(std::uint32_t character, T wanted, msg::EconomyParty T::*by, State const& would_be,
+        std::function<void(cm::expected<msg::EconomyReply, link::Error> const&)> then = {})
+    {
+        auto& player = players.at(character);
+        player.acts = true;
+        wanted.key = m_keys.next();
+        auto const epoch = player.epoch;
+        auto const seq = std::make_shared<Seq>(0);
+        auto const taken = outbox->request<T>({{character, epoch}},
+            [&](std::span<Seq const> given) {
+                *seq = given[0];
+                note(character, player, given[0]);
+                if (events.writes)
+                    events.writes(character, epoch, given[0], would_be);
+                wanted.*by = {character, epoch, given[0]};
+                return wanted;
+            },
+            [this, character, epoch, seq, then = std::move(then)](cm::expected<msg::EconomyReply, link::Error> const& reply) {
+                acted(character, epoch, *seq, reply);
+                if (then)
+                    then(reply);
+            });
+        if (!taken)
+            throw std::runtime_error{"an action does not leave: " + taken.error().message};
+    }
+    [[nodiscard]] bool can_act(std::uint32_t character) const
+    {
+        auto const at = players.find(character);
+        return at != players.end() && !at->second.last && !at->second.acts;
+    }
+    // A letter with money, and one of its things if `item` is one.
+    void post(std::uint32_t character, std::string to, std::uint32_t money, std::int64_t item = 0, std::uint32_t cod = 0,
+        std::uint32_t expire_in = 30 * 86'400, std::uint32_t deliver_in = 0)
+    {
+        if (!can_act(character))
+            return;
+        auto after = players.at(character).rows;
+        msg::MailSend wanted{.sender = {}, .recipient = std::move(to), .subject = "Hello", .body = "A letter.", .money = money, .cod = cod, .items = {}, .item_limit = 12,
+            .mailbox_limit = 100, .deliver_in = deliver_in, .expire_in = expire_in};
+        if (auto const at = std::ranges::find(after.item, item, &gen::ItemRow::item_id); at != after.item.end())
+        {
+            wanted.items.push_back({static_cast<std::uint64_t>(at->item_id),
+                {msg::OwnerKind::character, character, static_cast<std::uint64_t>(at->container), static_cast<std::uint16_t>(at->slot)},
+                static_cast<std::uint32_t>(at->stack_count)});
+            after.item.erase(at);
+        }
+        after.character_progress->money -= money;
+        act(character, std::move(wanted), &msg::MailSend::sender, state_of(after));
+    }
+    void open_mailbox(std::uint32_t character)
+    {
+        auto const connection = peer.reconnector->connection();
+        if (!connection || !players.contains(character))
+            return;
+        auto const epoch = players.at(character).epoch;
+        connection->request(msg::MailList{character, epoch, 50}, [this, character, epoch](cm::expected<msg::MailListReply, link::Error> const& reply) {
+            auto const at = players.find(character);
+            if (reply && at != players.end() && at->second.epoch == epoch)
+                at->second.mailbox = reply->mails;
+        });
+    }
+    // One thing of a letter, as it was shown; `cod`: the price that its player agrees to.
+    void take_item(std::uint32_t character, msg::MailEntry const& letter, gen::ItemRow const& item)
+    {
+        auto after = players.at(character).rows;
+        auto const slot = players.at(character).free_slot();
+        msg::MailTakeItem wanted{.receiver = {}, .mail = letter.mail,
+            .item = {static_cast<std::uint64_t>(item.item_id), {msg::OwnerKind::mail, letter.mail, 0, static_cast<std::uint16_t>(item.slot)},
+                static_cast<std::uint32_t>(item.stack_count)},
+            .to = {msg::OwnerKind::character, character, 0, static_cast<std::uint16_t>(slot)}, .cod = letter.cod, .expire_in = 30 * 86'400};
+        after.item.push_back(item);
+        after.item.back().slot = slot;
+        after.character_progress->money -= letter.cod;
+        act(character, wanted, &msg::MailTakeItem::receiver, state_of(after));
+    }
+    // Something at random with one of the letters it was shown, which may be another's by now.
+    void use_mailbox(std::uint32_t character, std::uint32_t any)
+    {
+        if (!can_act(character))
+            return;
+        auto const& box = players.at(character).mailbox;
+        if (box.empty() || any % 4 == 0)
+            return open_mailbox(character);
+        auto const letter = box[any / 16 % box.size()];
+        auto after = players.at(character).rows;
+        if (any % 16 == 1)
+            return act(character, msg::MailReturn{.receiver = {}, .mail = letter.mail, .expire_in = 30 * 86'400}, &msg::MailReturn::receiver, state_of(after));
+        if (any % 16 == 2)
+            return act(character, msg::MailRead{.receiver = {}, .mail = letter.mail}, &msg::MailRead::receiver, state_of(after));
+        if (!letter.items.item.empty())
+            return take_item(character, letter, letter.items.item.front());
+        if (letter.money == 0)
+            return act(character, msg::MailDelete{.receiver = {}, .mail = letter.mail}, &msg::MailDelete::receiver, state_of(after));
+        after.character_progress->money += letter.money;
+        act(character, msg::MailTakeMoney{.receiver = {}, .mail = letter.mail, .money = letter.money}, &msg::MailTakeMoney::receiver, state_of(after));
     }
 
     std::shared_ptr<link::DurableOutbox> outbox;
     std::map<std::uint32_t, Player> players;
     std::vector<std::tuple<std::uint32_t, link::WriteRefusal, std::string>> refused;
     std::vector<msg::ReturnCharacter> asked_back;
+    std::vector<msg::Notice> notices; // heard
+    std::size_t too_early = 0;        // about a character that it does not have
+    std::map<msg::EconomyResult, std::size_t> answers;
     std::vector<std::int64_t> numbers; // for the items it will make
     std::uint64_t number_key = 1;
     bool asking = false;
@@ -486,6 +601,33 @@ public:
     Peer peer;
 
 private:
+    link::IdempotencyKeys m_keys;
+
+    void acted(std::uint32_t character, Epoch epoch, Seq seq, cm::expected<msg::EconomyReply, link::Error> const& reply)
+    {
+        auto const at = players.find(character);
+        if (reply)
+            ++answers[reply->result];
+        if (at == players.end() || at->second.epoch != epoch)
+            return;
+        auto& player = at->second;
+        player.acts = false;
+        if (!reply || link::msg::outbox_verdict(*reply).kind != link::OutboxVerdict::Kind::took)
+            return; // the whole of it is asked, or it is dropped
+        for (auto const& change : reply->changes)
+        {
+            player.rows.character_progress->money = change.money;
+            for (auto const id : change.items_removed)
+                std::erase_if(player.rows.item, [id](auto const& row) { return row.item_id == static_cast<std::int64_t>(id); });
+            player.rows.item.insert(player.rows.item.end(), change.items_added.item.begin(), change.items_added.item.end());
+        }
+        msg::rows::sort(player.rows);
+        player.sent = player.rows;
+        if (events.confirmed)
+            events.confirmed(character, epoch, seq, player.state());
+        if (player.leaves)
+            last_write(character);
+    }
     void note(std::uint32_t character, Player const& player, Seq seq) const
     {
         if (events.writes)
@@ -545,8 +687,9 @@ private:
         msg::rows::sort(player.rows);
         std::erase_if(player.trades, [from](Trade const& one) { return one.seq >= from; });
         player.written.erase(player.written.lower_bound(from), player.written.end());
-        auto const seq = write(character, player, player.last.has_value(), true);
-        if (player.last)
+        bool const leaves = player.last || player.leaves;
+        auto const seq = write(character, player, leaves, true);
+        if (leaves)
         {
             player.last = seq;
             outbox->release(character);
@@ -600,6 +743,18 @@ private:
                 last_write(wanted.character);
             if (auto const to = from.lock())
                 (void)to->notify(msg::CommandAck{.command_id = wanted.command_id, .result = result, .code = 0, .value = 0, .detail = {}});
+        });
+        connection->on<msg::Notice>([this, from = std::weak_ptr{connection}](msg::Notice const& notice) {
+            auto const at = players.find(notice.character);
+            auto const result = at == players.end() ? link::CommandResult::not_loaded
+                : at->second.epoch != notice.epoch  ? link::CommandResult::stale
+                                                    : link::CommandResult::done;
+            if (result == link::CommandResult::done)
+                notices.push_back(notice);
+            else
+                ++too_early;
+            if (auto const to = from.lock())
+                (void)to->notify(msg::CommandAck{.command_id = notice.command_id, .result = result, .code = 0, .value = 0, .detail = {}});
         });
         link::answer_drains(connection, {link::drain_source(outbox)}, 30s);
         hello(connection);

@@ -2,6 +2,7 @@
 #include "vault/db/Saves.h"
 
 #include "vault/db/Items.h"
+#include "vault/db/Mail.h"
 #include "vault/db/Rows.h"
 
 #include <cm/link/DurableInbox.h>
@@ -149,7 +150,12 @@ std::string wrong_with(msg::Difference const& write, link::Expansion expansion)
 
 // --- Numbers ---
 
-Answer refusal(Lease const& lease, MapOf const& map, msg::WriteEntry const& write)
+link::Numbered number_of(msg::WriteEntry const& write)
+{
+    return {.entity = write.character, .epoch = write.epoch, .seq = write.seq};
+}
+
+Answer refusal(Lease const& lease, MapOf const& map, link::Numbered const& write)
 {
     if (write.epoch < lease.epoch)
         return {.verdict = Verdict::stale_epoch};
@@ -168,31 +174,6 @@ Answer refusal(Lease const& lease, MapOf const& map, msg::WriteEntry const& writ
     return {.verdict = Verdict::gap, .last_applied = lease.last_seq};
 }
 
-// Takes its number, when it is the next one of who holds the character; otherwise says why not (or that it was applied already).
-struct Numbering
-{
-    bool fresh = false;
-    Answer answer;
-};
-cm::expected<Numbering, Error> number(store::Database& db, MapOf const& map, msg::WriteEntry const& write)
-{
-    bool const whole = write.difference.full_state;
-    auto const taken = write.seq == 0
-        ? cm::expected<int, Error>{0}
-        : db.exec(std::format("UPDATE character_lease SET last_seq = ?, needs_full = 0{} WHERE character_id = ? AND process_id = ? AND "
-                              "epoch = ? AND set_aside_at IS NULL AND {}",
-                      write.difference.release ? ", process_id = NULL" : "", whole ? "last_seq < ?" : "last_seq = ? AND needs_full = 0"),
-              write.seq, write.character, to_db(map.process), to_db(write.epoch), whole ? write.seq : write.seq - 1);
-    if (!taken)
-        return cm::unexpected(taken.error());
-    if (*taken != 0)
-        return Numbering{true, {.verdict = Verdict::applied, .last_applied = write.seq, .released = write.difference.release}};
-    auto const lease = find_lease(db, write.character);
-    if (!lease)
-        return cm::unexpected(lease.error());
-    return Numbering{false, refusal(*lease, map, write)};
-}
-
 // Several that were written together, sent again by a map that heard nothing, one of them gone elsewhere since: one that is still
 // there and has its number says that all were written. Refused, the map would undo for that one what the other kept.
 cm::expected<bool, Error> written_before(store::Database& db, MapOf const& map, std::span<msg::WriteEntry const> writes)
@@ -203,7 +184,7 @@ cm::expected<bool, Error> written_before(store::Database& db, MapOf const& map, 
         auto const lease = find_lease(db, write.character);
         if (!lease)
             return cm::unexpected(lease.error());
-        auto const verdict = refusal(*lease, map, write).verdict;
+        auto const verdict = refusal(*lease, map, number_of(write)).verdict;
         one_is = one_is || verdict == Verdict::applied;
         if (verdict != Verdict::applied && verdict != Verdict::stale_epoch && verdict != Verdict::not_holder)
             return false;
@@ -251,7 +232,7 @@ cm::expected<std::vector<Answer>, Undone> save_all(store::Database& db, MapOf co
     std::optional<std::size_t> first_fresh;
     for (std::size_t i = 0; i < writes.size(); ++i)
     {
-        auto numbered = number(db, map, writes[i]);
+        auto numbered = take_number(db, map, number_of(writes[i]), {.whole = writes[i].difference.full_state, .last = writes[i].difference.release});
         if (!numbered)
             return undone(numbered.error());
         if (numbered->answer.verdict != Verdict::applied)
@@ -329,6 +310,33 @@ cm::expected<std::vector<Answer>, Undone> save_all(store::Database& db, MapOf co
 
 } // namespace
 
+cm::expected<Numbering, Error> take_number(store::Database& db, MapOf const& map, link::Numbered const& write, WriteKind kind)
+{
+    auto const character = static_cast<std::int64_t>(write.entity);
+    auto const taken = write.seq == 0
+        ? cm::expected<int, Error>{0}
+        : db.exec(std::format("UPDATE character_lease SET last_seq = ?, needs_full = 0{} WHERE character_id = ? AND process_id = ? AND "
+                              "epoch = ? AND set_aside_at IS NULL AND {}",
+                      kind.last ? ", process_id = NULL" : "", kind.whole ? "last_seq < ?" : "last_seq = ? AND needs_full = 0"),
+              write.seq, character, to_db(map.process), to_db(write.epoch), kind.whole ? write.seq : write.seq - 1);
+    if (!taken)
+        return cm::unexpected(taken.error());
+    if (*taken != 0)
+        return Numbering{true, {.verdict = Verdict::applied, .last_applied = write.seq, .released = kind.last}};
+    auto const lease = find_lease(db, character);
+    if (!lease)
+        return cm::unexpected(lease.error());
+    return Numbering{false, refusal(*lease, map, write)};
+}
+
+cm::expected<void, Error> ask_for_the_whole(store::Database& db, MapOf const& map, link::Numbered const& write)
+{
+    return db
+        .exec("UPDATE character_lease SET needs_full = 1 WHERE character_id = ? AND process_id = ? AND epoch = ?",
+            static_cast<std::int64_t>(write.entity), to_db(map.process), to_db(write.epoch))
+        .transform([](int) {});
+}
+
 cm::expected<std::vector<Answer>, Error> save(store::Database& db, MapOf const& map, std::span<msg::WriteEntry const> writes,
     std::span<msg::ItemUnits const> consumed, std::int64_t now)
 {
@@ -362,14 +370,13 @@ cm::expected<std::vector<Answer>, Error> save(store::Database& db, MapOf const& 
             auto const lease = find_lease(db, write.character);
             if (!lease)
                 return cm::unexpected(lease.error());
-            answers[i] = refusal(*lease, map, write);
+            answers[i] = refusal(*lease, map, number_of(write));
             if (answers[i].verdict == Verdict::applied) // applied before, or would have been
                 answers[i] = {.verdict = Verdict::gap, .last_applied = lease->last_seq};
         }
         auto const marked = answers[i].verdict != Verdict::gap
-            ? cm::expected<int, Error>{0}
-            : db.exec("UPDATE character_lease SET needs_full = 1 WHERE character_id = ? AND process_id = ? AND epoch = ?", write.character,
-                  to_db(map.process), to_db(write.epoch));
+            ? cm::expected<void, Error>{}
+            : ask_for_the_whole(db, map, number_of(write));
         if (!marked)
             return cm::unexpected(marked.error());
     }
@@ -385,7 +392,7 @@ cm::expected<std::vector<Answer>, Error> save(store::Database& db, MapOf const& 
     return answers;
 }
 
-cm::expected<msg::CharacterImageReply, Error> load(store::Database& db, MapOf const& map, std::int64_t character, Epoch epoch)
+cm::expected<msg::CharacterImageReply, Error> load(store::Database& db, MapOf const& map, std::int64_t character, Epoch epoch, std::int64_t now)
 {
     msg::CharacterImageReply out;
     auto const answer = [&](msg::LoadResult result) {
@@ -427,6 +434,10 @@ cm::expected<msg::CharacterImageReply, Error> load(store::Database& db, MapOf co
         return answer(msg::LoadResult::not_holder);
     if (auto const rows = read_rows(db, {HolderKind::character, character, map.realm}, out.image.rows); !rows)
         return cm::unexpected(rows.error());
+    auto const letters = mail_summary(db, character, now);
+    if (!letters)
+        return cm::unexpected(letters.error());
+    out.image.mail = *letters;
     out.image.epoch = epoch;
     out.image.next_seq = lease->last_seq + 1;
     return answer(msg::LoadResult::ok);

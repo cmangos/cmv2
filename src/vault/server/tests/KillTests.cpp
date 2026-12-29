@@ -5,7 +5,7 @@
 //   nothing lost      what a map was told to be on the disk is there
 //   nothing invented  each character is as a map wrote it, under the number that the disk says
 //   nothing twice     the money of all of them together never changes, nor what they have of treasures, though it goes from one to
-//                     another all the time
+//                     another all the time, in trades and by mail
 //   one name          an administrator renames them meanwhile: each has the last name that was confirmed, or the one that was asked,
 //                     and never one that another has too
 //
@@ -22,6 +22,7 @@
 #include <cm/admin/Client.h>
 #include <cm/link/test/Ports.h>
 #include <cm/supervise/Process.h>
+#include <cm/store/Units.h>
 #include <cm/supervise/ServiceRuntime.h>
 
 #include <algorithm>
@@ -49,7 +50,7 @@ namespace
 constexpr std::uint32_t actors = 10;
 constexpr std::int64_t money_of_each = 1000;
 constexpr std::uint32_t treasures_of_each = 3;
-std::string const treasure_word = std::format("={}x", treasure);
+std::string const treasure_word = std::format("={}x1", treasure);
 
 int runs()
 {
@@ -289,6 +290,8 @@ struct Bench : Game
     {
         auto const at_once = db->begin_read();
         BOOST_REQUIRE(at_once.has_value());
+        in_the_mail = 0;
+        BOOST_REQUIRE(store::each_row(db->query("SELECT money FROM mail"), [&](store::Statement const& row) { in_the_mail += row.int64(0); }).has_value());
         std::map<std::uint32_t, OnDisk> out;
         for (auto const one : all)
         {
@@ -303,7 +306,7 @@ struct Bench : Game
         // The disk first: what the maps write down later about it can only be more.
         auto const there = disk();
         auto const lines = journal();
-        std::int64_t money = 0;
+        std::int64_t money = in_the_mail;
         BOOST_TEST_CONTEXT(after)
         {
             for (auto const& [character, now_there] : there)
@@ -326,6 +329,20 @@ struct Bench : Game
         BOOST_TEST(money == money_of_each * actors, after << ": " << money);
         auto const treasures = db->scalar_int64("SELECT count(*) FROM item WHERE entry = ? AND item_id <= ?", treasure, treasures_of_each * actors);
         BOOST_TEST(treasures.value().value_or(0) == treasures_of_each * actors, after);
+    }
+    // How many were sent.
+    std::int64_t letters() { return db->scalar_int64("SELECT next_value FROM high_mark WHERE kind = ?", IdKind::mail).value().value_or(1) - 1; }
+    // Things were found, and somebody has a treasure that he was not made with.
+    bool things_went_round(std::vector<Line> const& lines) const
+    {
+        return std::ranges::any_of(lines, [](Line const& one) { return one.state.items.contains("=25x"); }) &&
+            std::ranges::any_of(lines, [this](Line const& one) {
+                std::istringstream words{one.state.items};
+                for (std::string word; std::getline(words, word, ',');)
+                    if (word.ends_with(treasure_word) && !("," + made_as.at(one.character).items).contains("," + word.substr(0, word.find(':') + 1)))
+                        return true;
+                return false;
+            });
     }
     // What was confirmed before, which `heard` holds, is on the disk.
     void nothing_lost(std::vector<Line> const& heard, std::string const& after)
@@ -365,6 +382,7 @@ struct Bench : Game
     link::KeyPair login_key = new_key();
     std::vector<std::uint32_t> all;
     std::map<std::uint32_t, World::State> made_as;
+    std::int64_t in_the_mail = 0; // the last time that the disk was looked at
     Loop loop;
     std::unique_ptr<Process> store;
     std::optional<Login> login;
@@ -413,7 +431,11 @@ BOOST_FIXTURE_TEST_CASE(nothing_lost_nothing_twice, Bench)
     }
 
     // All leave, and end well.
-    give_some(500ms, [this] { return clerk->given > 0 && std::ranges::count(journal(), 'C', &Line::what) > runs(); });
+    // Something must have happened to each kind of thing, however slow this machine is.
+    give_some(500ms, [this] {
+        auto const so_far = journal();
+        return clerk->given > 0 && std::ranges::count(so_far, 'C', &Line::what) > runs() && letters() > runs() && things_went_round(so_far);
+    });
     clerk->stop();
     names_are_whole("at the end");
     write_text(dir / "stop-maps", "");
@@ -428,17 +450,14 @@ BOOST_FIXTURE_TEST_CASE(nothing_lost_nothing_twice, Bench)
     compare("at the end");
     auto const lines = journal();
     nothing_lost(lines, "at the end");
-    BOOST_TEST_MESSAGE(std::format("{} times: {} characters given, {} writes, {} confirmations read, {} names", runs(), given,
-        std::ranges::count(lines, 'W', &Line::what), std::ranges::count(lines, 'C', &Line::what), clerk->given.load()));
+    auto const how_many = [this](std::string_view sql) { return db->scalar_int64(sql).value().value_or(0); };
+    BOOST_TEST_MESSAGE(std::format("{} times: {} characters given, {} writes, {} confirmations read, {} names; {} letters: {} are left, {} of "
+                                   "them sent back, with {} items",
+        runs(), given, std::ranges::count(lines, 'W', &Line::what), std::ranges::count(lines, 'C', &Line::what), clerk->given.load(), letters(),
+        count("mail"), how_many("SELECT count(*) FROM mail WHERE is_returned = 1"), how_many("SELECT count(*) FROM item WHERE holder_kind = 2")));
+    BOOST_TEST(letters() > runs());
     BOOST_TEST(given >= static_cast<std::size_t>(runs()));
     BOOST_TEST(clerk->given > 0);
-    BOOST_TEST(std::ranges::any_of(lines, [](Line const& one) { return one.state.items.contains("=25x"); })); // things were found
-    BOOST_TEST(std::ranges::any_of(lines, [](Line const& one) { // and treasures given
-        // More of them than it was made with.
-        std::size_t treasures = 0;
-        for (auto at = one.state.items.find(treasure_word); at != std::string::npos; at = one.state.items.find(treasure_word, at + 1))
-            ++treasures;
-        return treasures > treasures_of_each;
-    }));
+    BOOST_TEST(things_went_round(lines));
     BOOST_TEST(std::ranges::count(lines, 'C', &Line::what) > runs());
 }

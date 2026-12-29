@@ -21,7 +21,7 @@ The plan:
 | `cm_extract`: what the server needs of your own client (tables and texts, icons, painted maps; the terrain later) | done |
 | Characters: made, listed, renamed and deleted from the game, with the three clients | done |
 | Characters: kept, and saved while they are played: nothing lost, nothing twice, whatever falls | done |
-| Items, mail, banks | to do |
+| Items, banks and mail: a thing is in one place only, whatever falls | done |
 | Chat, groups | to do |
 | Entering the world | **next** |
 | A new core for the maps, mods in Lua | to do |
