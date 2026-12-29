@@ -480,7 +480,7 @@ BOOST_FIXTURE_TEST_CASE(guild_and_officer_chat_follow_the_ranks_rights, Fixture)
     auto const g = got("g1");
     BOOST_TEST(g.a == (Sessions{1, 3})); // Lea, Bob; not Dan (no right)
     BOOST_TEST(g.b == (Sessions{2, 4})); // Ana, Cid (hears only); not Eva (not a member)
-    BOOST_TEST(g.event.language == 0u);   // guilds speak the universal language
+    BOOST_TEST(g.event.language == 7u);   // as it was spoken
     BOOST_TEST((g.event.type == msg::ChatEventType::guild));
     say(cid, msg::ChatType::guild, "cid may not speak");
     BOOST_TEST(got("cid may not speak").copies_b == 0u);
@@ -507,6 +507,11 @@ BOOST_FIXTURE_TEST_CASE(the_language_of_a_group_message, Fixture)
     realm->rules.set_shared(Together::group);
     say(bob, msg::ChatType::party, "shared", 7);
     BOOST_TEST(got("shared").event.language == 0u);
+    say(bob, msg::ChatType::guild, "a guild of one side", 7);
+    BOOST_TEST(got("a guild of one side").event.language == 7u);
+    realm->rules.set_shared(Together::guild);
+    say(bob, msg::ChatType::guild, "a guild of both", 7);
+    BOOST_TEST(got("a guild of both").event.language == 0u);
     realm->rules.shared = 0;
     auto facts = realm->presence.find(bob)->facts;
     facts.gm_on = true;

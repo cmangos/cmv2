@@ -433,11 +433,11 @@ void Chat::say_to_group(Player const& sender, msg::ChatSend const& message, Cloc
     auto const to = guild ? hearers_in_guild(sender, message.type == msg::ChatType::officer) : hearers_in_group(sender, message.type);
     if (to.empty())
         return;
-    // A guild speaks the language that all understand, and so does a group of both factions, or a game master.
+    // As it was spoken. A group or a guild of both factions speaks the language that all understand, and so does a game master.
     std::uint32_t language = 0;
-    if (!guild && !sender.facts.gm_on)
+    if (!sender.facts.gm_on)
     {
-        language = m_rules.share(Together::group) ? 0 : message.language;
+        language = m_rules.share(guild ? Together::guild : Together::group) ? 0 : message.language;
         if (sender.facts.language_forced)
             language = sender.facts.forced_language;
     }

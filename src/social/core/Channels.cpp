@@ -539,8 +539,7 @@ void Channels::say(Player const& sender, msg::ChatSend const& message, std::stri
         return refuse(sender, ref(*channel), Kind::not_moderator);
     msg::ChatEvent out;
     out.type = msg::ChatEventType::channel;
-    // Channels shared by the two factions speak the universal language (as the original server).
-    out.language = channel->key.team == 0 ? 0 : message.language;
+    out.language = 0; // all of them understand, whatever its author speaks: as the official servers did
     out.sender.guid = sender.guid;
     out.sender.name = sender.facts.name;
     out.sender.gm = sender.facts.gm_badge;

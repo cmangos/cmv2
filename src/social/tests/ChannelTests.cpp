@@ -182,7 +182,7 @@ BOOST_FIXTURE_TEST_CASE(one_general_per_zone_whatever_the_language, Fixture)
     BOOST_TEST((heard_b[0].type == msg::ChatEventType::channel));
     BOOST_TEST(heard_b[0].channel.game == general);
     BOOST_TEST(heard_b[0].channel.zone == field);
-    BOOST_TEST(heard_b[0].language == 7u);
+    BOOST_TEST(heard_b[0].language == 0u); // all understand a channel
     BOOST_TEST(heard_b[0].sender.name == "Maria");
     BOOST_TEST(heard_b[0].text == "hello all");
     // The game's channels announce nobody.
