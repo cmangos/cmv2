@@ -325,7 +325,8 @@ BOOST_AUTO_TEST_CASE(a_map_asks_who_somebody_is)
     p.enter(bob, 13, p.b, map_b);
     auto const who = [&](std::vector<std::uint32_t> characters) {
         std::string out;
-        for (auto const& one : p.a.peer.ask(msg::NameQuery{std::move(characters)}).value().names)
+        auto const answer = p.a.peer.ask(msg::NameQuery{std::move(characters)}).value(); // GCC 14 would let go of it too early
+        for (auto const& one : answer.names)
             out += one.state == msg::NameState::known ? one.name + " " : std::string{"? "};
         return out;
     };
