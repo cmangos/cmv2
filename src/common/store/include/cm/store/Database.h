@@ -83,11 +83,17 @@ struct ServerOptions
     std::string database;
     std::chrono::milliseconds timeout{5000}; // of a connection, of a statement
     bool create_database = true; // false: a database that does not exist is an error (a source read, never made)
+    // Beyond this machine: nothing is said to a server that does not prove, by its certificate, that it is `host`. Otherwise the
+    // connection is encrypted when the server knows how, and whoever is on the way can take its place.
+    bool verify_server = false;
+    // The file (PEM) of the authorities that are believed then; empty: those of the system.
+    std::string authority{}; // NOLINT(readability-redundant-member-init): Clang wants it
     bool administration = false; // only to make or drop databases: none of our rows, so any encoding (PostgreSQL)
 };
 
 // "mysql://user:password@host:port/database" or "postgresql://..." (also "postgres://"), the characters : / @ % of the
-// user and the password written %3A %2F %40 %25; port 3306 or 5432 when not given. Nothing when `text` is not one.
+// user and the password written %3A %2F %40 %25; port 3306 or 5432 when not given. At its end, "?tls=verify" (verify_server) or
+// "?ca=/path/of/ca.pem" (with this authority). Nothing when `text` is not one.
 [[nodiscard]] std::optional<ServerOptions> parse_server_url(std::string_view text);
 // The same, the password hidden: for the logs.
 [[nodiscard]] std::string describe(ServerOptions const& options);

@@ -168,8 +168,25 @@ std::optional<ServerOptions> parse_server_url(std::string_view text)
     };
     auto const at = text.rfind('@');
     auto const slash = text.find('/', at == std::string_view::npos ? 0 : at);
-    if (at == std::string_view::npos || slash == std::string_view::npos || slash + 1 == text.size() ||
-        text.find('?', slash) != std::string_view::npos) // "?sslmode=...": no options here, and no such database name
+    if (at == std::string_view::npos || slash == std::string_view::npos)
+        return std::nullopt;
+    if (auto const question = text.find('?', slash); question != std::string_view::npos)
+    {
+        constexpr std::string_view authority = "ca=";
+        auto const option = text.substr(question + 1);
+        text = text.substr(0, question);
+        if (option.starts_with(authority))
+        {
+            auto const file = decode(option.substr(authority.size()));
+            if (!file || file->empty())
+                return std::nullopt;
+            out.authority = *file;
+        }
+        else if (option != "tls=verify") // nothing else: an option that is not obeyed must be seen
+            return std::nullopt;
+        out.verify_server = true;
+    }
+    if (slash + 1 == text.size())
         return std::nullopt;
     auto const account = text.substr(0, at);
     auto const colon = account.find(':');
@@ -199,7 +216,8 @@ std::optional<ServerOptions> parse_server_url(std::string_view text)
 
 std::string describe(ServerOptions const& options)
 {
-    return detail::concat(options.engine == Engine::postgresql ? "postgresql://" : "mysql://", options.user, "@", options.host, ":", std::to_string(options.port), "/", options.database);
+    return detail::concat(options.engine == Engine::postgresql ? "postgresql://" : "mysql://", options.user, "@", options.host, ":", std::to_string(options.port), "/", options.database,
+        !options.verify_server ? "" : options.authority.empty() ? "?tls=verify" : "?ca=" + options.authority);
 }
 
 // --- Statement ------------------------------------------------------------------------------------------------

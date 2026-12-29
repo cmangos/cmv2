@@ -9,6 +9,7 @@
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/ssl/context.hpp>
+#include <boost/asio/ssl/host_name_verification.hpp>
 #include <boost/mysql.hpp>
 
 #include <charconv>
@@ -369,8 +370,25 @@ cm::expected<void, Error> Connection::open(std::string const& database)
         drop();
         return cm::unexpected(Error{ErrorKind::cannot_open, 0, "MySQL: unknown host " + m_options.host});
     }
-    mysql::handshake_params const params{
-        m_options.user, m_options.password, database, mysql::handshake_params::default_collation, mysql::ssl_mode::enable};
+    mysql::handshake_params const params{m_options.user, m_options.password, database, mysql::handshake_params::default_collation,
+        m_options.verify_server ? mysql::ssl_mode::require : mysql::ssl_mode::enable};
+    if (m_options.verify_server)
+    {
+        boost::system::error_code unread;
+        if (m_options.authority.empty())
+            (void)m_tls.set_default_verify_paths(unread);
+        else
+            (void)m_tls.load_verify_file(m_options.authority, unread);
+        if (!unread)
+            (void)m_tls.set_verify_mode(asio::ssl::verify_peer, unread);
+        if (!unread)
+            (void)m_tls.set_verify_callback(asio::ssl::host_name_verification{m_options.host}, unread);
+        if (unread)
+            return cm::unexpected(Error{ErrorKind::cannot_open, 0,
+                "MySQL: the authorities that vouch for the server" + (m_options.authority.empty() ? std::string{} : " (" + m_options.authority + ")") +
+                    ": " + unread.message()});
+        m_link.emplace(m_context, m_tls); // it takes its rules from there when it is made
+    }
     for (auto const& entry : endpoints)
     {
         m_diagnostics.clear();

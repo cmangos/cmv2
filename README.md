@@ -64,6 +64,9 @@ cm stop                             stops everything in order
 cm help                             the rest
 ```
 
+A database on another machine: end its address with `?tls=verify`, or `?ca=/path/of/ca.pem` for an authority of yours. Without it, `cm`
+does not check that it gives its password to the right server.
+
 Its databases, keys and logs are in the folder `data`, beside the program (`--data <dir>` for another one).
 
 ## The files of the client

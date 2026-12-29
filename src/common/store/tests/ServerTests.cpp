@@ -102,6 +102,17 @@ BOOST_AUTO_TEST_CASE(urls)
     BOOST_TEST(parse_server_url("mysql://me@[::1]/auth")->host == "::1");
     BOOST_TEST(parse_server_url("mysql://me@h/auth")->port == 3306);
     BOOST_TEST((all->engine == Engine::mysql));
+    BOOST_TEST(!all->verify_server);
+    auto const verified = parse_server_url("postgresql://me:x@db.lan/auth?tls=verify");
+    BOOST_REQUIRE(verified.has_value());
+    BOOST_TEST(verified->verify_server);
+    BOOST_TEST(verified->authority.empty());
+    BOOST_TEST(verified->database == "auth");
+    BOOST_TEST(describe(*verified) == "postgresql://me@db.lan:5432/auth?tls=verify");
+    auto const by_ours = parse_server_url("mysql://me@h/auth?ca=/etc/my%20ca.pem");
+    BOOST_REQUIRE(by_ours.has_value());
+    BOOST_TEST(by_ours->verify_server);
+    BOOST_TEST(by_ours->authority == "/etc/my ca.pem");
     for (auto const* url : {"postgresql://me:x@db.lan/auth", "postgres://me:x@db.lan/auth"})
     {
         auto const postgresql = parse_server_url(url);
@@ -111,7 +122,8 @@ BOOST_AUTO_TEST_CASE(urls)
         BOOST_TEST(describe(*postgresql) == "postgresql://me@db.lan:5432/auth");
     }
     for (auto const* bad : {"", "postgresql://me@h/a?sslmode=require", "sqlite://me@h/a", "me@h/auth", "mysql://h/auth", "mysql://me@h", "mysql://me@h/", "mysql://me@h:0/a",
-             "mysql://me@h:x/a", "mysql://@h/a", "mysql://me:%4@h/a", "mysql://me@/a"})
+             "mysql://me@h:x/a", "mysql://@h/a", "mysql://me:%4@h/a", "mysql://me@/a", "mysql://me@h/?tls=verify", "mysql://me@h/a?", "mysql://me@h/a?tls=no", "mysql://me@h/a?ca=",
+             "mysql://me@h/a?tls=verify&x=1"})
         BOOST_TEST(!parse_server_url(bad).has_value(), bad);
 }
 

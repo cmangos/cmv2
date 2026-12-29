@@ -274,4 +274,13 @@ BOOST_AUTO_TEST_CASE(supervised_it_refuses_what_does_not_match)
     BOOST_TEST(!fs::exists(key_path(dir.path(), CentreKey::store)));
 }
 
+// What is asked of a server is not lost between the supervisor and its services.
+BOOST_AUTO_TEST_CASE(the_address_of_a_database_comes_back_whole)
+{
+    fs::path const dir{"data"};
+    for (std::string const text : {"mysql://me:p%40ss@db.lan:3307/a", "postgresql://me:x@db.lan:5432/a?tls=verify", "mysql://me:x@db.lan:3306/a?ca=%2Fetc%2Fmy%20ca.pem"})
+        BOOST_TEST(to_text(parse_place(text, dir).value()) == text);
+    BOOST_TEST(!parse_place("mysql://me:x@db.lan/a?tls=maybe", dir).has_value());
+}
+
 BOOST_AUTO_TEST_SUITE_END()

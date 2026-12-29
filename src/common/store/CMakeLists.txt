@@ -25,6 +25,6 @@ endif()
 
 cm_add_test(cm_store_tests DOMAINS store
     SOURCES tests/AsyncDatabaseTests.cpp tests/CrashTests.cpp tests/DatabaseTests.cpp tests/MigrationTests.cpp
-            tests/PendingCommandsTests.cpp tests/ReadPoolTests.cpp tests/ServerTests.cpp tests/ServerWriterTests.cpp tests/SettingsTests.cpp
+            tests/PendingCommandsTests.cpp tests/ReadPoolTests.cpp tests/ServerIdentityTests.cpp tests/ServerTests.cpp tests/ServerWriterTests.cpp tests/SettingsTests.cpp
             tests/TablesTests.cpp tests/VfsTests.cpp tests/WriterTests.cpp
-    LIBS cm::store)
+    LIBS cm::store OpenSSL::SSL OpenSSL::Crypto)

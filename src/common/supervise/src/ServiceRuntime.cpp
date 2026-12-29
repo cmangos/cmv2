@@ -104,8 +104,9 @@ std::string to_text(store::Place const& place)
         }
         return out;
     };
-    return std::format("{}://{}:{}@{}:{}/{}", server.engine == store::Engine::postgresql ? "postgresql" : "mysql", quoted(server.user),
-        quoted(server.password), server.host, server.port, server.database);
+    auto const option = !server.verify_server ? std::string{} : server.authority.empty() ? std::string{"?tls=verify"} : "?ca=" + quoted(server.authority);
+    return std::format("{}://{}:{}@{}:{}/{}{}", server.engine == store::Engine::postgresql ? "postgresql" : "mysql", quoted(server.user),
+        quoted(server.password), server.host, server.port, server.database, option);
 }
 
 cm::expected<store::Place, std::string> parse_place(std::string_view text, std::filesystem::path const& data_dir)
@@ -115,7 +116,7 @@ cm::expected<store::Place, std::string> parse_place(std::string_view text, std::
     if (auto const server = store::parse_server_url(text))
         return store::Place{*server};
     if (text.contains("://")) // its text is not told: it may hold a password
-        return cm::unexpected(std::string{"not an address of a database: mysql://user:password@host:port/name, postgresql://..., or a file"});
+        return cm::unexpected(std::string{"not an address of a database: mysql://user:password@host:port/name, postgresql://... (?tls=verify or ?ca=<file> at the end: a server that proves who it is), or a file"});
     return store::Place{resolve(data_dir, cm::paths::from_utf8(text))};
 }
 

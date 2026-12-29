@@ -524,12 +524,15 @@ cm::expected<void, Error> Connection::open(std::string const& database, bool our
     drop();
     auto const port = std::to_string(m_options.port);
     auto const seconds = std::to_string(std::max<long long>(2, (m_options.timeout.count() + 999) / 1000));
-    // By name: nothing in the values is read as an option. TLS when the server has it (sslmode, libpq's default).
+    // By name: nothing in the values is read as an option. TLS when the server has it ("prefer", libpq's default), unless it must
+    // prove who it is.
+    char const* const sslmode = m_options.verify_server ? "verify-full" : "prefer";
+    char const* const authority = !m_options.verify_server ? "" : m_options.authority.empty() ? "system" : m_options.authority.c_str();
     std::array const names{"host", "port", "user", "password", "dbname", "connect_timeout", "application_name",
-        "client_encoding", "gssencmode", "keepalives_idle", "keepalives_interval", "keepalives_count",
+        "client_encoding", "gssencmode", "keepalives_idle", "keepalives_interval", "keepalives_count", "sslmode", "sslrootcert",
         static_cast<char const*>(nullptr)};
     std::array const values{m_options.host.c_str(), port.c_str(), m_options.user.c_str(), m_options.password.c_str(),
-        database.c_str(), seconds.c_str(), "cm_store", "UTF8", "disable", "60", "10", "3",
+        database.c_str(), seconds.c_str(), "cm_store", "UTF8", "disable", "60", "10", "3", sslmode, authority,
         static_cast<char const*>(nullptr)};
     m_link.reset(PQconnectdbParams(names.data(), values.data(), 0));
     auto const failed = [&](std::string message) {
