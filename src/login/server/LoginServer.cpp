@@ -118,8 +118,11 @@ public:
 private:
     void read()
     {
-        m_socket.async_read_some(asio::buffer(m_buffer),
-            [self = shared_from_this()](error_code const& ec, std::size_t size) { self->on_read(ec, size); });
+        m_reading = true;
+        m_socket.async_read_some(asio::buffer(m_buffer), [self = shared_from_this()](error_code const& ec, std::size_t size) {
+            self->m_reading = false;
+            self->on_read(ec, size);
+        });
     }
 
     void on_read(error_code const& ec, std::size_t size)
@@ -138,7 +141,14 @@ private:
             return;
         }
         process(m_session.receive(std::span<const std::uint8_t>{m_buffer.data(), size}));
-        if (!m_closing && !m_closed)
+        read_on();
+    }
+
+    // The next requests, once the answers to the last ones are gone: a client that asks without reading would fill the memory. What
+    // it sends then waits in its own socket, and the time limit of the session goes on.
+    void read_on()
+    {
+        if (!m_reading && !m_closing && !m_closed && m_pending.empty())
             read();
     }
 
@@ -229,6 +239,7 @@ private:
         }
         m_pending.pop_front();
         write_next();
+        read_on();
     }
 
     void arm(std::chrono::milliseconds duration)
@@ -268,6 +279,7 @@ private:
     Mode m_mode = Mode::waiting;
     bool m_counted = false;     // by the per-address limits
     bool m_holds_place = false; // among the logins in progress
+    bool m_reading = false;
     bool m_writing = false;
     bool m_held = false;    // nothing written until m_hold_timer
     bool m_closing = false; // close once everything is written

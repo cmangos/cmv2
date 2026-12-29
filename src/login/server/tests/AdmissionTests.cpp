@@ -58,9 +58,19 @@ class Harness
 {
 public:
     explicit Harness(AdmissionSettings admission, std::chrono::seconds challenge_timeout = 10s,
-        std::chrono::seconds step_timeout = 30s, std::chrono::seconds refused_timeout = 5s)
+        std::chrono::seconds step_timeout = 30s, std::chrono::seconds refused_timeout = 5s, std::uint32_t realms = 0)
         : m_admission(admission)
     {
+        for (std::uint32_t i = 1; i <= realms; ++i)
+        {
+            RealmEntry realm;
+            realm.id = i;
+            realm.name = "Realm " + std::to_string(i);
+            realm.address = "127.0.0.1:8085";
+            realm.builds = {12340};
+            realm.online = true;
+            m_world.realms.add(std::move(realm));
+        }
         m_world.settings.challenge_timeout = challenge_timeout;
         m_world.settings.step_timeout = step_timeout;
         m_world.settings.refused_timeout = refused_timeout;
@@ -383,6 +393,49 @@ BOOST_AUTO_TEST_CASE(slow_and_silent_clients_are_closed)
     BOOST_TEST(server.counters().closed_slow == 3u);
     BOOST_TEST(server.counters().closed_idle == 0u);
     BOOST_REQUIRE(server.wait_for([](auto const& state) { return state.pending == 0; }));
+}
+
+// A client that asks for the realms again and again and reads no answer is not read either: its answers would fill the memory of the
+// server. One that only reads late gets them all.
+BOOST_AUTO_TEST_CASE(who_reads_no_answer_is_not_read_either)
+{
+    Harness server{AdmissionSettings{}, 10s, 30s, 5s, 200};
+    TestClient client{12340, "player", "player"};
+    auto const request = TestClient::realm_list_request();
+    std::size_t one_answer = 0;
+    {
+        Wire late{server.port()};
+        BOOST_TEST_REQUIRE(tcp_login(late, client).in(client));
+        BOOST_REQUIRE(late.send(request));
+        one_answer = late.read_until([&](auto data) { return decode_realm_list(data, client.family()).has_value(); }).size();
+        for (int i = 0; i < 5; ++i)
+            BOOST_TEST(late.send(request));
+        std::this_thread::sleep_for(100ms);
+        BOOST_TEST(late.read_until([&](auto data) { return data.size() >= 5 * one_answer; }).size() == 5 * one_answer);
+        BOOST_TEST(realm_list(late, client).has_value());
+    }
+    BOOST_TEST_REQUIRE(one_answer > 5'000U);
+
+    Wire wire{server.port()};
+    TestClient other{12340, "player", "player", 2};
+    BOOST_TEST_REQUIRE(tcp_login(wire, other).in(other));
+    wire.send_at_once();
+    Bytes some; // little at once: more than a client ever sends in one go is refused
+    for (int i = 0; i < 20; ++i)
+        some.insert(some.end(), request.begin(), request.end());
+    constexpr std::size_t times = 1'000;
+    for (std::size_t i = 0; i < times && wire.send(some); ++i)
+        std::this_thread::sleep_for(1ms);
+    std::size_t came = 0; // what the system kept for the two ends, a few MB, and no more
+    while (true)
+    {
+        auto const more = wire.read_until([](auto data) { return !data.empty(); }, 2s);
+        if (more.empty())
+            break;
+        came += more.size();
+    }
+    BOOST_TEST_MESSAGE("answered to who read nothing: " << came << " bytes of " << times * 20 * one_answer);
+    BOOST_TEST(came < times * 20 * one_answer / 4);
 }
 
 // A refused login keeps its connection for its client to read the answer (closed at once, the client may show

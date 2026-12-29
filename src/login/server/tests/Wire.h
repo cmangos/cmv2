@@ -69,6 +69,12 @@ public:
             *rest = came;
         return m_state->closed;
     }
+    // Each send leaves at once, not put together with the next one.
+    void send_at_once()
+    {
+        boost::system::error_code error;
+        m_state->socket.set_option(boost::asio::ip::tcp::no_delay{true}, error);
+    }
     // Closed without the usual goodbye: thousands of them would hold every port of the machine for a minute.
     void reset_on_close()
     {
