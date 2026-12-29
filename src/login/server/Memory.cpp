@@ -45,6 +45,7 @@ void AccountMemory::load(std::vector<db::AccountImage> accounts, std::vector<db:
     m_ip_bans.clear();
     m_pending.clear();
     m_tries.clear();
+    m_codes.clear();
     m_names.reserve(accounts.size());
     for (auto& account : accounts)
         put(std::move(account));
@@ -61,6 +62,8 @@ void AccountMemory::put(db::AccountImage image)
     // The stored counter: a write that resets it (new password, ban lifted) resets it here too.
     m_failed.insert_or_assign(id, image.failed_logins);
     auto name = image.record.name;
+    if (auto const known = m_accounts.find(name); known != m_accounts.end() && known->second.totp_secret != image.record.totp_secret)
+        m_codes.forget(id); // of another authenticator
     m_accounts.insert_or_assign(std::move(name), std::move(image.record));
 }
 
@@ -72,6 +75,7 @@ void AccountMemory::erase(std::uint32_t id)
         m_names.erase(known);
     }
     m_failed.erase(id);
+    m_codes.forget(id);
     std::erase_if(m_pending, [id](PendingBan const& ban) {
         return ban.target == AppliedEvent::Ban::account && ban.account_id == id;
     });
@@ -119,6 +123,12 @@ cm::expected<bool, StoreError> AccountMemory::is_ip_banned(std::string_view ip, 
     return std::ranges::any_of(m_pending, [&](PendingBan const& ban) {
         return ban.target == AppliedEvent::Ban::ip && ban.ip == range && ban.expires_at > now;
     });
+}
+
+bool AccountMemory::use_code(std::uint32_t account_id, std::int64_t step)
+{
+    std::lock_guard const lock{m_mutex};
+    return m_codes.use(account_id, step);
 }
 
 AccountMemory::WrongPassword AccountMemory::wrong_password(

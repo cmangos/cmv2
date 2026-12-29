@@ -42,11 +42,13 @@ public:
     [[nodiscard]] cm::expected<std::optional<AccountRecord>, StoreError> find_account(
         std::string_view name, std::int64_t now) override;
     [[nodiscard]] cm::expected<bool, StoreError> is_ip_banned(std::string_view ip, std::int64_t now) override;
+    [[nodiscard]] bool use_code(std::uint32_t account_id, std::int64_t step) override { return m_codes.use(account_id, step); }
 
 private:
     std::map<std::string, AccountRecord, std::less<>> m_accounts;
     std::map<std::uint32_t, std::uint32_t> m_failed_logins;
     std::map<std::string, std::optional<std::int64_t>, std::less<>> m_ip_bans;
+    UsedCodes m_codes;
     bool m_unavailable = false;
 };
 

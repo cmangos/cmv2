@@ -328,12 +328,16 @@ void LoginSession::on_logon_proof(std::span<const std::uint8_t> frame, Output& o
             ((m_security_flags & security_flag::authenticator) != 0 && proof->authenticator_code);
         if (!given)
             return fail(out, FailReason::missing_second_factor, wrong);
-        if (!check_second_factor(*proof))
+        auto const step = check_second_factor(*proof);
+        if (!step)
         {
             // Counted as a wrong password is: six digits are soon found by who may try for ever.
             out.events.emplace_back(WrongPassword{m_account->id, m_account_name, m_peer_ip});
             return fail(out, FailReason::wrong_second_factor, wrong);
         }
+        // Not counted: it is no guess, most often a player who comes back at once. The next code is there in 30 s.
+        if (!m_services.accounts.use_code(m_account->id, *step))
+            return fail(out, FailReason::used_second_factor, wrong);
     }
     // Only now: before, anyone could learn which accounts exist and what they are limited to.
     if (!m_account->clients.allows_build(build))
@@ -362,7 +366,7 @@ void LoginSession::on_logon_proof(std::span<const std::uint8_t> frame, Output& o
     m_state = LoginState::authenticated;
 }
 
-bool LoginSession::check_second_factor(LogonProof const& proof) const
+std::optional<std::int64_t> LoginSession::check_second_factor(LogonProof const& proof) const
 {
     auto const time = now();
     auto const window = static_cast<std::int64_t>(m_services.settings.totp_window);
@@ -376,15 +380,15 @@ bool LoginSession::check_second_factor(LogonProof const& proof) const
         {
             auto const expected = pin_proof_hash(m_pin_salt, proof.pin->client_salt, text);
             if (expected && crypto::equal_constant_time(*expected, proof.pin->hash))
-                return true;
+                return time / totp_step + step;
         }
         if ((m_security_flags & security_flag::authenticator) != 0 && proof.authenticator_code)
         {
             if (crypto::equal_constant_time(crypto::text_bytes(text), crypto::text_bytes(*proof.authenticator_code)))
-                return true;
+                return time / totp_step + step;
         }
     }
-    return false;
+    return std::nullopt;
 }
 
 void LoginSession::on_reconnect_challenge(std::span<const std::uint8_t> frame, Output& out)

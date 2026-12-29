@@ -336,10 +336,11 @@ BOOST_AUTO_TEST_CASE(an_authenticator_is_asked_for)
     Server server;
     server.start().account("dora");
     auto const secret = std::string{server.ok("account.totp", {{"name", "dora"}, {"enable", true}}).at("secret").as_string()};
+    std::int64_t step = -1; // a code works once: the three that are taken now, in their order
     for (auto const build : clients) // 1.12.1: its grid of digits
         BOOST_TEST_CONTEXT("build " << build)
         {
-            BOOST_TEST(server.gets_in(build, "dora", "dora", {.second_factor = code_now(secret)}));
+            BOOST_TEST(server.gets_in(build, "dora", "dora", {.second_factor = code_now(secret, step++)}));
             BOOST_TEST(!server.gets_in(build, "dora", "dora", {.second_factor = code_now(secret, 10)}));
             BOOST_TEST(!server.gets_in(build, "dora", "dora", {.second_factor = {}, .omit_second_factor = true}));
         }
@@ -910,6 +911,28 @@ BOOST_AUTO_TEST_CASE(wrong_passwords_are_counted_by_address)
     for (int i = 0; i < 9; ++i)
         BOOST_TEST((memory.wrong_password(1, "127.0.0.1", 1000, exempt).ban == AppliedEvent::Ban::none));
     BOOST_TEST((memory.wrong_password(1, "10.0.0.7", 1000, exempt).from_address == 1U));
+}
+
+BOOST_AUTO_TEST_CASE(a_code_is_used_once_until_the_authenticator_changes)
+{
+    AccountMemory memory;
+    auto one = account(1, "ALICE");
+    one.totp_secret = "JBSWY3DPEHPK3PXP";
+    memory.load({db::AccountImage{one, 0}}, {});
+    BOOST_TEST(memory.use_code(1, 100));
+    BOOST_TEST(!memory.use_code(1, 100));
+    BOOST_TEST(!memory.use_code(1, 99));
+    auto const written = [&] {
+        db::ImageChanges changes;
+        changes.accounts.emplace_back(1, db::AccountImage{one, 0});
+        memory.apply(changes);
+    };
+    one.gm_level = 1;
+    written(); // something else of the account
+    BOOST_TEST(!memory.use_code(1, 100));
+    one.totp_secret = "GEZDGNBVGY3TQOJQ";
+    written();
+    BOOST_TEST(memory.use_code(1, 100));
 }
 
 BOOST_AUTO_TEST_CASE(an_ipv6_ban_closes_a_whole_range)

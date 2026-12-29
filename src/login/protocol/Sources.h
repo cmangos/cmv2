@@ -17,6 +17,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace cm::login
@@ -63,6 +64,30 @@ public:
         std::string_view name, std::int64_t now) = 0;
 
     [[nodiscard]] virtual cm::expected<bool, StoreError> is_ip_banned(std::string_view ip, std::int64_t now) = 0;
+
+    // A right code of the account's authenticator, that of the period `step` (Unix time / 30 s): false when it, or a later one, was
+    // used already. A code works once: whoever saw it typed cannot use it too. In memory only: a restart forgets it, the code
+    // itself is over in a minute.
+    [[nodiscard]] virtual bool use_code(std::uint32_t account_id, std::int64_t step) = 0;
+};
+
+// The last code each account used.
+class UsedCodes
+{
+public:
+    [[nodiscard]] bool use(std::uint32_t account_id, std::int64_t step)
+    {
+        auto const [last, is_first] = m_last.try_emplace(account_id, step);
+        if (!is_first && step <= last->second)
+            return false;
+        last->second = step;
+        return true;
+    }
+    void forget(std::uint32_t account_id) { m_last.erase(account_id); }
+    void clear() { m_last.clear(); }
+
+private:
+    std::unordered_map<std::uint32_t, std::int64_t> m_last;
 };
 
 namespace realm_flag

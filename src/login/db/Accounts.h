@@ -50,6 +50,7 @@ public:
     [[nodiscard]] cm::expected<std::optional<AccountRecord>, StoreError> find_account(
         std::string_view name, std::int64_t now) override;
     [[nodiscard]] cm::expected<bool, StoreError> is_ip_banned(std::string_view ip, std::int64_t now) override;
+    [[nodiscard]] bool use_code(std::uint32_t account_id, std::int64_t step) override { return m_codes.use(account_id, step); }
 
     // Applies what a login event changes, as one unit:
     // - success: db::record_login;
@@ -66,6 +67,7 @@ private:
     StoreError report(store::Error const& error) const;
 
     store::Database& m_db;
+    UsedCodes m_codes;
     StoreErrorSink m_on_error;
 };
 

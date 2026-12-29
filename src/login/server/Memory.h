@@ -47,6 +47,7 @@ public:
     [[nodiscard]] cm::expected<std::optional<AccountRecord>, StoreError> find_account(
         std::string_view name, std::int64_t now) override;
     [[nodiscard]] cm::expected<bool, StoreError> is_ip_banned(std::string_view ip, std::int64_t now) override;
+    [[nodiscard]] bool use_code(std::uint32_t account_id, std::int64_t step) override;
     [[nodiscard]] std::optional<AccountRecord> find_by_id(std::uint32_t id, std::int64_t now);
 
     // A wrong password or code: the counters go up (that of the account, that of the address); at the policy's count the address
@@ -104,6 +105,7 @@ private:
     std::unordered_map<std::uint32_t, std::string> m_names;       // id → name
     std::unordered_map<std::uint32_t, std::uint32_t> m_failed;    // id → wrong passwords in a row
     std::map<std::string, std::optional<std::int64_t>, std::less<>> m_ip_bans; // durable; nothing: permanent
+    UsedCodes m_codes;
     std::map<std::string, std::vector<Try>, std::less<>> m_tries; // by range (db::banned_range)
     std::vector<PendingBan> m_pending;
     std::uint64_t m_next_pending = 1;

@@ -613,6 +613,8 @@ std::string_view to_string(FailReason reason) noexcept
         return "second factor missing";
     case FailReason::wrong_second_factor:
         return "wrong second factor";
+    case FailReason::used_second_factor:
+        return "second factor used already";
     case FailReason::version_mismatch:
         return "client version mismatch";
     case FailReason::no_session:

@@ -99,6 +99,7 @@ enum class FailReason : std::uint8_t
     wrong_password,
     missing_second_factor,
     wrong_second_factor,
+    used_second_factor, // the right code, a second time
     version_mismatch,
     no_session,          // reconnect without a valid session key
     wrong_session_proof, // reconnect with a wrong proof
@@ -183,7 +184,8 @@ private:
     // Lock, credentials, bans: the checks of a full login, shared by the reconnect.
     [[nodiscard]] std::optional<Refusal> check_account(AccountRecord const& account, bool check_credentials) const;
     void send_challenge(crypto::srp6::Salt const& salt, crypto::srp6::Verifier const& verifier, Output& out);
-    bool check_second_factor(LogonProof const& proof) const;
+    // The period of the code it holds (Unix time / 30 s); nothing when it is a wrong one.
+    [[nodiscard]] std::optional<std::int64_t> check_second_factor(LogonProof const& proof) const;
 
     // Refuses the login: with an answer, sends it and waits in `refused`; without one, closes at once.
     void fail(Output& out, FailReason reason, std::vector<std::uint8_t> const& answer = {});

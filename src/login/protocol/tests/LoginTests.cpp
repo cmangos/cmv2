@@ -523,6 +523,43 @@ BOOST_AUTO_TEST_CASE(codes_around_the_current_one)
     }
 }
 
+// Whoever saw the code typed, and has the password, is too late.
+BOOST_AUTO_TEST_CASE(a_code_works_once)
+{
+    for (std::uint16_t const build : {std::uint16_t{5875}, std::uint16_t{8606}, std::uint16_t{12340}})
+    {
+        TestWorld world;
+        world.account(1).totp_secret = totp_secret;
+        world.account(2).totp_secret = totp_secret;
+        auto const with = [&](std::string const& code) {
+            LoginSession session{world.services(), test_ip};
+            TestClient client{build, "player", "player"};
+            ProofOptions options;
+            options.second_factor = code;
+            return run_login(session, client, options).proof;
+        };
+        auto const code = world.code();
+        BOOST_TEST(has_success(with(code)));
+        for (int i = 0; i < 2; ++i)
+        {
+            auto const again = with(code);
+            BOOST_TEST(hex(again.send) == proof_failure_hex(build)); // as a wrong one
+            BOOST_TEST(failure_of(again) == FailReason::used_second_factor);
+            BOOST_TEST(!has_wrong_password(again));
+        }
+        BOOST_TEST(failure_of(with(world.code(-1))) == FailReason::used_second_factor); // one before it, seen earlier
+        BOOST_TEST(has_success(with(world.code(1))));
+        world.clock.advance(60);
+        BOOST_TEST(has_success(with(world.code())));
+        // Of this account only.
+        LoginSession session{world.services(), test_ip};
+        TestClient other{build, "gm", "gm"};
+        ProofOptions options;
+        options.second_factor = world.code();
+        BOOST_TEST(has_success(run_login(session, other, options).proof));
+    }
+}
+
 // A client that leaves the flag out does not go around the code.
 BOOST_AUTO_TEST_CASE(second_factor_cannot_be_left_out)
 {
