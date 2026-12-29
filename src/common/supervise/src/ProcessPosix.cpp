@@ -8,6 +8,7 @@
 #include <csignal>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 #include <fcntl.h>
 #include <poll.h>
@@ -38,6 +39,7 @@ public:
             ::close(m_fd);
         m_fd = fd;
     }
+    void move_to(Descriptor& other) noexcept { other.reset(std::exchange(m_fd, -1)); }
 
 private:
     int m_fd;
@@ -100,6 +102,33 @@ bool write_rest(int pipe, std::string_view left, pid_t child) noexcept
     return true;
 }
 
+class HeldPipe final : public HeldInput
+{
+public:
+    HeldPipe(Descriptor& read, Descriptor& write, std::string text, pid_t child) : m_text(std::move(text)), m_child(child)
+    {
+        read.move_to(m_read);
+        write.move_to(m_write);
+    }
+    cm::expected<void, std::string> give() override
+    {
+        std::string_view left{m_text};
+        bool const given = write_some(m_write.get(), left) && write_rest(m_write.get(), left, m_child);
+        auto const why = given ? std::string{} : reason(errno);
+        m_write.reset();
+        m_read.reset();
+        if (!given)
+            return cm::unexpected(why);
+        return {};
+    }
+
+private:
+    Descriptor m_read; // ours, open until then: no signal comes when the child is gone
+    Descriptor m_write;
+    std::string m_text;
+    pid_t m_child;
+};
+
 // --- In the child, between fork and exec: nothing that allocates or locks. ---
 
 void close_all_but(int kept, int most) noexcept
@@ -159,9 +188,9 @@ cm::expected<Launched, std::string> launch(LaunchSpec const& spec)
     // Written before the child exists: a pipe holds it all, unless this user has so many that the system makes small ones (Linux,
     // /proc/sys/fs/pipe-user-pages-soft). The rest goes once the child reads.
     std::string_view left{spec.input};
-    if (::fcntl(input_end.get(), F_SETFL, O_NONBLOCK) != 0 || !write_some(input_end.get(), left))
+    if (::fcntl(input_end.get(), F_SETFL, O_NONBLOCK) != 0 || (!spec.hold_input && !write_some(input_end.get(), left)))
         return failed(reason(errno));
-    if (left.empty())
+    if (left.empty() && !spec.hold_input)
         input_end.reset();
     Descriptor output;
     if (!spec.output.empty())
@@ -204,6 +233,11 @@ cm::expected<Launched, std::string> launch(LaunchSpec const& spec)
         }
         return failed(reason(error));
     }
+    auto const pid = static_cast<platform::Pid>(child);
+    if (spec.hold_input)
+    {
+        return Launched{pid, platform::process_tag(pid).value_or(0), std::make_shared<HeldPipe>(input, input_end, spec.input, child)};
+    }
     if (!write_rest(input_end.get(), left, child))
     {
         auto const why = reason(errno);
@@ -213,7 +247,6 @@ cm::expected<Launched, std::string> launch(LaunchSpec const& spec)
         }
         return failed("it does not read its standard input: " + why);
     }
-    auto const pid = static_cast<platform::Pid>(child);
     return Launched{pid, platform::process_tag(pid).value_or(0)};
 }
 

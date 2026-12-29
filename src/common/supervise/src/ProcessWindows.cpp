@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <system_error>
 
 namespace cm::supervise
@@ -61,6 +62,28 @@ Handle inherited(DWORD ours)
     return Handle{::CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING, 0, nullptr)};
 }
 
+// A pipe of max_launch_input holds it all: nothing waits.
+class HeldPipe final : public HeldInput
+{
+public:
+    HeldPipe(Handle write, std::string text) : m_write(std::move(write)), m_text(std::move(text)) {}
+    cm::expected<void, std::string> give() override
+    {
+        DWORD written = 0;
+        bool const given = m_text.empty() ||
+            (::WriteFile(m_write.get(), m_text.data(), static_cast<DWORD>(m_text.size()), &written, nullptr) != 0 && written == m_text.size());
+        auto const error = given ? DWORD{ERROR_SUCCESS} : ::GetLastError();
+        m_write.reset();
+        if (given || error == ERROR_BROKEN_PIPE || error == ERROR_NO_DATA) // the program is gone
+            return {};
+        return cm::unexpected(std::system_category().message(static_cast<int>(error)));
+    }
+
+private:
+    Handle m_write;
+    std::string m_text;
+};
+
 } // namespace
 
 cm::expected<Launched, std::string> launch(LaunchSpec const& spec)
@@ -74,6 +97,7 @@ cm::expected<Launched, std::string> launch(LaunchSpec const& spec)
 
     SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
     Handle input;
+    Handle held;
     {
         // Written before the child exists: a pipe of this size holds it.
         HANDLE read = nullptr;
@@ -81,9 +105,11 @@ cm::expected<Launched, std::string> launch(LaunchSpec const& spec)
         if (!::CreatePipe(&read, &write, &inherit, static_cast<DWORD>(max_launch_input)))
             return failed(last_error());
         input.reset(read);
-        Handle const ours{write};
+        Handle ours{write};
         DWORD written = 0;
-        if (!spec.input.empty() &&
+        if (spec.hold_input)
+            held = std::move(ours);
+        else if (!spec.input.empty() &&
             (!::WriteFile(write, spec.input.data(), static_cast<DWORD>(spec.input.size()), &written, nullptr) ||
                 written != spec.input.size()))
             return failed(last_error());
@@ -156,7 +182,7 @@ cm::expected<Launched, std::string> launch(LaunchSpec const& spec)
     auto const pid = platform::Pid{made.dwProcessId};
     auto const tag = platform::process_tag(pid).value_or(0);
     keep_child(pid, std::move(process));
-    return Launched{pid, tag};
+    return Launched{pid, tag, held ? std::make_shared<HeldPipe>(std::move(held), spec.input) : nullptr};
 }
 
 } // namespace cm::supervise

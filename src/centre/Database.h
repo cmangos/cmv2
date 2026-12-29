@@ -16,8 +16,7 @@
 //
 // Once the centre runs, nothing is written on the supervisor's thread: a disk that blocks would hold it, and nothing would be
 // supervised meanwhile. A thread of the database writes (store::Writer), in the order of the changes; what the supervisor needs again
-// at once (its children, the profiles) is in memory. Lost if the supervisor is killed while the disk is stuck: what it had not
-// written yet.
+// at once (its children, the profiles) is in memory. A service begins once it is written that it runs (Supervisor.h, "record").
 #pragma once
 
 #include <cm/bytes/Expected.h>
@@ -139,12 +138,13 @@ public:
     supervise::StoreResult<bool> remove_profile(std::string_view name) override;
     supervise::StoreResult<std::vector<supervise::ChildRecord>> children() override { return m_now.children(); }
     supervise::StoreResult<void> put_child(const supervise::ChildRecord& child) override;
+    supervise::StoreResult<void> put_child_then(const supervise::ChildRecord& child, std::function<void()> kept) override;
     supervise::StoreResult<void> remove_child(std::uint64_t id) override;
     supervise::StoreResult<std::optional<std::uint16_t>> listen_port() override { return m_now.listen_port(); }
     supervise::StoreResult<void> set_listen_port(std::uint16_t port) override;
 
 private:
-    supervise::StoreResult<void> write(std::function<supervise::StoreResult<void>(supervise::ChildStore&)> change);
+    supervise::StoreResult<void> write(std::function<supervise::StoreResult<void>(supervise::ChildStore&)> change, std::function<void()> then = {});
 
     CentreDb& m_db;
     supervise::MemoryChildStore m_now;
@@ -184,8 +184,8 @@ public:
     [[nodiscard]] cm::expected<void, std::string> start_writer(const boost::asio::any_io_executor& executor, cm::log::Log& log);
     void stop_writer(); // what waits is written first
     // Nobody waits for it: written as soon as the disk takes it. An error is logged ("cannot record <what>"); it is only returned when
-    // it is written at once.
-    Written note(std::string what, Change change);
+    // it is written at once. `then`: once it is over, on `executor`.
+    Written note(std::string what, Change change, std::function<void()> then = {});
     // Someone waits: `done` once it is durable, or why it is not. Refused at once while the disk takes nothing.
     void ask(Change change, std::function<void(Written)> done);
 

@@ -164,15 +164,23 @@ void CentreDb::stop_writer()
     m_writer.reset();
 }
 
-CentreDb::Written CentreDb::note(std::string what, Change change)
+CentreDb::Written CentreDb::note(std::string what, Change change, std::function<void()> then)
 {
     if (!m_writer)
-        return change(m_db);
+    {
+        auto written = change(m_db);
+        if (then)
+            then();
+        return written;
+    }
     store::Job job;
+    job.urgent = static_cast<bool>(then);
     job.body = std::move(change);
-    job.done = [log = m_log, what = std::move(what)](store::JobResult const& result) {
+    job.done = [log = m_log, what = std::move(what), then = std::move(then), executor = m_executor](store::JobResult const& result) mutable {
         if (!result.status)
             log->error("supervisor.db: cannot record {}: {}", what, store::describe(result.status.error()));
+        if (then)
+            boost::asio::post(executor, std::move(then));
     };
     m_writer->post(std::move(job));
     return {};
@@ -212,7 +220,8 @@ cm::expected<void, std::string> ChildrenWrittenLater::load(store::Database& from
     return {};
 }
 
-supervise::StoreResult<void> ChildrenWrittenLater::write(std::function<supervise::StoreResult<void>(supervise::ChildStore&)> change)
+supervise::StoreResult<void> ChildrenWrittenLater::write(
+    std::function<supervise::StoreResult<void>(supervise::ChildStore&)> change, std::function<void()> then)
 {
     auto const written = m_db.note("a process", [change = std::move(change)](store::Database& on) -> CentreDb::Written {
         supervise::DatabaseChildStore stored{on};
@@ -220,7 +229,7 @@ supervise::StoreResult<void> ChildrenWrittenLater::write(std::function<supervise
         if (!done)
             return cm::unexpected(done.error().cause); // as it is: the writer tries again what the disk refused
         return {};
-    });
+    }, std::move(then));
     if (!written)
         return cm::unexpected(supervise::StoreError{store::describe(written.error()), written.error()});
     return {};
@@ -249,6 +258,12 @@ supervise::StoreResult<void> ChildrenWrittenLater::put_child(const supervise::Ch
 {
     static_cast<void>(m_now.put_child(child));
     return write([child](supervise::ChildStore& on) { return on.put_child(child); });
+}
+
+supervise::StoreResult<void> ChildrenWrittenLater::put_child_then(const supervise::ChildRecord& child, std::function<void()> kept)
+{
+    static_cast<void>(m_now.put_child(child));
+    return write([child](supervise::ChildStore& on) { return on.put_child(child); }, std::move(kept));
 }
 
 supervise::StoreResult<void> ChildrenWrittenLater::remove_child(std::uint64_t id)

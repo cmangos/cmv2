@@ -26,6 +26,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #ifndef _WIN32
@@ -85,6 +86,37 @@ void kill_child(std::uint32_t pid)
     while (platform::check_process(pid, 0).liveness == platform::Liveness::running)
         std::this_thread::sleep_for(5ms);
 }
+
+// A store whose disk takes its time: what is kept is said when the test says so.
+class SlowStore final : public ChildStore
+{
+public:
+    explicit SlowStore(ChildStore& in) : m_in(in) {}
+    StoreResult<std::vector<Profile>> profiles() override { return m_in.profiles(); }
+    StoreResult<std::optional<Profile>> profile(std::string_view name) override { return m_in.profile(name); }
+    StoreResult<void> put_profile(const Profile& profile) override { return m_in.put_profile(profile); }
+    StoreResult<bool> remove_profile(std::string_view name) override { return m_in.remove_profile(name); }
+    StoreResult<std::vector<ChildRecord>> children() override { return m_in.children(); }
+    StoreResult<void> put_child(const ChildRecord& child) override { return m_in.put_child(child); }
+    StoreResult<void> put_child_then(const ChildRecord& child, std::function<void()> kept) override
+    {
+        waiting.push_back(std::move(kept));
+        return m_in.put_child(child);
+    }
+    StoreResult<void> remove_child(std::uint64_t id) override { return m_in.remove_child(id); }
+    StoreResult<std::optional<std::uint16_t>> listen_port() override { return m_in.listen_port(); }
+    StoreResult<void> set_listen_port(std::uint16_t port) override { return m_in.set_listen_port(port); }
+    void take()
+    {
+        for (auto const& kept : std::exchange(waiting, {}))
+            kept();
+    }
+
+    std::vector<std::function<void()>> waiting;
+
+private:
+    ChildStore& m_in;
+};
 
 class World
 {
@@ -193,7 +225,7 @@ public:
         options.prepare_launch = prepare_launch;
         options.port_file = port_file;
         options.ephemeral_ports = ports;
-        supervisor = Supervisor::create(io.get_executor(), records(), m_key, options,
+        supervisor = Supervisor::create(io.get_executor(), slow ? static_cast<ChildStore&>(*slow) : records(), m_key, options,
                                         [this](const ProcessStatus& status) { statuses.push_back(status); });
         auto const started = supervisor->start();
         BOOST_REQUIRE_MESSAGE(started.has_value(), (started.has_value() ? "" : started.error()));
@@ -260,6 +292,7 @@ public:
     MemoryChildStore memory;
     std::unique_ptr<cm::store::Database> db;
     std::unique_ptr<DatabaseChildStore> sqlite;
+    std::unique_ptr<SlowStore> slow; // over the records
     std::shared_ptr<Supervisor> supervisor;
     std::vector<ProcessStatus> statuses;
     std::vector<cm::test::TempDir> dirs;
@@ -575,6 +608,48 @@ BOOST_FIXTURE_TEST_CASE(a_service_that_pauses_after_the_supervisor_was_held_is_w
     BOOST_REQUIRE(next.has_value());
     BOOST_TEST((next->state == ProcessState::ready), next->detail);
     BOOST_TEST(next->pid == ready->pid);
+}
+
+// Killed at any moment, a supervisor leaves nothing that the next one does not know of: a process begins once it is written that it
+// runs, and is said to be ready once its key is.
+BOOST_FIXTURE_TEST_CASE(a_process_begins_once_it_is_recorded, World)
+{
+    auto const dir = data_dir();
+    allow("store", ProcessKind::store, dir);
+    slow = std::make_unique<SlowStore>(records());
+    start_supervisor(link::PeerRole::supervisor);
+    auto const from = mark();
+    auto const pid = start(1, "store", 0, Restart::on_failure);
+    BOOST_REQUIRE(pid.has_value());
+    run_for(500ms);
+    BOOST_TEST(alive(*pid));
+    BOOST_TEST(pids(dir).empty()); // it has not begun
+    BOOST_TEST_REQUIRE(slow->waiting.size() == 1u);
+    slow->take();
+    BOOST_TEST_REQUIRE(run_until([&] { return !slow->waiting.empty(); })); // its key
+    BOOST_TEST(!wait_status(1, from, state_is(ProcessState::ready), 500ms).has_value());
+    slow->take();
+    BOOST_TEST(wait_status(1, from, state_is(ProcessState::ready)).has_value());
+
+    // Its supervisor goes before it was recorded: it ends without having begun.
+    auto const second_dir = data_dir();
+    allow("login", ProcessKind::login, second_dir);
+    auto const second = start(2, "login", 0, Restart::on_failure);
+    BOOST_REQUIRE(second.has_value());
+    stop_supervisor();
+    BOOST_TEST(run_until([&] { return !alive(*second); }));
+    BOOST_TEST(pids(second_dir).empty());
+}
+
+// A disk that takes nothing does not keep a service down.
+BOOST_FIXTURE_TEST_CASE(a_process_does_not_wait_for_ever_to_be_recorded, World)
+{
+    allow("store", ProcessKind::store, data_dir());
+    slow = std::make_unique<SlowStore>(records());
+    start_supervisor(link::PeerRole::supervisor);
+    auto const from = mark();
+    BOOST_REQUIRE(start(1, "store", 0, Restart::on_failure).has_value());
+    BOOST_TEST(wait_status(1, from, state_is(ProcessState::ready), 2 * Supervisor::longest_record + 10s).has_value());
 }
 
 // Told to stop just before the supervisor is held: the time it has to end begins when it can be heard.

@@ -29,6 +29,10 @@
 //               (output_file). State `launching`.
 //   enrolment   the child connects with its own key and the token: the key is pinned to it (ChildAuthority), recorded
 //               and reported (ProcessStatus.keys). Then the child reports its states, passed on with pid and memory.
+//   record      a store may write later (ChildStore::put_child_then): a launched process waits for its block until it is written that
+//               it runs, and what it says of itself (ready) waits until its key is. So one that runs, or that is said to be
+//               ready, is found again by the next supervisor, never started twice. `longest_record` at most: beyond, a disk that
+//               takes nothing does not keep a service down
 //   freeze      no life sign (any frame) for process.freeze_timeout_ms, or not connected within
 //               process.connect_timeout_ms of its launch, or not back within process.freeze_timeout_ms after losing
 //               its link, or `not_ready` with cause `stuck` (its watchdog) → frozen: stopped (graceful, then
@@ -71,6 +75,7 @@
 #include <cm/supervise/ChildAuthority.h>
 #include <cm/supervise/LaunchInfo.h>
 #include <cm/supervise/Platform.h>
+#include <cm/supervise/Process.h>
 #include <cm/supervise/Records.h>
 #include <cm/supervise/Settings.h>
 #include <cm/supervise/WatchClock.h>
@@ -183,6 +188,7 @@ class Supervisor : public std::enable_shared_from_this<Supervisor>
 public:
     using Clock = std::chrono::steady_clock;
     using StatusHandler = std::function<void(const link::msg::ProcessStatus&)>;
+    static constexpr std::chrono::seconds longest_record{5};
 
     // `store` must outlive the supervisor. `key`: the key of its local link (the children pin it from their block).
     [[nodiscard]] static std::shared_ptr<Supervisor> create(const boost::asio::any_io_executor& executor,
@@ -260,6 +266,10 @@ private:
         std::shared_ptr<link::Connection> link;
         Clock::time_point heard;        // what the link says it last received, when it was last looked at...
         Clock::time_point silent_since; // ...and since when that is so (watch_time, as the three below)
+        std::uint64_t save = 0;                           // the record that is awaited (see the top); 0: none
+        std::optional<Clock::time_point> record_deadline; // not awaited longer
+        std::shared_ptr<HeldInput> input;                 // given then
+        std::optional<link::msg::ProcessStatus> told;     // the last it said meanwhile
         std::optional<Clock::time_point> connect_deadline; // launched, never connected yet
         std::optional<Clock::time_point> silence_deadline; // lost its link: must be back by then
         std::optional<Clock::time_point> kill_at;          // stopping: the end of the grace
@@ -288,6 +298,8 @@ private:
     void fail(std::uint64_t id, const std::string& reason);
     void remove(std::uint64_t id);
     void save(const Child& child);
+    void save_first(Child& child); // what the process does next waits for it
+    void recorded(std::uint64_t id, std::uint64_t save);
     void report(Child& child);
     [[nodiscard]] Clock::duration silence_of(Child& child, Clock::time_point seen) const;
     [[nodiscard]] link::msg::ProcessStatus status_of(const Child& child) const;
@@ -317,6 +329,7 @@ private:
     std::deque<std::uint64_t> m_ended; // ids of children never restarted that ended, the latest 4096
     Clock::time_point m_next_sample;
     std::uint64_t m_next_command = 1;
+    std::uint64_t m_saves = 0;
     std::function<void()> m_on_idle;
     bool m_started = false;
     bool m_detached = false;

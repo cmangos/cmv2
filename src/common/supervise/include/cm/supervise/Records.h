@@ -17,6 +17,7 @@
 #include <cm/supervise/Profiles.h>
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -82,6 +83,15 @@ public:
     // ---- Children (by id) ----
     [[nodiscard]] virtual StoreResult<std::vector<ChildRecord>> children() = 0;
     [[nodiscard]] virtual StoreResult<void> put_child(const ChildRecord& child) = 0; // insert or replace
+    // The same, then `kept`: it is found again by a supervisor that comes after us, whatever happens to us now; or cannot be kept (the
+    // error returned, or logged by a store that writes later). At once, or later on the supervisor's thread.
+    // NOLINTNEXTLINE(performance-unnecessary-value-param): kept beyond the call by those that write later
+    [[nodiscard]] virtual StoreResult<void> put_child_then(const ChildRecord& child, std::function<void()> kept)
+    {
+        auto done = put_child(child);
+        kept();
+        return done;
+    }
     [[nodiscard]] virtual StoreResult<void> remove_child(std::uint64_t id) = 0;
 
     // ---- The port of the local link ----

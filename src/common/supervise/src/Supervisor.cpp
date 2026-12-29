@@ -620,6 +620,7 @@ cm::expected<void, std::string> Supervisor::launch(Child& child)
     spec.arguments = {std::string{link::to_string(child.record.kind)}, "--data", cm::paths::to_utf8(allowed.data_dir), m_options.launch_flag};
     spec.working_dir = allowed.data_dir;
     spec.input = std::move(*text);
+    spec.hold_input = true;
     if (m_options.output_file)
         spec.output = m_options.output_file(child.record);
     auto const launched = cm::supervise::launch(spec);
@@ -648,7 +649,9 @@ cm::expected<void, std::string> Supervisor::launch(Child& child)
     child.silence_deadline.reset();
     child.kill_at.reset();
     child.restart_at.reset();
-    save(child);
+    child.input = launched->input;
+    child.told.reset();
+    save_first(child);
     m_log.info("{}: launched {}, pid {}", child_name(child.record), cm::paths::to_utf8(allowed.binary), launched->pid);
     return {};
 }
@@ -675,7 +678,7 @@ void Supervisor::on_accept(std::shared_ptr<link::Connection> connection)
             child.record.keys.push_back({*kind, key});
         else
             entry->key = key;
-        save(child);
+        save_first(child);
     }
     if (*kind != child.record.kind)
     {
@@ -739,6 +742,11 @@ void Supervisor::on_child_status(std::uint64_t id, const link::msg::ProcessStatu
     default: return; // launching, stopped, crashed: the supervisor's to say
     }
     auto& child = it->second;
+    if (child.save != 0)
+    {
+        child.told = status;
+        return;
+    }
     child.state = status.state;
     child.cause = status.state == ProcessState::not_ready ? status.cause : link::NotReadyCause::none;
     child.detail = clip(status.detail);
@@ -801,6 +809,7 @@ void Supervisor::begin_stop(std::uint64_t id, StopKind kind, milliseconds grace,
     child.restart_at.reset();
     child.connect_deadline.reset();
     child.silence_deadline.reset();
+    child.input.reset(); // it did not begin: it ends
     if (!child.alive)
     {
         // Nothing runs (it was waiting to be restarted): stopped at once.
@@ -850,6 +859,10 @@ void Supervisor::on_exit(std::uint64_t id, std::optional<int> exit_code)
             m_options.on_link(id, nullptr);
     }
     m_authority->forget(id); // its keys die with it
+    child.save = 0;
+    child.record_deadline.reset();
+    child.input.reset();
+    child.told.reset();
     child.record.pid = 0;
     child.record.process_tag = 0;
     child.record.keys.clear();
@@ -936,6 +949,36 @@ void Supervisor::save(const Child& child)
         m_log.error("store: cannot save process {}: {}", child.record.id, saved.error().message);
 }
 
+void Supervisor::save_first(Child& child)
+{
+    auto const id = child.record.id;
+    auto const number = ++m_saves;
+    child.save = number;
+    child.record_deadline = Clock::now() + longest_record;
+    std::weak_ptr<Supervisor> weak = weak_from_this();
+    if (auto saved = m_store.put_child_then(child.record, [weak, id, number] {
+            if (auto self = weak.lock(); self && !self->m_detached)
+                self->recorded(id, number);
+        });
+        !saved)
+        m_log.error("store: cannot save process {}: {}", id, saved.error().message);
+}
+
+void Supervisor::recorded(std::uint64_t id, std::uint64_t save)
+{
+    auto const it = m_children.find(id);
+    if (it == m_children.end() || it->second.save != save)
+        return; // a later one is awaited, or it has ended
+    auto& child = it->second;
+    child.save = 0;
+    child.record_deadline.reset();
+    if (auto const input = std::exchange(child.input, nullptr))
+        if (auto const given = input->give(); !given)
+            m_log.error("{}: it does not read its launch block: {}", child_name(child.record), given.error()); // never connected: killed
+    if (auto const told = std::exchange(child.told, std::nullopt))
+        on_child_status(id, *told);
+}
+
 // ---- Watching ----
 
 void Supervisor::arm()
@@ -988,6 +1031,12 @@ void Supervisor::tick()
         if (check.liveness != platform::Liveness::running)
         {
             on_exit(id, check.exit_code);
+            continue;
+        }
+        if (child.record_deadline && now >= *child.record_deadline)
+        {
+            m_log.warning("{}: the disk has not taken for {} s that it runs: it goes on all the same", child_name(child.record), longest_record.count());
+            recorded(id, child.save);
             continue;
         }
         if (child.kill_at && seen >= *child.kill_at)

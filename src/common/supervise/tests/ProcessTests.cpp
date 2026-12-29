@@ -198,6 +198,34 @@ BOOST_AUTO_TEST_CASE(a_big_input_arrives_whole_through_a_small_pipe)
 }
 #endif
 
+// Its input may come later: it waits for it. When it never comes, the program reads the end of the file, and nothing before it.
+BOOST_AUTO_TEST_CASE(an_input_that_is_held_is_waited_for)
+{
+    TempDir const dir;
+    auto spec = child({"tell"}, dir / "out.log");
+    spec.input = std::string(max_launch_input, 'x');
+    spec.hold_input = true;
+    auto const process = started(spec);
+    BOOST_TEST_REQUIRE(process.input != nullptr);
+    std::this_thread::sleep_for(300ms);
+    BOOST_TEST((platform::check_process(process.pid, process.tag).liveness == Liveness::running));
+    BOOST_TEST(text_of(dir / "out.log").empty());
+    BOOST_TEST(process.input->give().has_value());
+    BOOST_TEST(wait_for(process).exit_code.value_or(-1) == 0);
+    BOOST_TEST(text_of(dir / "out.log").find("input=" + spec.input + "\n") == 0U);
+
+    spec.output = dir / "none.log";
+    auto forgotten = started(spec);
+    forgotten.input.reset();
+    BOOST_TEST(wait_for(forgotten).exit_code.value_or(-1) == 0);
+    BOOST_TEST(text_of(dir / "none.log").starts_with("input=\n"));
+
+    auto gone = started(spec);
+    platform::kill_process(gone.pid);
+    static_cast<void>(wait_for(gone));
+    BOOST_TEST(gone.input->give().has_value()); // whoever watches it sees its end
+}
+
 BOOST_AUTO_TEST_CASE(its_end_is_told_once)
 {
     auto const process = started(child({"exit", "42"}));
