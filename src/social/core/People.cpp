@@ -73,7 +73,8 @@ void People::whisper_ignored(Player const& sender, Player const& receiver)
     msg::Contact who;
     who.guid = receiver.guid;
     who.name = receiver.facts.name;
-    result(sender, ContactResult::ignoring_you, receiver.facts.name, std::move(who));
+    // As a whisper: behind its own line, whatever waits.
+    result(sender, ContactResult::ignoring_you, receiver.facts.name, std::move(who), Level::whisper);
 }
 
 msg::Contact People::view(msg::StoredContact const& row) const
@@ -114,7 +115,7 @@ msg::StoredContact const* People::row_named(Contacts::List const& list, Guid gui
     return nullptr;
 }
 
-void People::result(Player const& to, ContactResult outcome, std::string_view name, std::optional<msg::Contact> contact)
+void People::result(Player const& to, ContactResult outcome, std::string_view name, std::optional<msg::Contact> contact, Level level)
 {
     msg::ContactEvent out;
     out.kind = msg::ContactEventKind::result;
@@ -122,7 +123,7 @@ void People::result(Player const& to, ContactResult outcome, std::string_view na
     out.name = link::sanitize_text(name, msg::max_chat_target);
     if (contact)
         out.contacts.push_back(std::move(*contact));
-    m_distributor.deliver(Level::system, Event{std::move(out)}, to.route);
+    m_distributor.deliver(level, Event{std::move(out)}, to.route);
 }
 
 void People::send_list(Guid holder)

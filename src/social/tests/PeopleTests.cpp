@@ -320,6 +320,14 @@ BOOST_FIXTURE_TEST_CASE(ignores_apply_to_whispers_and_a_game_master_is_never_ign
     serve_loads();
     chat.on_chat(relay_a, whisper(77, 12, 4211, "bob", "hello"), now);
     BOOST_TEST(b->all<msg::ChatEvent>().empty());
+    // Her own line first, as if he had read it; then that he ignores her.
+    BOOST_REQUIRE(a->sent.size() == 2u);
+    auto const* const said = std::get_if<msg::ChatEvent>(&a->sent[0]);
+    BOOST_REQUIRE(said != nullptr);
+    BOOST_TEST((said->type == msg::ChatEventType::whisper_inform));
+    BOOST_TEST(said->sender.guid == 4212u);
+    BOOST_TEST(said->text == "hello");
+    BOOST_TEST(std::holds_alternative<msg::ContactEvent>(a->sent[1]));
     auto told = last_contact(*a);
     BOOST_TEST((told.result == msg::ContactResult::ignoring_you));
     BOOST_TEST(told.name == "Bob");
@@ -334,7 +342,19 @@ BOOST_FIXTURE_TEST_CASE(ignores_apply_to_whispers_and_a_game_master_is_never_ign
     BOOST_REQUIRE(already.contacts.size() == 1u);
     BOOST_TEST(already.contacts[0].guid == 4211u);
     BOOST_TEST(!already.contacts[0].online); // an ignore: never where she is
-    BOOST_TEST(a->all<msg::ChatEvent>().empty()); // no inform
+    // In this order too when the link to the relay is slow.
+    a->sent.clear();
+    a->queued_bytes = distributor.limits().window;
+    chat.on_chat(relay_a, whisper(77, 12, 4211, "bob", "again"), now);
+    BOOST_TEST(a->sent.empty());
+    a->queued_bytes = 0;
+    distributor.pump();
+    BOOST_REQUIRE(a->sent.size() == 2u);
+    BOOST_TEST(std::holds_alternative<msg::ChatEvent>(a->sent[0]));
+    // An add-on that whispers to who ignores it is told nothing.
+    a->sent.clear();
+    chat.on_addon(relay_a, msg::AddonSend{77, 12, 4211, msg::ChatType::whisper, "bob", "DBM", "v1"}, now);
+    BOOST_TEST(a->sent.empty());
     // Bob still whispers Maria (she does not ignore him).
     chat.on_chat(relay_b, whisper(12, 13, 4212, "maria", "hi"), now);
     BOOST_TEST(a->all<msg::ChatEvent>().size() == 1u);

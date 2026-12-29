@@ -194,6 +194,7 @@ BOOST_AUTO_TEST_CASE(who_is_ignored_is_not_heard)
             bella.send(Opcode::CMSG_ADD_IGNORE, client::write_add_ignore("Anna"));
             BOOST_TEST(SocialBench::friend_status(bella).result == FriendResult::ignore_added);
             SocialBench::whisper(anna, "Bella", "Listen!");
+            BOOST_TEST(SocialBench::line(anna, ChatType::CHAT_MSG_WHISPER_INFORM).text == "Listen!");
             BOOST_TEST(SocialBench::line(anna, ChatType::CHAT_MSG_IGNORED).sender == bench.guid(version, "Bella"));
             bella.send(Opcode::CMSG_DEL_IGNORE, client::write_contact_change({.guid = bench.guid(version, "Anna"), .note = {}}, false));
             BOOST_TEST(SocialBench::friend_status(bella).result == FriendResult::ignore_removed);

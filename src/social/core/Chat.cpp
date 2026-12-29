@@ -375,19 +375,23 @@ void Chat::whisper(Player const& sender, msg::ChatSend const& message, Clock::ti
     auto const* to = receiver(sender, message.target);
     if (to == nullptr)
         return;
-    if (m_people.ignores(to->guid, sender))
-    {
-        ++m_counters.ignored;
-        return m_people.whisper_ignored(sender, *to);
-    }
+    bool const ignored = m_people.ignores(to->guid, sender);
     // Whispers are always in the universal language: every receiver reads them.
-    m_distributor.deliver(Level::whisper, msg::ChatEvent{{}, msg::ChatEventType::whisper, 0, speaker(sender, true), text, {}},
-                          to->route);
-    ++m_counters.whispers;
+    if (!ignored)
+    {
+        m_distributor.deliver(Level::whisper, msg::ChatEvent{{}, msg::ChatEventType::whisper, 0, speaker(sender, true), text, {}},
+                              to->route);
+        ++m_counters.whispers;
+    }
     m_distributor.deliver(Level::whisper,
                           msg::ChatEvent{{}, msg::ChatEventType::whisper_inform, 0, speaker(*to, false), text, {}},
                           sender.route);
     ++m_counters.informs;
+    if (ignored)
+    {
+        ++m_counters.ignored;
+        return m_people.whisper_ignored(sender, *to);
+    }
     if (to->facts.afk || to->facts.dnd)
     {
         m_distributor.deliver(Level::whisper,

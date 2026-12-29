@@ -101,7 +101,7 @@ private:
                                                                 std::string const& name) const;
     void send_list(Guid holder);
     void result(Player const& to, link::msg::ContactResult result, std::string_view name = {},
-                std::optional<link::msg::Contact> contact = std::nullopt);
+                std::optional<link::msg::Contact> contact = std::nullopt, Level level = Level::system);
     void write(Player const& sender, link::msg::ContactWrite const& request,
                link::msg::ContactResult success);
     void status(Guid guid, bool online);
