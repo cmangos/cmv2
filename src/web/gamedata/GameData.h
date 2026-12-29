@@ -11,9 +11,22 @@
 //   list     kind, text, only, offset           {"total":1525,"rows":[{"id":133,"name":"Fireball","icon":"spell_fire_flamebolt",...}]}
 //   one      kind, id                           everything about it
 //   talents  class (0: the first one)           {"classes":[...],"trees":[...]}
+//   atlas                                       the continents and their zones as they are painted, to show who is where (below)
 // kind: spells, items, creatures, zones, factions. A picture is named as cm_extract names it, without its folder nor ".png".
 //
 // What the client does not know (the name of an item, the life of a creature) is not there: it will come from the world database.
+//
+// The atlas. All of these members are always there, but the last one:
+//   {"continents": [{"map": 0, "name": "Eastern Kingdoms", "images": [Image], "zones": [Zone], "moved": [Moved], "grid": Grid or null}],
+//    "areas": {"12": "Elwynn Forest"}, "maps": {"0": "Eastern Kingdoms"}, "races": {"1": "Human"}, "classes": {"4": "Rogue"},
+//    "redo": "cm_extract ..."}      what to type to have what lacks: the maps when there is no continent, else the grids
+//   Zone    {"area": 12, "map": 0, "name": "Elwynn Forest", "images": [Image]}, by name; several images: its floors
+//   Image   {"image": "030", "floor": 0, "width": 501, "height": 334, "left", "right", "top", "bottom"}: the world's y at its left
+//           and right sides, its x at its top and at its bottom
+//   Moved   {"map": 530, "min_x", "max_x", "min_y", "max_y", "add_x", "add_y"}: this part of another map is painted on this
+//           continent, a point of it that much further: where the blood elves and the draenei begin
+//   Grid    {"side": 128, "size": 266.7, "runs": [zone, count, zone, count...]}: whose land is whose. Squares by rows from the north,
+//           each row from the west, x = y = 0 in the middle; the areas of its zones above, 0 elsewhere
 //
 // It reads files, and opens the database for each question: never on the thread of a service. Not thread safe: one thread at a time.
 #pragma once

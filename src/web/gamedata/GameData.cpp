@@ -20,6 +20,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <system_error>
 #include <utility>
@@ -812,6 +813,189 @@ cm::expected<json::object, Refused> talents(Client& client, std::int64_t wanted)
     return json::object{{"class", wanted}, {"classes", std::move(classes)}, {"trees", std::move(trees)}};
 }
 
+// --- The atlas ---------------------------------------------------------------------------------------------------------------------
+
+// A part of a map that is painted on the continent of another: the client's own table (WorldMapTransforms), the same in 2.4.3 and
+// in 3.3.5a, which is not in client.db.
+struct Moved
+{
+    std::int64_t from = 0;
+    double min_x = 0;
+    double max_x = 0;
+    double min_y = 0;
+    double max_y = 0;
+    std::int64_t to = 0;
+    double add_x = 0;
+    double add_y = 0;
+};
+constexpr std::array<Moved, 2> all_moved{{
+    {530, 4800, 16000, -10133.333, -2666.667, 0, -2400, 2400},
+    {530, -6933.333, 533.333, -16000, -8000, 1, 10133.333, 17600},
+}};
+
+std::optional<json::object> image_of(json::object const& painted)
+{
+    auto image = text_in(painted, "image");
+    auto const* const shown = painted.if_contains("shown");
+    auto const* const to = painted.if_contains("to_pixel");
+    auto const* const x = to != nullptr && to->is_object() ? to->get_object().if_contains("x") : nullptr;
+    auto const* const y = to != nullptr && to->is_object() ? to->get_object().if_contains("y") : nullptr;
+    if (shown == nullptr || *shown != true || !image.ends_with(".png") || x == nullptr || y == nullptr || !x->is_object() || !y->is_object())
+        return std::nullopt;
+    image.remove_suffix(4);
+    auto const width = real_in(painted, "width");
+    auto const height = real_in(painted, "height");
+    auto const across = real_in(x->get_object(), "scale");
+    auto const down = real_in(y->get_object(), "scale");
+    if (width <= 0 || height <= 0 || across == 0 || down == 0)
+        return std::nullopt;
+    auto const from_x = real_in(x->get_object(), "offset");
+    auto const from_y = real_in(y->get_object(), "offset");
+    return json::object{{"image", image}, {"floor", number_in(painted, "floor")}, {"width", width}, {"height", height}, {"left", -from_x / across},
+        {"right", (width - from_x) / across}, {"top", -from_y / down}, {"bottom", (height - from_y) / down}};
+}
+
+// The squares of a continent, each to a zone of `zones` or to none: the client's names smaller places too, and the sea.
+json::value grid_of(json::array const& grids, std::int64_t map, std::map<std::int64_t, std::int64_t> const& parents, std::set<std::int64_t> const& zones)
+{
+    constexpr std::int64_t max_side = 1024;
+    for (auto const& one : grids)
+    {
+        auto const* const given = one.if_object();
+        auto const* const runs = given != nullptr ? given->if_contains("runs") : nullptr;
+        if (runs == nullptr || !runs->is_array() || number_in(*given, "map") != map)
+            continue;
+        auto const side = number_in(*given, "side");
+        auto const size = real_in(*given, "size");
+        auto const& all = runs->get_array();
+        if (side <= 0 || side > max_side || size <= 0 || all.size() % 2 != 0)
+            return nullptr;
+        json::array out;
+        std::int64_t last = -1;
+        std::int64_t count = 0;
+        std::int64_t squares = 0;
+        for (std::size_t i = 0; i < all.size(); i += 2)
+        {
+            if (!all[i].is_int64() || !all[i + 1].is_int64() || all[i + 1].get_int64() <= 0 || all[i + 1].get_int64() > side * side)
+                return nullptr;
+            auto area = all[i].get_int64();
+            for (int up = 0; up < 8 && !zones.contains(area); ++up) // a place, its zone
+            {
+                auto const parent = parents.find(area);
+                area = parent == parents.end() ? 0 : parent->second;
+            }
+            area = zones.contains(area) ? area : 0;
+            squares += all[i + 1].get_int64();
+            if (area != last && count != 0)
+            {
+                out.emplace_back(last);
+                out.emplace_back(count);
+                count = 0;
+            }
+            last = area;
+            count += all[i + 1].get_int64();
+        }
+        if (squares != side * side)
+            return nullptr;
+        out.emplace_back(last);
+        out.emplace_back(count);
+        return json::object{{"side", side}, {"size", size}, {"runs", std::move(out)}};
+    }
+    return nullptr;
+}
+
+json::object atlas(Client& client, fs::path const& root)
+{
+    auto const names = [&](std::string_view sql) {
+        json::object out;
+        client.rows(sql, [&](Row row) { out[std::to_string(row.int64(0))] = row.text_view(1); });
+        return out;
+    };
+    auto areas = names("SELECT l.ID, l.AreaName_lang FROM {area_table} a JOIN {area_table+} l ON l.ID = a.ID WHERE a.ParentAreaID = 0");
+    auto maps = names("SELECT ID, MapName_lang FROM {map+}");
+    std::map<std::int64_t, std::int64_t> parents;
+    client.rows("SELECT ID, ParentAreaID FROM {area_table} WHERE ParentAreaID <> 0", [&](Row row) { parents[row.int64(0)] = row.int64(1); });
+
+    auto const text = read_file(root / link::to_string(client.version()) / "worldmap" / "index.json", max_index);
+    boost::system::error_code error;
+    auto const index = json::parse(text.value_or(""), error);
+    auto const list = [&](std::string_view name) {
+        auto const* const found = !error && index.is_object() ? index.get_object().if_contains(name) : nullptr;
+        return found != nullptr && found->is_array() ? found->get_array() : json::array{};
+    };
+
+    struct Zone
+    {
+        std::int64_t map = 0;
+        std::string name;
+        json::array images;
+        std::int64_t continent = -1;
+    };
+    std::map<std::int64_t, json::array> continents; // their images, by map
+    std::map<std::int64_t, Zone> zones;             // by area
+    auto const painted = list("maps");
+    for (auto const& one : painted)
+        if (auto const* const given = one.if_object(); given != nullptr && number_in(*given, "area") == 0)
+            if (auto image = image_of(*given))
+                continents[number_in(*given, "map")].push_back(std::move(*image));
+    for (auto const& one : painted)
+    {
+        auto const* const given = one.if_object();
+        auto const area = given != nullptr ? number_in(*given, "area") : 0;
+        auto const map = given != nullptr ? number_in(*given, "map") : 0;
+        auto const image = area != 0 ? image_of(*given) : std::nullopt;
+        if (!image)
+            continue;
+        // On another continent than its own, when its middle is in a part that is painted there.
+        auto on = map;
+        auto const x = (real_in(*image, "top") + real_in(*image, "bottom")) / 2;
+        auto const y = (real_in(*image, "left") + real_in(*image, "right")) / 2;
+        for (auto const& moved : all_moved)
+            if (moved.from == map && x >= moved.min_x && x <= moved.max_x && y >= moved.min_y && y <= moved.max_y)
+                on = moved.to;
+        if (!continents.contains(on))
+            continue; // a battleground, a dungeon
+        auto& zone = zones[area];
+        if (zone.continent < 0)
+        {
+            auto const name = areas.find(std::to_string(area));
+            zone = {.map = map, .name = name != areas.end() ? std::string{std::string_view{name->value().get_string()}} : std::string{text_in(*given, "name")}, .images = {}, .continent = on};
+        }
+        zone.images.push_back(*image);
+    }
+
+    auto const grids = list("grids");
+    json::array out;
+    for (auto& [map, images] : continents)
+    {
+        std::vector<std::pair<std::int64_t, Zone const*>> its;
+        std::set<std::int64_t> its_areas;
+        for (auto const& [area, zone] : zones)
+            if (zone.continent == map)
+            {
+                its.emplace_back(area, &zone);
+                its_areas.insert(area);
+            }
+        std::ranges::sort(its, {}, [](auto const& one) { return std::pair{std::string_view{one.second->name}, one.first}; });
+        json::array its_zones;
+        for (auto const& [area, zone] : its)
+            its_zones.push_back(json::object{{"area", area}, {"map", zone->map}, {"name", zone->name}, {"images", zone->images}});
+        json::array its_moved;
+        for (auto const& moved : all_moved)
+            if (moved.to == map && client.version() != Expansion::classic)
+                its_moved.push_back(json::object{{"map", moved.from}, {"min_x", moved.min_x}, {"max_x", moved.max_x}, {"min_y", moved.min_y},
+                    {"max_y", moved.max_y}, {"add_x", moved.add_x}, {"add_y", moved.add_y}});
+        auto const name = maps.find(std::to_string(map));
+        out.push_back(json::object{{"map", map}, {"name", name != maps.end() ? name->value() : json::value(std::to_string(map))}, {"images", std::move(images)},
+            {"zones", std::move(its_zones)}, {"moved", std::move(its_moved)}, {"grid", grid_of(grids, map, parents, its_areas)}});
+    }
+    json::object found{{"continents", std::move(out)}, {"areas", std::move(areas)}, {"maps", std::move(maps)},
+        {"races", names("SELECT ID, Name_lang FROM {chr_races+}")}, {"classes", names("SELECT ID, Name_lang FROM {chr_classes+}")}};
+    if (continents.empty() || grids.empty())
+        found["redo"] = extract::command_for(root, client.version(), parts::maps);
+    return found;
+}
+
 } // namespace
 
 // ----------------------------------------------------------------------------------------------------------------------------------
@@ -844,7 +1028,9 @@ json::object GameData::state() const
         }
         else
             for (auto const& part : {parts::icons, parts::maps})
-                if (!extract::find_part(m_root, version, part))
+                // Maps of an older cm_extract are shown all the same: what they lack is said where it matters (the atlas).
+                if (std::error_code error; !extract::find_part(m_root, version, part) &&
+                    (part.name != parts::maps.name || !fs::exists(m_root / link::to_string(version) / part.place / "index.json", error)))
                     one[part.name == parts::icons.name ? "no_icons" : "no_maps"] = extract::command_for(m_root, version, part);
         out.push_back(std::move(one));
     }
@@ -865,6 +1051,8 @@ cm::expected<json::object, Refused> GameData::ask(json::object const& question) 
     cm::expected<json::object, Refused> out = no("bad_request", "not a question");
     if (what == "talents")
         out = talents(*client, number_in(question, "class"));
+    else if (what == "atlas")
+        out = atlas(*client, m_root);
     else if (auto const* const kind = find_kind(text_in(question, "kind")); kind != nullptr && what == "list")
         out = list(*client, *kind, question);
     else if (kind != nullptr && what == "one")

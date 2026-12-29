@@ -9,6 +9,8 @@
 #include <boost/json/parse.hpp>
 #include <boost/json/serialize.hpp>
 
+#include <cm/test/PageTypes.h>
+
 #include <cstdlib>
 #include <set>
 #include <sstream>
@@ -307,6 +309,78 @@ BOOST_AUTO_TEST_CASE(a_zone_and_what_is_on_its_map)
     }
 }
 
+// Two continents: the zone 300 is of a third map, painted on the first. The zone 100 has two floors.
+BOOST_AUTO_TEST_CASE(the_atlas)
+{
+    Data const data;
+    for (auto const version : versions)
+    {
+        fill(data, version);
+        data.add("dbc_area_table", version, {{{"ID", 300}, {"ContinentID", 530}}, {{"ID", 301}, {"ParentAreaID", 300}}, {{"ID", 302}, {"ParentAreaID", 301}}});
+        data.add("dbc_area_table", version, {{{"ID", 300}, {"AreaName_lang", "Ambermoor"}}}, "enUS");
+    }
+    auto const atlas = [&](std::string_view version) { return ask(data.root(), std::format(R"({{"what":"atlas","version":"{}"}})", version)); };
+    auto const without = atlas("wotlk");
+    BOOST_TEST(without.at("continents").as_array().empty());
+    BOOST_TEST(without.at("redo").as_string().ends_with("--only maps"));
+    BOOST_TEST(json::serialize(without.at("areas")) == R"({"100":"Amber Vale","200":"Crypt of Lanterns","300":"Ambermoor"})"); // the zones, not their places
+
+    std::string const maps = R"({"maps":[{"id":14,"map":0,"area":0,"floor":0,"shown":true,"image":"014.png","width":100,"height":50,"to_pixel":{"x":{"scale":-0.01,"offset":50},"y":{"scale":-0.005,"offset":25}}},)"
+        R"({"id":466,"map":530,"area":0,"floor":0,"shown":true,"image":"466.png","width":100,"height":50,"to_pixel":{"x":{"scale":-0.01,"offset":50},"y":{"scale":-0.005,"offset":25}}},)"
+        R"({"id":4,"map":0,"area":100,"floor":1,"shown":true,"image":"004_f1.png","width":200,"height":100,"to_pixel":{"x":{"scale":-2,"offset":200},"y":{"scale":-1,"offset":100}}},)"
+        R"({"id":4,"map":0,"area":100,"floor":2,"shown":true,"image":"004_f2.png","width":200,"height":100,"to_pixel":{"x":{"scale":-2,"offset":200},"y":{"scale":-1,"offset":100}}},)"
+        R"({"id":4,"map":0,"area":100,"floor":3,"shown":false,"image":"004_f3.png","width":200,"height":100,"to_pixel":{"x":{"scale":-2,"offset":200},"y":{"scale":-1,"offset":100}}},)"
+        R"({"id":462,"map":530,"area":300,"floor":0,"shown":true,"image":"462.png","width":100,"height":100,"to_pixel":{"x":{"scale":-0.02,"offset":-90},"y":{"scale":-0.03,"offset":331}}},)"
+        R"({"id":7,"map":33,"area":200,"floor":1,"shown":true,"image":"007.png","width":100,"height":100,"to_pixel":{"x":{"scale":-1,"offset":0},"y":{"scale":-1,"offset":0}}}])";
+    // 4 x 4: a place of the zone 300, a place of that one, an area unknown, the zone 100 cut in two runs, the zone of another continent.
+    auto const with = [&](std::string const& runs) {
+        for (std::string const version : {"classic", "tbc", "wotlk"})
+            put(data.root() / version / "worldmap" / "index.json", maps + R"(,"grids":[{"map":0,"side":4,"size":266.5,"runs":)" + runs + "}]}");
+    };
+    with("[301,2,302,1,77,3,100,4,100,1,200,5]");
+    for (std::string const version : {"tbc", "wotlk"})
+    {
+        auto const found = atlas(version);
+        BOOST_TEST(!found.contains("redo"));
+        BOOST_TEST_REQUIRE(found.at("continents").as_array().size() == 2U);
+        auto const& east = found.at("continents").at(0);
+        BOOST_TEST(east.at("name").as_string() == "Eastland");
+        BOOST_TEST(named(east.at("zones")) == "Amber Vale, Ambermoor");
+        BOOST_TEST(named(east.at("zones").at(0).at("images"), "image") == "004_f1, 004_f2");
+        BOOST_TEST(east.at("zones").at(1).at("map").as_int64() == 530);
+        BOOST_TEST(json::serialize(east.at("grid")) == R"({"side":4,"size":2.665E2,"runs":[300,3,0,3,100,5,0,5]})");
+        auto const& image = east.at("images").at(0);
+        BOOST_TEST((image.at("left").as_double() == 5000 && image.at("right").as_double() == -5000 && image.at("top").as_double() == 5000 && image.at("bottom").as_double() == -5000));
+        BOOST_TEST_REQUIRE(east.at("moved").as_array().size() == 1U);
+        BOOST_TEST(east.at("moved").at(0).at("add_x").as_double() == -2400.0);
+        auto const& other = found.at("continents").at(1);
+        BOOST_TEST(other.at("zones").as_array().empty());
+        BOOST_TEST(other.at("grid").is_null());
+        BOOST_TEST(other.at("name").as_string() == "530"); // the client has no name for it here
+        // The page knows these, and no others.
+        using cm::test::keys_of;
+        auto const known = [&](json::value const& one, std::string_view name) {
+            BOOST_TEST(keys_of(one.as_object()) == cm::test::members_of(CM_PAGE_TYPES, name), boost::test_tools::per_element());
+        };
+        known(east, "Continent"), known(east.at("zones").at(0), "Zone"), known(image, "Picture"), known(east.at("moved").at(0), "Moved"), known(east.at("grid"), "Grid");
+        auto all = keys_of(found);
+        all.insert("redo?");
+        BOOST_TEST(all == cm::test::members_of(CM_PAGE_TYPES, "Atlas"), boost::test_tools::per_element());
+    }
+    BOOST_TEST(atlas("classic").at("continents").at(0).at("moved").as_array().empty());
+    // A grid that is damaged is none; so are maps that are.
+    for (auto const* wrong : {"[100,15]", "[100,17]", "[100]", "[100,-1,100,17]", R"(["a",16])", "4", "[100,9000000000]"})
+    {
+        with(wrong);
+        BOOST_TEST(atlas("wotlk").at("continents").at(0).at("grid").is_null(), wrong);
+    }
+    for (auto const* damaged : {"", "[]", R"({"maps":4})", R"({"maps":[4,{},{"area":0,"map":0,"shown":true,"image":"1.png","width":1,"height":1,"to_pixel":{"x":{"scale":0},"y":{}}}]})"})
+    {
+        put(data.root() / "wotlk" / "worldmap" / "index.json", damaged);
+        BOOST_TEST(atlas("wotlk").at("continents").as_array().empty(), damaged);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(a_faction_and_the_talents)
 {
     Data const data;
@@ -422,6 +496,17 @@ BOOST_AUTO_TEST_CASE(a_real_one)
                     }
             }
         }
+        // Each zone that has a map is on a continent, and each square of the grids is of one of them.
+        auto const atlas = ask(root, std::format(R"({{"what":"atlas","version":"{}"}})", name));
+        auto const& continents = atlas.at("continents").as_array();
+        BOOST_TEST(continents.size() == (name == "classic" ? 2U : name == "tbc" ? 3U : 4U));
+        std::size_t zones = 0;
+        for (auto const& one : continents)
+        {
+            zones += one.at("zones").as_array().size();
+            BOOST_TEST(one.at("grid").is_object(), std::string_view{one.at("name").as_string()});
+        }
+        BOOST_TEST(zones == (name == "classic" ? 46U : name == "tbc" ? 61U : 73U));
         auto const talents = ask(root, std::format(R"({{"what":"talents","version":"{}"}})", name));
         for (auto const& one : talents.at("classes").as_array())
             (void)ask(root, std::format(R"({{"what":"talents","version":"{}","class":{}}})", name, one.at("id").as_int64()));
