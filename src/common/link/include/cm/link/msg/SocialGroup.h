@@ -249,6 +249,7 @@ struct GroupMemberStats
     static constexpr Opcode opcode{0x2201};
     static constexpr MessageClass message_class = MessageClass::stream;
 
+    std::uint8_t realm = min_realm;
     std::uint32_t character = limits::min_character;
     std::uint64_t epoch = 0;
     MemberStats stats;
@@ -256,6 +257,7 @@ struct GroupMemberStats
 
     static void fields(auto& self, auto& io)
     {
+        io.u8(self.realm, min_realm, max_realm);
         io.u32(self.character, limits::min_character, limits::max_character);
         io.u64(self.epoch);
         io.object(self.stats);

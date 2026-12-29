@@ -133,6 +133,7 @@ enum class ChatEventType : std::uint8_t
     guild,
     officer,
     channel,
+    party_leader,   // party: its leader says it; the versions that make no difference show it as the others
 };
 
 // Who an event is from (or about: the receiver of a whisper, in its `whisper_inform`), with the tags a client shows.
@@ -247,7 +248,7 @@ struct ChatEvent
     static void fields(auto& self, auto& io)
     {
         io.list(self.sessions, max_recipients);
-        io.enumeration(self.type, ChatEventType::channel);
+        io.enumeration(self.type, ChatEventType::party_leader);
         io.u32(self.language);
         io.object(self.sender);
         io.string(self.text, max_chat_text);
