@@ -8,6 +8,7 @@
 #include <cm/link/msg/Realm.h>
 #include <cm/link/msg/SocialGroup.h>
 #include <cm/link/msg/SocialPeople.h>
+#include <cm/link/msg/StoreAuction.h>
 #include <cm/link/msg/StoreData.h>
 #include <cm/link/msg/StoreMail.h>
 #include <cm/store/Tables.h>
@@ -208,6 +209,32 @@ std::vector<Operation> guilds()
     return out;
 }
 
+std::vector<Operation> auctions()
+{
+    auto const player = [](std::string name) {
+        auto column = integer(std::move(name));
+        column.references("character_identity", "character_id");
+        return column;
+    };
+    auto bidder = player("bidder_id");
+    bidder.nullable();
+    auto lot = table("auction",
+        {integer("auction_id").between(1, std::numeric_limits<std::uint32_t>::max()).primary_key(), integer("holder_kind").between(3, 3).default_value(3),
+            integer("realm_id"), integer("house").between(0, static_cast<std::int64_t>(link::msg::AuctionHouse::neutral)), player("seller_id"),
+            integer("start_bid").at_least(1), integer("buyout").at_least(0).default_value(0), integer("current_bid").at_least(0).default_value(0), bidder,
+            integer("deposit").at_least(0).default_value(0), integer("cut_permille").between(0, link::msg::max_cut_permille), integer("expire_at"),
+            integer("money_delay").at_least(0).default_value(0), integer("mail_stays").at_least(0), integer("row_version").at_least(0).default_value(0)});
+    lot.check("(bidder_id IS NULL) = (current_bid = 0)");
+    // As for a mail: it goes only with its row of item_holder, which stays as long as an item is in it.
+    lot.references({"holder_kind", "auction_id", "realm_id"}, "item_holder", {"holder_kind", "holder_id", "realm_id"});
+    std::vector<Operation> out;
+    out.push_back(create_table(std::move(lot)));
+    out.push_back(create_index(index("ix_auction_expire", "auction", {"realm_id", "expire_at"})));
+    out.push_back(create_index(index("ix_auction_seller", "auction", {"seller_id"})));
+    out.push_back(create_index(index("ix_auction_bidder", "auction", {"bidder_id"})));
+    return out;
+}
+
 std::vector<Migration> migrations()
 {
     std::vector<Operation> first;
@@ -255,7 +282,7 @@ std::vector<Migration> migrations()
             integer("set_aside_at").nullable(), text("set_aside_why", limits::text).nullable()})));
     second.push_back(add_column("character_identity", integer("must_rename").between(0, 1).default_value(0)));
     return {{1, "realms, characters, names", std::move(first)}, {2, "who holds a character", std::move(second)}, {3, "items", items()}, {4, "mail", mail()},
-        {5, "friends and ignored", contacts()}, {6, "groups", groups()}, {7, "guilds", guilds()}};
+        {5, "friends and ignored", contacts()}, {6, "groups", groups()}, {7, "guilds", guilds()}, {8, "auctions", auctions()}};
 }
 
 } // namespace

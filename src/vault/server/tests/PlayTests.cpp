@@ -839,7 +839,7 @@ struct Post : Play
     {
         auto db = store::Database::open(server.dir / "store.db", {.create = false, .read_only = true});
         std::int64_t sum = 0;
-        for (auto const* const sql : {"SELECT money FROM character_progress", "SELECT money FROM mail"})
+        for (auto const* const sql : {"SELECT money FROM character_progress", "SELECT money FROM mail", "SELECT deposit + current_bid FROM auction"})
             BOOST_REQUIRE(store::each_row(db->query(sql), [&](store::Statement const& row) { sum += row.int64(0); }).has_value());
         return sum;
     }
@@ -863,6 +863,12 @@ struct Post : Play
     std::uint32_t bob = server.make("Bob", 13);
     std::int64_t sword = 0;
 };
+
+msg::AuctionView one_offer_later(msg::AuctionView lot)
+{
+    ++lot.version;
+    return lot;
+}
 
 } // namespace
 
@@ -896,6 +902,57 @@ BOOST_FIXTURE_TEST_CASE(a_letter_from_one_map_to_another, Post)
     BOOST_REQUIRE(b.settled());
     BOOST_TEST(server.disk(bob).money == 800);
     BOOST_TEST(server.disk(bob).held_by == 0U);
+}
+
+// Sold on one map, bid on from two, over by itself: each is told what concerns him, wherever he is.
+BOOST_AUTO_TEST_CASE(an_auction_between_maps)
+{
+    Post p{[](VaultServiceOptions& options) { options.old_mail_every = 20ms; }};
+    auto const carl = p.server.make("Carl", 14);
+    p.enter(carl, 14, p.b, map_b);
+    auto const thing = [&] { return std::ranges::find(p.a.players.at(p.maria).rows.item, p.sword, &gen::ItemRow::item_id); };
+    p.loop.call([&] { p.a.sell(p.maria, *thing(), 100, 500, 3600, 40, 100); });
+    BOOST_REQUIRE(p.a.settled());
+    BOOST_TEST(p.a.state(p.maria)->money == 960);
+    auto const shown = [&] { return p.a.peer.ask(msg::AuctionListOwner{p.maria, 1}).value().auctions; };
+    BOOST_REQUIRE(shown().size() == 1U);
+    auto const lot = shown().at(0);
+    BOOST_TEST(lot.item.item.at(0).item_id == p.sword);
+    BOOST_TEST((p.b.peer.ask(msg::AuctionListOwner{p.maria, 1})->result == msg::AuctionListResult::not_holder));
+
+    p.loop.call([&] { p.b.offer(p.bob, lot, 150); });
+    BOOST_REQUIRE(p.b.settled());
+    p.loop.call([&] { p.b.offer(carl, lot, 200); }); // he sees it as it was
+    BOOST_REQUIRE(p.b.settled());
+    BOOST_TEST(p.b.state(carl)->money == 1000);
+    BOOST_TEST(p.loop.call([&] { return p.b.answers[msg::EconomyResult::version_conflict]; }) == 1U);
+    p.loop.call([&] { p.b.offer(carl, one_offer_later(lot), 200); });
+    BOOST_REQUIRE(p.b.settled());
+    BOOST_TEST(p.b.peer.ask(msg::AuctionListBidder{carl, 1})->auctions.at(0).bid == 200U);
+    BOOST_REQUIRE(p.loop.until([&] { return p.b.notices.size() >= 2; }));
+    BOOST_TEST((p.b.notices[0].kind == msg::NoticeKind::auction_outbid));
+    BOOST_TEST(p.b.notices[0].character == p.bob);
+    BOOST_TEST(p.b.notices[0].record == lot.auction);
+    BOOST_TEST(p.b.notices[0].amount == 200U);
+    BOOST_TEST(p.b.notices[0].entry == lot.item.item.at(0).entry);
+    BOOST_TEST((p.b.notices[1].kind == msg::NoticeKind::new_mail));
+    BOOST_TEST(p.money() == 3000);
+
+    // Its time comes: the sword to Carl, the money to Maria, less the cut.
+    BOOST_REQUIRE(store::Database::open(p.server.dir / "store.db", {.create = false})->exec("UPDATE auction SET expire_at = 1").has_value());
+    BOOST_REQUIRE(p.loop.until([&] { return p.a.notices.size() >= 2 && p.b.notices.size() >= 4; }));
+    BOOST_TEST((p.a.notices[0].kind == msg::NoticeKind::auction_sold));
+    BOOST_TEST(p.a.notices[0].from == carl);
+    BOOST_TEST((p.b.notices[2].kind == msg::NoticeKind::auction_won));
+    BOOST_TEST(shown().empty());
+    BOOST_TEST(p.server.count("auction") == 0);
+    BOOST_TEST(p.mailbox(p.a, p.maria, 1).at(0).money == 200U + 40 - 20);
+    BOOST_TEST(p.money() == 3000 - 20);
+    auto const won = p.mailbox(p.b, carl, 1).at(0);
+    p.loop.call([&] { p.b.take_item(carl, won, won.items.item.at(0)); });
+    BOOST_REQUIRE(p.b.settled());
+    BOOST_TEST(p.b.state(carl)->items.starts_with(std::to_string(p.sword)));
+    BOOST_TEST(p.server.count("item") == 1);
 }
 
 // The answer is lost with the link, several times: the same one comes in the end, and it is done once.

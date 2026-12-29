@@ -13,6 +13,7 @@
 #include <cm/link/Tls.h>
 #include <cm/link/msg/RowOps.h>
 #include <cm/link/msg/StoreCentre.h>
+#include <cm/link/msg/StoreAuction.h>
 #include <cm/link/msg/StoreMail.h>
 #include <cm/link/msg/StoreMap.h>
 
@@ -581,8 +582,73 @@ public:
         act(character, msg::MailTakeMoney{.receiver = {}, .mail = letter.mail, .money = letter.money}, &msg::MailTakeMoney::receiver, state_of(after));
     }
 
+    // --- The auction house ---
+
+    // One of its things for sale; `kept`: the deposit, and the cut, in thousandths.
+    void sell(std::uint32_t character, gen::ItemRow const& item, std::uint32_t start, std::uint32_t buyout, std::uint32_t duration,
+        std::uint32_t deposit = 0, std::uint16_t cut = 0)
+    {
+        if (!can_act(character))
+            return;
+        auto after = players.at(character).rows;
+        std::erase_if(after.item, [&](auto const& row) { return row.item_id == item.item_id; });
+        after.character_progress->money -= deposit;
+        act(character,
+            msg::AuctionPost{.key = 0, .seller = {}, .item = {static_cast<std::uint64_t>(item.item_id), {msg::OwnerKind::character, character,
+                static_cast<std::uint64_t>(item.container), static_cast<std::uint16_t>(item.slot)}, static_cast<std::uint32_t>(item.stack_count)},
+                .start_bid = start, .buyout = buyout, .duration = duration, .deposit = deposit, .cut_permille = cut, .mail_expire_in = 30 * 86'400},
+            &msg::AuctionPost::seller, state_of(after));
+    }
+    // An offer for one it was shown, or its price.
+    void offer(std::uint32_t character, msg::AuctionView const& lot, std::uint32_t amount)
+    {
+        if (!can_act(character))
+            return;
+        auto after = players.at(character).rows;
+        after.character_progress->money -= std::int64_t{amount} - (lot.bidder == character ? lot.bid : 0);
+        if (lot.buyout != 0 && amount >= lot.buyout)
+            act(character, msg::AuctionBuyout{.key = 0, .buyer = {}, .auction = lot.auction, .version = lot.version, .price = amount}, &msg::AuctionBuyout::buyer, state_of(after));
+        else
+            act(character, msg::AuctionBid{.key = 0, .bidder = {}, .auction = lot.auction, .version = lot.version, .amount = amount}, &msg::AuctionBid::bidder, state_of(after));
+    }
+    void take_back(std::uint32_t character, msg::AuctionView const& lot)
+    {
+        if (!can_act(character))
+            return;
+        auto after = players.at(character).rows;
+        after.character_progress->money -= std::int64_t{lot.bid} * lot.cut_permille / 1000;
+        act(character, msg::AuctionCancel{.key = 0, .seller = {}, .auction = lot.auction, .version = lot.version}, &msg::AuctionCancel::seller, state_of(after));
+    }
+    // What one of its players sells: the others of this map may buy it.
+    void look_at_auctions(std::uint32_t character)
+    {
+        auto const connection = peer.reconnector->connection();
+        if (!connection || !players.contains(character))
+            return;
+        connection->request(msg::AuctionListOwner{character, players.at(character).epoch}, [this](cm::expected<msg::AuctionListReply, link::Error> const& reply) {
+            if (reply && !reply->auctions.empty())
+                auctions = reply->auctions;
+        });
+    }
+    // Something at random with one of those it was shown, which may be over by now. Nothing is kept by the house: the money goes round.
+    void use_auctions(std::uint32_t character, std::uint32_t any)
+    {
+        if (!can_act(character))
+            return;
+        auto const& things = players.at(character).rows.item;
+        if (any % 8 == 0 && !things.empty())
+            return sell(character, things[any / 8 % things.size()], 1 + any / 64 % 5, any % 3 == 0 ? 0 : 5 + any / 512 % 20, 1 + any / 4096 % 2);
+        if (auctions.empty() || any % 8 < 3)
+            return look_at_auctions(character);
+        auto const lot = auctions[any / 8 % auctions.size()];
+        if (lot.seller == character)
+            return any % 8 == 3 ? take_back(character, lot) : look_at_auctions(character);
+        offer(character, lot, lot.buyout != 0 && any % 2 == 0 ? lot.buyout : std::max(lot.start_bid, lot.bid + 1));
+    }
+
     std::shared_ptr<link::DurableOutbox> outbox;
     std::map<std::uint32_t, Player> players;
+    std::vector<msg::AuctionView> auctions; // shown last
     std::vector<std::tuple<std::uint32_t, link::WriteRefusal, std::string>> refused;
     std::vector<msg::ReturnCharacter> asked_back;
     std::vector<msg::Notice> notices; // heard

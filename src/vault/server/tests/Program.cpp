@@ -129,9 +129,11 @@ int run_map(fs::path const& dir, std::string const& id)
                 auto const money = static_cast<std::uint32_t>(random() % 40);
                 world.post(with, {'n', 'e', static_cast<char>('a' + random() % 12)}, cod ? 0 : money, item, cod ? money : 0, random() % 3 == 0 ? 1 : 86'400);
             }
-            else if (what < 38)
+            else if (what < 30)
                 world.use_mailbox(with, static_cast<std::uint32_t>(random()));
-            else if (what < 45)
+            else if (what < 42)
+                world.use_auctions(with, static_cast<std::uint32_t>(random()));
+            else if (what < 48)
                 world.change(any());
             else if (what < 60)
                 world.rummage(any(), static_cast<std::uint32_t>(random()));

@@ -25,6 +25,7 @@
 //   guild_rank           what each rank may do, the master's first
 //   guild_member         who is in it, at which rank; one guild for each character
 //   guild_event          its log, the last entries
+//   auction              what is for sale: by whom, for how much, who offers the most, until when (Auctions.h); it holds its item
 //   high_mark            the next number of what has one: items, mails, texts (Ids.h)
 //   id_reserve           the numbers given to a map for the items it will make
 //

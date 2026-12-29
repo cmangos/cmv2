@@ -5,7 +5,7 @@
 //   nothing lost      what a map was told to be on the disk is there
 //   nothing invented  each character is as a map wrote it, under the number that the disk says
 //   nothing twice     the money of all of them together never changes, nor what they have of treasures, though it goes from one to
-//                     another all the time, in trades and by mail
+//                     another all the time, in trades, by mail and at the auction house
 //   one name          an administrator renames them meanwhile: each has the last name that was confirmed, or the one that was asked,
 //                     and never one that another has too
 //
@@ -230,8 +230,9 @@ struct Bench : Game
     {
         auto const at_once = db->begin_read();
         BOOST_REQUIRE(at_once.has_value());
-        in_the_mail = 0;
-        BOOST_REQUIRE(store::each_row(db->query("SELECT money FROM mail"), [&](store::Statement const& row) { in_the_mail += row.int64(0); }).has_value());
+        on_its_way = 0;
+        for (auto const* const sql : {"SELECT money FROM mail", "SELECT deposit + current_bid FROM auction"})
+            BOOST_REQUIRE(store::each_row(db->query(sql), [&](store::Statement const& row) { on_its_way += row.int64(0); }).has_value());
         std::map<std::uint32_t, OnDisk> out;
         for (auto const one : all)
         {
@@ -246,7 +247,7 @@ struct Bench : Game
         // The disk first: what the maps write down later about it can only be more.
         auto const there = disk();
         auto const lines = journal();
-        std::int64_t money = in_the_mail;
+        std::int64_t money = on_its_way;
         BOOST_TEST_CONTEXT(after)
         {
             for (auto const& [character, now_there] : there)
@@ -271,7 +272,13 @@ struct Bench : Game
         BOOST_TEST(treasures.value().value_or(0) == treasures_of_each * actors, after);
     }
     // How many were sent.
-    std::int64_t letters() { return db->scalar_int64("SELECT next_value FROM high_mark WHERE kind = ?", IdKind::mail).value().value_or(1) - 1; }
+    std::int64_t letters() { return made(IdKind::mail); }
+    std::int64_t auctions() { return made(IdKind::auction); }
+    std::int64_t made(IdKind kind) { return db->scalar_int64("SELECT next_value FROM high_mark WHERE kind = ?", kind).value().value_or(1) - 1; }
+    std::int64_t letters_about(std::string_view what)
+    {
+        return db->scalar_int64("SELECT count(*) FROM mail WHERE subject LIKE ?", std::format("auction:{}:%", what)).value().value_or(0);
+    }
     // Things were found, and somebody has a treasure that he was not made with.
     bool things_went_round(std::vector<Line> const& lines) const
     {
@@ -322,7 +329,7 @@ struct Bench : Game
     link::KeyPair login_key = new_key();
     std::vector<std::uint32_t> all;
     std::map<std::uint32_t, World::State> made_as;
-    std::int64_t in_the_mail = 0; // the last time that the disk was looked at
+    std::int64_t on_its_way = 0; // in letters and auctions, the last time that the disk was looked at
     Loop loop;
     std::unique_ptr<Process> store;
     std::optional<Login> login;
@@ -374,7 +381,7 @@ BOOST_FIXTURE_TEST_CASE(nothing_lost_nothing_twice, Bench)
     // Something must have happened to each kind of thing, however slow this machine is.
     give_some(500ms, [this] {
         auto const so_far = journal();
-        return clerk->given > 0 && std::ranges::count(so_far, 'C', &Line::what) > runs() && letters() > runs() && things_went_round(so_far);
+        return clerk->given > 0 && std::ranges::count(so_far, 'C', &Line::what) > runs() && letters() > runs() && auctions() > 0 && things_went_round(so_far);
     });
     clerk->stop();
     names_are_whole("at the end");
@@ -395,7 +402,10 @@ BOOST_FIXTURE_TEST_CASE(nothing_lost_nothing_twice, Bench)
                                    "them sent back, with {} items",
         runs(), given, std::ranges::count(lines, 'W', &Line::what), std::ranges::count(lines, 'C', &Line::what), clerk->given.load(), letters(),
         count("mail"), how_many("SELECT count(*) FROM mail WHERE is_returned = 1"), how_many("SELECT count(*) FROM item WHERE holder_kind = 2")));
+    BOOST_TEST_MESSAGE(std::format("{} auctions, {} not over; of the letters left, {} say sold, {} outbid, {} expired, {} cancelled", auctions(), count("auction"),
+        letters_about("sold"), letters_about("outbid"), letters_about("expired"), letters_about("cancelled")));
     BOOST_TEST(letters() > runs());
+    BOOST_TEST(auctions() > 0);
     BOOST_TEST(given >= static_cast<std::size_t>(runs()));
     BOOST_TEST(clerk->given > 0);
     BOOST_TEST(things_went_round(lines));

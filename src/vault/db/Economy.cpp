@@ -51,19 +51,22 @@ msg::EconomyReply not_taken(Answer const& answer, msg::EconomyParty const& by)
     return out;
 }
 
-cm::expected<std::int64_t, Error> money_in(store::Database& db, std::uint32_t character, std::span<std::int64_t const> mails)
+cm::expected<std::int64_t, Error> money_in(
+    store::Database& db, std::uint32_t character, std::span<std::int64_t const> mails, std::span<std::int64_t const> auctions)
 {
     auto const own = db.scalar_int64("SELECT money FROM character_progress WHERE character_id = ?", character);
     if (!own)
         return cm::unexpected(own.error());
     auto sum = own->value_or(0);
-    for (auto const mail : mails)
-    {
-        auto const in_it = db.scalar_int64("SELECT money FROM mail WHERE mail_id = ?", mail);
-        if (!in_it)
-            return cm::unexpected(in_it.error());
-        sum += in_it->value_or(0);
-    }
+    for (auto const& [which, sql] : {std::pair{mails, "SELECT money FROM mail WHERE mail_id = ?"},
+             {auctions, "SELECT deposit + current_bid FROM auction WHERE auction_id = ?"}})
+        for (auto const id : which)
+        {
+            auto const in_it = db.scalar_int64(sql, id);
+            if (!in_it)
+                return cm::unexpected(in_it.error());
+            sum += in_it->value_or(0);
+        }
     return sum;
 }
 
@@ -77,7 +80,8 @@ public:
         if (auto const there = items_are_there(); !there)
             return cm::unexpected(there.error());
         std::vector<std::int64_t> mails{m_action.mail};
-        auto const before = money_in(m_db, m_acting.character, mails);
+        std::vector<std::int64_t> auctions{m_action.auction};
+        auto const before = money_in(m_db, m_acting.character, mails, auctions);
         if (!before)
             return broken(before.error());
 
@@ -103,7 +107,8 @@ public:
         out.told = std::move(effects->told);
 
         std::ranges::copy(effects->mails, std::back_inserter(mails));
-        auto const after = money_in(m_db, m_acting.character, mails);
+        std::ranges::copy(effects->auctions, std::back_inserter(auctions));
+        auto const after = money_in(m_db, m_acting.character, mails, auctions);
         if (!after)
             return broken(after.error());
         if (*after + effects->price != *before)
@@ -177,6 +182,20 @@ private:
 };
 
 } // namespace
+
+cm::expected<Reads, Error> may_read(store::Database& db, MapOf const& map, std::uint32_t character, Epoch epoch)
+{
+    auto const there = db.scalar_int64("SELECT 1 FROM character_identity WHERE character_id = ? AND realm_id = ? AND deleted_at IS NULL", character, map.realm);
+    if (!there)
+        return cm::unexpected(there.error());
+    if (!there->has_value())
+        return Reads::not_found;
+    return find_lease(db, character).transform([&](Lease const& lease) {
+        return epoch < lease.epoch                                      ? Reads::stale_epoch
+            : lease.process != map.process || epoch != lease.epoch ? Reads::not_holder
+                                                                   : Reads::yes;
+    });
+}
 
 cm::expected<Acted, Error> act(store::Database& db, MapOf const& map, Action const& action, std::int64_t now)
 {

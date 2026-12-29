@@ -51,6 +51,7 @@ struct Letter
     bool payment = false;   // of a cash on delivery
     std::int64_t deliver_at = 0;
     std::int64_t expire_at = 0;
+    std::optional<std::int64_t> sender_entry{}; // which auction house
 
     // By who receives it. What was sent back, or pays for something, goes no further.
     [[nodiscard]] bool can_go_back() const { return sender_kind == MailSenderKind::player && sender && !returned && !payment; }
@@ -108,9 +109,9 @@ cm::expected<std::int64_t, Refused> add(store::Database& db, Letter letter)
     if (auto const holder = add_holder(db, letter.holder()); !holder)
         return broken(holder.error());
     auto const written = db.exec("INSERT INTO mail (mail_id, realm_id, receiver_id, sender_kind, sender_character_id, stationery, subject, "
-                                 "text_id, money, cod, is_cod_payment, deliver_at, expire_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                 "text_id, money, cod, is_cod_payment, deliver_at, expire_at, sender_entry) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         letter.id, letter.realm, letter.receiver, letter.sender_kind, letter.sender, letter.stationery, letter.subject, letter.text,
-        letter.money, letter.price, letter.payment, letter.deliver_at, letter.expire_at);
+        letter.money, letter.price, letter.payment, letter.deliver_at, letter.expire_at, letter.sender_entry);
     if (!written)
         return broken(written.error());
     return letter.id;
@@ -379,21 +380,35 @@ cm::expected<Acted, Error> mail(store::Database& db, MapOf const& map, msg::Mail
     return act(db, map, about(wanted, &throw_away), now);
 }
 
+cm::expected<std::int64_t, Refused> put_letter(store::Database& db, HouseLetter const& wanted)
+{
+    constexpr std::int64_t stationery_of_the_house = 62;
+    Letter letter;
+    letter.realm = wanted.realm;
+    letter.receiver = wanted.receiver;
+    letter.sender_kind = MailSenderKind::auction_house;
+    letter.sender_entry = static_cast<std::int64_t>(wanted.house);
+    letter.stationery = stationery_of_the_house;
+    letter.subject = wanted.subject;
+    letter.money = wanted.money;
+    letter.deliver_at = wanted.deliver_at;
+    letter.expire_at = wanted.expire_at;
+    return add(db, std::move(letter));
+}
+
 cm::expected<msg::MailListReply, Error> mailbox(store::Database& db, MapOf const& map, msg::MailList const& wanted, std::int64_t now)
 {
     msg::MailListReply out;
-    auto const who = lives(db, map.realm, wanted.character);
-    if (!who)
-        return cm::unexpected(who.error());
-    auto const lease = find_lease(db, wanted.character);
-    if (!lease)
-        return cm::unexpected(lease.error());
-    out.result = !*who                                                              ? msg::MailListResult::not_found
-        : wanted.epoch < lease->epoch                                               ? msg::MailListResult::stale_epoch
-        : lease->process != map.process || wanted.epoch != lease->epoch ? msg::MailListResult::not_holder
-                                                                                    : msg::MailListResult::ok;
-    if (out.result != msg::MailListResult::ok)
-        return out;
+    auto const may = may_read(db, map, wanted.character, wanted.epoch);
+    if (!may)
+        return cm::unexpected(may.error());
+    switch (*may)
+    {
+    case Reads::yes: break;
+    case Reads::not_found: out.result = msg::MailListResult::not_found; return out;
+    case Reads::not_holder: out.result = msg::MailListResult::not_holder; return out;
+    case Reads::stale_epoch: out.result = msg::MailListResult::stale_epoch; return out;
+    }
 
     auto const arrived = db.scalar_int64("SELECT count(*) FROM mail WHERE receiver_id = ? AND deliver_at <= ?", wanted.character, now);
     if (!arrived)

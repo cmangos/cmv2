@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "vault/server/Goods.h"
 
+#include "vault/db/Auctions.h"
 #include "vault/db/Characters.h"
 #include "vault/db/Ids.h"
 #include "vault/db/Mail.h"
@@ -78,7 +79,14 @@ template <class T>
 void Goods::act_once(std::shared_ptr<link::Connection> const& connection, MapOf const& from, link::KeyedResults<T>& answers)
 {
     once<T>(connection, from, answers, [now = m_unix_now](store::Database& db, MapOf const& map, T const& wanted) {
-        return mail(db, map, wanted, now()).transform([](Acted&& done) { return Made<T>{std::move(done.reply), std::move(done.told)}; });
+        auto const at = now();
+        auto done = [&] {
+            if constexpr (requires { auction(db, map, wanted, at); })
+                return auction(db, map, wanted, at);
+            else
+                return mail(db, map, wanted, at);
+        }();
+        return std::move(done).transform([](Acted&& acted) { return Made<T>{std::move(acted.reply), std::move(acted.told)}; });
     });
 }
 
@@ -122,6 +130,16 @@ void Goods::accept(std::shared_ptr<link::Connection> const& connection, ProcessI
     act_once(connection, from, m_read);
     act_once(connection, from, m_returned);
     act_once(connection, from, m_deleted);
+    act_once(connection, from, m_posted);
+    act_once(connection, from, m_bids);
+    act_once(connection, from, m_bought);
+    act_once(connection, from, m_cancelled);
+    read<msg::AuctionListOwner>(connection, from, [now = m_unix_now](store::Database& db, MapOf const& map, msg::AuctionListOwner const& wanted) {
+        return auctions_of(db, map, wanted, now()).transform([](msg::AuctionListReply&& all) { return Made<msg::AuctionListOwner>{std::move(all)}; });
+    });
+    read<msg::AuctionListBidder>(connection, from, [now = m_unix_now](store::Database& db, MapOf const& map, msg::AuctionListBidder const& wanted) {
+        return auctions_of(db, map, wanted, now()).transform([](msg::AuctionListReply&& all) { return Made<msg::AuctionListBidder>{std::move(all)}; });
+    });
     read<msg::MailList>(connection, from, [now = m_unix_now](store::Database& db, MapOf const& map, msg::MailList const& wanted) {
         return mailbox(db, map, wanted, now()).transform([](msg::MailListReply&& box) { return Made<msg::MailList>{std::move(box)}; });
     });
@@ -149,9 +167,11 @@ void Goods::tell(std::int64_t realm, Told const& told)
     msg::Notice notice;
     notice.character = told.character;
     notice.epoch = holder->epoch;
-    notice.kind = left > 0 ? msg::NoticeKind::mail_pending : msg::NoticeKind::new_mail;
+    notice.kind = left > 0 && told.kind == msg::NoticeKind::new_mail ? msg::NoticeKind::mail_pending : told.kind;
     notice.record = from_db(told.mail);
     notice.from = told.from;
+    notice.amount = told.amount;
+    notice.entry = told.entry;
     notice.delay = static_cast<std::uint32_t>(std::clamp<std::int64_t>(left, 0, std::numeric_limits<std::uint32_t>::max()));
     m_tell(holder->process, notice, [this, still = std::weak_ptr{m_alive}, realm, told](bool heard) {
         if (!heard && !still.expired()) // it is loading it, or it gave it back since
@@ -171,19 +191,29 @@ void Goods::tick()
     {
         if (one.why_not)
             continue;
-        auto const some = std::make_shared<bool>(false);
+        struct Some
+        {
+            bool old_mail = false;
+            bool auctions = false;
+        };
+        auto const some = std::make_shared<Some>();
         m_bases.look(
             one.realm,
             [some, realm = one.realm, at = m_unix_now()](store::Database& db) -> Bases::Status {
                 auto const found = some_are_too_old(db, realm, at);
                 if (!found)
                     return cm::unexpected(found.error());
-                *some = *found;
+                auto const over = some_auctions_are_over(db, realm, at);
+                if (!over)
+                    return cm::unexpected(over.error());
+                *some = {*found, *over};
                 return {};
             },
             [this, some, realm = one.realm](Bases::Status const& status) {
-                if (status && *some)
+                if (status && some->old_mail)
                     clear_too_old(realm);
+                if (status && some->auctions)
+                    end_auctions(realm);
             });
     }
 }
@@ -208,6 +238,29 @@ void Goods::clear_too_old(std::int64_t realm)
                 tell(realm, told);
             if (done->more)
                 clear_too_old(realm);
+        });
+}
+
+void Goods::end_auctions(std::int64_t realm)
+{
+    auto const done = std::make_shared<AuctionsOver>();
+    m_bases.change(
+        realm,
+        [done, realm, at = m_unix_now()](store::Database& db) -> Bases::Status {
+            auto ended = vault::end_auctions(db, realm, at);
+            if (!ended)
+                return cm::unexpected(ended.error());
+            *done = std::move(*ended);
+            return {};
+        },
+        [this, done, realm](Bases::Status const& status) {
+            if (!status)
+                return m_log.warning("the auctions of realm {} that are over do not end, tried again later: {}", realm, store::describe(status.error()));
+            m_log.info("auctions of realm {}: {} sold, {} not", realm, done->sold, done->unsold);
+            for (auto const& told : done->told)
+                tell(realm, told);
+            if (done->more)
+                end_auctions(realm);
         });
 }
 

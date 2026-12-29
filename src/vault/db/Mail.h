@@ -10,6 +10,8 @@
 //   too old       it goes back by itself as if it was returned, if it can and if something is left in it; otherwise it is gone, with
 //                 what was in it
 //
+// The auction house writes letters too (Auctions.h), which nobody sent: they never go back.
+//
 // Each of the first four is asked by the map that holds the character (Economy.h). The rules that change with the version of the
 // game come with the request: how many items, how full a mailbox, the postage, the delays.
 #pragma once
@@ -17,12 +19,14 @@
 #include "vault/db/Economy.h"
 
 #include <cm/bytes/Expected.h>
+#include <cm/link/msg/StoreAuction.h>
 #include <cm/link/msg/StoreMail.h>
 #include <cm/store/Database.h>
 #include <cm/store/Error.h>
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace cm::vault
@@ -40,6 +44,19 @@ namespace cm::vault
     store::Database& db, MapOf const& map, link::msg::MailReturn const& wanted, std::int64_t now);
 [[nodiscard]] cm::expected<Acted, store::Error> mail(
     store::Database& db, MapOf const& map, link::msg::MailDelete const& wanted, std::int64_t now);
+
+// From the auction house `house`: its number. What is in it is put there afterwards.
+struct HouseLetter
+{
+    std::int64_t realm = 0;
+    std::int64_t receiver = 0;
+    link::msg::AuctionHouse house = link::msg::AuctionHouse::alliance;
+    std::string subject;
+    std::int64_t money = 0;
+    std::int64_t deliver_at = 0;
+    std::int64_t expire_at = 0;
+};
+[[nodiscard]] cm::expected<std::int64_t, Refused> put_letter(store::Database& db, HouseLetter const& wanted);
 
 // --- Reads only ---
 
