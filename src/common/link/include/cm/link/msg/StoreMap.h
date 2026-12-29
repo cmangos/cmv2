@@ -139,6 +139,8 @@ struct LeaseAnswer
     LeaseVerdict verdict = LeaseVerdict::drop;
     std::uint64_t to = 0; // handed_over: the destination process
     std::uint64_t epoch = 0; // handed_over: the new epoch
+    std::uint32_t last_applied = 0; // keep: the last write on disk. To acknowledge before anything is dropped: a trade that the store
+                                    // took, and whose other character is dropped, is not to be undone
 
     static void fields(auto& self, auto& io)
     {
@@ -146,6 +148,7 @@ struct LeaseAnswer
         io.enumeration(self.verdict, LeaseVerdict::handed_over);
         io.u64(self.to);
         io.u64(self.epoch);
+        io.u32(self.last_applied);
     }
     friend bool operator==(LeaseAnswer const&, LeaseAnswer const&) = default;
 };

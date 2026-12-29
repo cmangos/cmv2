@@ -48,6 +48,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace cm::link
@@ -73,7 +74,7 @@ public:
     // The first error, if any.
     [[nodiscard]] std::optional<CodecError> error() const noexcept
     {
-        if (m_error)
+        if (m_failed)
             return m_error;
         if (!m_out.ok())
             return CodecError::too_long;
@@ -221,12 +222,13 @@ private:
 
     void fail(CodecError error) noexcept
     {
-        if (!m_error)
+        if (!std::exchange(m_failed, true))
             m_error = error;
     }
 
     cm::bytes::Writer& m_out;
-    std::optional<CodecError> m_error;
+    bool m_failed = false; // not an optional: GCC 14 believes that it may be read before it is set
+    CodecError m_error = CodecError::truncated;
 };
 
 class Decoder
@@ -238,7 +240,7 @@ public:
     // decode_prefix); nothing when the payload was read exactly.
     [[nodiscard]] std::optional<CodecError> finish(bool allow_trailing = false) const noexcept
     {
-        if (m_error)
+        if (m_failed)
             return m_error;
         if (!m_in.ok())
             return m_in.error() == cm::bytes::ReadError::too_long ? CodecError::too_long : CodecError::truncated;
@@ -359,7 +361,7 @@ public:
     }
 
 private:
-    [[nodiscard]] bool healthy() const noexcept { return !m_error && m_in.ok(); }
+    [[nodiscard]] bool healthy() const noexcept { return !m_failed && m_in.ok(); }
 
     template <std::unsigned_integral T>
     void bounded(T& value, T min, T max)
@@ -392,12 +394,16 @@ private:
     // Only the first error counts: a later one is a consequence.
     void fail(CodecError error) noexcept
     {
-        if (!m_error && m_in.ok())
+        if (healthy())
+        {
+            m_failed = true;
             m_error = error;
+        }
     }
 
     cm::bytes::Reader& m_in;
-    std::optional<CodecError> m_error;
+    bool m_failed = false; // not an optional: GCC 14 believes that it may be read before it is set
+    CodecError m_error = CodecError::truncated;
 };
 
 // Counts the bytes a payload takes once encoded, without encoding it (no check either: encode() does them).

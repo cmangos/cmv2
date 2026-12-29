@@ -202,6 +202,7 @@ enum class ReserveResult : std::uint8_t
     not_owner,   // another account's
     wrong_realm, // another realm's
     quarantined, // an administrator must act first
+    must_rename, // its player gives it another name first, from the list of its characters
     unavailable, // the store cannot write now (degraded, draining): retry later
 };
 
@@ -276,6 +277,7 @@ struct LeaseGrant
     using Reply = Granted;
 
     std::uint32_t character = limits::min_character;
+    std::uint8_t realm = 1;  // a character's number is its realm's
     std::uint64_t relay = 0; // the reservation's session
     std::uint64_t session = 0;
     std::uint64_t holder = 0; // the map process
@@ -283,6 +285,7 @@ struct LeaseGrant
     static void fields(auto& self, auto& io)
     {
         io.u32(self.character, limits::min_character, limits::max_character);
+        io.u8(self.realm, min_realm, max_realm);
         io.u64(self.relay);
         io.u64(self.session);
         io.u64(self.holder);
@@ -323,8 +326,13 @@ struct HolderOf
     using Reply = Holder;
 
     std::uint32_t character = limits::min_character;
+    std::uint8_t realm = 1;
 
-    static void fields(auto& self, auto& io) { io.u32(self.character, limits::min_character, limits::max_character); }
+    static void fields(auto& self, auto& io)
+    {
+        io.u32(self.character, limits::min_character, limits::max_character);
+        io.u8(self.realm, min_realm, max_realm);
+    }
     friend bool operator==(HolderOf const&, HolderOf const&) = default;
 };
 
