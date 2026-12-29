@@ -555,6 +555,31 @@ BOOST_AUTO_TEST_CASE(passwords_are_tried_a_few_times_only)
     BOOST_TEST(browser.login("admin", "a better one", {{"X-Forwarded-For", "10.1.2.3"}}).status == 429);
 }
 
+BOOST_AUTO_TEST_CASE(the_tries_that_are_refused_do_not_fill_the_log)
+{
+    Server server{[](WebServiceOptions& options) { options.refused_said_every = 3s; }};
+    server.start();
+    auto browser = server.browser();
+    auto const lines = [&] {
+        auto const all = server.all_said();
+        int out = 0;
+        for (auto at = all.find("too many wrong passwords"); at != std::string::npos; at = all.find("too many wrong passwords", at + 1))
+            ++out;
+        return out;
+    };
+    auto const from = std::chrono::steady_clock::now();
+    int refused = 0;
+    for (int i = 0; i < 60; ++i)
+        refused += browser.login("admin", "guess").status == 429 ? 1 : 0;
+    BOOST_TEST(refused == 52);
+    BOOST_TEST(server.said("too many wrong passwords from 127.0.0.1"));
+    auto const most = 1 + ((std::chrono::steady_clock::now() - from) / 3s);
+    BOOST_TEST(lines() <= most);
+    // None is forgotten: the next line counts them.
+    BOOST_TEST(eventually([&] { return browser.login("admin", "guess").status == 429 && lines() > most; }));
+    BOOST_TEST(server.said("tries refused since the last line"));
+}
+
 BOOST_AUTO_TEST_CASE(an_account_removed_or_changed_is_out_at_once)
 {
     Server server;

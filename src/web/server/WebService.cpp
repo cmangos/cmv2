@@ -200,6 +200,8 @@ struct WebService::Impl
     Sessions sessions{{.on_put = [this](Session const& one) { save([one](store::Database& on) { return put_session(on, one); }); },
         .on_end = [this](Sessions::Key const& key) { save([key](store::Database& on) { return remove_session(on, key); }); }}};
     Attempts attempts;
+    std::uint64_t refused_tries = 0; // since the last line of the log about them
+    std::optional<std::chrono::steady_clock::time_point> refused_said_at;
     std::vector<std::string> names; // web.names
     int hashing = 0;
     std::shared_ptr<GameData const> game;
@@ -279,6 +281,7 @@ struct WebService::Impl
     [[nodiscard]] HttpReply session_reply(Account const& account) const;
     [[nodiscard]] HttpReply open_session(Account const& account, HttpRequest const& request);
     [[nodiscard]] HttpReply logout(HttpRequest const& request);
+    void say_refused_try(std::string const& from);
     asio::awaitable<HttpReply> login(HttpRequest request);
     asio::awaitable<HttpReply> own_password(HttpRequest request);
     asio::awaitable<HttpReply> order(HttpRequest request);
@@ -967,6 +970,19 @@ asio::awaitable<std::optional<bool>> WebService::Impl::is_password(Password kept
     co_return same;
 }
 
+// One line now and then, however many they are: they would push everything else out of the log.
+void WebService::Impl::say_refused_try(std::string const& from)
+{
+    ++refused_tries;
+    auto const now = std::chrono::steady_clock::now();
+    if (refused_said_at && now - *refused_said_at < options.refused_said_every)
+        return;
+    log.warning("the page: too many wrong passwords from {}{}", from,
+        refused_tries == 1 ? std::string{} : std::format(" ({} tries refused since the last line)", refused_tries));
+    refused_tries = 0;
+    refused_said_at = now;
+}
+
 asio::awaitable<HttpReply> WebService::Impl::login(HttpRequest request)
 {
     auto const given = texts_of(request.body);
@@ -977,7 +993,7 @@ asio::awaitable<HttpReply> WebService::Impl::login(HttpRequest request)
     auto const from = request.peer.to_string();
     if (auto const wait = attempts.take(request.peer, Attempts::Clock::now()))
     {
-        log.warning("the page: too many wrong passwords from {}", from);
+        say_refused_try(from);
         auto out = error_reply(429, "too_many_attempts");
         out.headers.emplace_back("Retry-After", std::to_string(wait->count()));
         co_return out;

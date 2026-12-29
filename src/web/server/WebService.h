@@ -63,6 +63,7 @@ struct WebServiceOptions
     std::chrono::milliseconds watch_period{2000};
     std::chrono::milliseconds watch_patience{1000};
     std::chrono::milliseconds order_patience{30000}; // as the command line
+    std::chrono::milliseconds refused_said_every{10000}; // the passwords refused without a look: one line of the log at most
     std::chrono::milliseconds logs_retry{2000};
     std::chrono::milliseconds logs_detail_for{15000};
     // Whether both ends of a connection are on this machine; empty: is_this_machine. The tests have one machine only.
