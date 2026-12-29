@@ -78,6 +78,8 @@ public:
         std::function<cm::expected<Owner, HttpReply>(HttpRequest const&)> admit;
         // One came or left.
         std::function<void(std::size_t pages)> on_pages;
+        // Whether many may come through this address: it has no limit of its own.
+        std::function<bool(boost::asio::ip::address const&)> is_proxy{}; // NOLINT(readability-redundant-member-init): or GCC and Clang want it given
     };
 
     HttpServer(boost::asio::io_context& io, cm::log::Log& log, Handlers handlers, HttpLimits limits = {});

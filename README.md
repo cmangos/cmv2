@@ -99,6 +99,7 @@ password admin`), the page opens on the machine of the server only.
 ```
 cm setting set web.address 0.0.0.0 --service web        from other machines too: put it behind HTTPS
 cm setting set web.names cm.example.org --service web   the name it is opened by, if it is not its address
+cm setting set web.proxies 127.0.0.1 --service web      the address of the HTTPS proxy in front of it, here on the same machine
 cm setting set web.port 8091 --service web
 ```
 

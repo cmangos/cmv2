@@ -94,6 +94,48 @@ bool is_this_machine(ip::address const& peer, ip::address const& own) noexcept
     return from.is_loopback() || from == plain(own);
 }
 
+cm::expected<std::vector<ip::address>, std::string> split_addresses(std::string_view text)
+{
+    std::vector<ip::address> out;
+    for (auto const& one : split_names(text))
+    {
+        boost::system::error_code not_an_address;
+        out.push_back(plain(ip::make_address(one, not_an_address)));
+        if (not_an_address)
+            return cm::unexpected("'" + one + "' is not an address");
+    }
+    return out;
+}
+
+bool is_one_of(ip::address const& address, std::vector<ip::address> const& proxies) noexcept
+{
+    return std::ranges::find(proxies, plain(address)) != proxies.end();
+}
+
+ip::address who_asks(ip::address const& peer, std::vector<std::string_view> const& forwarded, std::vector<ip::address> const& proxies)
+{
+    auto out = plain(peer);
+    for (auto text : forwarded | std::views::reverse)
+        while (!text.empty())
+        {
+            if (!is_one_of(out, proxies))
+                return out;
+            auto const comma = text.rfind(',');
+            auto one = comma == std::string_view::npos ? text : text.substr(comma + 1);
+            text = comma == std::string_view::npos ? std::string_view{} : text.substr(0, comma);
+            while (one.starts_with(' '))
+                one.remove_prefix(1);
+            while (one.ends_with(' '))
+                one.remove_suffix(1);
+            boost::system::error_code not_an_address;
+            auto const next = ip::make_address(one, not_an_address);
+            if (not_an_address)
+                return out;
+            out = plain(next);
+        }
+    return out;
+}
+
 ip::address range_of(ip::address const& address)
 {
     auto known = plain(address);

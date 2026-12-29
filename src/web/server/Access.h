@@ -2,6 +2,8 @@
 // Who may talk to the page, before any password: the rules, without a socket.
 #pragma once
 
+#include <cm/bytes/Expected.h>
+
 #include <boost/asio/ip/address.hpp>
 
 #include <chrono>
@@ -31,6 +33,17 @@ namespace cm::web
 
 // Whether both ends of a connection are on this machine.
 [[nodiscard]] bool is_this_machine(boost::asio::ip::address const& peer, boost::asio::ip::address const& own) noexcept;
+
+// The addresses of the setting web.proxies; an error names what is not one.
+[[nodiscard]] cm::expected<std::vector<boost::asio::ip::address>, std::string> split_addresses(std::string_view text);
+
+[[nodiscard]] bool is_one_of(boost::asio::ip::address const& address, std::vector<boost::asio::ip::address> const& proxies) noexcept;
+
+// Who asks: `peer`; or, when it is a proxy of ours, the one it speaks for. That is the last address of X-Forwarded-For
+// (`forwarded`: its values, in their order) that is not a proxy of ours: those before it are what the client itself said, and may be
+// anything.
+[[nodiscard]] boost::asio::ip::address who_asks(boost::asio::ip::address const& peer, std::vector<std::string_view> const& forwarded,
+    std::vector<boost::asio::ip::address> const& proxies);
 
 // Whom an address counts for: an IPv4 one, itself; an IPv6 one, its whole /64, which one machine has to itself.
 [[nodiscard]] boost::asio::ip::address range_of(boost::asio::ip::address const& address);

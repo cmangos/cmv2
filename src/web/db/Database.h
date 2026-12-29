@@ -41,9 +41,13 @@ inline constexpr SettingDef port{.key = "web.port", .type = SettingType::integer
 inline constexpr SettingDef names{.key = "web.names", .type = SettingType::text, .default_value = "",
     .description = "Names of this machine the page may be opened by, separated by commas (cm.example.org). An address and localhost "
                    "always work; any other name is refused, for a hostile site could take it"};
+inline constexpr SettingDef proxies{.key = "web.proxies", .type = SettingType::text, .default_value = "",
+    .description = "Addresses of the HTTPS proxy in front of the page, separated by commas (127.0.0.1 when it is on this machine): who "
+                   "asks is then the address it gives in X-Forwarded-For. Without it, everyone has the proxy's address, and the "
+                   "wrong passwords of one keep the others out. Never an address that is not a proxy of yours"};
 inline constexpr SettingDef pages{.key = "web.pages", .type = SettingType::text, .default_value = "web",
     .description = "Folder of the built page, from the folder of the program"};
-inline constexpr std::array all{log_level, address, port, names, pages};
+inline constexpr std::array all{log_level, address, port, names, proxies, pages};
 } // namespace setting
 
 [[nodiscard]] store::Schema schema();

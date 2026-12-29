@@ -555,6 +555,45 @@ BOOST_AUTO_TEST_CASE(passwords_are_tried_a_few_times_only)
     BOOST_TEST(browser.login("admin", "a better one", {{"X-Forwarded-For", "10.1.2.3"}}).status == 429);
 }
 
+// Behind a proxy that is known, one visitor's wrong passwords and connections are not those of the others.
+BOOST_AUTO_TEST_CASE(a_visitor_behind_the_proxy_does_not_keep_the_others_out)
+{
+    Server server{[](WebServiceOptions& options) { options.limits.per_address = 2; }};
+    server.start();
+    server.ok("web.account.password", {{"name", "admin"}, {"password", "a better one"}});
+    auto browser = server.browser();
+    auto const login = [&](std::string const& from, std::string const& password) {
+        return browser.login("admin", password, {{"X-Forwarded-For", from}}).status;
+    };
+    server.ok("setting.set", {{"key", "web.proxies"}, {"value", "127.0.0.1"}});
+    for (int i = 0; i < 9; ++i)
+        BOOST_TEST(login("203.0.113.7", "guess") == (i < 8 ? 401 : 429));
+    BOOST_TEST(login("198.51.100.1, 203.0.113.7", "guess") == 429); // what it says of itself changes nothing
+    BOOST_TEST(login("203.0.113.8", "a better one") == 200);
+    BOOST_TEST(server.said("admin logged in from 203.0.113.8"));
+    std::vector<std::unique_ptr<Wire>> kept;
+    for (int i = 0; i < 5; ++i)
+        kept.push_back(std::make_unique<Wire>(server.port));
+    BOOST_TEST(login("203.0.113.8", "a better one") == 200);
+    kept.clear();
+    // No longer a proxy: everyone is that address again.
+    BOOST_TEST(server.ok("setting.set", {{"key", "web.proxies"}, {"value", "my-proxy"}}).as_object().contains("warnings"));
+    BOOST_TEST(eventually([&] { return login("203.0.113.9", "guess") == 401; }));
+    for (int i = 0; i < 7; ++i)
+        BOOST_TEST(login("203.0.113.9", "guess") == 401);
+    BOOST_TEST(login("203.0.113.8", "a better one") == 429);
+}
+
+// A proxy that is known, and adds nothing, does not pass for this machine.
+BOOST_AUTO_TEST_CASE(a_known_proxy_does_not_open_the_first_password)
+{
+    Server server;
+    server.start();
+    BOOST_TEST(server.browser().login("admin", "cmangos").status == 200);
+    server.ok("setting.set", {{"key", "web.proxies"}, {"value", "127.0.0.1"}});
+    BOOST_TEST(server.browser().login("admin", "cmangos").status == 403);
+}
+
 BOOST_AUTO_TEST_CASE(the_tries_that_are_refused_do_not_fill_the_log)
 {
     Server server{[](WebServiceOptions& options) { options.refused_said_every = 3s; }};

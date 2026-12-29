@@ -62,6 +62,31 @@ BOOST_AUTO_TEST_CASE(who_is_on_this_machine)
     BOOST_TEST(!is_this_machine(make_address("::ffff:192.168.1.5"), make_address("::ffff:192.168.1.4")));
 }
 
+BOOST_AUTO_TEST_CASE(who_asks_through_a_proxy)
+{
+    auto const proxies = split_addresses("127.0.0.1, 10.0.0.2,fd00::1").value();
+    BOOST_TEST(proxies.size() == 3U);
+    BOOST_TEST(split_addresses("").value().empty());
+    BOOST_TEST(split_addresses("127.0.0.1 proxy.example").error() == "'proxy.example' is not an address");
+    BOOST_TEST(is_one_of(make_address("::ffff:127.0.0.1"), proxies));
+    BOOST_TEST(!is_one_of(make_address("127.0.0.2"), proxies));
+    auto const asks = [&](std::string const& peer, std::vector<std::string_view> const& forwarded) {
+        return who_asks(make_address(peer), forwarded, proxies).to_string();
+    };
+    BOOST_TEST(asks("127.0.0.1", {"203.0.113.7"}) == "203.0.113.7");
+    BOOST_TEST(asks("::ffff:127.0.0.1", {"2001:db8::7"}) == "2001:db8::7");
+    BOOST_TEST(asks("127.0.0.1", {}) == "127.0.0.1");
+    // Whatever the client said itself comes before what the proxy adds.
+    BOOST_TEST(asks("127.0.0.1", {"127.0.0.1, 1.2.3.4 , 203.0.113.7"}) == "203.0.113.7");
+    BOOST_TEST(asks("127.0.0.1", {"1.2.3.4", "203.0.113.7"}) == "203.0.113.7");
+    BOOST_TEST(asks("127.0.0.1", {"203.0.113.7", "10.0.0.2"}) == "203.0.113.7"); // two proxies of ours
+    BOOST_TEST(asks("127.0.0.1", {"203.0.113.7, unknown"}) == "127.0.0.1");
+    BOOST_TEST(asks("127.0.0.1", {"10.0.0.2"}) == "10.0.0.2");
+    // Not a proxy of ours: not believed.
+    BOOST_TEST(asks("203.0.113.9", {"203.0.113.7"}) == "203.0.113.9");
+    BOOST_TEST(who_asks(make_address("127.0.0.1"), {"203.0.113.7"}, {}).to_string() == "127.0.0.1");
+}
+
 BOOST_AUTO_TEST_CASE(places_go_to_those_who_use_them)
 {
     std::vector<Held> held;

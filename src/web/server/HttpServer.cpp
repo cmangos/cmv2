@@ -377,7 +377,8 @@ void HttpServer::accept()
         for (auto const& [key, one] : m_connections)
             if (!one->is_dropped())
                 held.push_back(one->held());
-        auto const room = room_for(peer, held, m_limits.connections, m_limits.per_address);
+        auto const room = room_for(peer, held, m_limits.connections,
+            m_handlers.is_proxy && m_handlers.is_proxy(peer) ? m_limits.connections : m_limits.per_address);
         if (!gone && !room.is_refused)
         {
             if (room.leaves)

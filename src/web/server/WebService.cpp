@@ -203,6 +203,7 @@ struct WebService::Impl
     std::uint64_t refused_tries = 0; // since the last line of the log about them
     std::optional<std::chrono::steady_clock::time_point> refused_said_at;
     std::vector<std::string> names; // web.names
+    std::vector<asio::ip::address> proxies; // web.proxies
     int hashing = 0;
     std::shared_ptr<GameData const> game;
     int reading = 0;
@@ -225,6 +226,7 @@ struct WebService::Impl
     void add_commands();
     void add_account_commands();
     void apply_log_level() const;
+    std::string read_proxies();
     std::vector<std::string> apply_setting(std::string_view key);
     void open_port();
     void say_listening(std::string why);
@@ -313,6 +315,8 @@ cm::expected<void, std::string> WebService::Impl::open()
         log.warning("setting {} is unknown to this version: ignored", key);
     apply_log_level();
     names = split_names(settings->text(setting::names));
+    if (auto const why = read_proxies(); !why.empty())
+        log.error("{}", why);
     open_game();
     if (auto const read = open_accounts(opened->migration.from == 0); !read)
         return read;
@@ -344,7 +348,8 @@ cm::expected<void, std::string> WebService::Impl::open()
     http = std::make_unique<HttpServer>(io, log,
         HttpServer::Handlers{.answer = [this](HttpRequest request) { return answer(std::move(request)); },
             .admit = [this](HttpRequest const& request) { return admit(request); },
-            .on_pages = [this](std::size_t pages) { watch->look(pages > 0); }},
+            .on_pages = [this](std::size_t pages) { watch->look(pages > 0); },
+            .is_proxy = [this](asio::ip::address const& peer) { return is_one_of(peer, proxies); }},
         options.limits);
     add_commands();
     if (auto const listening = api_server->listen(admin::socket_path(options.data_dir, admin::Service::web)); !listening)
@@ -394,6 +399,14 @@ void WebService::Impl::apply_log_level() const
 {
     if (options.on_log_level)
         options.on_log_level(cm::log::parse_level(settings->text(setting::log_level)).value_or(Level::info));
+}
+
+// Empty, or why there are none.
+std::string WebService::Impl::read_proxies()
+{
+    auto read = split_addresses(settings->text(setting::proxies));
+    proxies = read ? std::move(*read) : std::vector<asio::ip::address>{};
+    return read ? std::string{} : std::format("web.proxies: {}: no proxy is known", read.error());
 }
 
 void WebService::Impl::open_port()
@@ -530,6 +543,11 @@ std::vector<std::string> WebService::Impl::apply_setting(std::string_view key)
         apply_log_level();
     else if (key == setting::names.key)
         names = split_names(settings->text(setting::names));
+    else if (key == setting::proxies.key)
+    {
+        if (auto why = read_proxies(); !why.empty())
+            return {std::move(why)};
+    }
     else if (key == setting::pages.key)
     {
         files_timer.cancel(); // one that is under way ends by itself, and looks at the new folder a little later
@@ -765,7 +783,7 @@ std::optional<HttpReply> WebService::Impl::refused(HttpRequest const& request) c
         // Someone who came through a program of this machine that passes requests on is not on this machine.
         bool const passed_on = std::ranges::any_of(std::array<std::string_view, 4>{"forwarded", "x-forwarded-for", "x-real-ip", "via"},
             [&](std::string_view name) { return request.count(name) != 0; });
-        if (passed_on || !options.is_here(request.peer, request.own))
+        if (passed_on || is_one_of(request.peer, proxies) || !options.is_here(request.peer, request.own))
             return text_reply(403, "This page is served to the machine of the server only, until its first password is changed.\n");
     }
     if (request.count("host") != 1 || !is_our_host(request.header("host"), names))
@@ -800,6 +818,12 @@ asio::awaitable<HttpReply> WebService::Impl::answer(HttpRequest request)
 {
     if (auto no = refused(request))
         co_return std::move(*no);
+    // From here on, the one who asks, for the tries and the log.
+    std::vector<std::string_view> forwarded;
+    for (auto const& [name, value] : request.headers)
+        if (name == "x-forwarded-for")
+            forwarded.push_back(value);
+    request.peer = who_asks(request.peer, forwarded, proxies);
     if (request.method == "GET" || request.method == "HEAD")
     {
         if (request.path.starts_with(game_pictures))
