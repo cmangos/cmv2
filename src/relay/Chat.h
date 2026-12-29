@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // What a player says, on its way to who takes it, and what comes back from the social service, as its client shows it.
 //
-//   where      whispers, groups, guilds and channels: the social service. Say, yell, emotes, away: the map. A command (`.x`, `!x`) of a type
-//              that reads them: the map too, and nobody hears it
+//   where      whispers, groups, guilds and channels: the social service. Say, yell, emotes, away: the map. A game master's command (`.x`,
+//              `!x`) of a type that reads them: the map too, and nobody hears it. A player's line that begins so is said
 //   the text   made fit for the link: UTF-8, 255 characters
 //   too much   the 11th message within a second is said, and its author is silent for 10 s, its text emotes too. Away, and what the
 //              add-ons say, do not count; the game masters are free of it

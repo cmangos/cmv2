@@ -526,7 +526,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
                 log.info("the character {} talks too much: it is silent for {} s", session.character, FloodRules{}.silence.count());
             }
         }
-        if (!addon && client::reads_commands(type) && client::is_chat_command(said->text))
+        if (!addon && game_master(session) && client::reads_commands(type) && client::is_chat_command(said->text))
         {
             to_the_map = true;
             return;

@@ -31,6 +31,8 @@ BOOST_AUTO_TEST_CASE(two_players_whisper)
             BOOST_TEST(heard.sender == bench.guid(version, "Anna"));
             BOOST_TEST(heard.language == client::language_universal);
             BOOST_TEST(SocialBench::line(anna, ChatType::CHAT_MSG_WHISPER_INFORM).sender == bench.guid(version, "Bella"));
+            SocialBench::whisper(anna, "Bella", "!Quick"); // no command: it is said
+            BOOST_TEST(SocialBench::line(bella, ChatType::CHAT_MSG_WHISPER).text == "!Quick");
             // Away: said to who whispers.
             SocialBench::talk(bella, ChatType::CHAT_MSG_AFK, "Drinking tea");
             BOOST_REQUIRE(bella.heard());

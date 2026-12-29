@@ -92,7 +92,8 @@ void World::on_chat(Player& player, std::span<const std::uint8_t> body)
     bool const yell = said->type == ChatType::CHAT_MSG_YELL;
     if (said->text.empty())
         return;
-    if (client::reads_commands(said->type) && client::is_chat_command(said->text))
+    // A player has none yet: what it says is said, as the relay does with the rest.
+    if (player.account.security > 0 && client::reads_commands(said->type) && client::is_chat_command(said->text))
         return system_line(player, "There is no such command.");
     if (!emote && !yell && said->type != ChatType::CHAT_MSG_SAY)
         return; // not said around it: the relay gives it to the social service

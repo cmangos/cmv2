@@ -729,13 +729,30 @@ BOOST_AUTO_TEST_CASE(what_is_not_said_around)
     play.enter(1);
     play.enter(2);
     play.talk(1, ChatType::CHAT_MSG_GUILD, client::language_common, "guild?"); // the social service's
-    play.talk(1, ChatType::CHAT_MSG_GUILD, client::language_common, ".teleport");
-    play.talk(1, ChatType::CHAT_MSG_SAY, client::language_common, ".teleport");
     BOOST_TEST(play.lines(2).empty());
-    BOOST_REQUIRE(play.lines(1).size() == 2U); // no such command, twice
-    BOOST_TEST((play.lines(1)[0].type == ChatType::CHAT_MSG_SYSTEM));
+    BOOST_TEST(play.lines(1).empty());
     play.talk(1, ChatType::CHAT_MSG_SAY, client::language_common, std::string(300, 'x'));
     BOOST_TEST(play.lines(2).at(0).text.size() == 255U);
+}
+
+// A player's line is said, whatever it begins with; a game master's is a command.
+BOOST_DATA_TEST_CASE(commands_are_for_game_masters, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.enter(Play::character(2), {.account = 2, .security = 1, .expansion = version, .mute_remaining_s = 0, .flags = 0});
+    play.talk(1, ChatType::CHAT_MSG_SAY, client::language_common, "!Help me");
+    play.talk(1, ChatType::CHAT_MSG_YELL, client::language_common, ".o");
+    BOOST_REQUIRE(play.lines(2).size() == 2U);
+    BOOST_TEST(play.lines(2)[0].text == "!Help me");
+    BOOST_TEST(play.lines(2)[1].text == ".o");
+    BOOST_TEST(play.lines(1).size() == 2U);
+    play.told.clear();
+    play.talk(2, ChatType::CHAT_MSG_GUILD, client::language_common, ".teleport");
+    play.talk(2, ChatType::CHAT_MSG_SAY, client::language_common, ".teleport");
+    BOOST_TEST(play.lines(1).empty());
+    BOOST_REQUIRE(play.lines(2).size() == 2U); // no such command, twice
+    BOOST_TEST((play.lines(2)[0].type == ChatType::CHAT_MSG_SYSTEM));
 }
 
 BOOST_AUTO_TEST_CASE(one_that_is_muted_says_nothing_until_then)
