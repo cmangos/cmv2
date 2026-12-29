@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <format>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -58,11 +59,18 @@ public:
     // Its password is the account's name, or this one.
     Player(Expansion version, std::string const& account, std::uint16_t login_port, std::uint16_t game_port, std::string const& password = {})
         : m_version(version), m_game_port(game_port), m_login_wire(login_port), m_login(build_of(version), account, password.empty() ? account : password),
-          m_logged_in(login::test::tcp_login(m_login_wire, m_login).in(m_login))
+          m_answers(login::test::tcp_login(m_login_wire, m_login)), m_logged_in(m_answers.in(m_login))
     {
     }
 
     [[nodiscard]] bool logged_in() const noexcept { return m_logged_in; }
+    // How far its login went, for a failure.
+    [[nodiscard]] std::string login_said() const
+    {
+        auto const answer = m_answers.answer();
+        return std::format("{}, {}", m_login_wire.connected() ? "connected" : "no connection",
+            answer ? std::format("{} {}", m_answers.proof ? "its proof was answered" : "its challenge was answered", static_cast<int>(*answer)) : "no answer");
+    }
 
     [[nodiscard]] std::optional<login::test::ParsedRealmList> realms() { return login::test::realm_list(m_login_wire, m_login); }
     [[nodiscard]] Expansion version() const noexcept { return m_version; }
@@ -245,6 +253,7 @@ private:
     std::uint16_t m_game_port;
     login::test::Wire m_login_wire;
     login::test::TestClient m_login;
+    login::test::TcpLogin m_answers;
     bool m_logged_in = false;
     std::unique_ptr<login::test::Wire> m_wire;
     std::unique_ptr<client::HeaderCrypt> m_crypt; // where the decoder finds it, wherever this goes

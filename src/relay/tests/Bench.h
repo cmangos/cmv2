@@ -261,7 +261,7 @@ public:
     Player player(Expansion version, std::string const& name)
     {
         Player out{version, name, m_login->endpoint().port(), m_game};
-        BOOST_REQUIRE(out.logged_in());
+        BOOST_REQUIRE_MESSAGE(out.logged_in(), out.login_said() << "; the log: " << log());
         return out;
     }
     // At its characters.
