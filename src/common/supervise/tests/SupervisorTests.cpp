@@ -641,6 +641,23 @@ BOOST_FIXTURE_TEST_CASE(a_process_begins_once_it_is_recorded, World)
     BOOST_TEST(pids(second_dir).empty());
 }
 
+// Why a service cannot start is told at once: it may end before the disk took its key.
+BOOST_FIXTURE_TEST_CASE(why_it_cannot_start_does_not_wait_for_the_disk, World)
+{
+    auto const dir = data_dir();
+    allow("login", ProcessKind::login, dir);
+    std::ofstream{dir / "refuse_once"} << "";
+    slow = std::make_unique<SlowStore>(records());
+    start_supervisor(link::PeerRole::supervisor);
+    auto const from = mark();
+    BOOST_REQUIRE(start(1, "login", 0, Restart::on_failure).has_value());
+    BOOST_TEST_REQUIRE(slow->waiting.size() == 1u);
+    slow->take(); // it begins; its key is never written
+    auto const why = wait_status(1, from, state_is(ProcessState::not_ready));
+    BOOST_TEST_REQUIRE(why.has_value());
+    BOOST_TEST(why->detail == "a setting is wrong");
+}
+
 // A disk that takes nothing does not keep a service down.
 BOOST_FIXTURE_TEST_CASE(a_process_does_not_wait_for_ever_to_be_recorded, World)
 {

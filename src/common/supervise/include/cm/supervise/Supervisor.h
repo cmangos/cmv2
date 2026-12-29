@@ -30,7 +30,7 @@
 //   enrolment   the child connects with its own key and the token: the key is pinned to it (ChildAuthority), recorded
 //               and reported (ProcessStatus.keys). Then the child reports its states, passed on with pid and memory.
 //   record      a store may write later (ChildStore::put_child_then): a launched process waits for its block until it is written that
-//               it runs, and what it says of itself (ready) waits until its key is. So one that runs, or that is said to be
+//               it runs, and that it is ready is not said before its key is written. So one that runs, or that is said to be
 //               ready, is found again by the next supervisor, never started twice. `longest_record` at most: beyond, a disk that
 //               takes nothing does not keep a service down
 //   freeze      no life sign (any frame) for process.freeze_timeout_ms, or not connected within
@@ -269,7 +269,7 @@ private:
         std::uint64_t save = 0;                           // the record that is awaited (see the top); 0: none
         std::optional<Clock::time_point> record_deadline; // not awaited longer
         std::shared_ptr<HeldInput> input;                 // given then
-        std::optional<link::msg::ProcessStatus> told;     // the last it said meanwhile
+        std::optional<link::msg::ProcessStatus> told;     // that it is ready, said meanwhile
         std::optional<Clock::time_point> connect_deadline; // launched, never connected yet
         std::optional<Clock::time_point> silence_deadline; // lost its link: must be back by then
         std::optional<Clock::time_point> kill_at;          // stopping: the end of the grace

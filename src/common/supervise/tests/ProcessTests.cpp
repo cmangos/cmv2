@@ -187,6 +187,14 @@ BOOST_AUTO_TEST_CASE(a_big_input_arrives_whole_through_a_small_pipe)
         one.input = std::string(max_launch_input, 'y');
         return one;
     }());
+    auto held = child({"tell"});
+    held.input = std::string(max_launch_input, 'z');
+    held.hold_input = true;
+    auto const gone = started(held); // over, and its end seen, before its input is given
+    platform::kill_process(gone.pid);
+    static_cast<void>(wait_for(gone));
+    BOOST_TEST_REQUIRE(gone.input != nullptr);
+    BOOST_TEST(gone.input->give().has_value());
     for (auto const& ends : many)
         for (int const end : ends)
             ::close(end);

@@ -742,7 +742,9 @@ void Supervisor::on_child_status(std::uint64_t id, const link::msg::ProcessStatu
     default: return; // launching, stopped, crashed: the supervisor's to say
     }
     auto& child = it->second;
-    if (child.save != 0)
+    // Only that it is ready waits: why it cannot start is told at once, it may end before the disk takes anything.
+    child.told.reset();
+    if (child.save != 0 && status.state == ProcessState::ready)
     {
         child.told = status;
         return;

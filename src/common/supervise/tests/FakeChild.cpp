@@ -6,6 +6,7 @@
 // Behaviour, from files in its data directory (the tests create them):
 //   crash_once    once ready: removes the file, then exits with code 3
 //   crash_always  once ready: exits with code 3
+//   refuse_once   once connected: removes the file, says why it cannot start (not_ready), then exits with code 1
 //   freeze_once   once ready: removes the file, then blocks its only thread (no heartbeat) for 20 s, exits with 5
 //   stuck_once    once ready: removes the file; its worker thread stops petting its watchdog (limit 200 ms): the
 //                 link reports it stuck; the process itself still answers (a clean stop works)
@@ -174,6 +175,13 @@ int main(int argc, char** argv)
                 if (!error)
                     become_ready();
             });
+            return;
+        }
+        if (take(data / "refuse_once"))
+        {
+            link->set_state(ProcessState::not_ready, cm::link::NotReadyCause::none, "a setting is wrong");
+            behaviour.expires_after(150ms); // it reaches the supervisor first
+            behaviour.async_wait([](const boost::system::error_code&) { std::_Exit(1); });
             return;
         }
         link->set_state(ProcessState::ready, cm::link::NotReadyCause::none, "ready");

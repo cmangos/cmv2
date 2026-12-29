@@ -87,7 +87,8 @@ bool write_rest(int pipe, std::string_view left, pid_t child) noexcept
     while (!left.empty())
     {
         siginfo_t end{};
-        if (::waitid(P_PID, static_cast<id_t>(child), &end, WEXITED | WNOHANG | WNOWAIT) == 0 && end.si_pid == child)
+        auto const looked = ::waitid(P_PID, static_cast<id_t>(child), &end, WEXITED | WNOHANG | WNOWAIT);
+        if ((looked == 0 && end.si_pid == child) || (looked != 0 && errno == ECHILD)) // its end was seen already
             return true;
         if (std::chrono::steady_clock::now() >= until)
         {
