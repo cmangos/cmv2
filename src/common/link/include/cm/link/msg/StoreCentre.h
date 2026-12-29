@@ -192,6 +192,36 @@ struct RealmPlace
     friend bool operator==(RealmPlace const&, RealmPlace const&) = default;
 };
 
+struct AccountErased
+{
+    bool done = false; // on the disk of every realm: nothing of the account is left there
+    std::uint32_t characters = 0; // erased by this request
+    std::string why_not; // for people: ask again later
+
+    static void fields(auto& self, auto& io)
+    {
+        io.boolean(self.done);
+        io.u32(self.characters);
+        io.string(self.why_not, limits::text);
+    }
+    friend bool operator==(AccountErased const&, AccountErased const&) = default;
+};
+
+// the login service → the store: the account is erased for good, once its last session is closed: all its characters, those that were
+// deleted too, on every realm the store has. The login service keeps the account until the answer is `done`, and asks until then.
+// Asked again, it finds nothing left.
+struct AccountErase
+{
+    static constexpr Opcode opcode{0x0C05};
+    static constexpr MessageClass message_class = MessageClass::durable_keyed; // its key: the account
+    using Reply = AccountErased;
+
+    std::uint32_t account = 1;
+
+    static void fields(auto& self, auto& io) { io.u32(self.account, 1, 0xFFFFFFFF); }
+    friend bool operator==(AccountErase const&, AccountErase const&) = default;
+};
+
 // --- 0x19xx: the login service ↔ the store -------------------------------------------------------------------------------
 
 enum class ReserveResult : std::uint8_t
@@ -396,7 +426,7 @@ struct RealmsReady
 
 // The families, for Registry.h.
 using CentrePeersFamily = TypeList<RegistryPeer, PeerRegistry, SessionEntry, SessionKey, SessionTableApplied,
-                                   SessionTable, ProcessDead, RealmPlaced, RealmPlace>;
+                                   SessionTable, ProcessDead, RealmPlaced, RealmPlace, AccountErased, AccountErase>;
 using StoreLoginFamily = TypeList<Reserved, LeaseReserve, Granted, LeaseGrant, Holder, HolderOf, CharacterCount,
                                   CharacterCounts, RealmReady, RealmsReady>;
 
