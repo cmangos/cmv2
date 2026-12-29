@@ -175,7 +175,7 @@ enum class FriendResult : std::uint8_t
     ignore_already = 14, // "X is already being ignored."
     ignore_added = 15,   // "X is now being ignored."
     ignore_removed = 16, // "X is no longer being ignored."
-    error = 26,          // "Unknown friend response from server."
+    error = 0xFF,        // "Unknown friend response from server.": past those that any version knows (26 and 27 are a friend's news in 3.3.5a)
 };
 struct FriendStatus
 {
