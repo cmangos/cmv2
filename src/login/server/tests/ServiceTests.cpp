@@ -1556,4 +1556,5 @@ BOOST_AUTO_TEST_CASE(a_player_is_sent_away_before_his_account_is_erased)
     BOOST_TEST(std::string{with.server.ok("account.show", {{"name", "ann"}}).at("still_there").as_string()} == "its player is still connected");
     with.relay->hold_on(false);
     BOOST_TEST(with.server.becomes("SELECT count(*) FROM account", 0));
+    BOOST_TEST(eventually([&] { return with.server.ok("status").at("memory").at("accounts").as_int64() == 0; })); // nor in memory
 }
