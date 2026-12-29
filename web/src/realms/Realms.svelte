@@ -1,35 +1,31 @@
 <script lang="ts">
-  // Every realm, and what can be done with it.
-  import Confirm from '../lib/Confirm.svelte';
+  // Every realm, and what can be done with it; or the one the address names.
   import { count, none } from '../lib/format.ts';
   import Icon from '../lib/Icon.svelte';
   import { t } from '../lib/i18n.svelte.ts';
-  import { order, type Args } from '../lib/orders.svelte.ts';
   import Engine from '../map/Engine.svelte';
   import State from '../map/State.svelte';
-  import type { RealmInfo, ServerMap } from '../map/types.ts';
-  import { engineOf, howIs, types, versions } from './model.ts';
+  import type { ServerMap } from '../map/types.ts';
+  import { colors, engineOf, howIs, typeOf, versions } from './model.ts';
+  import { href, place } from './place.svelte.ts';
+  import RealmActs from './RealmActs.svelte';
   import RealmDialog from './RealmDialog.svelte';
+  import RealmPage from './RealmPage.svelte';
 
   let { map, live, making = $bindable() }: { map: ServerMap; live: boolean; making: boolean } = $props();
 
-  let edited = $state<RealmInfo | null>(null);
-  let closing = $state<RealmInfo | null>(null);
-  let busy = $state(0); // the realm that is being changed
   // Without login, nothing can be changed, and what is shown may be old.
   const can = $derived(live && map.services.some((one) => one.name === 'login' && one.answer === 'fresh'));
 
-  async function set(realm: RealmInfo, args: Args, done: 'opened' | 'closed' | 'locked' | 'unlocked') {
-    busy = realm.realm;
-    await order('realm.set', { realm: String(realm.realm), ...args }, `order.realm.${done}`, { name: realm.name ?? '' });
-    busy = 0;
-  }
-  const typeOf = (realm: RealmInfo) => { const type = types[realm.type ?? 0]; return type ? t(`type.${type}`) : String(realm.type); };
-  const colors = ['store', 'supervisor', 'login']; // one for each version of the game
+  const chosen = $derived(map.realms?.find((one) => one.realm === place.realm));
 </script>
 
 {#if !map.realms}
   <p class="splash" role="status">{t('realm.unknown')}</p>
+{:else if place.realm && !chosen}
+  <div class="panel empty"><p>{t('world.no_realm')}</p><a class="chip" href="#realms">{t('nav.realms')}</a></div>
+{:else if chosen}
+  {#key `${chosen.realm} ${chosen.expansion}`}<RealmPage realm={chosen} {map} {live} {can} />{/key}
 {:else if map.realms.length === 0}
   <div class="panel empty">
     <span class="tile supervisor"><Icon of="realms" size={30} /></span>
@@ -41,11 +37,10 @@
     {#each map.realms as realm (realm.realm)}
       {const how = $derived(howIs(realm))}
       {const engine = $derived(engineOf(map, realm))}
-      {const wait = $derived(!can || busy === realm.realm)}
       <article class="realm {colors[realm.expansion ?? 2]}" aria-label={realm.name}>
         <header>
           <span class="tile"><Icon of="realms" size={24} /></span>
-          <div><h2>{realm.name}</h2><span>{versions[realm.expansion ?? 2]} · {typeOf(realm)}</span></div>
+          <div><h2><a href={href({ realm: realm.realm })}>{realm.name}</a></h2><span>{versions[realm.expansion ?? 2]} · {typeOf(realm)}</span></div>
           <State tone={how.tone} state={how.state} />
         </header>
         <div class="body">
@@ -58,53 +53,28 @@
             {#if realm.allowed_security}<dt>{t('realm.who')}</dt><dd>{t('who.level', { level: realm.allowed_security })}</dd>{/if}
           </dl>
           {#if realm.why_not}<p class="why mono">{realm.why_not}</p>{/if}
-          <div class="acts">
-            <button disabled={wait} onclick={() => (edited = realm)}><Icon of="edit" size={17} />{t('do.edit')}</button>
-            {#if realm.open}
-              {#if realm.state === 'locked'}<button disabled={wait} onclick={() => set(realm, { state: 'normal' }, 'unlocked')}><Icon of="unlock" size={17} />{t('do.unlock')}</button>
-              {:else}<button disabled={wait} onclick={() => set(realm, { state: 'locked' }, 'locked')}><Icon of="lock" size={17} />{t('do.lock')}</button>{/if}
-              <button class="red" disabled={wait} onclick={() => (closing = realm)}><Icon of="stop" size={17} />{t('do.close')}</button>
-            {:else}
-              <button class="primary" disabled={wait} onclick={() => set(realm, { online: true }, 'opened')}><Icon of="start" size={17} />{t('do.open')}</button>
-            {/if}
-          </div>
+          <div class="do"><RealmActs {realm} {can} /></div>
         </div>
       </article>
     {/each}
   </div>
 {/if}
 
-{#if making || edited}
-  <RealmDialog
-    realm={edited}
-    onclose={() => {
-      making = false;
-      edited = null;
-    }}
-  />
-{/if}
-{#if closing}
-  {const realm = $derived(closing)}
-  <Confirm
-    title={t('ask.close', { name: realm.name ?? '' })}
-    text={t('ask.close.text')}
-    action={t('do.close')}
-    red
-    onanswer={(yes) => {
-      const which = realm;
-      closing = null;
-      if (yes) void set(which, { online: false }, 'closed');
-    }}
-  />
-{/if}
+{#if making}<RealmDialog realm={null} onclose={() => (making = false)} />{/if}
 
 <style>
   .realms { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); gap: 16px; }
   .stale { filter: saturate(0.15); opacity: 0.6; }
-  .realm { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+  .realm { position: relative; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
   header { display: flex; align-items: center; gap: 14px; padding: 18px; background: linear-gradient(120deg, color-mix(in srgb, var(--own) 30%, var(--surface)), var(--surface) 75%); }
   header > div { flex: 1; min-width: 0; color: var(--text-2); }
   h2 { font-size: 21px; line-height: 1.2; margin: 0; color: var(--text); overflow-wrap: anywhere; }
+  /* The whole box opens the realm; its buttons are over that. */
+  h2 a { color: inherit; text-decoration: none; }
+  h2 a::after { content: ''; position: absolute; inset: 0; border-radius: 16px; }
+  h2 a:focus-visible { outline: none; }
+  h2 a:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .realm:hover { border-color: var(--own); }
   .body { flex: 1; display: flex; flex-direction: column; padding: 14px 18px 18px; }
   .load { display: flex; justify-content: space-between; gap: 12px; }
   .gauge { height: 10px; margin: 6px 0 14px; border-radius: 5px; background: var(--surface-hover); overflow: hidden; }
@@ -115,8 +85,7 @@
   dd.mono { font-size: 14px; }
   dd small { display: block; font: 500 13px var(--sans); color: var(--muted); }
   .why { margin: 0 0 14px; font-size: 13.5px; color: var(--text-2); overflow-wrap: anywhere; }
-  .acts { margin-top: auto; }
-  .acts button { padding: 8px 10px; gap: 7px; font-size: 15px; }
+  .do { position: relative; z-index: 1; align-self: flex-start; margin-top: auto; }
   .empty { display: grid; justify-items: center; gap: 14px; padding: 60px 24px; text-align: center; }
   .empty p { margin: 0; max-width: 46ch; }
 </style>

@@ -21,6 +21,7 @@
   import { draw, idOf } from './map/model.ts';
   import Sign from './map/Sign.svelte';
   import Realms from './realms/Realms.svelte';
+  import { place } from './realms/place.svelte.ts';
 
   // The screen is in the address: back, a bookmark and a reload find it again.
   const screens = ['overview', 'realms', 'accounts', 'logs', 'data'] as const;
@@ -116,7 +117,7 @@
         </details>
       {/if}
       <p class="live {server.live}" role="status"><i></i>{t(server.live === 'on' ? 'live.on' : server.live === 'connecting' ? 'live.connecting' : 'live.off')}</p>
-      {#if screen === 'realms'}<button class="primary" disabled={stale || !map?.realms} onclick={() => (making = true)}><Icon of="add" size={18} />{t('realm.new')}</button>
+      {#if screen === 'realms' && !place.realm}<button class="primary" disabled={stale || !map?.realms} onclick={() => (making = true)}><Icon of="add" size={18} />{t('realm.new')}</button>
       {:else if screen === 'accounts'}<button class="primary" disabled={stale} onclick={() => (registering = true)}><Icon of="add" size={18} />{t('player.new')}</button>
       {:else if screen === 'overview'}<button class="red" disabled={stale || was_stopping || map?.supervisor.answer !== 'fresh'} onclick={() => (stopping = true)}><Icon of="power" size={18} />{t('do.shutdown')}</button>{/if}
     </header>
