@@ -180,7 +180,7 @@ cm::expected<Lot, Refused> as_shown(store::Database& db, Acting const& by, std::
         return refuse(EconomyResult::version_conflict, std::format("auction {} is over", auction));
     if (found->front().version != std::int64_t{version})
         return refuse(EconomyResult::version_conflict, std::format("auction {} is at version {}, not {}", auction, found->front().version, version));
-    return std::move(found->front());
+    return found->front();
 }
 
 Outcome post(store::Database& db, Acting const& by, msg::AuctionPost const& wanted)
@@ -195,10 +195,11 @@ Outcome post(store::Database& db, Acting const& by, msg::AuctionPost const& want
     auto const taken = take_ids(db, IdKind::auction);
     if (!taken)
         return broken(taken.error());
-    if (!*taken)
+    auto const& id = *taken;
+    if (!id)
         return refuse(EconomyResult::limit_reached, "no number is left for an auction");
     Lot lot;
-    lot.id = **taken;
+    lot.id = *id;
     lot.realm = by.map.realm;
     if (auto const holder = add_holder(db, lot.holder()); !holder)
         return broken(holder.error());

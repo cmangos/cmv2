@@ -253,10 +253,11 @@ private:
     {
         if (!m_officer)
             return GroupResult::not_leader;
-        auto name = name_of(m_db, m_asked.realm, m_asked.target);
+        auto const there = name_of(m_db, m_asked.realm, m_asked.target);
+        if (!there)
+            return cm::unexpected(there.error());
+        auto const& name = *there;
         if (!name)
-            return cm::unexpected(name.error());
-        if (!*name)
             return GroupResult::target_not_found;
         auto const has_one = group_of(m_db, m_asked.target);
         if (!has_one)
@@ -269,7 +270,7 @@ private:
         std::uint8_t subgroup = 0;
         while (is_raid && m_group.in_subgroup(subgroup) >= msg::subgroup_size)
             ++subgroup; // one has room: it is not full
-        m_group.join(m_asked.target, std::move(**name), subgroup);
+        m_group.join(m_asked.target, *name, subgroup);
         return GroupResult::ok;
     }
     [[nodiscard]] Decision remove()
@@ -419,25 +420,27 @@ cm::expected<msg::GroupEditResult, Error> create(store::Database& db, News& news
     std::array const both{asked.actor, asked.target};
     for (std::size_t i = 0; i < both.size(); ++i)
     {
-        auto name = name_of(db, asked.realm, both[i]);
+        auto const there = name_of(db, asked.realm, both[i]);
+        if (!there)
+            return cm::unexpected(there.error());
+        auto const& name = *there;
         if (!name)
-            return cm::unexpected(name.error());
-        if (!*name)
             return refuse(i == 0 ? GroupResult::invalid : GroupResult::target_not_found);
-        names[i] = std::move(**name);
+        names[i] = *name;
     }
     auto const has_one = group_of(db, asked.target);
     if (!has_one)
         return cm::unexpected(has_one.error());
     if (*has_one != 0)
         return refuse(GroupResult::already_in_group);
-    auto const id = take_ids(db, IdKind::group);
+    auto const taken = take_ids(db, IdKind::group);
+    if (!taken)
+        return cm::unexpected(taken.error());
+    auto const& id = *taken;
     if (!id)
-        return cm::unexpected(id.error());
-    if (!*id)
         return refuse(GroupResult::unavailable);
     msg::GroupMirror empty;
-    empty.group = static_cast<std::uint32_t>(**id);
+    empty.group = static_cast<std::uint32_t>(*id);
     empty.version = 0;
     empty.leader = asked.actor;
     Changing group{asked.realm, std::move(empty)};
@@ -548,24 +551,26 @@ cm::expected<msg::GroupEditResult, Error> edit_group(store::Database& db, News& 
 
 Done group_member_deleted(store::Database& db, News& news, std::int64_t character)
 {
-    auto group = group_with(db, character);
+    auto found = group_with(db, character);
+    if (!found)
+        return cm::unexpected(found.error());
+    auto& group = *found;
     if (!group)
-        return cm::unexpected(group.error());
-    if (!*group)
         return {};
-    (*group)->leave(static_cast<std::uint32_t>(character), 0, 0);
-    return std::move(**group).write(db, news);
+    group->leave(static_cast<std::uint32_t>(character), 0, 0);
+    return std::move(*group).write(db, news);
 }
 
 Done group_member_renamed(store::Database& db, News& news, std::int64_t character, std::string const& name)
 {
-    auto group = group_with(db, character);
+    auto found = group_with(db, character);
+    if (!found)
+        return cm::unexpected(found.error());
+    auto& group = *found;
     if (!group)
-        return cm::unexpected(group.error());
-    if (!*group)
         return {};
-    (*group)->rename(static_cast<std::uint32_t>(character), name);
-    return std::move(**group).write(db, news);
+    group->rename(static_cast<std::uint32_t>(character), name);
+    return std::move(*group).write(db, news);
 }
 
 } // namespace cm::vault

@@ -56,14 +56,15 @@ constexpr std::array restore_args{
 constexpr std::array name_args{name, realm};
 constexpr std::array realm_args{realm};
 
+constexpr std::size_t guild_length = std::size_t{4} * guild_text::name;
 constexpr ArgSpec which{.name = "guild", .type = ArgType::text, .help = "its name, or its number", .required = true, .positional = true,
-    .max_length = 4 * guild_text::name};
+    .max_length = guild_length};
 constexpr std::array guild_args{which, realm};
 constexpr std::array guild_list_args{
     ArgSpec{.name = "limit", .type = ArgType::integer, .help = "at most this many (default 100)", .min = 1, .max = 10000}, realm};
 constexpr std::array guild_create_args{
     ArgSpec{.name = "guild", .type = ArgType::text, .help = "its name, 24 letters at most", .required = true, .positional = true,
-        .max_length = 4 * guild_text::name},
+        .max_length = guild_length},
     ArgSpec{.name = "leader", .type = ArgType::text, .help = "the character who leads it: its name, or its number", .required = true,
         .positional = true, .max_length = name_length},
     realm};

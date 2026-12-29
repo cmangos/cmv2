@@ -595,21 +595,25 @@ Done guild_member_deleted(store::Database& db, News& news, std::int64_t characte
         return cm::unexpected(seat.error());
     if (seat->guild == 0)
         return {};
-    auto guild = Changing::read(db, seat->guild);
+    auto found = Changing::read(db, seat->guild);
+    if (!found)
+        return cm::unexpected(found.error());
+    auto& guild = *found;
     if (!guild)
-        return cm::unexpected(guild.error());
-    auto& it = **guild;
+        return {};
+    auto& it = *guild;
     auto const who = static_cast<std::uint32_t>(character);
     if (it.leader() == who)
     {
-        auto const heir = db.scalar_int64("SELECT character_id FROM guild_member WHERE guild_id = ? AND character_id <> ? ORDER BY rank_index, joined_at, "
+        auto const chosen = db.scalar_int64("SELECT character_id FROM guild_member WHERE guild_id = ? AND character_id <> ? ORDER BY rank_index, joined_at, "
                                           "character_id LIMIT 1",
             std::int64_t{seat->guild}, character);
+        if (!chosen)
+            return cm::unexpected(chosen.error());
+        auto const& heir = *chosen;
         if (!heir)
-            return cm::unexpected(heir.error());
-        if (!heir->has_value())
             return it.end(0).and_then([&] { return std::move(it).finish(news); });
-        auto const next = static_cast<std::uint32_t>(**heir);
+        auto const next = static_cast<std::uint32_t>(*heir);
         if (auto const done = it.lead(next, 0).and_then([&] { return it.set_rank(next, 0, 0); }); !done)
             return done;
     }
@@ -625,11 +629,14 @@ Done guild_member_renamed(store::Database& db, News& news, std::int64_t characte
         return cm::unexpected(seat.error());
     if (seat->guild == 0)
         return {};
-    auto guild = Changing::read(db, seat->guild);
+    auto found = Changing::read(db, seat->guild);
+    if (!found)
+        return cm::unexpected(found.error());
+    auto& guild = *found;
     if (!guild)
-        return cm::unexpected(guild.error());
-    (*guild)->rename(static_cast<std::uint32_t>(character), name);
-    return std::move(**guild).finish(news);
+        return {};
+    guild->rename(static_cast<std::uint32_t>(character), name);
+    return std::move(*guild).finish(news);
 }
 
 } // namespace cm::vault
