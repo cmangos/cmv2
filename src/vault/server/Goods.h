@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
-// What the maps ask about items, besides the saves of their characters: numbers for those they will make, and the mail.
+// What the maps ask, besides the saves of their characters: numbers for the items they will make, the mail, the name of somebody.
 //
 //   map: IdReserve ------------------> numbers that nobody else has (Ids.h)
 //        MailSend, MailTakeItem... --> what the character has now, once it is on the disk (Mail.h)
 //        MailList, ItemText ---------> what is in its mailbox, what is written in a letter
+//        NameQuery ------------------> who a character of its realm is, in the world or not
 //   store: Notice -------------------> a letter arrived for this character, or will in so many seconds: the map counts them. Again
 //                                      until it is heard, by whoever has the character by then. Nobody has it: its next map is told
 //                                      when it loads it (CharacterImage::mail)

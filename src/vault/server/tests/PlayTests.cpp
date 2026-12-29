@@ -9,6 +9,7 @@
 #include "vault/server/VaultService.h"
 
 #include <cm/admin/Client.h>
+#include <cm/link/msg/StoreName.h>
 #include <cm/link/test/FaultProxy.h>
 #include <cm/log/Log.h>
 #include <cm/store/Units.h>
@@ -312,6 +313,33 @@ BOOST_AUTO_TEST_CASE(what_each_may_not_do)
     BOOST_TEST(p.loop.until([&] { return p.b.peer.revoked && as_relay.revoked; }));
     BOOST_TEST(!stranger.connected(300ms));
     BOOST_TEST(!p.loop.call([&] { return p.a.peer.revoked; }));
+}
+
+// The name of somebody who is not in the world, or of another map: of the realm of the map only.
+BOOST_AUTO_TEST_CASE(a_map_asks_who_somebody_is)
+{
+    Play p;
+    auto const maria = p.server.make("Maria", 12);
+    auto const bob = p.server.make("Bob", 13);
+    auto const abroad = p.server.make("Ana", 12, 2);
+    p.enter(bob, 13, p.b, map_b);
+    auto const who = [&](std::vector<std::uint32_t> characters) {
+        std::string out;
+        for (auto const& one : p.a.peer.ask(msg::NameQuery{std::move(characters)}).value().names)
+            out += one.state == msg::NameState::known ? one.name + " " : std::string{"? "};
+        return out;
+    };
+    BOOST_TEST(who({maria, abroad, bob, 99}) == "Maria ? Bob ? ");
+    Peer as_c{p.loop, p.key_c, PeerRole::map, p.server.address(), [](auto const&) {}};
+    as_c.reconnector->start();
+    BOOST_REQUIRE(as_c.connected());
+    BOOST_TEST(as_c.ask(msg::NameQuery{{abroad}}).value().names.at(0).name == "Ana");
+    BOOST_TEST((as_c.ask(msg::NameQuery{{maria}}).value().names.at(0).state == msg::NameState::unknown));
+    // The new name, as soon as it was confirmed; and a deleted one is nobody.
+    p.server.ok("char.rename", {{"character", "Maria"}, {"name", "Marie"}, {"realm", 1}});
+    BOOST_TEST(who({maria}) == "Marie ");
+    p.server.ok("char.delete", {{"character", "Marie"}, {"realm", 1}});
+    BOOST_TEST(who({maria}) == "? ");
 }
 
 BOOST_AUTO_TEST_CASE(a_living_map_is_asked_for_it)

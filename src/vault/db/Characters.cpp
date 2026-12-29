@@ -4,10 +4,12 @@
 #include "vault/db/Contacts.h"
 #include "vault/db/Items.h"
 #include "vault/db/Leases.h"
+#include "vault/db/Several.h"
 
 #include <cm/store/Units.h>
 
 #include <format>
+#include <map>
 #include <utility>
 
 namespace cm::vault
@@ -245,6 +247,29 @@ cm::expected<Character, Refusal> find_character(store::Database& db, std::int64_
     return only(read(db,
         "JOIN character_name n ON n.character_id = i.character_id AND n.realm_id = i.realm_id WHERE n.realm_id = ? AND n.name_key = ?",
         realm, name_key(name)));
+}
+
+cm::expected<link::msg::NameList, store::Error> names_of(store::Database& db, std::int64_t realm, std::span<std::uint32_t const> characters)
+{
+    std::map<std::uint32_t, link::msg::CharacterName> known;
+    auto const read = of_several(db,
+        "SELECT character_id, name, race, class, gender FROM character_identity WHERE realm_id = ? AND deleted_at IS NULL AND character_id IN ", "",
+        realm, characters, [&](store::Statement const& row) {
+            auto const byte = [&](int column) { return static_cast<std::uint8_t>(row.int64(column)); };
+            auto const id = static_cast<std::uint32_t>(row.int64(0));
+            known[id] = {.character = id, .state = link::msg::NameState::known, .name = row.text(1), .declined_names = {}, .race = byte(2),
+                .class_id = byte(3), .gender = byte(4)};
+        });
+    if (!read)
+        return cm::unexpected(read.error());
+    link::msg::NameList out;
+    out.names.reserve(characters.size());
+    for (auto const id : characters)
+    {
+        auto const found = known.find(id);
+        out.names.push_back(found != known.end() ? found->second : link::msg::CharacterName{.character = id, .name = {}, .declined_names = {}});
+    }
+    return out;
 }
 
 cm::expected<std::vector<Character>, store::Error> characters_of(

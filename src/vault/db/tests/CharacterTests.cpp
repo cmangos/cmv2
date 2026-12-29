@@ -13,6 +13,33 @@ using namespace cm::vault::test;
 
 BOOST_FIXTURE_TEST_SUITE(characters, Game)
 
+BOOST_AUTO_TEST_CASE(who_a_character_is)
+{
+    using link::msg::CharacterName;
+    using link::msg::NameState;
+    auto const id = [](Character const& one) { return static_cast<std::uint32_t>(one.id); };
+    auto const maria = id(make("Maria"));
+    auto const elsewhere = id(make("Maria", 2));
+    auto const gone = id(make("Bea"));
+    BOOST_REQUIRE(delete_character(*db, news, 3, gone, now).has_value());
+    auto const unknown = [](std::uint32_t who) { return CharacterName{who, NameState::unknown, "", {}, 0, 0, 0}; };
+    CharacterName const known{maria, NameState::known, "Maria", {}, 1, 2, 1};
+    auto const names = names_of(*db, 3, std::vector{gone, maria, elsewhere, 99'999U, maria}).value().names;
+    BOOST_TEST((names == std::vector{unknown(gone), known, unknown(elsewhere), unknown(99'999), known}));
+    BOOST_TEST((names_of(*db, 2, std::vector{elsewhere}).value().names.at(0).state == NameState::known));
+    BOOST_REQUIRE(rename_character(*db, news, 3, maria, "Marie", rules.naming).has_value());
+    BOOST_TEST(names_of(*db, 3, std::vector{maria}).value().names.at(0).name == "Marie");
+    // As many as one message may ask.
+    std::vector<std::uint32_t> many;
+    for (std::uint32_t i = 0; i < link::msg::max_name_query; ++i)
+        many.push_back(maria + 1000 + i);
+    many.back() = maria;
+    auto const all = names_of(*db, 3, many).value().names;
+    BOOST_REQUIRE(all.size() == many.size());
+    BOOST_TEST((all.front() == unknown(many.front())));
+    BOOST_TEST(all.back().name == "Marie");
+}
+
 BOOST_AUTO_TEST_CASE(what_was_written_is_read_after_a_restart)
 {
     auto const made = make("mARIA");

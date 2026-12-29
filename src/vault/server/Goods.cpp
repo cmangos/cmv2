@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "vault/server/Goods.h"
 
+#include "vault/db/Characters.h"
 #include "vault/db/Ids.h"
 #include "vault/db/Mail.h"
 
@@ -126,6 +127,9 @@ void Goods::accept(std::shared_ptr<link::Connection> const& connection, ProcessI
     });
     read<msg::ItemText>(connection, from, [](store::Database& db, MapOf const& map, msg::ItemText const& wanted) {
         return item_text(db, map.realm, to_db(wanted.text)).transform([](msg::ItemTextReply&& text) { return Made<msg::ItemText>{std::move(text)}; });
+    });
+    read<msg::NameQuery>(connection, from, [](store::Database& db, MapOf const& map, msg::NameQuery const& wanted) {
+        return names_of(db, map.realm, wanted.characters).transform([](msg::NameList&& names) { return Made<msg::NameQuery>{std::move(names)}; });
     });
 }
 

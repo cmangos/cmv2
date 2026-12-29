@@ -14,11 +14,13 @@
 
 #include <cm/bytes/Expected.h>
 #include <cm/link/Expansion.h>
+#include <cm/link/msg/StoreName.h>
 #include <cm/store/Database.h>
 #include <cm/store/Error.h>
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -129,6 +131,10 @@ struct RealmRow
 [[nodiscard]] cm::expected<Character, Refusal> find_character(store::Database& db, std::int64_t realm, std::int64_t id);
 // By its name, in any case; a deleted one has none.
 [[nodiscard]] cm::expected<Character, Refusal> find_character(store::Database& db, std::int64_t realm, std::string_view name);
+// Who these are, for those that show them: an answer for each, in the same order; `unknown` for one that is not of this realm, or that
+// is deleted.
+[[nodiscard]] cm::expected<link::msg::NameList, store::Error> names_of(
+    store::Database& db, std::int64_t realm, std::span<std::uint32_t const> characters);
 // Those of an account on a realm, the oldest first: the deleted ones, or the others.
 [[nodiscard]] cm::expected<std::vector<Character>, store::Error> characters_of(
     store::Database& db, std::int64_t realm, std::int64_t account, bool deleted = false);

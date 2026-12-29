@@ -1,19 +1,14 @@
 // SPDX-License-Identifier: MIT
-// The name of any character (protocol 8): map → the store (0x1650).
+// The name of any character: map -> the store (0x1650).
 //
-// A client shows a line, a friend, a member, a channel's list by GUID, and asks the name of a GUID it does not know.
-// The map answers for the players of its worlds; for any other GUID it asks the store, the one process that holds every
-// character of every realm in memory, offline ones included, with the index of their names. The
-// presence (who is online, where) stays the social service's: this is "does it exist, what is its name".
+// A client shows a line, a friend, a member of a guild by its number, and asks the name of a number it does not know. The map answers
+// for the players it has; for any other, in the world or not, it asks the store.
 //
-//   query    a batch of GUIDs (the questions of a map's tick, each once): one answer per GUID, in the order asked,
-//            from memory (no read of the disk). A living character of the map's realm is `known`, with its name
-//            (never empty), declined names, race, class and gender: everything a client's name answer shows. Any
-//            other GUID (never given, deleted, being created, another realm's) is `unknown`, explicitly: a client
-//            removes a friend or an ignore whose name comes back unknown, so a character that exists is never so.
+//   query    up to 256 numbers, one answer for each, in the order asked. A character of the realm of the map that is not deleted is
+//            `known`, with all that a client shows of it. Anyone else is `unknown`, and that is said: some clients show nothing of a
+//            whole list as long as one of its names is not answered
 //
-// Neutral: no client's layout. The map writes its client's answer (2.4.3: SMSG_NAME_QUERY_RESPONSE, an
-// empty name for `unknown`, as the official servers did).
+// An answer that cannot be read now is the error `unavailable`, never `unknown`: a client forgets a friend it is told does not exist.
 #pragma once
 
 #include <cm/link/Limits.h>
@@ -72,8 +67,7 @@ struct NameList
     friend bool operator==(NameList const&, NameList const&) = default;
 };
 
-// map → the store (read): the names of these characters. Answered from memory; a burst above the store's budget per
-// link gets the error `unavailable` with a delay (the map asks again then).
+// map → the store (read): the names of these characters.
 struct NameQuery
 {
     static constexpr Opcode opcode{0x1650};
