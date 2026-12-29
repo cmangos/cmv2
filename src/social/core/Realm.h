@@ -6,6 +6,8 @@
 #include "social/core/Channels.h"
 #include "social/core/Chat.h"
 #include "social/core/Distributor.h"
+#include "social/core/Groups.h"
+#include "social/core/Mirrors.h"
 #include "social/core/People.h"
 #include "social/core/Presence.h"
 #include "social/core/Rules.h"
@@ -22,6 +24,8 @@ struct RealmLimits
     ChatLimits chat;
     ChannelOptions channels;
     PeopleLimits people;
+    MirrorLimits mirrors;
+    GroupLimits groups;
 };
 
 class Realm
@@ -35,12 +39,16 @@ public:
     void apply(Presence::Changes const& changes, Clock::time_point now);
     void facts(ProcessId map, Guid guid, Epoch epoch, link::msg::GameFacts const& facts);
     void lists_came(std::span<const Guid> guids, Clock::time_point now) { chat.entered(guids, now); }
+    // Their group and their guild are known.
+    void mirrors_came(std::span<const Guid> guids, Clock::time_point now);
     void tick(Clock::time_point now);
 
     RealmRules rules;
     Presence presence;
     People people;
     Channels channels;
+    Mirrors mirrors;
+    Groups groups;
     Chat chat;
 };
 

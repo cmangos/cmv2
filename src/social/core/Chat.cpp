@@ -52,6 +52,32 @@ msg::Speaker speaker(Player const& player, bool tags)
     return out;
 }
 
+bool to_a_group(msg::ChatType type)
+{
+    return type != msg::ChatType::whisper && type != msg::ChatType::channel;
+}
+
+bool of_a_guild(msg::ChatType type)
+{
+    return type == msg::ChatType::guild || type == msg::ChatType::officer;
+}
+
+msg::ChatEventType event_type(msg::ChatType type, bool leads)
+{
+    switch (type)
+    {
+    case msg::ChatType::whisper: return msg::ChatEventType::whisper;
+    case msg::ChatType::party: return leads ? msg::ChatEventType::party_leader : msg::ChatEventType::party;
+    case msg::ChatType::raid: return msg::ChatEventType::raid;
+    case msg::ChatType::raid_leader: return msg::ChatEventType::raid_leader;
+    case msg::ChatType::raid_warning: return msg::ChatEventType::raid_warning;
+    case msg::ChatType::guild: return msg::ChatEventType::guild;
+    case msg::ChatType::officer: return msg::ChatEventType::officer;
+    case msg::ChatType::channel: return msg::ChatEventType::channel;
+    }
+    return msg::ChatEventType::party;
+}
+
 bool speaks(msg::GameFacts const& facts, std::uint32_t language)
 {
     if (language == 0) // universal: everyone
@@ -64,8 +90,9 @@ bool speaks(msg::GameFacts const& facts, std::uint32_t language)
 } // namespace
 
 Chat::Chat(Distributor& distributor, Accounts const& accounts, Presence const& presence, RealmRules const& rules, People& people, Channels& channels,
-    ChatLimits limits)
-    : m_distributor(distributor), m_accounts(accounts), m_presence(presence), m_rules(rules), m_people(people), m_channels(channels), m_limits(limits)
+    Mirrors const& mirrors, Groups& groups, ChatLimits limits)
+    : m_distributor(distributor), m_accounts(accounts), m_presence(presence), m_rules(rules), m_people(people), m_channels(channels),
+      m_mirrors(mirrors), m_groups(groups), m_limits(limits)
 {
 }
 
@@ -96,6 +123,11 @@ void Chat::on_contact(ProcessId relay, msg::ContactCommand message, Clock::time_
 void Chat::on_who(ProcessId relay, msg::WhoQuery message, Clock::time_point now)
 {
     ++m_counters.people_commands;
+    take(relay, Message{std::move(message)}, now);
+}
+
+void Chat::on_group(ProcessId relay, msg::GroupCommand message, Clock::time_point now)
+{
     take(relay, Message{std::move(message)}, now);
 }
 
@@ -223,35 +255,43 @@ void Chat::relay_gone(ProcessId relay)
 std::chrono::milliseconds Chat::wait_of(Message const& message) const
 {
     auto const* const command = std::get_if<msg::ChannelCommand>(&message);
-    return command != nullptr && command->verb == msg::ChannelVerb::resume ? m_limits.resume : m_limits.wait;
+    auto const* const group = std::get_if<msg::GroupCommand>(&message);
+    bool const asked_by_the_relay =
+        (command != nullptr && command->verb == msg::ChannelVerb::resume) || (group != nullptr && group->verb == msg::GroupVerb::list);
+    return asked_by_the_relay ? m_limits.resume : m_limits.wait;
 }
 
 bool Chat::ready(Player const& sender, Message const& message) const
 {
-    return !std::holds_alternative<msg::ContactCommand>(message) || m_people.contacts_ready(sender.guid);
+    if (std::holds_alternative<msg::ContactCommand>(message))
+        return m_people.contacts_ready(sender.guid);
+    auto const* const chat = std::get_if<msg::ChatSend>(&message);
+    auto const* const addon = std::get_if<msg::AddonSend>(&message);
+    bool const of_a_group = std::holds_alternative<msg::GroupCommand>(message) || (chat != nullptr && to_a_group(chat->type)) ||
+                            (addon != nullptr && to_a_group(addon->type));
+    return !of_a_group || m_mirrors.ready(sender.guid);
 }
 
 void Chat::handle(Player const& sender, Message const& message, Clock::time_point now)
 {
-    if (auto const* chat = std::get_if<msg::ChatSend>(&message))
-    {
-        if (chat->type == msg::ChatType::whisper)
-            return whisper(sender, *chat, now);
-        if (chat->type == msg::ChatType::channel)
-            return channel(sender, *chat, now);
-    }
-    else if (auto const* command = std::get_if<msg::ChannelCommand>(&message))
+    if (auto const* const chat = std::get_if<msg::ChatSend>(&message))
+        return chat->type == msg::ChatType::whisper   ? whisper(sender, *chat, now)
+               : chat->type == msg::ChatType::channel ? channel(sender, *chat, now)
+                                                      : say_to_group(sender, *chat, now);
+    if (auto const* const command = std::get_if<msg::ChannelCommand>(&message))
         return m_channels.command(sender, *command, now);
-    else if (auto const* contact = std::get_if<msg::ContactCommand>(&message))
+    if (auto const* const contact = std::get_if<msg::ContactCommand>(&message))
         return m_people.contact(sender, *contact);
-    else if (auto const* query = std::get_if<msg::WhoQuery>(&message))
+    if (auto const* const query = std::get_if<msg::WhoQuery>(&message))
         return m_people.who(sender, *query);
-    else if (auto const& addon = as<msg::AddonSend>(message); addon.type == msg::ChatType::whisper)
+    if (auto const* const group = std::get_if<msg::GroupCommand>(&message))
+        return m_groups.command(sender, *group, now);
+    auto const& addon = as<msg::AddonSend>(message);
+    if (addon.type == msg::ChatType::whisper)
         return addon_whisper(sender, addon);
-    else
-        return; // an add-on hears nothing back
-    ++m_counters.unsupported;
-    notice(sender.route, msg::SystemKind::chat_unavailable);
+    // Never as a raid's leader, nor as a warning.
+    if (addon.type == msg::ChatType::party || addon.type == msg::ChatType::raid || of_a_guild(addon.type))
+        addon_to_group(sender, addon);
 }
 
 Player const* Chat::receiver(Player const& sender, std::string const& target)
@@ -367,6 +407,115 @@ void Chat::addon_whisper(Player const& sender, msg::AddonSend const& message)
     ++m_counters.addon_whispers;
 }
 
+void Chat::say_to_group(Player const& sender, msg::ChatSend const& message, Clock::time_point now)
+{
+    if (!may_speak(sender, message.language, now))
+        return;
+    auto text = clip_characters(message.text, msg::chat_characters);
+    if (text.empty())
+    {
+        ++m_counters.empty;
+        return;
+    }
+    bool const guild = of_a_guild(message.type);
+    auto const to = guild ? hearers_in_guild(sender, message.type == msg::ChatType::officer) : hearers_in_group(sender, message.type);
+    if (to.empty())
+        return;
+    // A guild speaks the language that all understand, and so does a group of both factions, or a game master.
+    std::uint32_t language = 0;
+    if (!guild && !sender.facts.gm_on)
+    {
+        language = m_rules.share(Together::group) ? 0 : message.language;
+        if (sender.facts.language_forced)
+            language = sender.facts.forced_language;
+    }
+    auto const* const group = m_mirrors.group_of(sender.guid);
+    bool const leads = group != nullptr && !group->raid && group->leader == sender.guid;
+    m_distributor.deliver(Level::group, msg::ChatEvent{{}, event_type(message.type, leads), language, speaker(sender, true), std::move(text), {}}, to);
+    ++(guild ? m_counters.guild_messages : m_counters.group_messages);
+    m_counters.group_deliveries += to.size();
+}
+
+void Chat::addon_to_group(Player const& sender, msg::AddonSend const& message)
+{
+    auto const to =
+        of_a_guild(message.type) ? hearers_in_guild(sender, message.type == msg::ChatType::officer) : hearers_in_group(sender, message.type);
+    if (to.empty())
+        return;
+    m_distributor.deliver(Level::addon,
+        msg::AddonEvent{{}, message.type, speaker(sender, false), message.prefix, clip_characters(message.text, msg::chat_characters)}, to);
+    ++m_counters.addon_groups;
+    m_counters.group_deliveries += to.size();
+}
+
+std::vector<msg::Route> Chat::hearers_in_guild(Player const& sender, bool officers)
+{
+    auto const* const guild = m_mirrors.guild_of(sender.guid);
+    if (guild == nullptr)
+    {
+        ++m_counters.no_group;
+        return {};
+    }
+    if ((guild->rights(sender.guid) & (officers ? msg::guild_right::officer_speak : msg::guild_right::chat_speak)) == 0)
+    {
+        ++m_counters.refused;
+        return {};
+    }
+    std::vector<msg::Route> out;
+    for (auto const& [guid, rank] : guild->members)
+    {
+        auto const* const member = m_presence.find(guid);
+        if (member == nullptr || (guild->rights(guid) & (officers ? msg::guild_right::officer_listen : msg::guild_right::chat_listen)) == 0)
+            continue;
+        if (m_people.ignores(guid, sender))
+            ++m_counters.ignored;
+        else
+            out.push_back(member->route);
+    }
+    return out;
+}
+
+std::vector<msg::Route> Chat::hearers_in_group(Player const& sender, msg::ChatType type)
+{
+    auto const* const group = m_mirrors.group_of(sender.guid);
+    auto const* const self = group != nullptr ? group->member(sender.guid) : nullptr;
+    if (self == nullptr)
+    {
+        ++m_counters.no_group;
+        return {};
+    }
+    bool const leads = group->leader == sender.guid;
+    bool const assists = (self->flags & msg::group_member::assistant) != 0;
+    bool const allowed = type == msg::ChatType::raid          ? group->raid
+                         : type == msg::ChatType::raid_leader ? group->raid && leads
+                         : type == msg::ChatType::raid_warning
+                             ? (group->raid ? leads || assists : m_rules.party_raid_warnings())
+                             : true;
+    if (!allowed)
+    {
+        ++m_counters.refused;
+        return {};
+    }
+    std::vector<msg::Route> out;
+    for (auto const& member : group->members)
+    {
+        // In a raid, what is said to the party stays in the subgroup.
+        if (type == msg::ChatType::party && group->raid && member.subgroup != self->subgroup)
+            continue;
+        auto const* const player = m_presence.find(member.character);
+        if (player == nullptr)
+            continue;
+        if (type == msg::ChatType::raid_warning &&
+            (player->facts.map_type == msg::MapType::battleground || player->facts.map_type == msg::MapType::arena))
+            continue; // its raid there has its own
+        if (m_people.ignores(member.character, sender))
+            ++m_counters.ignored;
+        else
+            out.push_back(player->route);
+    }
+    return out;
+}
+
 void Chat::notice(msg::Route const& to, msg::SystemKind kind, std::string name, std::uint32_t remaining_ms)
 {
     m_distributor.deliver(Level::system, msg::SystemEvent{{}, kind, std::move(name), remaining_ms}, to);
@@ -376,6 +525,8 @@ void Chat::unavailable(ProcessId relay, Message const& message)
 {
     if (auto const* const command = std::get_if<msg::ChannelCommand>(&message); command != nullptr && command->verb == msg::ChannelVerb::resume)
         return; // its player asked for nothing
+    if (auto const* const group = std::get_if<msg::GroupCommand>(&message))
+        return m_groups.unavailable({relay, session_of(message)}, group->verb);
     notice(msg::Route{relay, session_of(message)}, msg::SystemKind::chat_unavailable);
 }
 

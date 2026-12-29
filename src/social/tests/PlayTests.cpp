@@ -243,7 +243,121 @@ BOOST_AUTO_TEST_CASE(a_channel_of_their_own)
 
 BOOST_AUTO_TEST_SUITE_END()
 
+BOOST_AUTO_TEST_SUITE(groups)
+
+BOOST_AUTO_TEST_CASE(three_players_and_their_group)
+{
+    SocialBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& anna = bench.in_world(version, "Anna");
+            auto& bella = bench.in_world(version, "Bella");
+            auto& cora = bench.in_world(version, "Cora");
+            auto const its = [&](std::string const& name) { return bench.guid(version, name); };
+            // Refused, then accepted.
+            SocialBench::ask(anna, Opcode::CMSG_GROUP_INVITE, SocialBench::name("Nobody"));
+            BOOST_TEST(anna.wait_for(Opcode::SMSG_PARTY_COMMAND_RESULT).has_value());
+            SocialBench::ask(anna, Opcode::CMSG_GROUP_INVITE, SocialBench::name("Bella"));
+            BOOST_REQUIRE(bella.wait_for(Opcode::SMSG_GROUP_INVITE).has_value());
+            SocialBench::ask(bella, Opcode::CMSG_GROUP_DECLINE);
+            BOOST_TEST(anna.wait_for(Opcode::SMSG_GROUP_DECLINE).has_value());
+            SocialBench::invite(anna, bella, "Bella");
+            BOOST_TEST(SocialBench::group_of(anna, 1).list.members[0].guid == its("Bella"));
+            BOOST_TEST(SocialBench::group_of(bella, 1).list.leader == its("Anna"));
+            SocialBench::invite(anna, cora, "Cora");
+            BOOST_TEST(SocialBench::group_of(cora, 2).list.members[0].online);
+            SocialBench::group_of(bella, 2);
+
+            SocialBench::talk(cora, ChatType::CHAT_MSG_PARTY, "Hello all");
+            BOOST_TEST(SocialBench::line(anna, ChatType::CHAT_MSG_PARTY).text == "Hello all");
+            BOOST_TEST(SocialBench::line(bella, ChatType::CHAT_MSG_PARTY).text == "Hello all");
+            // How one of them is, from afar.
+            SocialBench::ask(anna, Opcode::CMSG_REQUEST_PARTY_MEMBER_STATS, SocialBench::number(its("Cora")));
+            BOOST_TEST(anna.wait_for(Opcode::SMSG_PARTY_MEMBER_STATS_FULL).has_value());
+
+            // Another leads, and puts one out.
+            SocialBench::ask(anna, Opcode::CMSG_GROUP_SET_LEADER, SocialBench::number(its("Bella")));
+            SocialBench::group(cora, [&](client::GroupList const& list) { return list.leader == its("Bella"); });
+            VersionOf const scope{version};
+            SocialBench::ask(bella, Opcode::CMSG_GROUP_UNINVITE_GUID, SocialBench::number(its("Anna")));
+            BOOST_TEST(anna.wait_for(Opcode::SMSG_GROUP_UNINVITE).has_value());
+            SocialBench::group_of(anna, 0);
+            // One of the two who are left goes away and comes back; it is in its group still.
+            PlayBench::log_out(cora);
+            SocialBench::group(bella, [](client::GroupList const& list) { return list.members.size() == 1 && !list.members[0].online; });
+            bench.enter(cora);
+            BOOST_TEST(SocialBench::group_of(cora, 1).list.leader == its("Bella"));
+            SocialBench::group(bella, [](client::GroupList const& list) { return list.members.size() == 1 && list.members[0].online; });
+            // One of two leaves: there is no group any more.
+            SocialBench::ask(cora, Opcode::CMSG_GROUP_DISBAND);
+            BOOST_TEST(bella.wait_for(Opcode::SMSG_GROUP_DESTROYED).has_value());
+            SocialBench::group_of(bella, 0);
+            SocialBench::group_of(cora, 0);
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(a_raid)
+{
+    SocialBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& anna = bench.in_world(version, "Anna");
+            auto& bella = bench.in_world(version, "Bella");
+            SocialBench::invite(anna, bella, "Bella");
+            SocialBench::group_of(anna, 1);
+            SocialBench::ask(anna, Opcode::CMSG_GROUP_RAID_CONVERT);
+            SocialBench::group(bella, [](client::GroupList const& list) { return list.raid; });
+            auto promote = SocialBench::number(bench.guid(version, "Bella"));
+            promote.push_back(1);
+            SocialBench::ask(anna, Opcode::CMSG_GROUP_ASSISTANT_LEADER, promote);
+            SocialBench::group(anna, [](client::GroupList const& list) {
+                return list.members.size() == 1 && (list.members[0].flags & client::member_role::assistant) != 0;
+            });
+            SocialBench::talk(bella, ChatType::CHAT_MSG_RAID, "Ready");
+            BOOST_TEST(SocialBench::line(anna, ChatType::CHAT_MSG_RAID).text == "Ready");
+            SocialBench::ask(bella, Opcode::MSG_RAID_READY_CHECK);
+            BOOST_TEST(anna.wait_for(Opcode::MSG_RAID_READY_CHECK).has_value());
+        }
+    }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
 BOOST_AUTO_TEST_SUITE(falling)
+
+// The group is there when the social service is back; the one it lost meanwhile too.
+BOOST_AUTO_TEST_CASE(the_social_service_and_a_group)
+{
+    SocialBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& anna = bench.in_world(version, "Anna");
+            auto& bella = bench.in_world(version, "Bella");
+            SocialBench::invite(anna, bella, "Bella");
+            SocialBench::group_of(anna, 1);
+            SocialBench::group_of(bella, 1);
+            bench.kill_social();
+            VersionOf const scope{version};
+            SocialBench::ask(anna, Opcode::CMSG_GROUP_DISBAND);
+            BOOST_TEST(anna.wait_for(Opcode::SMSG_NOTIFICATION).has_value()); // not now
+            bench.start_social();
+            SocialBench::group_of(anna, 1);
+            SocialBench::group_of(bella, 1);
+            SocialBench::talk(anna, ChatType::CHAT_MSG_PARTY, "Still here");
+            BOOST_TEST(SocialBench::line(bella, version == Expansion::wotlk ? ChatType::CHAT_MSG_PARTY_LEADER : ChatType::CHAT_MSG_PARTY).text ==
+                       "Still here");
+            SocialBench::ask(anna, Opcode::CMSG_GROUP_DISBAND);
+            SocialBench::group_of(bella, 0);
+        }
+    }
+}
 
 // Nobody is put out; who speaks is told to wait. Back, everything is as it was: the friends, the channel, its owner, its password.
 BOOST_AUTO_TEST_CASE(the_social_service)

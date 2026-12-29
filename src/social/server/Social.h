@@ -3,7 +3,7 @@
 //
 //   the relay   tells who plays through it, brings what they ask, and shows them what comes back (msg/Social.h, msg/SocialPeople.h)
 //   the map     tells where each player is and what it is (msg/SocialMap.h)
-//   the store   keeps the friends and the ignored (msg/SocialContacts.h): we go to it
+//   the store   keeps the friends and the ignored (msg/SocialContacts.h), the groups and the guilds (msg/SocialStore.h): we go to it
 //
 // Whoever falls, the others go on, and tell everything again when they are back:
 //   we fall        nobody is put out of the world. The relay tells its players "please wait", then brings them back to their channels

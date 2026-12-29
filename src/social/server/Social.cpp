@@ -5,7 +5,9 @@
 #include <cm/link/Reconnector.h>
 #include <cm/link/Tls.h>
 #include <cm/link/msg/SocialContacts.h>
+#include <cm/link/msg/SocialGroup.h>
 #include <cm/link/msg/SocialMap.h>
+#include <cm/link/msg/SocialStore.h>
 
 #include <boost/asio/steady_timer.hpp>
 #include <boost/json/array.hpp>
@@ -109,8 +111,12 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
             at = std::make_unique<Realm>(id, distributor, accounts, options.limits);
             at->channels.set_resuming(relay_links <= 1);
             at->people.set_store([this](msg::ContactWrite const& wanted, auto done) { return write(wanted, std::move(done)); });
+            at->groups.set_store([this](msg::GroupEdit const& wanted, auto done) { return edit(wanted, "a group", std::move(done)); });
             if (store && store->connection())
+            {
                 at->people.contacts().connected();
+                at->mirrors.connected({});
+            }
         }
         return *at;
     }
@@ -219,6 +225,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         ask<msg::AddonSend>([](Chat& chat, msg::AddonSend message) { chat.on_addon(relay_id, std::move(message), Clock::now()); });
         ask<msg::ChannelCommand>([](Chat& chat, msg::ChannelCommand message) { chat.on_channel(relay_id, std::move(message), Clock::now()); });
         ask<msg::ContactCommand>([](Chat& chat, msg::ContactCommand message) { chat.on_contact(relay_id, std::move(message), Clock::now()); });
+        ask<msg::GroupCommand>([](Chat& chat, msg::GroupCommand message) { chat.on_group(relay_id, std::move(message), Clock::now()); });
         ask<msg::WhoQuery>([](Chat& chat, msg::WhoQuery message) { chat.on_who(relay_id, std::move(message), Clock::now()); });
     }
 
@@ -303,6 +310,11 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         });
         hear<msg::PlayerFacts>(map, &Impl::map,
             [](Impl& self, msg::PlayerFacts const& facts) { self.realm(facts.realm).facts(map_id, facts.character, facts.epoch, facts.facts); });
+        hear<msg::GroupMemberStats>(map, &Impl::map, [](Impl& self, msg::GroupMemberStats const& stats) {
+            for (auto& [id, one] : self.realms)
+                if (id == stats.realm)
+                    one->groups.stats(map_id, stats);
+        });
         hear<msg::Announce>(map, &Impl::map, [](Impl& self, msg::Announce const& announce) { self.realm(announce.realm).people.announce(announce); });
     }
 
@@ -338,8 +350,13 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
                     at->second->people.gone(gone);
                 there->pump();
             });
+            self->hear_changes<msg::GroupChanged>(connection);
+            self->hear_changes<msg::GuildChanged>(connection);
             for (auto& [id, one] : self->realms)
+            {
                 one->people.contacts().connected(); // all of them again
+                one->mirrors.connected(one->presence.guids());
+            }
             // Asked once the link is ours: connection() is not, yet.
             asio::post(self->io, [weak] {
                 if (auto const later = weak.lock(); later && !later->stopped)
@@ -350,9 +367,12 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
             auto const self = weak.lock();
             if (!self || self->stopped)
                 return;
-            self->log.warning("the store is gone: {}. The friends and the ignored stay as they are", error.message);
+            self->log.warning("the store is gone: {}. The friends, the groups and the guilds stay as they are", error.message);
             for (auto& [id, one] : self->realms)
+            {
                 one->people.contacts().disconnected();
+                one->mirrors.disconnected();
+            }
         });
         store->on_failed([weak](link::Error const& error, std::chrono::milliseconds) {
             auto const self = weak.lock();
@@ -363,12 +383,48 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         return {};
     }
 
-    // The lists of those who came.
+    template <class Change>
+    void hear_changes(ConnectionPtr const& connection)
+    {
+        connection->on<Change>([weak = weak_from_this()](Change const& change) {
+            auto const self = weak.lock();
+            if (!self || self->stopped)
+                return;
+            if (auto const at = self->realms.find(change.realm); at != self->realms.end())
+            {
+                std::vector<Guid> ready;
+                at->second->mirrors.apply(change, ready);
+                at->second->mirrors_came(ready, Clock::now());
+                self->load();
+            }
+            self->pump();
+        });
+    }
+
+    // The lists of those who came, their groups and their guilds.
     void load()
     {
         auto const to = store ? store->connection() : nullptr;
         if (!to)
             return;
+        for (auto& [id, one] : realms)
+            while (auto asked = one->mirrors.next_load(Clock::now()))
+                to->request(*asked, [weak = weak_from_this(), id, asked](cm::expected<msg::MirrorLoaded, link::Error> const& answer) {
+                    auto const self = weak.lock();
+                    if (!self || self->stopped)
+                        return;
+                    auto& its = self->realm(id);
+                    if (!answer)
+                    {
+                        self->log.print(cm::log::Level::detail, "the store did not give the groups and the guilds: {}", answer.error().message);
+                        return its.mirrors.failed(*asked, Clock::now());
+                    }
+                    std::vector<Guid> ready;
+                    its.mirrors.loaded(*asked, *answer, ready);
+                    its.mirrors_came(ready, Clock::now());
+                    self->load();
+                    self->pump();
+                });
         for (auto& [id, one] : realms)
             while (auto asked = one->people.contacts().next_load(Clock::now()))
                 to->request(*asked, [weak = weak_from_this(), id, asked](cm::expected<msg::ContactsLoaded, link::Error> const& answer) {
@@ -407,6 +463,25 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         return true;
     }
 
+    // Of a group or a guild: decided by the store.
+    template <class Edit>
+    bool edit(Edit const& wanted, std::string_view what, std::function<void(std::optional<typename Edit::Reply>)> done)
+    {
+        auto const to = store ? store->connection() : nullptr;
+        if (!to)
+            return false;
+        to->request(wanted, [weak = weak_from_this(), what, done = std::move(done)](cm::expected<typename Edit::Reply, link::Error> const& answer) {
+            auto const self = weak.lock();
+            if (!self || self->stopped)
+                return;
+            if (!answer)
+                self->log.warning("the store did not change {}: {}", what, answer.error().message);
+            done(answer ? std::optional{*answer} : std::nullopt);
+            self->pump();
+        });
+        return true;
+    }
+
     void stop()
     {
         if (std::exchange(stopped, true))
@@ -432,7 +507,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
             players += here;
             its_realms.push_back(json::object{{"realm", number(id)}, {"players", here}, {"channels", number(one->channels.channel_count())},
                 {"whispers", number(one->chat.counters().whispers)}, {"channel_messages", number(one->channels.counters().messages)},
-                {"game_channels", one->channels.data() != nullptr}});
+                {"groups", number(one->mirrors.groups())}, {"game_channels", one->channels.data() != nullptr}});
         }
         std::int64_t waiting = 0;
         std::int64_t dropped = 0;

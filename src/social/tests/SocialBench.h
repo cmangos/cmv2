@@ -7,6 +7,8 @@
 
 #include "game/client/Languages.h"
 #include "game/client/packets/Channel.h"
+#include "game/client/packets/Group.h"
+#include <cm/bytes/Writer.h>
 #include "game/client/packets/People.h"
 
 #include <future>
@@ -201,6 +203,52 @@ public:
         for (auto const& one : client::read_who(*body).value().lines)
             out.push_back(one.name);
         return out;
+    }
+
+    // --- Groups ---
+
+    static void ask(Player& player, Opcode opcode, std::vector<std::uint8_t> body = {})
+    {
+        VersionOf const scope{player.version()};
+        player.send(opcode, std::move(body));
+    }
+    static std::vector<std::uint8_t> name(std::string const& text)
+    {
+        bytes::Writer w{32};
+        w.cstring(text);
+        return std::move(w).take();
+    }
+    static std::vector<std::uint8_t> number(std::uint64_t guid)
+    {
+        bytes::Writer w{8};
+        w.u64(guid);
+        return std::move(w).take();
+    }
+    // The next list of its group for which this is true.
+    template <class Test>
+    static client::ReadGroupList group(Player& player, Test test)
+    {
+        for (;;)
+        {
+            auto const body = player.wait_for(Opcode::SMSG_GROUP_LIST);
+            BOOST_REQUIRE(body.has_value());
+            VersionOf const scope{player.version()};
+            if (auto read = client::read_group_list(*body).value(); test(read.list))
+                return read;
+        }
+    }
+    static client::ReadGroupList group_of(Player& player, std::size_t others)
+    {
+        return group(player, [others](client::GroupList const& list) { return list.members.size() == others; });
+    }
+    static void invite(Player& leader, Player& other, std::string const& its_name)
+    {
+        // Who has just come in is not known at once.
+        BOOST_REQUIRE(eventually([&] {
+            ask(leader, Opcode::CMSG_GROUP_INVITE, name(its_name));
+            return other.wait_for(Opcode::SMSG_GROUP_INVITE, 1s).has_value();
+        }));
+        ask(other, Opcode::CMSG_GROUP_ACCEPT);
     }
 
 private:

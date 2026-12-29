@@ -13,7 +13,8 @@
 //               language, in a guild the one all understand
 //   ignored     who ignores the author hears nothing of it (People.h)
 //
-// Channel messages go on in Channels.h, contacts and /who in People.h: all after the same wait.
+// What it asks of its channels goes on in Channels.h, of its friends and of /who in People.h, of its group in Groups.h: all after the same
+// wait.
 //
 // One for each realm. One thread.
 #pragma once
@@ -21,12 +22,15 @@
 #include "social/core/Accounts.h"
 #include "social/core/Channels.h"
 #include "social/core/Distributor.h"
+#include "social/core/Groups.h"
+#include "social/core/Mirrors.h"
 #include "social/core/People.h"
 #include "social/core/Presence.h"
 #include "social/core/Rules.h"
 #include "social/core/Types.h"
 
 #include <cm/link/msg/Social.h>
+#include <cm/link/msg/SocialGroup.h>
 
 #include <chrono>
 #include <cstdint>
@@ -35,6 +39,7 @@
 #include <span>
 #include <unordered_map>
 #include <variant>
+#include <vector>
 
 namespace cm::social
 {
@@ -55,6 +60,12 @@ struct ChatCounters
     std::uint64_t ignored = 0;          // deliveries skipped: the receiver ignores the sender
     std::uint64_t channel_messages = 0; // ChatSend to a channel, past the sender's checks
     std::uint64_t whispers = 0;        // whispers delivered
+    std::uint64_t group_messages = 0;  // party and raid, sent on
+    std::uint64_t guild_messages = 0;  // guild and officers
+    std::uint64_t addon_groups = 0;    // add-ons, to any of these
+    std::uint64_t group_deliveries = 0; // the sessions they reached
+    std::uint64_t no_group = 0;        // from one that is in none
+    std::uint64_t refused = 0;         // without the right
     std::uint64_t addon_whispers = 0;
     std::uint64_t informs = 0;
     std::uint64_t away_replies = 0;
@@ -75,13 +86,14 @@ class Chat
 {
 public:
     Chat(Distributor& distributor, Accounts const& accounts, Presence const& presence, RealmRules const& rules, People& people, Channels& channels,
-        ChatLimits limits = {});
+        Mirrors const& mirrors, Groups& groups, ChatLimits limits = {});
 
     void on_chat(ProcessId relay, link::msg::ChatSend message, Clock::time_point now);
     void on_addon(ProcessId relay, link::msg::AddonSend message, Clock::time_point now);
     void on_channel(ProcessId relay, link::msg::ChannelCommand message, Clock::time_point now);
     void on_contact(ProcessId relay, link::msg::ContactCommand message, Clock::time_point now);
     void on_who(ProcessId relay, link::msg::WhoQuery message, Clock::time_point now);
+    void on_group(ProcessId relay, link::msg::GroupCommand message, Clock::time_point now);
     // These characters entered presence (or changed route, or their lists came): what waits for them is tried again.
     void entered(std::span<const Guid> guids, Clock::time_point now);
     // Waits past their time are answered `chat_unavailable`.
@@ -94,7 +106,7 @@ public:
 
 private:
     using Message = std::variant<link::msg::ChatSend, link::msg::AddonSend, link::msg::ChannelCommand,
-                                 link::msg::ContactCommand, link::msg::WhoQuery>;
+                                 link::msg::ContactCommand, link::msg::WhoQuery, link::msg::GroupCommand>;
     struct Waiting
     {
         ProcessId relay = 0;
@@ -111,7 +123,13 @@ private:
     // The sender's checks of a message it speaks (mute, language): false when it was answered with a notice.
     bool may_speak(Player const& sender, std::uint32_t language, Clock::time_point now);
     void addon_whisper(Player const& sender, link::msg::AddonSend const& message);
-    // Whether the message may go on now: a contact command waits for the list.
+    // Party, raid, guild, officers.
+    void say_to_group(Player const& sender, link::msg::ChatSend const& message, Clock::time_point now);
+    void addon_to_group(Player const& sender, link::msg::AddonSend const& message);
+    // Who hears it, its author too; nobody when it may not say it.
+    [[nodiscard]] std::vector<link::msg::Route> hearers_in_group(Player const& sender, link::msg::ChatType type);
+    [[nodiscard]] std::vector<link::msg::Route> hearers_in_guild(Player const& sender, bool officers);
+    // Whether the message may go on now: what is about friends, a group or a guild waits for them to be known.
     [[nodiscard]] std::chrono::milliseconds wait_of(Message const& message) const;
     [[nodiscard]] bool ready(Player const& sender, Message const& message) const;
     // The receiver of a whisper from `sender`, or the notice that answers it (already sent).
@@ -126,6 +144,8 @@ private:
     RealmRules const& m_rules;
     People& m_people;
     Channels& m_channels;
+    Mirrors const& m_mirrors;
+    Groups& m_groups;
     ChatLimits m_limits;
     std::unordered_map<Guid, std::deque<Waiting>> m_waiting; // by the character that speaks
     std::size_t m_waiting_count = 0;
