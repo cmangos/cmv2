@@ -252,6 +252,7 @@ BOOST_AUTO_TEST_CASE(the_characters_by_their_commands)
     BOOST_TEST(server.names() == "Bea Marc Maria Zed "); // one realm: no need to name it
     BOOST_TEST(server.names({{"begins", "mar"}}) == "Marc Maria ");
     BOOST_TEST(server.names({{"account", 8}}) == "Bea ");
+    BOOST_TEST(server.ok("char.count").at("characters").as_int64() == 4);
     auto const two = server.ok("char.list", {{"limit", 2}});
     BOOST_TEST(two.at("characters").as_array().size() == 2U);
     BOOST_TEST(two.at("more").as_bool());
@@ -286,6 +287,7 @@ BOOST_AUTO_TEST_CASE(the_characters_by_their_commands)
     server.ok("char.delete", {{"character", "Zed"}});
     server.ok("setting.set", {{"key", "characters.per_realm"}, {"value", "1"}});
     auto const zed = server.ok("char.list", {{"deleted", true}}).at("characters").at(0).at("id").as_int64();
+    BOOST_TEST(server.ok("char.count").at("characters").as_int64() == static_cast<std::int64_t>(server.ok("char.list").at("characters").as_array().size())); // the living ones
     BOOST_TEST(server.refused("char.restore", {{"number", zed}}).contains("all the characters"));
     BOOST_TEST(server.said("command of"));
 

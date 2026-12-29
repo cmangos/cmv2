@@ -75,6 +75,7 @@ constexpr std::array guild_create_args{
 
 constexpr std::array<CommandSpec, 15> own{{
     {"char.list", "list the characters of a realm", list_args, false},
+    {"char.count", "how many characters a realm has", realm_args, false},
     {"char.show", "show a character", who_args, false},
     {"char.rename", "give a character another name", rename_args, true},
     {"char.ask_name", "its player gives it another name before it enters the world again", who_args, true},
@@ -272,6 +273,13 @@ cm::expected<Work, admin::ApiError> prepare(
             for (auto const& one : *found)
                 rows.push_back(to_json(one));
             return json::object{{"characters", std::move(rows)}, {"more", more}};
+        }};
+    if (verb == "char.count")
+        return Work{[on](store::Database& db, News&) -> Result {
+            auto const found = db.scalar_int64("SELECT count(*) FROM character_identity WHERE realm_id = ? AND deleted_at IS NULL", on);
+            if (!found)
+                return cm::unexpected(admin::from_store(found.error()));
+            return json::object{{"characters", found->value_or(0)}};
         }};
     if (verb == "char.show")
         return Work{[on, wanted = text("character")](store::Database& db, Echo&) -> Result {
