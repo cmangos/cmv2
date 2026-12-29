@@ -529,7 +529,7 @@ BOOST_AUTO_TEST_CASE(a_keyed_action_holds_its_character_and_is_executed_once)
     BOOST_REQUIRE(outcome->has_value());
     BOOST_TEST((**outcome).result == 0u);
     BOOST_TEST(vault.spends_run == 1u);
-    BOOST_TEST(replies == 2);
+    BOOST_TEST(replies >= 2); // more when the disk is slow to answer: asked again, never run again
     BOOST_TEST(map.outbox->stats().resent >= 1u);
     // Arrival order at the receiver: character 2's difference before the action's retry; character 1's after it.
     auto const position = [&](std::uint32_t character, std::uint32_t seq) {
