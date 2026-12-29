@@ -7,7 +7,9 @@
 #include "centre/Database.h"
 #include "login/db/Database.h"
 #include "login/db/Settings.h"
+#include "gamedata/tests/DataFixture.h"
 #include "login/server/tests/Wire.h"
+#include "relay/tests/Player.h"
 #include "vault/db/Characters.h"
 #include "vault/db/Database.h"
 #include "web/db/Database.h"
@@ -303,6 +305,8 @@ std::uint16_t choose_ports(Server const& server)
     BOOST_REQUIRE(settings.has_value());
     BOOST_REQUIRE(settings->set(login->db, cm::login::setting::login_port.key, std::to_string(port), 0));
     BOOST_REQUIRE(settings->set(login->db, cm::login::setting::login_address.key, "127.0.0.1", 0));
+    BOOST_REQUIRE(settings->set(login->db, cm::login::setting::game_address.key, "127.0.0.1", 0));
+    BOOST_REQUIRE(settings->set(login->db, cm::login::setting::game_port.key, std::to_string(cm::link::test::pick_port()), 0));
 
     auto web = cm::web::open_database(server.data / "web.db", "test", 0);
     BOOST_REQUIRE(web.has_value());
@@ -455,20 +459,20 @@ BOOST_AUTO_TEST_CASE(a_whole_server_from_its_start_to_its_stop)
     };
     auto const ready = [&] {
         auto const all = services();
-        return all.size() == 4 && std::ranges::all_of(all, [](auto const& one) { return one.second.at("state").as_string() == "ready"; });
+        return all.size() == 5 && std::ranges::all_of(all, [](auto const& one) { return one.second.at("state").as_string() == "ready"; });
     };
     BOOST_TEST_REQUIRE(eventually(ready), screen);
     StopAtTheEnd const at_the_end{server};
 
     auto const status = server.ok({"status"});
-    for (auto const* line : {"supervisor  running, cm ", "login       running, cm ", "store       running, cm ", "social      running, cm ", "web         running, cm "})
+    for (auto const* line : {"supervisor  running, cm ", "login       running, cm ", "store       running, cm ", "social      running, cm ", "web         running, cm ", "relay       running, cm "})
         BOOST_TEST(status.contains(line), status);
     BOOST_TEST(server.ok({"service", "list"}).starts_with("service  state"));
     BOOST_TEST(server.ok({"help"}).contains("service restart"));
 
     Running follow{server.with_data({"log", "follow", "all", "--level", "debug"}), server.dir};
     auto const followed = cm::test::lazy([&] { return follow.shown(); });
-    for (auto const* name : {"supervisor  -- followed", "login       -- followed", "store       -- followed", "social      -- followed", "web         -- followed"})
+    for (auto const* name : {"supervisor  -- followed", "login       -- followed", "store       -- followed", "social      -- followed", "web         -- followed", "relay       -- followed"})
         BOOST_TEST_REQUIRE(eventually([&] { return follow.shown().contains(name); }), followed);
 
     // Held, then back.
@@ -488,7 +492,7 @@ BOOST_AUTO_TEST_CASE(a_whole_server_from_its_start_to_its_stop)
     BOOST_TEST(server.ok({"log", "level", "store", "detail", "--keep"}).contains("kept"));
     BOOST_TEST(server.ok({"log", "level", "store", "configured"}).contains("store       info        info        -"));
     auto const all = server.ok({"log", "status"});
-    BOOST_TEST(std::ranges::count(all, '\n') == 6, all);
+    BOOST_TEST(std::ranges::count(all, '\n') == 7, all);
 
     (void)server.ok({"setting", "set", "restart.delay_max_ms", "1500", "--service", "supervisor"});
     BOOST_TEST(server.ok({"setting", "get", "restart.delay_max_ms", "--service", "supervisor"}).contains("1500"));
@@ -584,6 +588,137 @@ BOOST_AUTO_TEST_CASE(players_log_in_on_a_new_server)
     BOOST_TEST(server.ok({"stop"}).ends_with("stopped\n"));
 }
 
+namespace
+{
+
+// A client.db with one kind of character: a human warrior.
+void add_client_data(fs::path const& to)
+{
+    cm::gamedata::test::Data const data;
+    for (auto const version : cm::gamedata::test::versions)
+    {
+        std::int64_t const ours = version == cm::link::Expansion::wotlk ? 17 : 0;
+        data.add("dbc_chr_races", version, {{{"ID", 1}, {"Flags", 12}}});
+        data.add("dbc_chr_classes", version, {{{"ID", 1}}});
+        data.add("dbc_char_base_info", version, {{{"ID", 0}, {"RaceID", 1}, {"ClassID", 1}}});
+        std::vector<cm::gamedata::test::Values> sections;
+        for (std::int64_t const part : {0, 1, 3})
+            for (std::int64_t color = 0; color < 3; ++color)
+                sections.push_back({{"ID", std::ssize(sections) + 1}, {"RaceID", 1}, {"SexID", 0}, {"BaseSection", part}, {"VariationIndex", 0}, {"ColorIndex", color}, {"Flags", ours}});
+        data.add("dbc_char_sections", version, sections);
+        data.add("dbc_character_facial_hair_styles", version, {{{"ID", 0}, {"RaceID", 1}, {"SexID", 0}, {"VariationID", 0}}});
+    }
+    fs::copy(data.root(), to, fs::copy_options::recursive);
+}
+
+} // namespace
+
+// The three games on a new server, with the real programs, each of which is killed while characters are made. Without the client's
+// data first: everything works but that, and what to type is said.
+BOOST_AUTO_TEST_CASE(a_service_that_dies_costs_no_character_and_makes_none_twice)
+{
+    using cm::link::Expansion;
+    using cm::relay::test::Player;
+    using cm::client::Opcode;
+    using cm::client::ResponseCode;
+    Server const server;
+    auto const port = choose_ports(server);
+    Running centre{server.with_data({}), server.dir};
+    auto const screen = cm::test::lazy([&] { return centre.shown(); });
+    StopAtTheEnd const at_the_end{server};
+    auto const login = [&] { return server.run({"status", "--service", "login", "--json"}); };
+    auto const open_realms = [&] {
+        auto const now = login();
+        if (now.code != 0 || !now.data().as_object().contains("realms"))
+            return std::ptrdiff_t{0};
+        return std::ranges::count_if(now.data().at("realms").as_array(), [](json::value const& one) { return one.at("online").as_bool(); });
+    };
+    BOOST_TEST_REQUIRE(eventually([&] { return open_realms() == 3; }), screen);
+    auto const address = std::string{login().data().at("realms").at(0).at("address").as_string()};
+    auto const game_port = static_cast<std::uint16_t>(std::stoi(address.substr(address.rfind(':') + 1)));
+    auto const make = [](Player& player, std::string const& name) {
+        auto wanted = cm::relay::test::maria(name);
+        player.send(Opcode::CMSG_CHAR_CREATE, cm::client::write(wanted));
+    };
+    auto const enter = [&](Expansion version) {
+        std::optional<Player> out;
+        BOOST_TEST_REQUIRE(eventually([&] {
+            out.emplace(version, "player" + std::to_string(static_cast<int>(version)), port, game_port);
+            return out->logged_in() && out->enter().code == ResponseCode::AUTH_OK;
+        }), screen);
+        return std::move(*out);
+    };
+    for (auto const version : cm::relay::test::versions)
+        (void)server.ok({"account", "create", "player" + std::to_string(static_cast<int>(version))}, "PLAYER" + std::to_string(static_cast<int>(version)) + "\n");
+
+    {
+        BOOST_TEST_REQUIRE(eventually([&] { return server.ok({"status"}).contains("No character can be created on the realms of wotlk: "); }), screen);
+        auto const status = server.ok({"status"});
+        for (auto const* const game : {"classic", "tbc", "wotlk"})
+            BOOST_TEST(status.contains("No character can be created on the realms of " + std::string{game}), status);
+        BOOST_TEST(status.contains("cm_extract --client "), status);
+        BOOST_TEST(eventually([&] { return centre.shown().contains("no character can be created on the realms of wotlk: "); }), screen);
+        auto player = enter(Expansion::wotlk);
+        BOOST_TEST(player.list().value().empty());
+        BOOST_TEST((player.create(cm::relay::test::maria()) == ResponseCode::CHAR_CREATE_DISABLED));
+    }
+    // Made while the server runs: taken by itself.
+    add_client_data(server.data / "client");
+    BOOST_TEST_REQUIRE(eventually([&] { return !server.ok({"status"}).contains("No character can be created"); }), screen);
+
+    std::array<std::string, 3> const victims{"store", "relay", "login"};
+    int round = 0;
+    int falls = 0;
+    for (auto const version : cm::relay::test::versions)
+        for (auto const& victim : victims) // three times each: at five, the supervisor gives one up
+        {
+            int const wait_ms = 3 * static_cast<int>(version);
+            auto const realm = std::to_string(static_cast<int>(version) + 1);
+            std::string const name = std::string{"Za"} + static_cast<char>('a' + round++);
+            BOOST_TEST_CONTEXT(victim << " killed " << wait_ms << " ms after " << name << " was asked for, in " << cm::link::to_string(version))
+            {
+                auto player = enter(version);
+                auto const pid = [&] {
+                    auto const now = server.run({"status", "--service", victim, "--json"});
+                    return now.code == 0 ? now.data().at("pid").as_int64() : 0;
+                };
+                auto const before = pid();
+                BOOST_TEST_REQUIRE(before != 0);
+                make(player, name);
+                std::this_thread::sleep_for(std::chrono::milliseconds{wait_ms});
+                platform::kill_process(static_cast<platform::Pid>(before));
+                // The third fall of the store in ten minutes: the server waits for an administrator.
+                if (victim == "store" && ++falls % 3 == 0)
+                    BOOST_TEST_REQUIRE(eventually([&] { return server.run({"service", "resume"}).code == 0; }), screen);
+                auto const answer = player.wait_for(Opcode::SMSG_CHAR_CREATE);
+                BOOST_TEST_REQUIRE(eventually([&] { return pid() != 0 && pid() != before && open_realms() == 3; }), screen);
+                auto const count = [&] {
+                    auto const all = server.run({"char", "list", name, "--realm", realm, "--json"});
+                    return all.code == 0 ? std::ssize(all.data().at("characters").as_array()) : -1;
+                };
+                BOOST_TEST_REQUIRE(eventually([&] { return count() >= 0; }), screen);
+                if (victim == "relay")
+                    BOOST_TEST(count() <= 1);
+                else // nobody was sent away, and it was made
+                {
+                    BOOST_REQUIRE(answer.has_value());
+                    cm::client::VersionOf const scope{version};
+                    BOOST_TEST((cm::client::read_char_result(*answer).value() == ResponseCode::CHAR_CREATE_SUCCESS), screen);
+                    BOOST_TEST(count() == 1);
+                    BOOST_TEST(player.list().value().size() <= 10U);
+                }
+                // Its player sees the truth, and its name serves once more.
+                auto again = enter(version);
+                auto const seen = again.list().value();
+                BOOST_TEST(std::ranges::count(seen, name, &cm::client::CharEnumEntry::name) == count());
+                if (count() == 1)
+                    BOOST_TEST((again.remove(std::ranges::find(seen, name, &cm::client::CharEnumEntry::name)->guid) == ResponseCode::CHAR_DELETE_SUCCESS));
+                BOOST_TEST((again.create(cm::relay::test::maria(name)) == ResponseCode::CHAR_CREATE_SUCCESS));
+                BOOST_TEST((again.remove(again.list().value().back().guid) == ResponseCode::CHAR_DELETE_SUCCESS));
+            }
+        }
+}
+
 // The administration page of a whole server: open it, watch a service fall and come back, change the password, stop.
 BOOST_AUTO_TEST_CASE(the_page_shows_the_server_as_it_lives)
 {
@@ -617,7 +752,7 @@ BOOST_AUTO_TEST_CASE(the_page_shows_the_server_as_it_lives)
         return one.at("answer").as_string() == "fresh" && one.contains("state") && one.at("state").as_string() == "ready";
     };
     auto const all_run = [&](json::object const& map) {
-        return map.at("supervisor").at("answer").as_string() == "fresh" && runs(map, "login") && runs(map, "store") && runs(map, "social") && runs(map, "web");
+        return map.at("supervisor").at("answer").as_string() == "fresh" && runs(map, "login") && runs(map, "store") && runs(map, "social") && runs(map, "relay") && runs(map, "web");
     };
     auto const first = live.map_where([&](json::object const& map) { return all_run(map) && map.at("login_store").as_string() == "up" && map.at("databases").as_array().size() == 5; });
     BOOST_TEST_REQUIRE(first.has_value(), screen);
@@ -751,7 +886,7 @@ BOOST_AUTO_TEST_CASE(realms_and_their_characters)
     { // one that is older than the store
         auto earlier = login::db::open_database(server.data / "login.db", "test", 0);
         BOOST_REQUIRE(earlier.has_value());
-        BOOST_REQUIRE(earlier->db.exec("INSERT INTO realm (realm_id, name, name_key) VALUES (9, 'Old', 'old')").has_value());
+        BOOST_REQUIRE(earlier->db.exec("INSERT INTO realm (realm_id, name, name_key, port) VALUES (9, 'Old', 'old', ?)", int{cm::link::test::pick_port()}).has_value());
     }
     auto const list = [&] { // as the player sees it: name -> (online, characters)
         std::map<std::string, std::pair<bool, int>> out;

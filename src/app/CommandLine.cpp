@@ -22,7 +22,8 @@ Answer wrong(std::string const& why)
 
 std::optional<link::ProcessKind> role(std::string_view word)
 {
-    for (auto const kind : {link::ProcessKind::login, link::ProcessKind::store, link::ProcessKind::social, link::ProcessKind::web})
+    for (auto const kind : {link::ProcessKind::login, link::ProcessKind::store, link::ProcessKind::social, link::ProcessKind::web,
+             link::ProcessKind::relay})
         if (word == link::to_string(kind))
             return kind;
     return std::nullopt;
@@ -101,7 +102,7 @@ Asked parse(std::span<std::string const> arguments)
     {
         command.service = admin::parse_service(*service);
         if (!command.service)
-            return wrong(std::format("--service: supervisor, login, store, social or web, not '{}'", *service));
+            return wrong(std::format("--service: supervisor, login, store, social, web or relay, not '{}'", *service));
     }
     return command;
 }

@@ -19,10 +19,11 @@ The plan:
 | Login: the 1.12.1, 2.4.3 and 3.3.5a clients log in and see the realms; accounts, bans, authenticator codes | done |
 | Administration page: a living map of the server, its services and its realms managed from there | done |
 | `cm_extract`: what the server needs of your own client (tables and texts, icons, painted maps; the terrain later) | done |
+| Characters: made, listed, renamed and deleted from the game, with the three clients | done |
 | Characters: kept, and saved while they are played: nothing lost, nothing twice, whatever falls | done |
-| Items, mail, banks | **next** |
+| Items, mail, banks | to do |
 | Chat, groups | to do |
-| Entering the world | to do |
+| Entering the world | **next** |
 | A new core for the maps, mods in Lua | to do |
 
 It is written for Linux, Windows and macOS.
@@ -54,6 +55,7 @@ cm realm list                       a new server has three: CM Vanilla, CM TBC a
 cm realm set "CM TBC" --address <ip>  as players reach it, from other PCs
 cm realm create <name>              one more, for 3.3.5a (--expansion tbc or classic: another version), on port 3724
                                     --database test.db, or mysql://user@host/name --password <it>: its characters there
+                                     or --port <port>: two realms of one version cannot share a port, those of different ones can
 cm char list                        the characters of a realm; show, rename, delete, restore
 cm char ask_name <name>             its player gives it another name before it enters the world again
 cm char resume <name>               it was set aside, its map having written what it cannot hold: it can be played again
@@ -68,7 +70,12 @@ Its databases, keys and logs are in the folder `data`, beside the program (`--da
 
 The server comes with nothing of Blizzard's: `cm_extract`, built beside `cm`, makes what it needs from your own clients
 (1.12.1, 2.4.3, 3.3.5a). It never writes in them, and takes a few seconds for each. Keep what it makes for yourself.
-Nothing reads these files yet: the server will as it grows.
+
+Without them the server runs, and players log in and see their characters, but cannot make any: `cm status`, the log and the
+administration page say what is missing and what to type. A running server takes them as soon as they are there. Where a new
+character begins is not in the client: it is in `tables/start_places.txt`, beside the program.
+
+The players come on two ports: 3724 (login) and 8085 (the game, one port for the three versions). Both must be open to them.
 
 The tables and their texts, for the three versions and every language extracted, are in one SQLite file, `client.db`. Its columns
 have the names the community knows them by, those of [WoWDBDefs](https://github.com/wowdev/WoWDBDefs), whom we thank; nothing of
