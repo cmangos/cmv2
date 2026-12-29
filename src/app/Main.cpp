@@ -8,6 +8,7 @@
 #include "login/server/LoginService.h"
 #include "map/MapService.h"
 #include "relay/RelayService.h"
+#include "social/server/SocialService.h"
 #include "vault/server/VaultService.h"
 #include "web/server/WebService.h"
 
@@ -49,6 +50,7 @@ int run(std::vector<std::string> const& arguments)
         {
         case cm::link::ProcessKind::login: return cm::login::run_login(options);
         case cm::link::ProcessKind::store: return cm::vault::run_store(options);
+        case cm::link::ProcessKind::social: return cm::social::run_social(options);
         case cm::link::ProcessKind::web: return cm::web::run_web(options);
         case cm::link::ProcessKind::relay: return cm::relay::run_relay(options);
         case cm::link::ProcessKind::map: return cm::map::run_map(options);

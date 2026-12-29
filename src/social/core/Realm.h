@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: MIT
+// The people of one realm: who is there, their lists, their channels, what they say. Nothing goes from a realm to another.
+#pragma once
+
+#include "social/core/Accounts.h"
+#include "social/core/Channels.h"
+#include "social/core/Chat.h"
+#include "social/core/Distributor.h"
+#include "social/core/People.h"
+#include "social/core/Presence.h"
+#include "social/core/Rules.h"
+#include "social/core/Types.h"
+
+#include <span>
+
+namespace cm::social
+{
+
+struct RealmLimits
+{
+    std::chrono::milliseconds transit{10'000};
+    ChatLimits chat;
+    ChannelOptions channels;
+    PeopleLimits people;
+};
+
+class Realm
+{
+public:
+    Realm(RealmId id, Distributor& distributor, Accounts const& accounts, RealmLimits const& limits);
+    Realm(Realm const&) = delete;
+    Realm& operator=(Realm const&) = delete;
+
+    // Those who came and went are known everywhere, in the order it takes.
+    void apply(Presence::Changes const& changes, Clock::time_point now);
+    void facts(ProcessId map, Guid guid, Epoch epoch, link::msg::GameFacts const& facts);
+    void lists_came(std::span<const Guid> guids, Clock::time_point now) { chat.entered(guids, now); }
+    void tick(Clock::time_point now);
+
+    RealmRules rules;
+    Presence presence;
+    People people;
+    Channels channels;
+    Chat chat;
+};
+
+} // namespace cm::social
