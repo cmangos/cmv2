@@ -8,7 +8,7 @@
 //      "databases": [{"owner": "store", "path": "/srv/store.db", "engine": "SQLite", "health": "healthy", "waiting": 0,
 //                     "per_second": 12.5, "commit_us_p50", "commit_us_p99", "realms": [{"realm": 1, "ready": true}]...}],
 //      "clients": {"address", "port", "open", "waiting", "logins", "per_second"...},
-//      "login_store": "up"}
+//      "login_store": "up", "login_relay": "up"}
 //
 // A number that nobody gave is absent, never zero. "answer": fresh, silent (it runs and does not answer) or away.
 #pragma once

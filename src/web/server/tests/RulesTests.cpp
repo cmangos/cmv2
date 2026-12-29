@@ -274,6 +274,25 @@ BOOST_FIXTURE_TEST_CASE(each_box_has_what_is_known, Round)
     BOOST_TEST(!text.contains("/srv/hidden"));
 }
 
+BOOST_FIXTURE_TEST_CASE(the_relay_and_what_it_lacks, Round)
+{
+    BOOST_TEST(draw().at("login_relay").as_string() == "unknown");
+    says(admin::Service::relay, R"({"pid":15,"state":"ready","login":"connected","clients":{"at_characters":3,"sessions":9,"turned_away":1,"proving":2},
+        "no_creation":[{"version":"tbc","why_not":"run cm_extract"}],"address":"never shown"})");
+    seen.at(1).data["relay"] = "connected";
+    seen.at(1).data["realms"].at(1).as_object()["no_door"] = "its port is taken";
+    auto drawn = draw();
+    BOOST_TEST(drawn.at("login_relay").as_string() == "up");
+    auto const box = named(drawn, "services", "name", "relay");
+    BOOST_TEST(box.at("at_characters").as_int64() == 3);
+    BOOST_TEST(box.at("no_creation").at(0).at("why_not").as_string() == "run cm_extract");
+    BOOST_TEST(!json::serialize(drawn).contains("never shown"));
+    BOOST_TEST(named(drawn, "realms", "name", "Ashwood").at("why_not").as_string() == "its port is taken");
+    BOOST_TEST(!named(drawn, "realms", "name", "Northgate").contains("why_not"));
+    seen.at(1).data["relay"] = "not connected";
+    BOOST_TEST(draw().at("login_relay").as_string() == "down");
+}
+
 BOOST_FIXTURE_TEST_CASE(a_speed_is_between_two_answers_of_one_process, Round)
 {
     BOOST_TEST(!named(draw(), "databases", "owner", "login").contains("per_second"));

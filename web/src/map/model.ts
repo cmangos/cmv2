@@ -21,7 +21,7 @@ export interface Base {
 }
 
 export interface Edge {
-  kind: 'login_store' | 'clients';
+  kind: 'login_store' | 'clients' | 'login_relay';
   from: string;
   to: string;
   line: Line;
@@ -43,7 +43,7 @@ export interface Drawing {
   memory_kb: number;
 }
 
-const game = ['login', 'store', 'social'];
+const game = ['login', 'store', 'social', 'relay'];
 
 const tones: Record<string, Tone> = {
   ready: 'ok',
@@ -87,8 +87,9 @@ export function draw(map: ServerMap): Drawing {
     const service = map.services.find((one) => one.name === name);
     if (!service) return undefined;
     const state = stateOf(service);
-    const tone = service.memory_alarm && state === 'ready' ? 'warn' : tones[state]!;
-    return { id: name, tone, state: `state.${state}`, service, databases: basesOf(name) };
+    const lacks = state === 'ready' && (service.no_creation?.length ?? 0) > 0;
+    const tone = (service.memory_alarm || lacks) && state === 'ready' ? 'warn' : tones[state]!;
+    return { id: name, tone, state: lacks ? 'state.no_creation' : `state.${state}`, service, databases: basesOf(name) };
   };
   const services = game.map(boxOf).filter((one) => one !== undefined);
   const web = boxOf('web');
@@ -103,6 +104,7 @@ export function draw(map: ServerMap): Drawing {
   const edges: Edge[] = [
     { kind: 'clients', from: 'clients', to: 'login', line: !known ? 'unknown' : is_closed ? 'down' : 'up', active: (known?.per_second ?? 0) > 0 },
     { kind: 'login_store', from: 'login', to: 'store', line: map.login_store, active: false }, // not measured
+    { kind: 'login_relay', from: 'login', to: 'relay', line: map.login_relay ?? 'unknown', active: false },
   ];
 
   const all = [supervisor, ...(web ? [web] : []), ...boxes];
@@ -111,7 +113,7 @@ export function draw(map: ServerMap): Drawing {
   return {
     supervisor, web, boxes, edges,
     events: map.services.flatMap((one) => (one.history ?? []).map((event) => ({ ...event, service: one.name }))).sort((a, b) => b.at - a.at).slice(0, 8),
-    problems: [...all, ...all.flatMap((box) => box.databases)].filter((one) => looked(one.tone)).length + (map.login_store === 'down' ? 1 : 0),
+    problems: [...all, ...all.flatMap((box) => box.databases)].filter((one) => looked(one.tone)).length + (map.login_store === 'down' ? 1 : 0) + (map.login_relay === 'down' ? 1 : 0),
     realms: { ready: realms.filter((one) => one.ready).length, all: realms.length },
     memory_kb: all.reduce((sum, box) => sum + (box.service?.memory_kb ?? 0), 0),
   };

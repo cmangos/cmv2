@@ -34,6 +34,7 @@
   --own-social: #ffab73;
   --own-supervisor: #6fd6b6;
   --own-web: #f08fc0;
+  --own-relay: #7fd3e6;
   --own-clients: #f4f2f8;
 }
 :root[data-theme='light'] {
@@ -65,6 +66,7 @@
   --own-social: #b5530f;
   --own-supervisor: #0f7d61;
   --own-web: #b02f74;
+  --own-relay: #0e7490;
   --own-clients: #3d3947;
 }
 
@@ -74,6 +76,7 @@
 .social { --own: var(--own-social); }
 .supervisor { --own: var(--own-supervisor); }
 .web { --own: var(--own-web); }
+.relay { --own: var(--own-relay); }
 .clients { --own: var(--own-clients); }
 .panel { background: var(--surface); border-radius: 16px; padding: 18px; }
 .panel h2 { font-size: 18px; margin: 0 0 12px; }

@@ -28,6 +28,11 @@ export interface Service {
   link?: 'local' | 'network';
   history?: History[];
   pages?: number;
+  // The relay's: the players at their characters; the versions whose characters cannot be created, and what to type.
+  at_characters?: number;
+  sessions?: number;
+  turned_away?: number;
+  no_creation?: { version: string; why_not: string }[];
 }
 
 export interface Supervisor extends Service {
@@ -105,4 +110,5 @@ export interface ServerMap {
   clients?: Clients;
   realms?: RealmInfo[]; // none said: login was never heard
   login_store: 'up' | 'down' | 'unknown';
+  login_relay?: 'up' | 'down' | 'unknown';
 }

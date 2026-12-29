@@ -11,6 +11,8 @@
 
   let { box, halted, live, onselect }: { box: Box; halted: boolean; live: boolean; onselect: (id: string) => void } = $props();
 
+  const versions: Record<string, string> = { classic: '1.12.1', tbc: '2.4.3', wotlk: '3.3.5a' };
+
   const service = $derived(box.service);
   const clients = $derived(box.clients);
   const reset = $derived(box.id === 'supervisor' ? (service as Supervisor).reset : undefined);
@@ -48,6 +50,8 @@
         [t('metric.failures'), count(service?.failures)],
         [t('detail.link'), service?.link ? t(`link.${service.link}`) : none],
       );
+    if (box.id === 'relay')
+      out.push([t('metric.at_characters'), count(service?.at_characters)], [t('metric.sessions'), count(service?.sessions)], [t('metric.turned_away'), count(service?.turned_away)]);
     if (box.id === 'web') out.push([t('metric.pages'), count(service?.pages)]);
     return out;
   });
@@ -62,6 +66,10 @@
   {#if service?.held}<p class="note">{halted ? t('detail.halted') : t('detail.held')}</p>{/if}
   {#if service?.given_up}<p class="note">{t('detail.given_up')}</p>{/if}
   {#if service?.memory_alarm}<p class="note">{t('detail.memory_alarm')}</p>{/if}
+  {#each service?.no_creation ?? [] as lacks (lacks.version)}
+    <h3>{t('state.no_creation')} ({versions[lacks.version] ?? lacks.version})</h3>
+    <p class="said">{lacks.why_not}</p>
+  {/each}
   {#if why}
     <h3>{t('detail.why')}</h3>
     <p class="said">{why}</p>

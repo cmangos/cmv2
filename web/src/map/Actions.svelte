@@ -16,7 +16,7 @@
   const is_down = $derived(box.service?.held || box.service?.given_up || now === 'stopped');
   const moves = $derived(['launching', 'loading', 'stopping'].includes(now));
   // The store never stops alone: the others need it. And this page could not start itself again.
-  const verbs = $derived<Verb[]>(is_down ? ['start'] : box.id === 'login' || box.id === 'social' ? ['restart', 'stop'] : ['restart']);
+  const verbs = $derived<Verb[]>(is_down ? ['start'] : ['login', 'social', 'relay'].includes(box.id) ? ['restart', 'stop'] : ['restart']);
   const icons = { start: 'start', restart: 'restart', stop: 'stop' };
 
   async function send(verb: Verb, id: string) {

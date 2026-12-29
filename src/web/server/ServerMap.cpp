@@ -107,7 +107,10 @@ json::object draw_service(Seen const& seen, Seen const& supervisor)
             out["memory_kb"] = memory;
         if (!out.contains("state")) // without a supervisor
             copy(out, seen.data, {"state", "pid"});
-        copy(out, seen.data, {"pages"});
+        copy(out, seen.data, {"pages", "no_creation"});
+        if (seen.service == Service::relay)
+            if (auto const* players = object_in(seen.data, "clients"))
+                copy(out, *players, {"at_characters", "sessions", "turned_away"});
     }
     return out;
 }
@@ -141,6 +144,8 @@ json::array draw_realms(Seen const& login, Seen const& store)
             for (auto const& other : *kept)
                 if (auto const* of_store = other.if_object(); of_store != nullptr && number_in(*of_store, "realm") == number_in(*entry, "realm"))
                     copy(row, *of_store, {"ready", "why_not"});
+        if (auto const door = text_in(*entry, "no_door"); !door.empty() && !row.contains("why_not"))
+            row["why_not"] = door;
         out.push_back(std::move(row));
     }
     return out;
@@ -279,12 +284,15 @@ json::object ServerMap::draw(AllSeen const& seen)
 
     // Both ends say it; one that does not answer says nothing.
     auto const says = [](Seen const& one, std::string_view other) { return is_fresh(one) ? text_in(one.data, other) : std::string_view{}; };
-    auto const by_login = says(login, "store");
-    auto const by_store = says(store, "login");
-    if (by_login.empty() && by_store.empty())
-        out["login_store"] = "unknown";
-    else
-        out["login_store"] = (by_login.empty() || by_login == "connected") && (by_store.empty() || by_store == "connected") ? "up" : "down";
+    auto const between = [&](Seen const& one, std::string_view its_name, Seen const& other, std::string_view other_name) {
+        auto const by_one = says(one, other_name);
+        auto const by_other = says(other, its_name);
+        if (by_one.empty() && by_other.empty())
+            return "unknown";
+        return (by_one.empty() || by_one == "connected") && (by_other.empty() || by_other == "connected") ? "up" : "down";
+    };
+    out["login_store"] = between(login, "login", store, "store");
+    out["login_relay"] = between(login, "login", of(seen, Service::relay), "relay");
     return out;
 }
 

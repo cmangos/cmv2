@@ -1,6 +1,7 @@
 <script lang="ts">
   // The picture of a thing, the same everywhere.
   import Activity from '@lucide/svelte/icons/activity';
+  import DoorOpen from '@lucide/svelte/icons/door-open';
   import Castle from '@lucide/svelte/icons/castle';
   import Database from '@lucide/svelte/icons/database';
   import KeyRound from '@lucide/svelte/icons/key-round';
@@ -28,7 +29,7 @@
   let { of, size = 22 }: { of: string; size?: number } = $props();
 
   const icons = {
-    supervisor: ShieldCheck, login: KeyRound, store: Database, social: MessagesSquare, web: PanelsTopLeft, clients: Monitor,
+    supervisor: ShieldCheck, login: KeyRound, store: Database, social: MessagesSquare, web: PanelsTopLeft, relay: DoorOpen, clients: Monitor,
     overview: LayoutDashboard, realms: Castle, accounts: Users, logs: ScrollText, arrivals: Activity, memory: MemoryStick, logout: LogOut, password: KeyRound,
     reduce: PanelLeftClose, widen: PanelLeftOpen,
     start: Play, restart: RefreshCw, stop: Square, power: Power, add: Plus, edit: Pencil, lock: Lock, unlock: LockOpen,
