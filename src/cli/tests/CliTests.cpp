@@ -159,6 +159,7 @@ BOOST_AUTO_TEST_CASE(accounts_bans_and_realms_for_people)
                "2   Ashwood  classic    rppvp  h          1     5875 6005      no      full    300      300          2\n");
     BOOST_TEST(show("ban.list", R"({"accounts":[{"id":3,"account":"BOB","expires_at":null}],"ips":[]})") ==
                "Account bans:\n  id  account  expires_at\n  3   BOB      permanent\nAddress bans:\n  (none)\n");
+    BOOST_TEST(show("account.history", R"({"id":1,"name":"BOB","logons":[{"at":null,"ip":"10.0.0.1","client":"tbc"}],"bans":[],"others":[]})").starts_with("Logons:\n"));
     BOOST_TEST(show("ban.list", R"({"ips":[{"ip":"10.0.0.1","reason":"flood"}]})") ==
                "Address bans:\n  ip        reason\n  10.0.0.1  flood\n");
     BOOST_TEST(show("realm.setting.list", R"({"realm":"Orchard","settings":[{"key":"rate.xp.kill","value":"2","updated_at":0}]})") ==

@@ -1,6 +1,6 @@
 // The accounts of the players, as the login service tells them (account.list, account.show, ban.list).
 import type { Tone } from '../map/model.ts';
-import { duration } from '../lib/format.ts';
+import { count, duration } from '../lib/format.ts';
 import { t } from '../lib/i18n.svelte.ts';
 
 export interface Row {
@@ -13,6 +13,9 @@ export interface Row {
   banned: boolean;
   muted: boolean;
   last_logon_at: number | null;
+  last_ip: string | null;
+  created_at: number;
+  characters: number | null; // null: not known now
 }
 // Of one in the trash.
 export interface Trashed {
@@ -20,7 +23,6 @@ export interface Trashed {
   erase_at: number;
   erasing: boolean; // it cannot be given back any more
   still_there?: string; // why it is not gone yet
-  characters: number | null; // null: not known now
 }
 export type TrashRow = Row & Trashed;
 export interface Ban {
@@ -29,17 +31,26 @@ export interface Ban {
   expires_at: number | null; // null: for good
   author: string;
   reason: string;
+  lifted_at?: number | null;
+  lifted_by?: string | null;
+  active?: boolean;
 }
-export interface Account extends Omit<Row, 'last_logon_at'>, Partial<Omit<Trashed, 'characters'>> {
-  characters: number | null;
+export interface Account extends Omit<Row, 'last_logon_at' | 'last_ip'>, Partial<Trashed> {
   trash_days?: number; // of one that is not there
   email: string;
-  created_at: number;
   locked_ip: string;
   mute_until: number | null;
   failed_logins: number;
   bans: Ban[];
   last_logon: { at: number; ip: string } | null;
+}
+// The last ones, and how many there are in all (account.history).
+export interface History {
+  logons: { at: number; ip: string; client: string }[];
+  logons_total: number;
+  bans: Ban[];
+  bans_total: number;
+  others: { id: number; name: string; ip: string; at: number; deleted: boolean; banned: boolean }[]; // that came from one of its addresses
 }
 export interface AddressBan extends Ban {
   ip: string;
@@ -66,6 +77,14 @@ export const charactersOf = (many: number | null) =>
   many === null ? t('trash.characters.unknown') : many === 0 ? t('trash.characters.none') : many === 1 ? t('trash.characters.one') : t('trash.characters.many', { count: String(many) });
 // "28 d 4 h": before it is erased.
 export const timeLeft = (one: { erase_at?: number }) => duration(Math.max(0, (one.erase_at ?? 0) - Date.now() / 1000));
+
+// "3 g 12 s": the largest two, as a purse shows them.
+export function moneyOf(copper: number): string {
+  const parts: [number, string][] = [[Math.floor(copper / 10000), t('unit.gold')], [Math.floor(copper / 100) % 100, t('unit.silver')], [copper % 100, t('unit.copper')]];
+  const from = parts.findIndex(([value]) => value > 0);
+  if (from < 0) return `0 ${t('unit.copper')}`;
+  return parts.slice(from, from + 2).filter(([value]) => value > 0).map(([value, unit]) => `${count(value)} ${unit}`).join(' ');
+}
 
 const seconds: Record<string, number> = { m: 60, h: 3600, d: 86400 };
 export function timeName(time: string): string {

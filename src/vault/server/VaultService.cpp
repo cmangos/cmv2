@@ -306,7 +306,7 @@ void VaultService::Impl::run_command(admin::CommandSpec const& command, admin::A
     auto const realm = realm_of(args);
     if (!realm)
         return done(cm::unexpected(realm.error()));
-    auto work = api::prepare(command, args, *realm, rules(), unix_now());
+    auto work = api::prepare(command, args, *realm, rules(), unix_now(), settings->integer(setting::trash_days) * 86'400);
     if (!work)
         return done(cm::unexpected(work.error()));
 

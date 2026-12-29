@@ -592,6 +592,60 @@ BOOST_AUTO_TEST_CASE(lock_to_an_address)
     BOOST_TEST(!out.at("locked").as_bool());
 }
 
+// What the page of an account shows: where it came from, what it was forbidden, who else came from there.
+BOOST_AUTO_TEST_CASE(the_history_of_an_account)
+{
+    Api api;
+    auto none = api.ok("account.history", {{"name", "player"}});
+    for (std::string const key : {"logons", "bans", "others"})
+        BOOST_TEST(none.at(key).as_array().empty(), key);
+    BOOST_TEST(none.at("logons_total").as_int64() == 0);
+    BOOST_TEST(api.error("account.history", {{"name", "nobody"}}) == "not_found");
+
+    for (auto const& [ip, at, build] : {std::tuple{"10.0.0.1", 5, 0}, {"10.0.0.2", 7, 8606}, {"10.0.0.1", 9, 12340}, {"10.0.0.1", 9, 5875}})
+        BOOST_REQUIRE(db::add_logon(api.db, player_id, ip, at, static_cast<std::uint16_t>(build)).has_value());
+    // The other came from both, the last time from the second; a third one from elsewhere.
+    BOOST_REQUIRE(db::add_logon(api.db, gm_id, "10.0.0.1", 6).has_value());
+    BOOST_REQUIRE(db::add_logon(api.db, gm_id, "10.0.0.2", 8).has_value());
+    BOOST_REQUIRE(db::add_logon(api.db, gm_id, "10.0.0.3", 20).has_value());
+    auto const totp = api.ok("account.show", {{"name", "totp"}}).at("id").as_int64();
+    BOOST_REQUIRE(db::add_logon(api.db, totp, "10.0.0.3", 21).has_value());
+    api.ok("ban.account", {{"name", "player"}, {"duration", "1d"}, {"reason", "first"}});
+    api.ok("ban.lift", {{"kind", "account"}, {"target", "player"}});
+    api.ok("ban.account", {{"name", "player"}, {"duration", "permanent"}, {"reason", "second"}});
+
+    auto const past = api.ok("account.history", {{"name", "Player"}});
+    BOOST_TEST(past.at("logons_total").as_int64() == 4);
+    std::string logons;
+    for (auto const& one : past.at("logons").as_array())
+        logons += std::format("{} {} {}; ", one.at("at").as_int64(), std::string_view{one.at("ip").as_string()}, std::string_view{one.at("client").as_string()});
+    BOOST_TEST(logons == "9 10.0.0.1 classic; 9 10.0.0.1 wotlk; 7 10.0.0.2 tbc; 5 10.0.0.1 ; ");
+    BOOST_TEST(past.at("bans_total").as_int64() == 2);
+    auto const& bans = past.at("bans").as_array();
+    BOOST_TEST_REQUIRE(bans.size() == 2U);
+    BOOST_TEST(bans[0].at("reason").as_string() == "second");
+    BOOST_TEST(bans[0].at("active").as_bool());
+    BOOST_TEST(bans[0].at("lifted_at").is_null());
+    BOOST_TEST(!bans[1].at("active").as_bool());
+    BOOST_TEST(!bans[1].at("lifted_at").is_null());
+    auto const& others = past.at("others").as_array();
+    BOOST_TEST_REQUIRE(others.size() == 1U);
+    BOOST_TEST(others[0].at("id").as_int64() == gm_id);
+    BOOST_TEST(others[0].at("ip").as_string() == "10.0.0.2");
+    BOOST_TEST(others[0].at("at").as_int64() == 8);
+    BOOST_TEST(!others[0].at("banned").as_bool());
+    BOOST_TEST(!others[0].at("deleted").as_bool());
+
+    auto const of_gm = api.ok("account.history", {{"name", "gm"}}).at("others").as_array();
+    BOOST_TEST_REQUIRE(of_gm.size() == 2U);
+    BOOST_TEST(of_gm[0].at("id").as_int64() == totp); // the last who came
+    BOOST_TEST(of_gm[1].at("banned").as_bool());
+
+    auto const row = api.ok("account.list", {{"pattern", "player"}}).at("accounts").at(0);
+    BOOST_TEST(row.at("last_ip").as_string() == "10.0.0.1");
+    BOOST_TEST(row.at("last_logon_at").as_int64() == 9);
+}
+
 BOOST_AUTO_TEST_CASE(show_and_list)
 {
     Api api;

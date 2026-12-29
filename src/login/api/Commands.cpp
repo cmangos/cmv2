@@ -230,7 +230,7 @@ constexpr std::array realm_setting_set_args{realm_ref, realm_setting_key,
         .max_length = link::limits::setting_value}};
 constexpr std::array realm_setting_key_args{realm_ref, realm_setting_key};
 
-constexpr std::array<CommandSpec, 22> own_commands{{
+constexpr std::array<CommandSpec, 23> own_commands{{
     {"account.create", "create an account", account_create_args, true},
     {"account.delete", "put an account in the trash: it can be given back for account.trash_days, then it is erased", account_name_only, true},
     {"account.restore", "take an account back from the trash, with its characters", account_name_only, true},
@@ -239,6 +239,7 @@ constexpr std::array<CommandSpec, 22> own_commands{{
     {"account.password", "change an account's password", account_password_args, true},
     {"account.set", "change an account's GM level, clients, lock, e-mail, silence or flags", account_set_args, true},
     {"account.show", "show an account", account_name_only, false},
+    {"account.history", "the last logons of an account, all its bans, and the other accounts of its addresses", account_name_only, false},
     {"account.list", "list accounts", account_list_args, false},
     {"account.totp", "add an authenticator to an account (shows its secret once), or remove it", account_totp_args,
         true},
@@ -269,7 +270,7 @@ std::span<const CommandSpec> login_commands() noexcept
 
 bool is_long_read(std::string_view command) noexcept
 {
-    return command == "account.list" || command == "ban.list" || command == "status";
+    return command == "account.list" || command == "account.history" || command == "ban.list" || command == "status";
 }
 
 } // namespace cm::login::api

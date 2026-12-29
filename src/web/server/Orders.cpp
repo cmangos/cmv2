@@ -59,9 +59,12 @@ constexpr std::array<std::string_view, 2> of_lift{"kind", "target"};
 constexpr std::array<std::string_view, 2> of_erasing{"name", "yes"};
 constexpr std::array<std::string_view, 2> of_emptying{"yes", "count"};
 constexpr std::array<std::string_view, 1> of_a_realm{"realm"};
+constexpr std::array<std::string_view, 4> of_characters{"realm", "account", "deleted", "limit"};
+constexpr std::array<std::string_view, 3> of_character_back{"realm", "number", "name"};
+constexpr std::array<std::string_view, 3> of_character_erased{"realm", "number", "yes"};
 constexpr std::array<std::string_view, 2> of_players{"realm", "brief"};
 constexpr std::array<std::string_view, 2> of_player{"realm", "character"};
-constexpr std::array<Allowed, 24> allowed{{
+constexpr std::array<Allowed, 28> allowed{{
     {"service.start", admin::Service::supervisor, of_service},
     {"service.stop", admin::Service::supervisor, of_service},
     {"service.restart", admin::Service::supervisor, of_service},
@@ -70,10 +73,14 @@ constexpr std::array<Allowed, 24> allowed{{
     {"realm.create", admin::Service::login, of_new_realm},
     {"realm.set", admin::Service::login, of_realm},
     {"char.count", admin::Service::store, of_a_realm, true, true},
+    {"char.list", admin::Service::store, of_characters, true},
+    {"char.restore", admin::Service::store, of_character_back},
+    {"char.erase", admin::Service::store, of_character_erased},
     {"player.list", admin::Service::map, of_players, true, true},
     {"player.kick", admin::Service::map, of_player},
     {"account.list", admin::Service::login, of_accounts, true},
     {"account.show", admin::Service::login, of_account, true},
+    {"account.history", admin::Service::login, of_account, true},
     {"account.create", admin::Service::login, of_new_account},
     {"account.password", admin::Service::login, of_password},
     {"account.set", admin::Service::login, of_account_change},

@@ -91,7 +91,7 @@ BOOST_AUTO_TEST_CASE(accounts_of_the_first_version_keep_what_they_may_do)
         BOOST_REQUIRE(db.exec("INSERT INTO account (username, salt, verifier, expansion, created_at) VALUES (?, ?, ?, ?, 7)", name,
                           bytes(32), bytes(32, 2), expansion).has_value());
     BOOST_REQUIRE(db::add_account_ban(db, 1, 5, std::nullopt, "me", "why").has_value());
-    BOOST_REQUIRE(db::add_logon(db, 2, "10.0.0.1", 6).has_value());
+    BOOST_REQUIRE(db.exec("INSERT INTO account_logon (account_id, ip, logged_at) VALUES (2, '10.0.0.1', 6)").has_value());
     BOOST_REQUIRE(db.exec("DELETE FROM account WHERE username = 'GONE'").has_value());
 
     auto const done = store::migrate(db, db::schema(), {.binary_version = "test", .now = 2, .backup = false});
@@ -107,6 +107,7 @@ BOOST_AUTO_TEST_CASE(accounts_of_the_first_version_keep_what_they_may_do)
     BOOST_TEST(text("SELECT clients FROM account WHERE username = 'USUAL'").empty());
     BOOST_TEST(db.scalar_int64("SELECT count(*) FROM account_ban WHERE account_id = 1")->value_or(0) == 1);
     BOOST_TEST(db.scalar_int64("SELECT count(*) FROM account_logon WHERE account_id = 2")->value_or(0) == 1);
+    BOOST_TEST(db.scalar_int64("SELECT client_build FROM account_logon WHERE account_id = 2")->value_or(1) == 0); // it was not kept
     BOOST_REQUIRE(db.exec("INSERT INTO account (username, salt, verifier, created_at) VALUES ('NEXT', ?, ?, 8)", bytes(32),
                       bytes(32)).has_value());
     BOOST_TEST(db.last_insert_id() == 5); // never GONE's

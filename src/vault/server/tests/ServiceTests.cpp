@@ -286,7 +286,10 @@ BOOST_AUTO_TEST_CASE(the_characters_by_their_commands)
     server.ok("setting.set", {{"key", "characters.per_realm"}, {"value", "2"}});
     server.ok("char.delete", {{"character", "Zed"}});
     server.ok("setting.set", {{"key", "characters.per_realm"}, {"value", "1"}});
-    auto const zed = server.ok("char.list", {{"deleted", true}}).at("characters").at(0).at("id").as_int64();
+    auto const gone = server.ok("char.list", {{"deleted", true}}).at("characters").at(0);
+    auto const zed = gone.at("id").as_int64();
+    BOOST_TEST(gone.at("erase_at").as_int64() == gone.at("deleted_at").as_int64() + 30 * 86'400);
+    BOOST_TEST(!server.ok("char.list").at("characters").at(0).as_object().contains("erase_at"));
     BOOST_TEST(server.ok("char.count").at("characters").as_int64() == static_cast<std::int64_t>(server.ok("char.list").at("characters").as_array().size())); // the living ones
     BOOST_TEST(server.refused("char.restore", {{"number", zed}}).contains("all the characters"));
     BOOST_TEST(server.said("command of"));

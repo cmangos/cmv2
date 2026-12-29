@@ -139,7 +139,7 @@ cm::expected<void, store::Error> db::record_login(store::Database& db, LoginSucc
             return cm::unexpected(updated.error());
         if (login.reconnect)
             return {};
-        auto const logged = add_logon(db, login.account_id, login.ip, now);
+        auto const logged = add_logon(db, login.account_id, login.ip, now, login.build);
         if (!logged)
             return cm::unexpected(logged.error());
         return {};

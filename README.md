@@ -63,6 +63,7 @@ cm log level store debug --for 5m   more details, for a while, without a restart
 cm service restart login            one service; the others are not touched
 cm account create <name>            an account; the password is asked
 cm account set <name> --clients tbc only this client may use it (any: every client, as at first)
+cm account history <name>           its last logons and bans, and the other accounts of its addresses
 cm account delete <name>            to the trash: for 30 days (account.trash_days) cm account restore <name> gives it back, then it is
                                     erased with its characters. cm account erase <name>, cm account empty_trash: at once
 cm realm list                       a new server has three: CM Vanilla, CM TBC and CM WoTLK, for players on the same PC

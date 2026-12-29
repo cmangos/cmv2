@@ -4,7 +4,7 @@
   import { class_colors } from './people.svelte.ts';
   import type { Player } from './types.ts';
 
-  let { one, names, where = '', large = false }: { one: Player; names: Names; where?: string; large?: boolean } = $props();
+  let { one, names, where = '', large = false }: { one: Pick<Player, 'name' | 'level' | 'race' | 'class'>; names: Names; where?: string; large?: boolean } = $props();
 </script>
 
 <span class={['who', { large }]} style:--class={class_colors[one.class] ?? '#a8a2b6'}>

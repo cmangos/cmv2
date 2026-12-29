@@ -223,6 +223,14 @@ std::string render(admin::CommandSpec const& command, json::value const& data)
                 "served_builds", "online", "state", "players", "max_players", "allowed_security"};
             return table(*rows, columns, "");
         }
+    if (name == "account.history")
+    {
+        std::string out;
+        for (auto const& [title, key] : {std::pair{"Logons", "logons"}, std::pair{"Bans", "bans"}, std::pair{"Other accounts of its addresses", "others"}})
+            if (auto const* rows = list_in(*object, key))
+                out += std::format("{}:\n{}", title, table(*rows, {}, "  "));
+        return out;
+    }
     if (name == "ban.list")
     {
         std::string out;

@@ -790,7 +790,7 @@ BOOST_AUTO_TEST_CASE(nothing_else_sent_by_the_page_reaches_a_service)
     auto browser = server.logged_in();
     // Whatever way one may think of, for each command there is.
     std::vector<std::string> commands{"service.database", "service.storage", "realm.delete", "realm.setting.set",
-        "char.delete", "char.erase", "log.level", "log.follow", "setting.set", "status", "service", "", "service.restart ", "SERVICE.RESTART"};
+        "char.delete", "char.rename", "char.resume", "guild.delete", "log.level", "log.follow", "setting.set", "status", "service", "", "service.restart ", "SERVICE.RESTART"};
     for (auto const& command : web_commands())
         commands.emplace_back(command.name);
     for (auto const& name : commands)
@@ -812,6 +812,8 @@ BOOST_AUTO_TEST_CASE(nothing_else_sent_by_the_page_reaches_a_service)
     // An order there is, with more than it may have.
     BOOST_TEST(ask_for(browser, "realm.create", {{"name", "a"}, {"database", "/etc/passwd"}}).error() == "invalid_argument");
     BOOST_TEST(ask_for(browser, "realm.create", {{"name", "a"}, {"password", "x"}}).error() == "invalid_argument");
+    BOOST_TEST(ask_for(browser, "char.erase", {{"realm", 1}, {"number", 1}, {"yes", true}, {"account", 1}}).error() == "invalid_argument");
+    BOOST_TEST(ask_for(browser, "char.list", {{"realm", 1}, {"begins", "a"}}).error() == "invalid_argument");
     BOOST_TEST(ask_for(browser, "service.restart", {{"service", json::array{"login"}}}).error() == "invalid_argument");
     BOOST_TEST(ask_for(browser, "service.shutdown", {{"service", "login"}}).error() == "invalid_argument");
     BOOST_TEST(ask_for(browser, "service.stop", {{"service", "web"}}).error() == "invalid_argument"); // nobody could start it again from there

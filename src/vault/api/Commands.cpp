@@ -253,7 +253,7 @@ std::span<const CommandSpec> store_commands() noexcept
 }
 
 cm::expected<Work, admin::ApiError> prepare(
-    CommandSpec const& command, admin::Args const& args, std::int64_t on, CreationRules const& rules, std::int64_t now)
+    CommandSpec const& command, admin::Args const& args, std::int64_t on, CreationRules const& rules, std::int64_t now, std::int64_t kept)
 {
     auto const text = [&](std::string_view key) { return std::string{args.text(key).value_or("")}; };
     auto const verb = command.name;
@@ -261,7 +261,7 @@ cm::expected<Work, admin::ApiError> prepare(
         return guild_work(verb, args, on, now);
     if (verb == "char.list")
         return Work{[on, begins = text("begins"), account = args.integer("account"), deleted = args.boolean("deleted").value_or(false),
-                        limit = args.integer("limit").value_or(100)](store::Database& db, Echo&) -> Result {
+                        limit = args.integer("limit").value_or(100), kept](store::Database& db, Echo&) -> Result {
             // One more than asked tells whether there are others.
             auto found = search_characters(db, on, begins, account, deleted, limit + 1);
             if (!found)
@@ -271,7 +271,11 @@ cm::expected<Work, admin::ApiError> prepare(
                 found->pop_back();
             json::array rows;
             for (auto const& one : *found)
+            {
                 rows.push_back(to_json(one));
+                if (one.deleted_at)
+                    rows.back().get_object()["erase_at"] = *one.deleted_at + kept;
+            }
             return json::object{{"characters", std::move(rows)}, {"more", more}};
         }};
     if (verb == "char.count")

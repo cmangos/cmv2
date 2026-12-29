@@ -49,5 +49,5 @@ export class Names {
   // Where it is painted: the blood elves begin on the map of Outland, and in the Eastern Kingdoms.
   on = (one: Player) => (this.atlas && placeOf(this.atlas, one)?.continent.name) || this.map(one.map);
   map = (id: number) => this.atlas?.maps[id] ?? t('world.map', { id });
-  what = (one: Player) => [this.atlas?.races[one.race] ?? t('world.race', { id: one.race }), this.atlas?.classes[one.class] ?? t('world.class', { id: one.class })].join(' · ');
+  what = (one: Pick<Player, 'race' | 'class'>) => [this.atlas?.races[one.race] ?? t('world.race', { id: one.race }), this.atlas?.classes[one.class] ?? t('world.class', { id: one.class })].join(' · ');
 }

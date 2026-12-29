@@ -23,6 +23,7 @@
 #include <format>
 #include <limits>
 #include <memory>
+#include <set>
 #include <utility>
 
 namespace cm::login::api
@@ -585,6 +586,7 @@ public:
         add("account.password", &Admin::account_password, true);
         add("account.set", &Admin::account_set);
         add("account.show", &Admin::account_show);
+        add("account.history", &Admin::account_history);
         add("account.list", &Admin::account_list);
         add("account.totp", &Admin::account_totp);
         add("ban.account", &Admin::ban_account);
@@ -854,6 +856,78 @@ private:
         };
     }
 
+    // The newest first.
+    Prepared account_history(Args const& args, Caller const& /*caller*/) const
+    {
+        return [args, now = now()](store::Database& db) -> Result {
+            auto const account = find_account(db, args.required_text("name"));
+            if (!account)
+                return cm::unexpected(account.error());
+            auto const id = account->id;
+            json::object out{{"id", id}, {"name", account->name}};
+            json::array logons;
+            auto read = for_rows(db.query("SELECT logged_at, ip, client_build FROM account_logon WHERE account_id = ? ORDER BY logged_at DESC, "
+                                          "logon_id DESC LIMIT ?",
+                                     id, history_limit),
+                [&](store::Statement const& row) {
+                    logons.push_back(json::object{{"at", row.int64(0)}, {"ip", row.text_view(1)}, {"client", client_of(row.int64(2))}});
+                });
+            if (!read)
+                return cm::unexpected(read.error());
+            json::array bans;
+            read = for_rows(db.query("SELECT ban_id, created_at, expires_at, author, reason, lifted_at, lifted_by FROM account_ban WHERE account_id = ? "
+                                     "ORDER BY ban_id DESC LIMIT ?",
+                                id, history_limit),
+                [&](store::Statement const& row) {
+                    bans.push_back(json::object{{"id", row.int64(0)}, {"created_at", row.int64(1)}, {"expires_at", column_or_null(row, 2)},
+                        {"author", row.text_view(3)}, {"reason", row.text_view(4)}, {"lifted_at", column_or_null(row, 5)},
+                        {"lifted_by", row.is_null(6) ? json::value(nullptr) : json::value(row.text_view(6))},
+                        {"active", row.is_null(5) && (row.is_null(2) || row.int64(2) > now)}});
+                });
+            if (!read)
+                return cm::unexpected(read.error());
+            // Of each, the last time it came from one of them.
+            json::array others;
+            std::set<std::int64_t> seen;
+            read = for_rows(db.query("SELECT a.account_id, a.username, l.ip, l.last_at, a.deleted_at, CASE WHEN EXISTS (SELECT 1 FROM account_ban b "
+                                     "WHERE b.account_id = a.account_id AND b.lifted_at IS NULL AND (b.expires_at IS NULL OR b.expires_at > ?)) THEN 1 ELSE 0 END "
+                                     "FROM (SELECT account_id, ip, max(logged_at) AS last_at FROM account_logon WHERE account_id <> ? AND ip IN "
+                                     "(SELECT ip FROM account_logon WHERE account_id = ?) GROUP BY account_id, ip) l "
+                                     "JOIN account a ON a.account_id = l.account_id ORDER BY l.last_at DESC, a.account_id LIMIT ?",
+                                now, id, id, history_limit),
+                [&](store::Statement const& row) {
+                    if (!seen.insert(row.int64(0)).second)
+                        return;
+                    others.push_back(json::object{{"id", row.int64(0)}, {"name", row.text_view(1)}, {"ip", row.text_view(2)}, {"at", row.int64(3)},
+                        {"deleted", !row.is_null(4)}, {"banned", row.int64(5) != 0}});
+                });
+            if (!read)
+                return cm::unexpected(read.error());
+            for (auto const& [key, sql] : {std::pair{"logons_total", "SELECT count(*) FROM account_logon WHERE account_id = ?"},
+                     std::pair{"bans_total", "SELECT count(*) FROM account_ban WHERE account_id = ?"}})
+            {
+                auto const total = scalar(db, sql, id);
+                if (!total)
+                    return cm::unexpected(total.error());
+                out[key] = total->value_or(0);
+            }
+            out["logons"] = std::move(logons);
+            out["bans"] = std::move(bans);
+            out["others"] = std::move(others);
+            return out;
+        };
+    }
+    static constexpr std::int64_t history_limit = 100; // of each
+    // As in account.clients; empty: not known.
+    [[nodiscard]] static std::string_view client_of(std::int64_t build)
+    {
+        constexpr std::array<std::string_view, 3> names{"classic", "tbc", "wotlk"};
+        for (std::size_t i = 0; i < names.size(); ++i)
+            if (std::ranges::contains(default_builds(static_cast<std::int64_t>(i)), build))
+                return names[i];
+        return {};
+    }
+
     // What is said of an account in the trash.
     struct TrashFacts
     {
@@ -914,18 +988,21 @@ private:
                 db.query(std::format("SELECT account_id, username, security_level, clients, is_locked, "
                                      "CASE WHEN totp_secret <> '' THEN 1 ELSE 0 END, CASE WHEN {} THEN 1 ELSE 0 END, "
                                      "(SELECT max(logged_at) FROM account_logon l WHERE l.account_id = account.account_id), muted_until, "
-                                     "deleted_at, is_erasing FROM account WHERE {} ORDER BY {}account_id LIMIT ? OFFSET ?",
+                                     "deleted_at, is_erasing, created_at, "
+                                     "(SELECT ip FROM account_logon l WHERE l.account_id = account.account_id ORDER BY logged_at DESC, logon_id DESC LIMIT 1) "
+                                     "FROM account WHERE {} ORDER BY {}account_id LIMIT ? OFFSET ?",
                              banned, where, trash ? "deleted_at, " : ""),
                     now, like, now, limit, offset),
                 [&](store::Statement const& row) {
                     accounts.push_back(json::object{{"id", row.int64(0)}, {"name", row.text_view(1)},
                         {"gm", row.int64(2)}, {"clients", clients_json(row.text_view(3))}, {"locked", row.int64(4) != 0},
                         {"totp", row.int64(5) != 0}, {"banned", row.int64(6) != 0},
-                        {"last_logon_at", column_or_null(row, 7)}, {"muted", row.optional_int64(8).value_or(0) > now}});
+                        {"last_logon_at", column_or_null(row, 7)}, {"muted", row.optional_int64(8).value_or(0) > now},
+                        {"created_at", row.int64(11)}, {"last_ip", row.is_null(12) ? json::value(nullptr) : json::value(row.text_view(12))},
+                        {"characters", more.count(row.int64(0))}});
                     if (!trash)
                         return;
                     auto& one = accounts.back().get_object();
-                    one["characters"] = more.count(row.int64(0));
                     more.add(one, Ref{row.int64(0), {}, row.optional_int64(9), row.int64(10) != 0});
                 });
             if (!read)

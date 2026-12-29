@@ -9,7 +9,7 @@
 //                   deleted_at: since when it is in the trash; is_erasing: it leaves for good (Trash.h)
 //   account_ban     every ban an account ever had. In force: not lifted, not expired; expires_at NULL: for good
 //   ip_ban          the banned addresses, one row each
-//   account_logon   one row per full login
+//   account_logon   one row per full login. client_build: 0, not known (it was not kept)
 //   realm           the realms; the id travels in one byte of the realm list
 //   realm_build     the client builds a realm accepts, when they are not the usual ones of its expansion
 //   realm_setting   the game settings of a realm, keys in lower case
@@ -87,7 +87,7 @@ using ServerSecret = std::array<std::uint8_t, 32>;
 
 // A full login, for the journal; its id.
 [[nodiscard]] cm::expected<std::int64_t, store::Error> add_logon(
-    store::Database& db, std::int64_t account_id, std::string_view ip, std::int64_t logged_at);
+    store::Database& db, std::int64_t account_id, std::string_view ip, std::int64_t logged_at, std::uint16_t client_build = 0);
 
 // ASCII letters in lower case: a realm's name as its unique key (realm.name_key), the key of a game setting.
 [[nodiscard]] std::string ascii_lower(std::string_view text);

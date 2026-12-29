@@ -115,8 +115,11 @@ std::vector<store::Migration> migrations()
     fourth.push_back(add_column("account", integer("deleted_at").nullable()));
     fourth.push_back(add_column("account", yes_or_no("is_erasing", 0)));
     fourth.push_back(create_index(index("ix_account_deleted", "account", {"deleted_at"})));
+    std::vector<Operation> fifth;
+    fifth.push_back(add_column("account_logon", integer("client_build").between(0, 65535).default_value(0)));
+    fifth.push_back(create_index(index("ix_account_logon_ip", "account_logon", {"ip", "account_id"})));
     return {{1, "accounts, bans, logons, realms", std::move(first)}, {2, "the clients an account may use", std::move(second)},
-        {3, "the state of a realm, its most players", std::move(third)}, {4, "the trash of the accounts", std::move(fourth)}};
+        {3, "the state of a realm, its most players", std::move(third)}, {4, "the trash of the accounts", std::move(fourth)}, {5, "the client of a logon, the accounts of an address", std::move(fifth)}};
 }
 
 } // namespace
@@ -226,10 +229,10 @@ cm::expected<std::int64_t, store::Error> add_account_ban(store::Database& db, st
 }
 
 cm::expected<std::int64_t, store::Error> add_logon(
-    store::Database& db, std::int64_t account_id, std::string_view ip, std::int64_t logged_at)
+    store::Database& db, std::int64_t account_id, std::string_view ip, std::int64_t logged_at, std::uint16_t client_build)
 {
     auto const inserted =
-        db.exec("INSERT INTO account_logon (account_id, ip, logged_at) VALUES (?, ?, ?)", account_id, ip, logged_at);
+        db.exec("INSERT INTO account_logon (account_id, ip, logged_at, client_build) VALUES (?, ?, ?, ?)", account_id, ip, logged_at, std::int64_t{client_build});
     if (!inserted)
         return cm::unexpected(inserted.error());
     return db.last_insert_id();
