@@ -28,6 +28,7 @@
 #include <boost/asio/co_spawn.hpp>
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/post.hpp>
+#include <boost/asio/redirect_error.hpp>
 #include <boost/asio/steady_timer.hpp>
 #include <boost/asio/thread_pool.hpp>
 #include <boost/asio/use_awaitable.hpp>
@@ -90,6 +91,15 @@ HttpReply error_reply(unsigned status, std::string_view code)
     HttpReply out;
     out.status = status;
     out.body = json::serialize(json::object{{"error", code}});
+    return out;
+}
+
+// What a service refused, or that it said nothing.
+HttpReply refused_reply(admin::ApiError const& error, unsigned status = 0)
+{
+    HttpReply out;
+    out.status = status != 0 ? status : error.code == admin::code::unavailable || error.code == "no_answer" ? 503 : 409;
+    out.body = json::serialize(json::object{{"error", error.code}, {"message", error.message}});
     return out;
 }
 
@@ -192,6 +202,15 @@ struct WebService::Impl
     std::unique_ptr<Watch> watch;
     std::unique_ptr<Orders> orders;
     std::unique_ptr<LogTail> logs;
+    // The last answer to each question of the pages that watch something (Order::watched): however many they are, a service is asked
+    // once in half a period.
+    struct Watched
+    {
+        std::shared_ptr<asio::steady_timer> coming; // it is being asked: cancelled when the answer is there
+        std::chrono::steady_clock::time_point at;
+        HttpReply reply;
+    };
+    std::map<std::string, Watched> watched;
     ServerMap map{std::chrono::milliseconds{0}};
 
     // The accounts, as the database has them: changed once a change is durable.
@@ -288,6 +307,7 @@ struct WebService::Impl
     asio::awaitable<HttpReply> login(HttpRequest request);
     asio::awaitable<HttpReply> own_password(HttpRequest request);
     asio::awaitable<HttpReply> order(HttpRequest request);
+    asio::awaitable<HttpReply> watch_order(Order wanted);
     asio::awaitable<HttpReply> about_the_game(HttpRequest request);
     asio::awaitable<HttpReply> game_picture(HttpRequest request);
     void open_game();
@@ -1101,22 +1121,19 @@ asio::awaitable<HttpReply> WebService::Impl::own_password(HttpRequest request)
 // What changes the server: who asked it is in the log before it is done, and what came of it after.
 asio::awaitable<HttpReply> WebService::Impl::order(HttpRequest request)
 {
-    auto const found = sessions.find(token_in(request), options.clock());
+    auto wanted = read_order(request.body);
+    bool const is_watched = wanted && wanted->watched;
+    auto const found = is_watched ? sessions.peek(token_in(request), options.clock()) : sessions.find(token_in(request), options.clock());
     auto const account = found ? accounts.find(found->account) : accounts.end();
     if (account == accounts.end())
         co_return error_reply(401, "not_logged_in");
+    if (is_watched)
+        co_return co_await watch_order(std::move(*wanted));
     auto const who = std::format("{} from {}", account->second.name, request.peer.to_string());
-    auto const answer = [](unsigned status, admin::ApiError const& error) {
-        HttpReply out;
-        out.status = status;
-        out.body = json::serialize(json::object{{"error", error.code}, {"message", error.message}});
-        return out;
-    };
-    auto wanted = read_order(request.body);
     if (!wanted)
     {
         log.warning("the page: an order of {} was not taken: {}", who, wanted.error().message);
-        co_return answer(400, wanted.error());
+        co_return refused_reply(wanted.error(), 400);
     }
     auto const what = web::shown(*wanted);
     bool const only_reads = wanted->only_reads;
@@ -1128,10 +1145,43 @@ asio::awaitable<HttpReply> WebService::Impl::order(HttpRequest request)
     {
         auto const& error = result.error();
         log.warning("the page: {} asked {}: {} ({})", who, what, link::printable_text(error.message), error.code);
-        co_return answer(error.code == admin::code::unavailable || error.code == "no_answer" ? 503 : 409, error);
+        co_return refused_reply(error);
     }
     HttpReply out;
     out.body = json::serialize(json::object{{"data", *result}});
+    co_return out;
+}
+
+asio::awaitable<HttpReply> WebService::Impl::watch_order(Order wanted)
+{
+    using Now = std::chrono::steady_clock;
+    auto const key = wanted.name + json::serialize(wanted.args);
+    for (;;)
+    {
+        auto const known = watched.find(key);
+        if (known == watched.end())
+            break;
+        if (!known->second.coming)
+        {
+            if (Now::now() - known->second.at >= options.watch_period / 2)
+                break;
+            co_return known->second.reply;
+        }
+        auto const coming = known->second.coming;
+        error_code cancelled;
+        co_await coming->async_wait(asio::redirect_error(asio::use_awaitable, cancelled));
+    }
+    std::erase_if(watched, [now = Now::now()](auto const& one) { return !one.second.coming && now - one.second.at >= std::chrono::seconds{10}; });
+    auto const coming = std::make_shared<asio::steady_timer>(io, Now::time_point::max());
+    watched[key].coming = coming;
+    auto const result = co_await orders->give(std::move(wanted));
+    HttpReply out;
+    if (result)
+        out.shared = std::make_shared<std::string const>(json::serialize(json::object{{"data", *result}}));
+    else
+        out = refused_reply(result.error());
+    watched[key] = {.coming = nullptr, .at = Now::now(), .reply = out};
+    coming->cancel();
     co_return out;
 }
 

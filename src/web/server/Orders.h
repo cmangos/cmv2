@@ -32,6 +32,7 @@ struct Order
     std::string name;
     boost::json::object args;
     bool only_reads = false; // it changes nothing
+    bool watched = false;    // a page left open asks for it every few seconds: it keeps no session, and one answer serves all
 };
 // "ban.account name="BOB" duration="3d"", for the log: one line, without the passwords.
 [[nodiscard]] std::string shown(Order const& order);

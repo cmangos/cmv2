@@ -40,6 +40,7 @@ struct Allowed
     admin::Service to;
     std::span<const std::string_view> args;
     bool only_reads = false;
+    bool watched = false; // asked again and again by a page left open
 };
 
 constexpr std::array<std::string_view, 1> of_service{"service"};
@@ -57,7 +58,10 @@ constexpr std::array<std::string_view, 3> of_address_ban{"ip", "duration", "reas
 constexpr std::array<std::string_view, 2> of_lift{"kind", "target"};
 constexpr std::array<std::string_view, 2> of_erasing{"name", "yes"};
 constexpr std::array<std::string_view, 2> of_emptying{"yes", "count"};
-constexpr std::array<Allowed, 21> allowed{{
+constexpr std::array<std::string_view, 1> of_a_realm{"realm"};
+constexpr std::array<std::string_view, 2> of_players{"realm", "brief"};
+constexpr std::array<std::string_view, 2> of_player{"realm", "character"};
+constexpr std::array<Allowed, 24> allowed{{
     {"service.start", admin::Service::supervisor, of_service},
     {"service.stop", admin::Service::supervisor, of_service},
     {"service.restart", admin::Service::supervisor, of_service},
@@ -65,6 +69,9 @@ constexpr std::array<Allowed, 21> allowed{{
     {"service.shutdown", admin::Service::supervisor, {}},
     {"realm.create", admin::Service::login, of_new_realm},
     {"realm.set", admin::Service::login, of_realm},
+    {"char.count", admin::Service::store, of_a_realm, true, true},
+    {"player.list", admin::Service::map, of_players, true, true},
+    {"player.kick", admin::Service::map, of_player},
     {"account.list", admin::Service::login, of_accounts, true},
     {"account.show", admin::Service::login, of_account, true},
     {"account.create", admin::Service::login, of_new_account},
@@ -115,7 +122,7 @@ cm::expected<Order, admin::ApiError> read_order(std::string_view body)
         if (one.value().is_structured() || one.value().is_null())
             return no(admin::code::invalid_argument, "an argument is a text, a number, true or false");
     }
-    Order out{.to = found->to, .name = std::string{found->name}, .args = args->get_object(), .only_reads = found->only_reads};
+    Order out{.to = found->to, .name = std::string{found->name}, .args = args->get_object(), .only_reads = found->only_reads, .watched = found->watched};
     // Nothing of the page would be left to start it again.
     if (auto const* service = out.args.if_contains("service");
         out.name == "service.stop" && service != nullptr && service->is_string() && service->get_string() == admin::to_string(admin::Service::web))
@@ -188,7 +195,7 @@ public:
     }
 
 private:
-    static constexpr std::size_t max_answer = std::size_t{1} << 20U;
+    static constexpr std::size_t max_answer = std::size_t{4} << 20U; // ten thousand players
 
     [[nodiscard]] admin::Result unreachable(std::string const& why) const
     {

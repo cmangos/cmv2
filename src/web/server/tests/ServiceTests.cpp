@@ -872,6 +872,65 @@ BOOST_AUTO_TEST_CASE(a_few_orders_at_once_only)
     BOOST_TEST(ask_for(browser, "realm.set", {{"realm", "1"}, {"online", false}}).status == 200); // room again
 }
 
+// Asked every two seconds by each page that is open there: the service is asked once for them all, and no session lasts by it.
+BOOST_AUTO_TEST_CASE(what_pages_watch_is_asked_once_for_all)
+{
+    Server server{[](WebServiceOptions& options) { options.watch_period = 2s; }};
+    Played map{admin::Service::map, server.dir, R"({"players":[{"id":1}],"total":1})"};
+    server.start();
+    auto browser = server.logged_in();
+    map.answer(false);
+    std::vector<std::future<Reply>> waiting;
+    for (std::size_t i = 0; i < Orders::max_at_once + 4; ++i) // more than there may be orders
+        waiting.push_back(std::async(std::launch::async, [own = browser]() mutable { return ask_for(own, "player.list", {{"realm", 1}, {"brief", true}}); }));
+    BOOST_TEST_REQUIRE(eventually([&] { return !map.orders().empty(); }));
+    std::this_thread::sleep_for(100ms);
+    map.answer(true);
+    for (auto& one : waiting)
+    {
+        auto const reply = one.get();
+        BOOST_TEST(reply.status == 200);
+        BOOST_TEST(reply.json().at("data").at("total").as_int64() == 1);
+    }
+    BOOST_TEST(ask_for(browser, "player.list", {{"realm", 1}, {"brief", true}}).status == 200); // just asked
+    BOOST_TEST(map.orders() == std::vector<std::string>{R"(player.list {"realm":1,"brief":true})"}, boost::test_tools::per_element());
+    // Another question is another one; half a period later, it is asked again.
+    BOOST_TEST(ask_for(browser, "player.list", {{"realm", 2}, {"brief", true}}).status == 200);
+    BOOST_TEST(map.orders().size() == 2U);
+    std::this_thread::sleep_for(1100ms);
+    map.refuse();
+    auto const refused = ask_for(browser, "player.list", {{"realm", 1}, {"brief", true}});
+    BOOST_TEST(refused.status == 409);
+    BOOST_TEST(refused.error() == "conflict");
+    BOOST_TEST(map.orders().size() == 3U);
+    // Nothing of it in the log: it would be all there is.
+    BOOST_TEST(!server.said("player.list"), server.all_said());
+
+    BOOST_TEST(ask_for(browser, "player.list", {{"realm", 1}, {"limit", 5}}).error() == "invalid_argument");
+    auto stranger = server.browser();
+    BOOST_TEST(ask_for(stranger, "player.list", {{"realm", 1}, {"brief", true}}).status == 401);
+    server.now += Sessions::idle_limit - 10;
+    BOOST_TEST(ask_for(browser, "player.list", {{"realm", 1}, {"brief", true}}).status != 401);
+    server.now += 20;
+    BOOST_TEST(ask_for(browser, "player.list", {{"realm", 1}, {"brief", true}}).status == 401);
+}
+
+BOOST_AUTO_TEST_CASE(it_stops_while_pages_wait_for_what_they_watch)
+{
+    Server server;
+    Played map{admin::Service::map, server.dir};
+    server.start();
+    auto browser = server.logged_in();
+    map.answer(false);
+    std::vector<std::future<int>> waiting;
+    for (int i = 0; i < 3; ++i)
+        waiting.push_back(std::async(std::launch::async, [own = browser]() mutable { return ask_for(own, "player.list", {{"realm", 1}}).status; }));
+    BOOST_TEST_REQUIRE(eventually([&] { return !map.orders().empty(); }));
+    auto const start = std::chrono::steady_clock::now();
+    server.stop();
+    BOOST_TEST((std::chrono::steady_clock::now() - start < 5s));
+}
+
 // It does not wait for the answer of an order to stop.
 BOOST_AUTO_TEST_CASE(it_stops_with_an_order_under_way)
 {
