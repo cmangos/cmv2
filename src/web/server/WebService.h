@@ -12,7 +12,8 @@
 //   - with an account of the page (its own, nothing to do with those of the players), a password, then a session (Sessions.h).
 //
 // HTTP: GET / and the files of the page; GET /api/session; POST /api/login, /api/logout, /api/password, /api/order,
-// /api/logs (the last lines of every service, LogTail.h); GET /ws, the
+// /api/logs (the last lines of every service, LogTail.h), /api/game (what the client says of the game, GameData.h), GET /game/... (its
+// pictures, for who is logged in: they are not ours to give); GET /ws, the
 // WebSocket that is sent the map of the server (ServerMap.h) every two seconds. Nothing else is there.
 #pragma once
 

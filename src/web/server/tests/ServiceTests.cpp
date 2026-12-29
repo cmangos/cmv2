@@ -1012,6 +1012,43 @@ BOOST_AUTO_TEST_CASE(to_read_the_logs_does_not_keep_a_session)
     BOOST_TEST(logs_since(browser).status == 401);
 }
 
+// --- The data of the game -----------------------------------------------------------------------------------------------------------
+
+// What it answers is in the tests of web/gamedata: here, who may ask, and what is said without the files.
+BOOST_AUTO_TEST_CASE(the_data_of_the_game_are_for_who_is_logged_in)
+{
+    Server server;
+    server.start();
+    auto const icons = server.dir / "client" / "wotlk" / "icons";
+    fs::create_directories(icons);
+    std::string const png = "\x89PNG\r\n\x1a\n and the rest";
+    std::ofstream{icons / "spell_ember.png", std::ios::binary} << png;
+    std::ofstream{icons / "notes.txt", std::ios::binary} << "no";
+
+    auto stranger = server.browser();
+    BOOST_TEST(stranger.get("/game/wotlk/icons/spell_ember.png").status == 401);
+    BOOST_TEST(stranger.send("POST", "/api/game", R"({"what":"state"})").status == 401);
+    auto browser = server.logged_in();
+    BOOST_TEST(browser.send("POST", "/api/game", R"({"what":"state"})", {{"X-CM-Request", "0"}}).status == 403);
+    auto const picture = browser.get("/game/wotlk/icons/spell_ember.png");
+    BOOST_TEST(picture.status == 200);
+    BOOST_TEST(picture.body == png);
+    BOOST_TEST(picture.header("content-type") == "image/png");
+    BOOST_TEST(picture.header("cache-control").starts_with("private")); // no cache in between keeps it
+    for (auto const* path : {"/game/", "/game/wotlk/icons/notes.txt", "/game/wotlk/icons/none.png", "/game/wotlk/icons/../../../../web.db", "/game/../web.db"})
+        BOOST_TEST(browser.get(path).status == 404, path);
+
+    // Without client.db, the page is told what to type; nothing is run.
+    auto const state = browser.send("POST", "/api/game", R"({"what":"state"})");
+    BOOST_TEST(state.status == 200);
+    BOOST_TEST(state.json().at("versions").at(2).at("command").as_string().starts_with("cm_extract --client "));
+    auto const refused = browser.send("POST", "/api/game", R"({"what":"list","version":"wotlk","kind":"spells"})");
+    BOOST_TEST(refused.status == 409);
+    BOOST_TEST(refused.error() == "no_data");
+    for (auto const* wrong : {"", "[]", "4", R"({"what":"nothing","version":"wotlk"})", R"({"what":{"a":{"b":{}}}})"})
+        BOOST_TEST(browser.send("POST", "/api/game", wrong).status >= 400, wrong);
+}
+
 // --- What the services say ---------------------------------------------------------------------------------------------------------
 
 BOOST_AUTO_TEST_CASE(a_service_that_is_silent_or_away_does_not_hide_the_others)

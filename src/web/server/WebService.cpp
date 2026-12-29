@@ -4,6 +4,7 @@
 #include "web/db/Accounts.h"
 #include "web/db/Database.h"
 #include "web/db/Passwords.h"
+#include "web/gamedata/GameData.h"
 #include "web/server/Access.h"
 #include "web/server/LogTail.h"
 #include "web/server/Orders.h"
@@ -61,6 +62,9 @@ namespace
 constexpr std::chrono::milliseconds longest_beat{1000};
 // Passwords that wait to be looked at, from the page. Past it, one is told to come back: it would wait for seconds.
 constexpr int max_hashing = 16;
+// Questions about the game and pictures of it that wait: a page asks for some sixty at once.
+constexpr int max_reading = 512;
+constexpr std::string_view game_pictures = "/game/";
 constexpr std::string_view cookie_name = "cm_session";
 
 constexpr ArgSpec account_name{.name = "name", .type = ArgType::text, .help = "name of the account: letters, digits, '.', '_' or '-'",
@@ -168,6 +172,7 @@ struct WebService::Impl
     ~Impl()
     {
         workers.join();
+        readers.join();
     }
     Impl(Impl const&) = delete;
     Impl& operator=(Impl const&) = delete;
@@ -176,6 +181,7 @@ struct WebService::Impl
     cm::log::Log& log;
     asio::io_context io{1};
     asio::thread_pool workers{1}; // what takes long: the keys of the passwords, the files of the page
+    asio::thread_pool readers{1}; // the files of cm_extract: apart, for a search does not hold up who logs in
     crypto::SystemRandom random;  // no state: any thread
     std::unique_ptr<store::Database> db; // the start's connection; not used afterwards
     std::unique_ptr<store::Settings> settings;
@@ -196,6 +202,8 @@ struct WebService::Impl
     Attempts attempts;
     std::vector<std::string> names; // web.names
     int hashing = 0;
+    std::shared_ptr<GameData const> game;
+    int reading = 0;
 
     std::shared_ptr<PageFiles const> files;
     std::uint64_t files_look = 0;
@@ -229,11 +237,16 @@ struct WebService::Impl
     template <class F>
     asio::awaitable<std::invoke_result_t<F&>> on_worker(F work)
     {
+        return on(workers, std::move(work));
+    }
+    template <class F>
+    asio::awaitable<std::invoke_result_t<F&>> on(asio::thread_pool& pool, F work)
+    {
         using Out = std::invoke_result_t<F&>;
         co_return co_await asio::async_initiate<asio::use_awaitable_t<> const, void(Out)>(
-            [this](auto handler, F given) {
+            [&pool](auto handler, F given) {
                 auto guard = asio::make_work_guard(asio::get_associated_executor(handler));
-                asio::post(workers, [handler = std::move(handler), given = std::move(given), guard = std::move(guard)]() mutable {
+                asio::post(pool, [handler = std::move(handler), given = std::move(given), guard = std::move(guard)]() mutable {
                     auto const back = guard.get_executor();
                     asio::post(back, [handler = std::move(handler), out = given()]() mutable { std::move(handler)(std::move(out)); });
                     guard.reset();
@@ -269,6 +282,9 @@ struct WebService::Impl
     asio::awaitable<HttpReply> login(HttpRequest request);
     asio::awaitable<HttpReply> own_password(HttpRequest request);
     asio::awaitable<HttpReply> order(HttpRequest request);
+    asio::awaitable<HttpReply> about_the_game(HttpRequest request);
+    asio::awaitable<HttpReply> game_picture(HttpRequest request);
+    void open_game();
     [[nodiscard]] HttpReply log_lines(HttpRequest const& request) const;
     asio::awaitable<std::optional<bool>> is_password(Password kept, std::string password);
 };
@@ -294,6 +310,7 @@ cm::expected<void, std::string> WebService::Impl::open()
         log.warning("setting {} is unknown to this version: ignored", key);
     apply_log_level();
     names = split_names(settings->text(setting::names));
+    open_game();
     if (auto const read = open_accounts(opened->migration.from == 0); !read)
         return read;
 
@@ -781,7 +798,11 @@ asio::awaitable<HttpReply> WebService::Impl::answer(HttpRequest request)
     if (auto no = refused(request))
         co_return std::move(*no);
     if (request.method == "GET" || request.method == "HEAD")
+    {
+        if (request.path.starts_with(game_pictures))
+            co_return co_await game_picture(std::move(request));
         co_return request.path == "/api/session" ? session(request) : file(request);
+    }
     if (request.method != "POST")
         co_return error_reply(405, "method_not_allowed");
     // A form or a script of another site can send none of this without asking first, and is refused then.
@@ -799,6 +820,8 @@ asio::awaitable<HttpReply> WebService::Impl::answer(HttpRequest request)
         co_return co_await order(std::move(request));
     if (request.path == "/api/logs")
         co_return log_lines(request);
+    if (request.path == "/api/game")
+        co_return co_await about_the_game(std::move(request));
     co_return error_reply(404, "not_found");
 }
 
@@ -824,6 +847,55 @@ HttpReply WebService::Impl::log_lines(HttpRequest const& request) const
     HttpReply out;
     out.body = json::serialize(logs->read(asked));
     return out;
+}
+
+void WebService::Impl::open_game()
+{
+    game = std::make_shared<GameData const>((options.data_dir / "client").lexically_normal()); // as the relay
+}
+
+asio::awaitable<HttpReply> WebService::Impl::about_the_game(HttpRequest request)
+{
+    auto const found = sessions.find(token_in(request), options.clock());
+    if (!found || !accounts.contains(found->account))
+        co_return error_reply(401, "not_logged_in");
+    error_code error;
+    auto question = json::parse(request.body, error, {}, {.max_depth = 2});
+    if (error || !question.is_object())
+        co_return error_reply(400, "bad_request");
+    if (reading >= max_reading)
+        co_return error_reply(503, "busy");
+    ++reading;
+    auto const answer = co_await on(readers, [data = game, asked = std::move(question.get_object())] {
+        auto got = data->ask(asked);
+        // Written out there too: it may be long.
+        HttpReply out;
+        if (!got)
+            out.status = got.error().code == "bad_request" ? 400 : got.error().code == "not_found" ? 404 : 409;
+        out.body = json::serialize(got ? *got : json::object{{"error", got.error().code}, {"message", got.error().message}});
+        return out;
+    });
+    --reading;
+    co_return answer;
+}
+
+asio::awaitable<HttpReply> WebService::Impl::game_picture(HttpRequest request)
+{
+    auto const found = sessions.peek(token_in(request), options.clock());
+    if (!found || !accounts.contains(found->account))
+        co_return error_reply(401, "not_logged_in");
+    if (reading >= max_reading)
+        co_return error_reply(503, "busy");
+    ++reading;
+    auto picture = co_await on(readers, [data = game, name = std::string{std::string_view{request.path}.substr(game_pictures.size())}] { return data->picture(name); });
+    --reading;
+    if (!picture)
+        co_return error_reply(404, "not_found");
+    HttpReply out;
+    out.type = "image/png";
+    out.body = std::move(*picture);
+    out.headers.emplace_back("Cache-Control", "private, max-age=86400");
+    co_return out;
 }
 
 HttpReply WebService::Impl::file(HttpRequest const& request) const

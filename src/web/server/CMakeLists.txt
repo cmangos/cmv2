@@ -12,7 +12,7 @@ else()
 endif()
 target_include_directories(cm_web_server PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(cm_web_server PUBLIC cm::admin cm::centre cm::link cm::log cm::store cm::supervise cm::web_db
-    PRIVATE cm::crypto cm::paths cm_warnings)
+    PRIVATE cm::crypto cm::paths cm::web_gamedata cm_warnings)
 
 cm_add_test(cm_web_rules_tests DOMAINS web SOURCES tests/RulesTests.cpp LIBS cm::web_server)
 cm_add_test(cm_web_service_tests DOMAINS web SOURCES tests/ServiceTests.cpp TIMEOUT 200 LIBS cm::web_server cm::link_testing)
