@@ -164,6 +164,8 @@ BOOST_AUTO_TEST_CASE(whom_it_may_not_look_at_is_not_answered)
         close_one.tick();
         BOOST_TEST(answered(close_one, 2)); // its body lies there
         close_one.ask_of_it(Opcode::CMSG_REPOP_REQUEST, expansion == Expansion::classic ? Bytes{} : Bytes{0}, 2);
+        for (int i = 0; i < 12; ++i)
+            close_one.tick(); // it fades for a second
         BOOST_TEST(!answered(close_one, 2));
     });
 }
