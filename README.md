@@ -24,6 +24,7 @@ The plan:
 | Items, banks and mail: a thing is in one place only, whatever falls | done |
 | Whispers, friends, `/who`, channels, groups and raids, guilds (no bank yet), whatever falls | done |
 | What one carries and wears: moved, split, destroyed, the bank, what one begins with. The numbers of the items come from a file you make (`src/gamedata/ItemCards.h`) | done, no merchant yet |
+| Talents, in the three versions; two sets of them and glyphs in 3.3.5a. Which spells they change comes, before 3.3.5a, from a file you may make (`src/game/spells/ClassMasks.h`) | done, no trainer yet |
 | Dying: the ghost, the graveyard, the corpse taken back, another player's resurrection, falls. Whom each graveyard serves comes from a file you may make (`src/gamedata/Graveyards.h`) | done, no spirit healer yet |
 | The dungeon finder of 3.3.5a: roles, queue, proposal, party, votes | done, up to the door: no dungeon is open yet |
 | Two players trade: items and money, for the two or for neither, whatever falls | done, no enchantment of what the last place shows yet |
