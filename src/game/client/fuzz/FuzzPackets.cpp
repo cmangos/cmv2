@@ -66,7 +66,7 @@ std::size_t again(Body body, ReadIt read, WriteIt write)
     return 1;
 }
 
-constexpr std::array<Reader, 75> readers{
+constexpr auto readers = std::to_array<Reader>({
     &only<read_cast_spell>,
     &only<read_use_item>,
     &only<read_cancel_cast>,
@@ -220,7 +220,7 @@ constexpr std::array<Reader, 75> readers{
     [](Body b) -> std::size_t {
         return lfg::read_answer(b) || lfg::read_byte(b) || lfg::read_dungeon(b) || lfg::read_role_chosen(b) || !read_uninvite_reason(b).empty() ? 1 : 0;
     },
-};
+});
 
 } // namespace
 
