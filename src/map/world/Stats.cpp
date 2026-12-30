@@ -265,8 +265,9 @@ void enter(MapCopy& m, entt::entity who)
     auto const& sheet = character.rows.character_sheet;
     auto const most = m.get(who, Field::UNIT_FIELD_MAXHEALTH);
     auto const had = [](std::int64_t value, std::uint32_t at_most) { return static_cast<std::uint32_t>(std::clamp<std::int64_t>(value, 0, at_most)); };
-    // 0: none was ever written. The dead are another subject's.
-    m.set(who, Field::UNIT_FIELD_HEALTH, character.progress.health > 0 ? had(character.progress.health, most) : most, m.by(who));
+    // 0: none was ever written; 1, and it never played: it was just made. The dead are another subject's.
+    bool const has_some = character.progress.health > (character.progress.played_total == 0 ? 1 : 0);
+    m.set(who, Field::UNIT_FIELD_HEALTH, has_some ? had(character.progress.health, most) : most, m.by(who));
     auto const mana = power_most(m, who, 0);
     m.set(who, Field::UNIT_FIELD_POWER1, sheet && sheet->mana ? had(*sheet->mana, mana) : mana, m.by(who));
     // These are lost by who leaves.

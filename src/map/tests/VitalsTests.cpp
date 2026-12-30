@@ -183,6 +183,19 @@ BOOST_DATA_TEST_CASE(what_it_wears, each_version, version)
     BOOST_TEST(!world::has_aura(play.map(1), play.entity(1), id::great_strength));
 }
 
+// The store makes a character with one point of health: it begins with all of it.
+BOOST_DATA_TEST_CASE(a_new_one_is_in_good_health, each_version, version)
+{
+    Play play{version};
+    auto who = Play::character(1, warrior, {}, 1);
+    who.progress.health = 1;
+    play.enter(who);
+    BOOST_TEST(play.field(1, Field::UNIT_FIELD_HEALTH) == play.field(1, Field::UNIT_FIELD_MAXHEALTH));
+    who.progress.played_total = 60; // it was hurt
+    play.enter(who);
+    BOOST_TEST(play.field(1, Field::UNIT_FIELD_HEALTH) == 1U);
+}
+
 BOOST_DATA_TEST_CASE(it_comes_back_as_it_left, each_version, version)
 {
     Play play{version};
