@@ -35,8 +35,7 @@ constexpr auto answers_within = 10s; // the client of who is asked answers by it
 constexpr std::uint32_t ghost_bit = 0x10; // PLAYER_FLAGS
 constexpr std::uint32_t stunned_bit = 0x00040000; // UNIT_FIELD_FLAGS
 constexpr std::uint32_t fighting_bit = 0x00080000;
-constexpr std::uint32_t bound_bit = 0x01; // ITEM_FIELD_FLAGS
-constexpr std::uint32_t wrapped_bit = 0x08;
+constexpr std::uint32_t wrapped_bit = 0x08; // ITEM_FIELD_FLAGS
 constexpr std::uint8_t binds_when_picked_up = 1;
 constexpr std::uint8_t binds_for_a_quest = 4;
 

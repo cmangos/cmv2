@@ -8,8 +8,10 @@
 
 #include <charconv>
 #include <cmath>
+#include <locale>
 #include <map>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -34,12 +36,20 @@ public:
     {
         auto const text = word();
         T value{};
-        auto const [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-        if (error != std::errc{} || end != text.data() + text.size())
-            return std::nullopt;
         if constexpr (std::is_floating_point_v<T>)
-            if (!std::isfinite(value))
+        {
+            std::istringstream in{std::string{text}}; // from_chars has no reals everywhere
+            in.imbue(std::locale::classic());
+            in >> std::noskipws >> value;
+            if (in.fail() || in.peek() != std::istringstream::traits_type::eof() || !std::isfinite(value))
                 return std::nullopt;
+        }
+        else
+        {
+            auto const [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+            if (error != std::errc{} || end != text.data() + text.size())
+                return std::nullopt;
+        }
         return value;
     }
     [[nodiscard]] std::string_view rest(); // all of it, without the spaces around

@@ -36,7 +36,7 @@ void enter(MapCopy& m, entt::entity who)
     {
         constexpr std::int64_t longest = std::int64_t{365} * 24 * 3600 * 1000; // whatever the row says
         auto const away = written - std::clamp<std::int64_t>(row.saved_at, 0, written);
-        auto const end = [&](std::int64_t left) { return left > away ? now + std::min(left - away, longest) : 0; };
+        auto const end = [&](std::int64_t left) { return left > away ? now + std::min<std::int64_t>(left - away, longest) : 0; };
         spells::Cooldown one{.spell = static_cast<std::uint32_t>(row.spell_id), .item = static_cast<std::uint32_t>(row.item_entry),
             .category = static_cast<std::uint32_t>(row.category_id), .spell_end = end(row.remaining_ms), .category_end = end(row.category_remaining_ms)};
         if (one.spell_end != 0 || one.category_end != 0)

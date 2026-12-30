@@ -69,7 +69,8 @@ void show_skills(MapCopy& m, entt::entity who)
         m.set(who, Field::PLAYER_SKILL_INFO_1_1, half(row.skill_value) | half(row.skill_max) << 16U, m.by(who), static_cast<std::uint16_t>(at + 1));
     });
     // Those it has no more were after.
-    for (auto place = std::min<std::size_t>(std::ranges::count_if(rows.character_skill, [](auto const& row) { return row.skill_id > 0 && row.skill_id <= 0xFFFF; }), 128);
+    auto const shown = static_cast<std::size_t>(std::ranges::count_if(rows.character_skill, [](auto const& row) { return row.skill_id > 0 && row.skill_id <= 0xFFFF; }));
+    for (auto place = std::min<std::size_t>(shown, 128);
          place < 128 && m.get(who, Field::PLAYER_SKILL_INFO_1_1, static_cast<std::uint16_t>(3 * place)) != 0; ++place)
         for (std::size_t word = 0; word < 3; ++word)
             m.set(who, Field::PLAYER_SKILL_INFO_1_1, 0, m.by(who), static_cast<std::uint16_t>((3 * place) + word));
