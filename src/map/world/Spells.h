@@ -45,7 +45,7 @@ bool stop_casting(MapCopy& m, entt::entity who, spells::CastResult why);
 // It was hit while it cast.
 void push_back(MapCopy& m, entt::entity who);
 
-// No wall between them. Always, until the walls are known: the one place that says it.
+// No wall and no hill between them: the one place that says it. Always, where the ground is not known. The doors are not looked at yet.
 [[nodiscard]] bool in_line_of_sight(MapCopy const& m, Place const& from, Place const& to);
 
 // Why it cannot be cast here whoever asks, for the log; empty: it can.

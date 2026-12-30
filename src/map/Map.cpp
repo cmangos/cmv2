@@ -404,6 +404,11 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
             log.warning("{}: no animation for the emotes, and what is ours alone is known of the races: {}", about.name, lacks);
         if (!tables->item_cards(about.expansion))
             log.info("{}: nothing is known of the items, nobody can move his nor is given what he begins with: {}", about.name, tables->items_why_not(about.expansion));
+        if (auto const* const terrain = tables->terrain(about.expansion); terrain == nullptr)
+            log.info("{}: neither the ground nor the walls are known, the spells go through them", about.name);
+        else
+            for (auto const& lacks : terrain->said())
+                log.info("{}: {}", about.name, lacks);
     }
 
     // Its realm is gone, and its characters with it.

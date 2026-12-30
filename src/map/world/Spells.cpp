@@ -394,9 +394,15 @@ void refuse(MapCopy const& m, entt::entity who, std::uint32_t spell, std::uint8_
     m.send(who, Opcode::SMSG_CAST_RESULT, client::write_cast_refused(spell, count, why));
 }
 
-bool in_line_of_sight(MapCopy const& /*m*/, Place const& /*from*/, Place const& /*to*/)
+bool in_line_of_sight(MapCopy const& m, Place const& from, Place const& to)
 {
-    return true;
+    auto const* const terrain = m.shared().tables->terrain(m.shared().version);
+    if (terrain == nullptr)
+        return true;
+    // From eyes to eyes, whoever they are: the size of a player is not known here.
+    constexpr double eyes = 2;
+    auto const eyes_of = [](Place const& at) { return terrain::Vec{static_cast<double>(at.x), static_cast<double>(at.y), static_cast<double>(at.z) + eyes}; };
+    return terrain->sees(m.key().map, eyes_of(from), eyes_of(to));
 }
 
 std::string not_done_here(gamedata::Spell const& spell, Expansion version, bool on_unit, bool carries)

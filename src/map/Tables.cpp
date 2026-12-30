@@ -109,6 +109,7 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
                 game.items_why_not = cards.error();
         }
         auto const say = [&game](std::string const& why) { game.why_not += (game.why_not.empty() ? "" : "; ") + why; };
+        out->set_terrain(version, terrain::Terrains::open(client_data, version)); // it says itself what it lacks
         auto client = gamedata::ClientData::open(client_data, version);
         read_growth(folder, version, client ? &*client : nullptr, game.growth, say);
         if (!client)

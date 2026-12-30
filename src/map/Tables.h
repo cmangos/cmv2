@@ -21,6 +21,7 @@
 #include "gamedata/StatTables.h"
 #include "gamedata/Table.h"
 #include "gamedata/Titles.h"
+#include "terrain/Terrains.h"
 
 #include <cm/link/Expansion.h>
 #include <cm/link/msg/Realm.h>
@@ -130,6 +131,9 @@ public:
     void set_growth(link::Expansion version, Growth growth);
     [[nodiscard]] gamedata::StartPlaces const& start_places() const noexcept { return m_start_places; }
     void set_start_places(gamedata::StartPlaces places) { m_start_places = std::move(places); }
+    // The ground and the walls of its maps. Null: there are none, one sees through everything.
+    [[nodiscard]] terrain::Terrains const* terrain(link::Expansion version) const noexcept { return m_games.at(static_cast<std::size_t>(version)).terrain.get(); }
+    void set_terrain(link::Expansion version, terrain::Terrains terrains) { game(version).terrain = std::make_shared<terrain::Terrains const>(std::move(terrains)); }
     // What is missing, and what to type; empty: nothing.
     [[nodiscard]] std::string const& why_not(link::Expansion version) const noexcept;
 
@@ -149,6 +153,7 @@ private:
         std::string items_why_not = "none were given";
         gamedata::Table<gamedata::CharStartOutfit> outfits;
         gamedata::Table<BankSlotPrice> bank_prices;
+        std::shared_ptr<terrain::Terrains const> terrain;
         std::string why_not;
     };
     [[nodiscard]] Game& game(link::Expansion version) { return m_games.at(static_cast<std::size_t>(version)); }

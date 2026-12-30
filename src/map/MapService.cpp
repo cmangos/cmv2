@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "map/MapService.h"
 
+#include "extract/manifest/Manifest.h"
 #include "map/Players.h"
 
 #include <cm/admin/ApiServer.h>
@@ -58,7 +59,7 @@ struct MapService::Impl
     supervise::Watchdog::Watch watch;
     std::thread reader;
     bool reading = false;
-    using Seen = std::array<std::optional<std::filesystem::file_time_type>, 7>;
+    using Seen = std::array<std::optional<std::filesystem::file_time_type>, 10>;
     std::optional<Seen> read_at; // the files as they were when they were read
     bool stopping = false;
 
@@ -122,8 +123,10 @@ struct MapService::Impl
             return error ? std::nullopt : std::optional{time};
         };
         auto const items = [&](link::Expansion version) { return at(item_file(options.items, version)); };
+        auto const terrain = [&](link::Expansion version) { return at(extract::manifest_path(options.client_data, version, extract::parts::terrain)); };
         return {at(options.client_data / "client.db"), at(options.start_stats), items(link::Expansion::classic), items(link::Expansion::tbc), items(link::Expansion::wotlk),
-            at(options.client_data / graveyards_file), at(options.client_data / spell_masks_file)};
+            at(options.client_data / graveyards_file), at(options.client_data / spell_masks_file),
+            terrain(link::Expansion::classic), terrain(link::Expansion::tbc), terrain(link::Expansion::wotlk)};
     }
 
     // Made while we run, they are taken: who comes next has them.
