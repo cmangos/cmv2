@@ -8,6 +8,8 @@
 
 #include "game/client/Languages.h"
 #include "game/client/packets/AccountData.h"
+#include "game/client/packets/Gossip.h"
+#include "game/client/packets/Trade.h"
 #include "game/client/packets/Transfer.h"
 
 #include <cm/store/Database.h>
@@ -654,6 +656,115 @@ BOOST_AUTO_TEST_CASE(items_are_made_after_the_store_came_back)
     BOOST_TEST(eventually([&] { return kept(bench, guid).items == after; }));
     PlayBench::log_out(player);
     BOOST_TEST(kept(bench, guid).items == after, boost::test_tools::per_element());
+}
+
+// Two clients trade: it is on the disk, for the two, when they are told that it is complete, and not before.
+BOOST_AUTO_TEST_CASE(what_two_exchange_is_on_the_disk_when_they_are_told)
+{
+    PlayBench bench{{.saves = 100ms, .items = true}};
+    for (auto const version : versions)
+    {
+        auto& maria = bench.in_world(version, "Maria");
+        auto& bob = bench.in_world(version, "Bob");
+        auto const hers = bench.guid(version, "Maria");
+        auto const his = bench.guid(version, "Bob");
+        BOOST_REQUIRE(sees(maria, his));
+        BOOST_REQUIRE(eventually([&] { return kept(bench, hers).given && kept(bench, his).given; }));
+        VersionOf const scope{version};
+        auto const status = [&](Player& player, std::uint8_t wanted) {
+            for (;;)
+            {
+                auto const body = player.wait_for(Opcode::SMSG_TRADE_STATUS, 10s);
+                if (!body || body->at(0) == wanted)
+                    return body.has_value();
+            }
+        };
+        maria.send(Opcode::CMSG_INITIATE_TRADE, client::write_npc_guid(his));
+        BOOST_REQUIRE(status(bob, 1));
+        bob.send(Opcode::CMSG_BEGIN_TRADE);
+        BOOST_REQUIRE(status(maria, 2));
+        maria.send(Opcode::CMSG_SET_TRADE_ITEM, {0, 255, 23}); // her jerky
+        maria.send(Opcode::CMSG_SET_TRADE_ITEM, {1, 255, 3});  // the shirt she wears
+        std::uint32_t seen = 0;
+        while (seen != 3)
+        {
+            auto const body = bob.wait_for(Opcode::SMSG_TRADE_STATUS_EXTENDED, 10s);
+            BOOST_REQUIRE(body.has_value());
+            seen = client::read_trade_offer(*body).value().version;
+        }
+        // The store hears, and what it says is held back.
+        bench.hold_the_store(true);
+        std::this_thread::sleep_for(50ms);
+        bob.send(Opcode::CMSG_ACCEPT_TRADE, {3, 0, 0, 0});
+        BOOST_REQUIRE(status(maria, 4));
+        maria.send(Opcode::CMSG_ACCEPT_TRADE, {1, 0, 0, 0});
+        BOOST_REQUIRE(status(bob, 4));
+        std::vector<std::string> const all_of_hers{"15 25 1"};
+        std::vector<std::string> const all_of_his{"3 38 1", "15 25 1", "23 117 8", "24 38 1"};
+        BOOST_TEST(eventually([&] { return kept(bench, his).items == all_of_his; }));
+        BOOST_TEST(kept(bench, hers).items == all_of_hers, boost::test_tools::per_element());
+        BOOST_TEST(!maria.wait_for(Opcode::SMSG_TRADE_STATUS, 200ms).has_value());
+        bench.hold_the_store(false);
+        BOOST_TEST(status(maria, 8));
+        BOOST_TEST(status(bob, 8));
+        PlayBench::log_out(maria);
+        PlayBench::log_out(bob);
+        BOOST_TEST(kept(bench, his).items == all_of_his, boost::test_tools::per_element());
+        BOOST_TEST(kept(bench, hers).items == all_of_hers, boost::test_tools::per_element());
+        bench.enter(maria);
+        BOOST_TEST(kept(bench, hers).items == all_of_hers, boost::test_tools::per_element()); // she had had what she begins with
+        PlayBench::log_out(maria);
+    }
+}
+
+// The map falls just after they agreed, at any moment: the shirt is with one of the two, and there is still one of each.
+BOOST_AUTO_TEST_CASE(a_fall_after_they_agreed)
+{
+    PlayBench bench{{.saves = 20ms, .items = true}};
+    auto& maria = bench.in_world(Expansion::wotlk, "Maria");
+    auto& bob = bench.in_world(Expansion::wotlk, "Bob");
+    auto const hers = bench.guid(Expansion::wotlk, "Maria");
+    auto const his = bench.guid(Expansion::wotlk, "Bob");
+    auto const shirts = [&](std::uint64_t guid) {
+        auto const items = kept(bench, guid).items;
+        return std::ranges::count_if(items, [](std::string const& item) { return item.contains(" 38 "); });
+    };
+    BOOST_REQUIRE(eventually([&] { return shirts(hers) == 1 && shirts(his) == 1; }));
+    int given = 0;
+    VersionOf const scope{Expansion::wotlk};
+    for (int i = 0; i < 10; ++i)
+    {
+        BOOST_REQUIRE(sees(maria, his));
+        bool const she_has = shirts(hers) > 0; // else he gives it back
+        auto& giver = she_has ? maria : bob;
+        auto& taker = she_has ? bob : maria;
+        auto const before = shirts(she_has ? hers : his);
+        auto db_slot = std::uint8_t{3};
+        for (auto const& item : kept(bench, she_has ? hers : his).items)
+            if (item.contains(" 38 "))
+                db_slot = static_cast<std::uint8_t>(std::stoi(item));
+        giver.send(Opcode::CMSG_INITIATE_TRADE, client::write_npc_guid(she_has ? his : hers));
+        BOOST_REQUIRE(taker.wait_for(Opcode::SMSG_TRADE_STATUS, 10s).has_value());
+        taker.send(Opcode::CMSG_BEGIN_TRADE);
+        BOOST_REQUIRE(giver.wait_for(Opcode::SMSG_TRADE_STATUS, 10s).has_value());
+        giver.send(Opcode::CMSG_SET_TRADE_ITEM, {0, 255, db_slot});
+        BOOST_REQUIRE(taker.wait_for(Opcode::SMSG_TRADE_STATUS_EXTENDED, 10s).has_value());
+        taker.send(Opcode::CMSG_ACCEPT_TRADE, {2, 0, 0, 0});
+        BOOST_REQUIRE(giver.wait_for(Opcode::SMSG_TRADE_STATUS_EXTENDED, 10s).has_value());
+        giver.send(Opcode::CMSG_ACCEPT_TRADE, {1, 0, 0, 0});
+        std::this_thread::sleep_for(std::chrono::microseconds{i * 700});
+        bench.kill_map();
+        std::this_thread::sleep_for(50ms); // what the store had heard is written
+        BOOST_TEST(shirts(hers) + shirts(his) == 2);
+        given += shirts(she_has ? hers : his) == before - 1 ? 1 : 0;
+        BOOST_REQUIRE(maria.comes_out());
+        BOOST_REQUIRE(bob.comes_out());
+        bench.start_map();
+        bench.wait_for_worlds();
+        bench.enter(maria);
+        bench.enter(bob);
+    }
+    BOOST_TEST_MESSAGE("given " << given << " times out of 10");
 }
 
 BOOST_AUTO_TEST_SUITE_END()
