@@ -76,14 +76,14 @@ std::optional<Pool> pool(std::uint8_t power)
     }
 }
 
-void set_power(MapCopy& m, entt::entity who, std::uint8_t power, std::uint32_t value)
+void set_power(MapCopy& m, entt::entity who, std::uint8_t power, std::uint32_t value, bool by_itself = false)
 {
     auto const its = pool(power);
     if (!its)
         return;
-    auto const before = m.get(who, its->now);
-    m.set(who, its->now, value, m.by(who));
-    if (value < before && client::present(Opcode::SMSG_POWER_UPDATE))
+    // Not each time it comes back: its client counts that by itself.
+    bool const told = value < m.get(who, its->now) || !by_itself;
+    if (m.set(who, its->now, value, m.by(who)) && told && client::present(Opcode::SMSG_POWER_UPDATE))
         m.send(watchers(m, who, true), Opcode::SMSG_POWER_UPDATE, client::write_power_update(m.ref(who).guid, power, value));
 }
 
@@ -250,7 +250,7 @@ void come_back(MapCopy& m, entt::entity who, Deadline const& /*deadline*/)
     }
     auto const most = power_most(m, who, power);
     if (rate > 0 ? now < most : rate < 0 && now > 0)
-        set_power(m, who, power, moved(now, most, rate * seconds, regen.power));
+        set_power(m, who, power, moved(now, most, rate * seconds, regen.power), true);
 }
 
 // --- With its player ---
@@ -459,6 +459,12 @@ std::int64_t change_power(MapCopy& m, entt::entity who, std::uint8_t power, std:
     auto const after = std::clamp<std::int64_t>(before + by, 0, power_most(m, who, power));
     set_power(m, who, power, static_cast<std::uint32_t>(after));
     return after - before;
+}
+
+void pay(MapCopy& m, entt::entity who, std::uint8_t power, std::uint32_t cost)
+{
+    if (auto const its = pool(power))
+        m.set(who, its->now, m.get(who, its->now) - std::min(cost, m.get(who, its->now)), m.by(who));
 }
 
 std::int64_t change_health(MapCopy& m, entt::entity who, std::int64_t by)

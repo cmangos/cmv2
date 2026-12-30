@@ -123,13 +123,6 @@ void put(MapCopy& m, Doing const& doing, entt::entity on, std::uint8_t effects)
     put_aura(m, on, cast);
 }
 
-void go_home(MapCopy& m, entt::entity who)
-{
-    auto const& sheet = *m.registry().get<Character>(who).rows.character_sheet;
-    send_to(m, who, {.map = static_cast<std::uint32_t>(*sheet.home_map_id),
-                        .place = {static_cast<float>(*sheet.home_x), static_cast<float>(*sheet.home_y), static_cast<float>(*sheet.home_z), m.place(who).orientation}});
-}
-
 void do_one(MapCopy& m, Doing const& doing, entt::entity on, std::size_t i)
 {
     auto const& spell = doing.spell;
@@ -176,6 +169,13 @@ bool has_a_home(MapCopy const& m, entt::entity who)
     return sheet && sheet->home_map_id && sheet->home_x && sheet->home_y && sheet->home_z;
 }
 
+void go_home(MapCopy& m, entt::entity who)
+{
+    auto const& sheet = *m.registry().get<Character>(who).rows.character_sheet;
+    send_to(m, who, {.map = static_cast<std::uint32_t>(*sheet.home_map_id),
+                        .place = {static_cast<float>(*sheet.home_x), static_cast<float>(*sheet.home_y), static_cast<float>(*sheet.home_z), m.place(who).orientation}});
+}
+
 void do_effects(MapCopy& m, Doing const& doing)
 {
     auto const& spell = doing.spell;
@@ -201,9 +201,6 @@ void do_effects(MapCopy& m, Doing const& doing)
         put(m, doing, who, auras);
         settle(m, who);
     }
-    // Last: it may be elsewhere then.
-    if (spells::has_effect(spell, spell_effect::teleport))
-        go_home(m, doing.caster);
 }
 
 } // namespace cm::map::world

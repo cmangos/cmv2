@@ -46,6 +46,7 @@ struct Doing
     bool on_unit = false;             // another than its caster
     spells::Caster const& how;
 };
-void do_effects(MapCopy& m, Doing const& doing);
+void do_effects(MapCopy& m, Doing const& doing); // all but to go home
+void go_home(MapCopy& m, entt::entity who);      // has_a_home()
 
 } // namespace cm::map::world

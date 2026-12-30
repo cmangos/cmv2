@@ -262,21 +262,20 @@ client::CastHead head_of(MapCopy const& m, entt::entity who, Cast const& cast, s
     return {.source = cast.item ? cast.item->guid : guid, .caster = guid, .spell = cast.spell, .count = cast.count, .flags = flags};
 }
 
-// 3.3.5a: what it has of the power the spell takes.
-std::optional<std::uint32_t> power_left(MapCopy const& m, entt::entity who, gamedata::Spell const& spell)
+// 3.3.5a: its client begins no global cooldown when it hears of the spell, it did when it asked. The official servers do not say so of
+// those of one second: a rogue's, a cat's.
+std::uint32_t recovery_flag(gamedata::Spell const& spell)
 {
-    if (client::before(Expansion::wotlk) || spell.power_type < 0 || spell.power_type == spells::power::rune)
-        return std::nullopt;
-    return power_now(m, who, static_cast<std::uint8_t>(spell.power_type));
+    constexpr std::uint32_t one_second = 1000;
+    return client::since(Expansion::wotlk) && spell.start_recovery_time != one_second ? client::cast_flag::no_global : 0U;
 }
 
 void tell_start(MapCopy const& m, std::vector<std::uint64_t> to, entt::entity who, Cast const& cast, gamedata::Spell const& spell, std::uint32_t ms)
 {
     client::SpellStart start;
-    start.head = head_of(m, who, cast, client::cast_flag::start);
+    start.head = head_of(m, who, cast, client::cast_flag::start | recovery_flag(spell));
     start.cast_ms = ms;
     start.targets = cast.targets;
-    start.power_left = power_left(m, who, spell);
     if (auto const body = client::write_spell_start(start))
         m.send(std::move(to), Opcode::SMSG_SPELL_START, *body);
 }
@@ -341,8 +340,8 @@ void channel_over(MapCopy& m, entt::entity who, Deadline const& deadline)
 
 void take_runes(MapCopy& m, entt::entity who, std::array<std::uint8_t, 3> const& asked, client::SpellGo& go);
 
-// Everything went well: it is paid, told, done.
-void finish(MapCopy& m, entt::entity who, Cast cast, gamedata::Spell const& spell)
+// Everything went well: it is paid, done, told. `at_once`: nobody heard of it yet.
+void finish(MapCopy& m, entt::entity who, Cast cast, gamedata::Spell const& spell, bool at_once)
 {
     auto& r = m.registry();
     auto const& data = magic(m)->spells;
@@ -352,7 +351,7 @@ void finish(MapCopy& m, entt::entity who, Cast cast, gamedata::Spell const& spel
     auto const caster = caster_of(m, who, spell);
 
     client::SpellGo go;
-    go.head = head_of(m, who, cast, client::cast_flag::go);
+    go.head = head_of(m, who, cast, client::cast_flag::go | recovery_flag(spell));
     go.server_ms = m.now_ms();
     go.targets = cast.targets;
     if (!cast.item)
@@ -365,7 +364,9 @@ void finish(MapCopy& m, entt::entity who, Cast cast, gamedata::Spell const& spel
             change_health(m, who, -std::int64_t{cost.amount});
         else if (cost.power >= 0 && cost.amount != 0)
         {
-            change_power(m, who, static_cast<std::uint8_t>(cost.power), -std::int64_t{cost.amount});
+            pay(m, who, static_cast<std::uint8_t>(cost.power), cost.amount);
+            if (client::since(Expansion::wotlk)) // which tells its client what is left
+                go.power_left = power_now(m, who, static_cast<std::uint8_t>(cost.power));
             if (cost.power == spells::power::mana)
                 spent_mana(m, who);
         }
@@ -375,16 +376,10 @@ void finish(MapCopy& m, entt::entity who, Cast cast, gamedata::Spell const& spel
         go.hits.push_back(guid);
     if (on_unit && reach.target != 0)
         go.hits.push_back(m.ref(on).guid);
-    go.power_left = power_left(m, who, spell);
 
     auto recovery = spells::recovery(data, spell, caster, cast.item ? cast.item->recovery : spells::ItemRecovery{});
     recovery.global_ms = 0; // it runs since the start
     r.get<Recovering>(who).cooldowns.start(spell.id, cast.item ? cast.item->kind : 0, recovery, time_of(m.now()));
-
-    if (auto const done = client::write_cast_done(spell.id)) // 1.12.1: before it, else its bar stays
-        m.send(who, Opcode::SMSG_CAST_RESULT, *done);
-    if (auto const body = client::write_spell_go(go))
-        m.send(watchers(m, who, true), Opcode::SMSG_SPELL_GO, *body);
 
     if (spells::is_channelled(spell))
         if (auto const lasts = spells::duration(data, spell, caster); lasts && *lasts != 0)
@@ -400,6 +395,15 @@ void finish(MapCopy& m, entt::entity who, Cast cast, gamedata::Spell const& spel
             tell_channel(m, who, Opcode::MSG_CHANNEL_START, client::write_channel_start(guid, spell.id, *lasts));
         }
     do_effects(m, {.spell = spell, .caster = who, .target = on_unit ? on : who, .on_unit = on_unit, .how = caster});
+    // What it did is told first, as the official servers: the channel, the auras, what was healed; then the cast.
+    if (at_once)
+        tell_start(m, watchers(m, who, true), who, cast, spell, 0);
+    if (auto const done = client::write_cast_done(spell.id)) // 1.12.1: before the end, else its bar stays
+        m.send(who, Opcode::SMSG_CAST_RESULT, *done);
+    if (auto const body = client::write_spell_go(go))
+        m.send(watchers(m, who, true), Opcode::SMSG_SPELL_GO, *body);
+    if (spells::has_effect(spell, spell_effect::teleport))
+        go_home(m, who); // last: it may be elsewhere then
 }
 
 void cast_over(MapCopy& m, entt::entity who, Deadline const& deadline)
@@ -421,7 +425,7 @@ void cast_over(MapCopy& m, entt::entity who, Deadline const& deadline)
     auto const ms = static_cast<std::uint32_t>(std::chrono::duration_cast<milliseconds>(cast.until - cast.since).count());
     if (auto const refused = refusal(m, who, *spell, now, {.finishing = true, .cast_ms = ms}, on, cast.item))
         return tell_failed(m, who, cast, refused);
-    finish(m, who, std::move(cast), *spell);
+    finish(m, who, std::move(cast), *spell, false);
 }
 
 // --- Runes ---
@@ -656,12 +660,12 @@ bool cast(MapCopy& m, entt::entity who, client::CastRequest const& request, std:
     auto const recovery = spells::recovery(data, *spell, now.caster, item ? item->recovery : spells::ItemRecovery{});
     r.get<Recovering>(who).cooldowns.start(
         spell->id, item ? item->kind : 0, {.global_category = recovery.global_category, .global_ms = recovery.global_ms}, time_of(m.now()));
-    tell_start(m, watchers(m, who, true), who, begun, *spell, ms);
     if (ms == 0)
     {
-        finish(m, who, std::move(begun), *spell);
+        finish(m, who, std::move(begun), *spell, true);
         return true;
     }
+    tell_start(m, watchers(m, who, true), who, begun, *spell, ms);
     begun.deadline = m.later(begun.until, who, &cast_over);
     r.emplace_or_replace<Cast>(who, std::move(begun));
     return true;
