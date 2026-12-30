@@ -24,4 +24,6 @@ cm_add_test(cm_gamedata_tests DOMAINS gamedata TIMEOUT 300
     LIBS cm::gamedata cm::extract_db cm::extract_manifest cm::link cm::paths cm::store cm::bzip2 cm::zlib)
 
 cm_add_fuzzer(cm_gamedata_fuzz_start_places SOURCES fuzz/FuzzStartPlaces.cpp LIBS cm::gamedata)
-target_compile_definitions(cm_gamedata_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data")
+if(TARGET cm_gamedata_tests)
+    target_compile_definitions(cm_gamedata_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data")
+endif()
