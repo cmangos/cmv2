@@ -10,6 +10,7 @@
 
 #include "game/client/packets/Chat.h"
 #include "game/client/packets/MoveOrders.h"
+#include "game/client/packets/Spells.h"
 #include "game/client/packets/Transfer.h"
 #include "game/client/packets/Update.h"
 #include "game/client/packets/World.h"
@@ -354,6 +355,51 @@ BOOST_DATA_TEST_CASE(its_client_is_told_what_the_official_servers_told, each_ver
     if (version != Expansion::classic)
         BOOST_TEST((play.heard(1, Opcode::SMSG_TIME_SYNC_REQ).at(0) == client::write_time_sync_request(0))); // the clock starts anew
     BOOST_TEST((play.heard(1, Opcode::SMSG_INIT_WORLD_STATES).at(0) == client::write_init_world_states(kalimdor, 12, 12)));
+}
+
+namespace
+{
+
+// Those around `whose` that `guid` was told of.
+Texts lights(Play const& play, Guid guid, std::uint64_t whose)
+{
+    Texts out;
+    for (auto const& body : play.heard(guid, Opcode::SMSG_SPELL_START))
+        if (auto const start = client::read_spell_start(body); start && start->head.spell == 836 && start->head.caster == whose)
+            out.emplace_back("start");
+    for (auto const& body : play.heard(guid, Opcode::SMSG_SPELL_GO))
+        if (auto const go = client::read_spell_go(body); go && go->head.spell == 836 && go->hits == std::vector{whose})
+            out.emplace_back("go");
+    return out;
+}
+
+} // namespace
+
+// A light around who comes into the world, or from another map, and not around who is moved on its own. The others know the player first.
+BOOST_DATA_TEST_CASE(a_light_is_around_who_arrives, each_version, version)
+{
+    Play play{version};
+    Texts const both{"start", "go"};
+    play.enter(2);
+    play.turn();
+    play.told.clear();
+    play.enter(1);
+    BOOST_TEST(lights(play, 2, 1).empty()); // it does not know it yet
+    play.turn();
+    BOOST_TEST(lights(play, 1, 1) == both, boost::test_tools::per_element());
+    BOOST_TEST(play.names(2) == (Texts{"SMSG_UPDATE_OBJECT", "SMSG_SPELL_START", "SMSG_SPELL_GO"}), boost::test_tools::per_element());
+    BOOST_TEST(lights(play, 2, 1) == both, boost::test_tools::per_element());
+    play.told.clear();
+    play.turn(20);
+    BOOST_TEST(lights(play, 1, 1).empty());
+    play.type(1, ".go -8940 -132 84");
+    play.land(1);
+    play.turn(20);
+    BOOST_TEST(lights(play, 1, 1).empty());
+    play.go(1);
+    play.turn();
+    BOOST_TEST(lights(play, 1, 1) == both, boost::test_tools::per_element());
+    BOOST_TEST(lights(play, 2, 1).empty());
 }
 
 BOOST_DATA_TEST_CASE(the_others_see_it_go_and_come, each_version, version)

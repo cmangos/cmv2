@@ -77,7 +77,7 @@ BOOST_AUTO_TEST_CASE(five_hundred_in_one_place)
     deliveries = packets = 0;
     first([&] { world.turn(now += 100ms); });
     first.say("the turn when they all see each other for the first time");
-    BOOST_TEST(packets == std::size_t{crowd} * 8); // 499 others, 64 at a time
+    BOOST_TEST(packets == std::size_t{crowd} * 10); // 499 others, 64 at a time; and the light around each, two packets
     BOOST_TEST(world.afar(1)->seen_by.size() == crowd - 1);
 
     Timed still;

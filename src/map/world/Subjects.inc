@@ -34,5 +34,6 @@ SUBJECT(emotes)
 SUBJECT(names)
 SUBJECT(logout)
 SUBJECT(film)
+SUBJECT(halo) // after sight
 SUBJECT(afar)
 SUBJECT(questions)

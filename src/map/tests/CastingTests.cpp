@@ -250,6 +250,7 @@ BOOST_DATA_TEST_CASE(who_comes_near_sees_it_cast, each_version, version)
     Two play{version};
     play.enter(3, priest, {}, 10, home_x + 300);
     play.turn();
+    play.told.clear(); // the light around itself
     play.cast(1, id::lesser_heal, 2);
     play.move(3, home_x + 20, 0, Opcode::MSG_MOVE_STOP);
     play.turn(5);
@@ -364,7 +365,9 @@ BOOST_DATA_TEST_CASE(it_does_not_go_from_map_to_map, each_version, version)
     play.say(1, Opcode::MSG_MOVE_WORLDPORT_ACK);
     play.told.clear();
     play.wait(3000ms);
-    BOOST_TEST(play.heard(1, Opcode::SMSG_SPELL_GO).empty());
+    auto const casts = play.heard(1, Opcode::SMSG_SPELL_GO);
+    BOOST_TEST_REQUIRE(casts.size() == 1U);
+    BOOST_TEST(client::read_spell_go(casts[0]).value().head.spell == 836U); // the light around who arrives
     BOOST_TEST(!world::is_casting(play.map(1), play.entity(1)));
 }
 
