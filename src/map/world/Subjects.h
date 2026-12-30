@@ -38,7 +38,8 @@
 //              }
 //          }
 //
-// The road between two maps is one of them, where no turn is run: to.lands() goes there too, to.saves() and the facts of a player as well.
+// The road between two maps is one of them, where no turn is run: to.lands() goes there too, to.saves() and the facts of a player as well. What
+// is left of an aura there: until + time_on_the_road() - now().
 //
 // The rules that hold for all:
 //   - a value the clients see is changed by m.set(who, field, value, m.by(asker)) and in no other way; a place, by m.put()

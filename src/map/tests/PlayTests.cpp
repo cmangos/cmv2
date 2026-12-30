@@ -428,10 +428,10 @@ BOOST_AUTO_TEST_CASE(a_loading_screen_is_not_a_silence)
 {
     Bench::Wanted wanted;
     wanted.times.silent = 3s;
-    PlayBench bench{{}, wanted};
+    PlayBench bench{{.turn = 2s}, wanted};
     auto& player = bench.master_in_world(Expansion::wotlk, "Maria");
-    std::this_thread::sleep_for(1500ms);
-    PlayBench::type(player, ".go 100 200 30 1"); // its last word before a long time
+    cross(player, ".go 100 200 30 1"); // a turn is just over
+    set_out(player, ".go 1 2 3 0");    // its last word, 2 s before its loading screen; and as long to load
     std::this_thread::sleep_for(2s);
     player.send(Opcode::MSG_MOVE_WORLDPORT_ACK);
     BOOST_TEST(player.arrival().has_value());

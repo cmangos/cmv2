@@ -5,7 +5,6 @@
 #include "map/world/Emotes.h"
 #include "map/world/Moves.h"
 #include "map/world/Shared.h"
-#include "map/world/Travel.h"
 
 #include <algorithm>
 
@@ -55,7 +54,7 @@ void on_ack(MapCopy& m, entt::entity who, Packet const& packet)
         return;
     pending.erase(pending.begin(), order + 1); // those before it too
     auto const& said = ack->movement;
-    if (!said || is_landing(m, who)) // where it was before it was sent elsewhere
+    if (!said)
         return root ? halt(m, who) : void();
     auto info = *said;
     info.flags = root ? (info.flags & ~(f::in_motion | f::falling_far)) | f::root : info.flags & ~f::root;

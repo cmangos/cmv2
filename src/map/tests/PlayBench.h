@@ -36,6 +36,7 @@ public:
         std::chrono::milliseconds saves{30'000};
         std::chrono::milliseconds logout{300};
         std::chrono::milliseconds loading{120'000};
+        std::chrono::milliseconds turn{20};
     };
 
     PlayBench() : PlayBench(Rules{}) {}
@@ -74,7 +75,7 @@ public:
         options.store.centre_key = centre_key().fingerprint();
         options.store.transport = link::Transport::network;
         options.store.every = m_rules.saves;
-        options.turn = 20ms;
+        options.turn = m_rules.turn;
         options.rules.logout = m_rules.logout;
         options.rules.loading = m_rules.loading;
         options.social.port = m_social;
