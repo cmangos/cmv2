@@ -120,18 +120,18 @@ void Fields::set_float(Field field, float value)
     set(field, std::bit_cast<std::uint32_t>(value));
 }
 
-void Fields::set_guid(Field field, std::uint64_t guid)
+void Fields::set_guid(Field field, std::uint64_t guid, std::uint16_t offset)
 {
-    set(field, static_cast<std::uint32_t>(guid));
-    set(field, static_cast<std::uint32_t>(guid >> 32U), 1);
+    set(field, static_cast<std::uint32_t>(guid), offset);
+    set(field, static_cast<std::uint32_t>(guid >> 32U), static_cast<std::uint16_t>(offset + 1));
 }
 
-std::uint32_t Fields::get(Field field) const
+std::uint32_t Fields::get(Field field, std::uint16_t offset) const
 {
     auto const slot = client::slot(field);
     if (!slot)
         return 0;
-    auto const at = m_values.find(slot->position);
+    auto const at = m_values.find(static_cast<std::uint16_t>(slot->position + offset));
     return at == m_values.end() ? 0 : at->second.value;
 }
 

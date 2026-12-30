@@ -114,8 +114,13 @@ bool looks_allowed(CharacterData const& data, std::uint8_t race, std::uint8_t cl
 
 std::vector<StartItem> start_items(CharacterData const& data, std::uint8_t race, std::uint8_t class_id, std::uint8_t sex)
 {
+    return start_items(data.outfits, race, class_id, sex);
+}
+
+std::vector<StartItem> start_items(Table<CharStartOutfit> const& outfits, std::uint8_t race, std::uint8_t class_id, std::uint8_t sex)
+{
     std::vector<StartItem> out;
-    auto const rows = data.outfits.rows();
+    auto const rows = outfits.rows();
     auto const outfit = std::ranges::find_if(
         rows, [&](CharStartOutfit const& one) { return one.race == race && one.class_id == class_id && one.sex == sex; });
     if (outfit == rows.end())

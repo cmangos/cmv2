@@ -50,7 +50,8 @@
 //   - no opcode of the client is taken twice, no command either: the world does not start
 //   - an opcode or a field that a version lacks is left out by packet() and set(): no test of the version for that
 //   - of its rows: what they gave at the entry is m.registry().get<Character>(who); to.saves() writes them as they are now. Those of its
-//     spells, its skills, its bar and its home are changed in there at once (Book.h, Actions.cpp): there is nothing to write
+//     spells, its skills, its bar, its home (Book.h, Actions.cpp), its items and its money (Items.h) are changed in there at once: there is
+//     nothing to write
 //   - a file above 600 lines is two subjects
 #pragma once
 
@@ -112,6 +113,7 @@ public:
                 to.emplace_or_replace<Component>(after, std::move(*its));
         });
     }
+    void dresses(OnEntity hook) { m_dressing.push_back(hook); } // what it wears changed since its entry: worn() of Items.h
     void saves(OnSave hook) { m_saves.push_back(hook); }        // its rows, as they are now
     void command(Command command) { m_commands.add(command); }
 
@@ -123,6 +125,7 @@ public:
     [[nodiscard]] std::vector<OnEntity> const& departing() const noexcept { return m_departs; }
     [[nodiscard]] std::vector<Carry> const& carrying() const noexcept { return m_carried; }
     [[nodiscard]] std::vector<OnEntity> const& arriving() const noexcept { return m_arrived; }
+    [[nodiscard]] std::vector<OnEntity> const& dressing() const noexcept { return m_dressing; }
     [[nodiscard]] std::vector<OnSave> const& saving() const noexcept { return m_saves; }
     [[nodiscard]] Commands const& commands() const noexcept { return m_commands; }
 
@@ -142,6 +145,7 @@ private:
     std::vector<Carry> m_carried;
     std::vector<OnEntity> m_arrived;
     std::vector<OnSave> m_saves;
+    std::vector<OnEntity> m_dressing;
     Commands m_commands;
 };
 

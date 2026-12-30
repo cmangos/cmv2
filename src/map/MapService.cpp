@@ -58,7 +58,7 @@ struct MapService::Impl
     supervise::Watchdog::Watch watch;
     std::thread reader;
     bool reading = false;
-    using Seen = std::array<std::optional<std::filesystem::file_time_type>, 2>;
+    using Seen = std::array<std::optional<std::filesystem::file_time_type>, 5>;
     std::optional<Seen> read_at; // the files as they were when they were read
     bool stopping = false;
 
@@ -87,7 +87,7 @@ struct MapService::Impl
         if (auto const listening = api->listen(admin::socket_path(options.data_dir, admin::Service::map)); !listening)
             return cm::unexpected(listening.error());
         // The first time, before anyone comes: what a character is made of must be known.
-        auto first = Tables::read(options.client_data, options.start_stats);
+        auto first = Tables::read(options.client_data, options.start_stats, options.items);
         read_at = files();
         auto opened = Map::open(io, log, std::move(first), options.map);
         if (!opened)
@@ -121,7 +121,8 @@ struct MapService::Impl
             auto const time = std::filesystem::last_write_time(file, error);
             return error ? std::nullopt : std::optional{time};
         };
-        return {at(options.client_data / "client.db"), at(options.start_stats)};
+        auto const items = [&](link::Expansion version) { return at(item_file(options.items, version)); };
+        return {at(options.client_data / "client.db"), at(options.start_stats), items(link::Expansion::classic), items(link::Expansion::tbc), items(link::Expansion::wotlk)};
     }
 
     // Made while we run, they are taken: who comes next has them.
@@ -136,7 +137,7 @@ struct MapService::Impl
             if (reader.joinable())
                 reader.join();
             reader = std::thread{[this] {
-                auto tables = Tables::read(options.client_data, options.start_stats);
+                auto tables = Tables::read(options.client_data, options.start_stats, options.items);
                 asio::post(io, [this, tables = std::move(tables)] {
                     reading = false;
                     if (!stopping)
@@ -198,6 +199,7 @@ int run_map(centre::ServiceOptions const& options)
     wanted.data_dir = options.data_dir;
     wanted.client_data = options.data_dir / "client";
     wanted.start_stats = cm::paths::executable_dir() / "tables" / "start_stats.txt";
+    wanted.items = options.data_dir / "items";
     wanted.log = &host->log();
     wanted.watchdog = &runtime.watchdog();
     wanted.program_status = [&host] { return host->status(); };

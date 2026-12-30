@@ -3,6 +3,7 @@
 
 #include "game/client/packets/Update.h"
 #include "map/Version.h"
+#include "map/world/Inventory.h"
 #include "map/world/Moves.h"
 #include "map/world/Shared.h"
 #include "map/world/Speeds.h"
@@ -124,17 +125,16 @@ void tell_fields(MapCopy& m)
     for (auto const& one : m.take_changed())
     {
         auto const& fields = m.fields(one.entity);
-        auto const write = [&](bool mine) {
-            Bytes body;
-            in_version(m.shared().version, [&]<Expansion E>() { client::write_values_head<E>(body, one.guid); });
-            client::write_values(body, fields.changes(mine));
-            return body;
-        };
         if (m.registry().all_of<Client>(one.entity))
-            m.send(one.entity, Opcode::SMSG_UPDATE_OBJECT, write(true));
+            tell_own(m, one.entity);
         if (fields.changed_for_others())
             if (auto to = watchers(m, one.entity, false); !to.empty())
-                m.send(std::move(to), Opcode::SMSG_UPDATE_OBJECT, write(false));
+            {
+                Bytes body;
+                in_version(m.shared().version, [&]<Expansion E>() { client::write_values_head<E>(body, one.guid); });
+                client::write_values(body, fields.changes(false));
+                m.send(std::move(to), Opcode::SMSG_UPDATE_OBJECT, std::move(body));
+            }
         m.told(one.entity);
     }
 }
@@ -173,9 +173,14 @@ void create_self(MapCopy& m, entt::entity entity)
     at.orientation = place.orientation;
     at.speeds = speeds_of(m, entity);
     Bytes body;
-    in_version(m.shared().version, [&]<Expansion E>() { client::write_create_self_head<E>(body, m.ref(entity).guid, at); });
+    in_version(m.shared().version, [&]<Expansion E>() {
+        client::write_update_head<E>(body, 1 + item_count(m, entity));
+        write_items<E>(m, entity, body); // before who has them
+        client::write_create_self_block<E>(body, m.ref(entity).guid, at);
+    });
     client::write_values(body, m.fields(entity).all(true));
     m.send(entity, Opcode::SMSG_UPDATE_OBJECT, std::move(body));
+    items_told(m, entity);
     m.told(entity);
 }
 

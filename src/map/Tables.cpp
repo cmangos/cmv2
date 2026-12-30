@@ -89,7 +89,7 @@ Tables::Tables(gamedata::StartStats stats) : m_stats(std::move(stats))
         game(version).places.emplace(version);
 }
 
-std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_data, std::filesystem::path const& start_stats)
+std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_data, std::filesystem::path const& start_stats, std::filesystem::path const& items)
 {
     auto stats = gamedata::StartStats::read(start_stats);
     auto const lacks = stats ? std::string{} : "the health of the new characters: " + stats.error();
@@ -101,6 +101,13 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
     {
         auto& game = out->game(version);
         game.why_not = lacks;
+        if (!items.empty())
+        {
+            if (auto cards = gamedata::ItemCards::read(item_file(items, version)))
+                game.items = std::make_shared<gamedata::ItemCards const>(std::move(*cards));
+            else
+                game.items_why_not = cards.error();
+        }
         auto const say = [&game](std::string const& why) { game.why_not += (game.why_not.empty() ? "" : "; ") + why; };
         auto client = gamedata::ClientData::open(client_data, version);
         read_growth(folder, version, client ? &*client : nullptr, game.growth, say);
@@ -131,6 +138,15 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
             game.magic.emplace(std::move(*skills), std::move(*spells));
         else
             say(skills ? spells.error() : skills.error());
+        auto outfits = client->read<gamedata::CharStartOutfit>();
+        auto prices = client->read<BankSlotPrice>();
+        if (outfits && prices)
+        {
+            game.outfits = std::move(*outfits);
+            game.bank_prices = std::move(*prices);
+        }
+        else
+            say(!outfits ? outfits.error() : prices.error());
         for (auto const& row : races->rows())
             if ((row.flags & gamedata::ChrRace::not_a_players) == 0)
                 game.races[row.id] = {{row.male_display, row.female_display}, row.faction,
@@ -142,6 +158,17 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
         }
     }
     return out;
+}
+
+std::filesystem::path item_file(std::filesystem::path const& folder, Expansion version)
+{
+    constexpr std::array names{"items_1.12.1.txt", "items_2.4.3.txt", "items_3.3.5a.txt"};
+    return folder / names.at(static_cast<std::size_t>(version));
+}
+
+void Tables::set_item_cards(Expansion version, gamedata::ItemCards cards)
+{
+    game(version).items = std::make_shared<gamedata::ItemCards const>(std::move(cards));
 }
 
 std::optional<Race> Tables::race(Expansion version, std::uint8_t race) const

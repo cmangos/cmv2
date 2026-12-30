@@ -32,8 +32,8 @@ public:
     // False: it was so already.
     bool set(client::Field field, std::uint32_t value, std::uint16_t offset = 0);
     void set_float(client::Field field, float value);
-    void set_guid(client::Field field, std::uint64_t guid);
-    [[nodiscard]] std::uint32_t get(client::Field field) const;
+    void set_guid(client::Field field, std::uint64_t guid, std::uint16_t offset = 0);
+    [[nodiscard]] std::uint32_t get(client::Field field, std::uint16_t offset = 0) const;
 
     [[nodiscard]] bool changed() const noexcept { return !m_changed.empty(); }
     [[nodiscard]] bool changed_for_others() const;

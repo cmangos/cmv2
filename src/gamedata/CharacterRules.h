@@ -64,6 +64,7 @@ struct StartItem
 
 // What it has at first, in the client's order; nothing when the client has no row for them.
 [[nodiscard]] std::vector<StartItem> start_items(CharacterData const& data, std::uint8_t race, std::uint8_t class_id, std::uint8_t sex);
+[[nodiscard]] std::vector<StartItem> start_items(Table<CharStartOutfit> const& outfits, std::uint8_t race, std::uint8_t class_id, std::uint8_t sex);
 
 // The rule a skill follows for them, or null: they cannot have it.
 [[nodiscard]] SkillRaceClassInfo const* skill_rule(CharacterData const& data, std::uint8_t race, std::uint8_t class_id,

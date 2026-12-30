@@ -82,6 +82,10 @@ public:
     void packet(Guid guid, std::uint16_t number, std::span<const std::uint8_t> body, Clock::time_point now);
     void turn(Clock::time_point now);
 
+    // Numbers for the items to come, that the store gave; how many are left.
+    void give_item_ids(std::uint64_t first, std::uint64_t last);
+    [[nodiscard]] std::uint64_t item_ids_left() const noexcept;
+
     // Its rows as they are now: where it stands on the ground, the time it played.
     [[nodiscard]] std::optional<Character> state(Guid guid, Clock::time_point now) const;
     [[nodiscard]] std::uint32_t account(Guid guid) const;

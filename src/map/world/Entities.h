@@ -82,6 +82,7 @@ public:
 private:
     friend class MapCopy;
     Fields m_fields;
+    bool m_touched = false;
 };
 
 } // namespace cm::map::world

@@ -5,14 +5,17 @@
 #pragma once
 
 #include "gamedata/BaseStats.h"
+#include "gamedata/Characters.h"
 #include "gamedata/GameChannels.h"
 #include "gamedata/ItemBonuses.h"
+#include "gamedata/ItemCards.h"
 #include "gamedata/Places.h"
 #include "gamedata/SpellTables.h"
 #include "gamedata/StartPlaces.h"
 #include "gamedata/StartSkills.h"
 #include "gamedata/StartStats.h"
 #include "gamedata/StatTables.h"
+#include "gamedata/Table.h"
 
 #include <cm/link/Expansion.h>
 #include <cm/link/msg/Realm.h>
@@ -28,6 +31,15 @@
 
 namespace cm::map
 {
+
+// What the bags of a bank cost, by their number, from 1.
+struct BankSlotPrice
+{
+    std::uint32_t id = 0;
+    std::uint32_t cost = 0; // copper
+
+    static constexpr auto table() { return gamedata::describe("dbc_bank_bag_slot_prices", gamedata::column<&BankSlotPrice::cost>("Cost")); }
+};
 
 struct Race
 {
@@ -56,11 +68,15 @@ struct Growth
     std::optional<gamedata::ItemBonuses> items{}; // the enchantments, the sets; nothing: likewise
 };
 
+// Where the cards of its items are, in this folder.
+[[nodiscard]] std::filesystem::path item_file(std::filesystem::path const& folder, link::Expansion version);
+
 class Tables
 {
 public:
     // The other tables of ours are beside `start_stats`.
-    [[nodiscard]] static std::shared_ptr<Tables const> read(std::filesystem::path const& client_data, std::filesystem::path const& start_stats);
+    [[nodiscard]] static std::shared_ptr<Tables const> read(std::filesystem::path const& client_data, std::filesystem::path const& start_stats,
+        std::filesystem::path const& items = {}); // where the cards of the items are; empty: there are none
     // Without any file: the races, and what a test gives.
     explicit Tables(gamedata::StartStats stats = {});
 
@@ -75,6 +91,15 @@ public:
     // Its maps; without the client's data, the continents alone.
     [[nodiscard]] gamedata::Places const& places(link::Expansion version) const { return *m_games.at(static_cast<std::size_t>(version)).places; }
     void set_places(link::Expansion version, gamedata::Places places);
+    // Null: there are none, and items_why_not() says why.
+    [[nodiscard]] std::shared_ptr<gamedata::ItemCards const> const& item_cards(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).items; }
+    void set_item_cards(link::Expansion version, gamedata::ItemCards cards);
+    [[nodiscard]] std::string const& items_why_not(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).items_why_not; }
+    // What the characters begin with; empty without the client's data.
+    [[nodiscard]] gamedata::Table<gamedata::CharStartOutfit> const& outfits(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).outfits; }
+    void set_outfits(link::Expansion version, gamedata::Table<gamedata::CharStartOutfit> outfits) { game(version).outfits = std::move(outfits); }
+    [[nodiscard]] gamedata::Table<BankSlotPrice> const& bank_prices(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).bank_prices; }
+    void set_bank_prices(link::Expansion version, gamedata::Table<BankSlotPrice> prices) { game(version).bank_prices = std::move(prices); }
     [[nodiscard]] gamedata::StartStats const& stats() const noexcept { return m_stats; }
     // Null: the client's data are not there.
     [[nodiscard]] Magic const* magic(link::Expansion version) const noexcept;
@@ -96,6 +121,10 @@ private:
         std::optional<gamedata::Places> places; // always
         std::optional<Magic> magic;
         std::optional<Growth> growth;
+        std::shared_ptr<gamedata::ItemCards const> items;
+        std::string items_why_not = "none were given";
+        gamedata::Table<gamedata::CharStartOutfit> outfits;
+        gamedata::Table<BankSlotPrice> bank_prices;
         std::string why_not;
     };
     [[nodiscard]] Game& game(link::Expansion version) { return m_games.at(static_cast<std::size_t>(version)); }

@@ -2,6 +2,9 @@
 // The subjects, one a line, in the order they go in each step: Subjects.h.
 SUBJECT(travel)
 SUBJECT(sight)
+SUBJECT(items)
+SUBJECT(item_requests)
+SUBJECT(item_cards)
 SUBJECT(moves)
 SUBJECT(orders)
 SUBJECT(clocks)

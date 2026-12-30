@@ -30,6 +30,8 @@ namespace
 
 using RealmId = std::uint8_t;
 constexpr auto stats_every = 5s; // told of the players, to those of their groups who do not see them
+constexpr std::uint64_t items_low = 500; // numbers of items to come: more are asked below that
+constexpr std::uint32_t items_asked = 1000;
 constexpr std::uint64_t relay_id = 1; // there is one: the social service names it so too
 
 msg::LeaveReason told_as(WorldLeftReason why)
@@ -348,6 +350,12 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
                         if (auto const at = self ? self->realms.find(id) : std::map<RealmId, Realm>::iterator{}; self && at != self->realms.end())
                             at->second.world->named({.guid = who.character, .name = who.name, .race = who.race, .gender = who.gender,
                                 .class_id = who.class_id, .declined_names = who.declined_names});
+                    },
+                .item_ids =
+                    [weak, id](std::uint64_t first, std::uint64_t last) {
+                        auto const self = weak.lock();
+                        if (auto const at = self ? self->realms.find(id) : std::map<RealmId, Realm>::iterator{}; self && at != self->realms.end())
+                            at->second.world->give_item_ids(first, last);
                     }});
         if (!keeper)
             return log.error("no world for {}: {}", about.name, keeper.error());
@@ -379,6 +387,8 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
             tell_realm(to_whom, id, realm);
         if (auto const& lacks = tables->why_not(about.expansion); !lacks.empty())
             log.warning("{}: no animation for the emotes, and what is ours alone is known of the races: {}", about.name, lacks);
+        if (!tables->item_cards(about.expansion))
+            log.info("{}: nothing is known of the items, nobody can move his nor is given what he begins with: {}", about.name, tables->items_why_not(about.expansion));
     }
 
     // Its realm is gone, and its characters with it.
@@ -418,6 +428,8 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
         for (auto& [id, realm] : realms)
         {
             realm.world->turn(now);
+            if (realm.world->item_ids_left() < items_low)
+                realm.keeper->reserve_items(items_asked);
             realm.keeper->turn(now);
             if (now >= next_stats)
                 tell_afar(id, realm);

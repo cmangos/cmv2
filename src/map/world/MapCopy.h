@@ -70,7 +70,10 @@ public:
     bool set_float(entt::entity entity, client::Field field, float value, Asker by);
     [[nodiscard]] Asker by(entt::entity entity) const { return {ref(entity)}; }
     [[nodiscard]] Fields const& fields(entt::entity entity) const { return m_registry.get<Visible>(entity).fields(); }
-    [[nodiscard]] std::uint32_t get(entt::entity entity, client::Field field) const { return fields(entity).get(field); }
+    [[nodiscard]] std::uint32_t get(entt::entity entity, client::Field field, std::uint16_t offset = 0) const { return fields(entity).get(field, offset); }
+    bool set_guid(entt::entity entity, client::Field field, std::uint64_t guid, Asker by, std::uint16_t offset = 0);
+    // Something of its own changed that is no field of its (Inventory.h): its client is told at the end of the turn too.
+    void touch(entt::entity entity);
 
     // --- Who is around ---
 
@@ -107,7 +110,7 @@ public:
     void looked(entt::entity entity) { m_registry.get<Located>(entity).looked_from = place(entity); }
     // Those whose fields changed, by GUID; to be marked by told() once they are.
     [[nodiscard]] std::vector<Link> take_changed();
-    void told(entt::entity entity) { m_registry.get<Visible>(entity).m_fields.told(); }
+    void told(entt::entity entity);
 
 private:
     struct Located

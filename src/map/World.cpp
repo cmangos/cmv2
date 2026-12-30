@@ -191,6 +191,16 @@ void World::turn(Clock::time_point now)
         shared.handlers.logged_out(guid); // it is removed there
 }
 
+void World::give_item_ids(std::uint64_t first, std::uint64_t last)
+{
+    m_shared->goods.ids.add(first, last);
+}
+
+std::uint64_t World::item_ids_left() const noexcept
+{
+    return m_shared->goods.ids.left();
+}
+
 // --- What is known of its players from outside ---
 
 std::optional<Character> World::state(Guid guid, Clock::time_point now) const

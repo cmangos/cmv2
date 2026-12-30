@@ -134,9 +134,9 @@ std::vector<Link> MapCopy::take_movers()
 
 bool MapCopy::set(entt::entity entity, client::Field field, std::uint32_t value, Asker /*by*/, std::uint16_t offset)
 {
-    auto& fields = m_registry.get<Visible>(entity).m_fields;
-    bool const marked = fields.changed();
-    if (!fields.set(field, value, offset))
+    auto& visible = m_registry.get<Visible>(entity);
+    bool const marked = visible.m_fields.changed() || visible.m_touched;
+    if (!visible.m_fields.set(field, value, offset))
         return false;
     if (!marked)
         m_changed.push_back(ref(entity));
@@ -148,11 +148,33 @@ bool MapCopy::set_float(entt::entity entity, client::Field field, float value, A
     return set(entity, field, std::bit_cast<std::uint32_t>(value), by);
 }
 
+bool MapCopy::set_guid(entt::entity entity, client::Field field, std::uint64_t guid, Asker by, std::uint16_t offset)
+{
+    bool const low = set(entity, field, static_cast<std::uint32_t>(guid), by, offset);
+    bool const high = set(entity, field, static_cast<std::uint32_t>(guid >> 32U), by, static_cast<std::uint16_t>(offset + 1));
+    return low || high;
+}
+
+void MapCopy::touch(entt::entity entity)
+{
+    auto& visible = m_registry.get<Visible>(entity);
+    if (!visible.m_fields.changed() && !visible.m_touched)
+        m_changed.push_back(ref(entity));
+    visible.m_touched = true;
+}
+
+void MapCopy::told(entt::entity entity)
+{
+    auto& visible = m_registry.get<Visible>(entity);
+    visible.m_fields.told();
+    visible.m_touched = false;
+}
+
 std::vector<Link> MapCopy::take_changed()
 {
     std::vector<Link> out;
     for (auto const& one : std::exchange(m_changed, {}))
-        if (auto const entity = find(one); entity != entt::null && fields(entity).changed())
+        if (auto const entity = find(one); entity != entt::null && (fields(entity).changed() || m_registry.get<Visible>(entity).m_touched))
             out.push_back({one.guid, entity});
     std::ranges::sort(out, {}, &Link::guid);
     // Told in between, then changed again: there twice.

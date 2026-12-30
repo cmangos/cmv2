@@ -13,7 +13,7 @@ file(GLOB CM_MAP_SUBJECTS CONFIGURE_DEPENDS world/*.cpp) # a new one is found by
 add_library(cm_map STATIC Arrival.cpp Keeper.cpp Map.cpp MapService.cpp Players.cpp Tables.cpp World.cpp ${CM_MAP_SUBJECTS})
 add_library(cm::map ALIAS cm_map)
 target_include_directories(cm_map PUBLIC "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(cm_map PUBLIC cm::admin cm::centre cm::game_client cm::gamedata cm::game_spells cm::game_stats cm::link cm::log cm::supervise PRIVATE cm::paths EnTT::EnTT cm_warnings)
+target_link_libraries(cm_map PUBLIC cm::admin cm::centre cm::game_client cm::game_items cm::gamedata cm::game_spells cm::game_stats cm::link cm::log cm::supervise PRIVATE cm::paths EnTT::EnTT cm_warnings)
 
 cm_add_test(cm_map_world_tests DOMAINS map SOURCES tests/WorldTests.cpp LIBS cm::map)
 # Its registries, its deadlines, its one door to the fields, its commands.

@@ -2,6 +2,7 @@
 // What the maps of a realm share.
 #pragma once
 
+#include "map/world/Items.h"
 #include "map/world/MapCopy.h"
 #include "map/world/Names.h"
 #include "map/world/Subjects.h"
@@ -26,6 +27,7 @@ struct Shared
     std::uint32_t generations = 0; // given to the entities, never twice
     std::map<Guid, MapCopy*> players{}; // where each is
     Names names{};
+    Goods goods{};
     std::map<MapKey, std::unique_ptr<MapCopy>> maps{}; // those where somebody is
     std::map<Guid, std::unique_ptr<MapCopy>> road{};   // those who go from one to another, each alone on where it goes: Travel.h
     std::vector<Guid> going{};   // those who are to leave for another map, at the end of the turn
