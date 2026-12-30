@@ -147,8 +147,9 @@ Reach reach_of(gamedata::Spell const& spell, bool on_unit) noexcept
             case Where::object:
             case Where::channel: add(out.world); break;
             }
-        // A healing that jumps, a blessing on a whole class: the first is known, the others are to be found.
-        auto const spreads = [](std::uint8_t implicit) { return implicit == 37 || implicit == 45 || implicit == 61; };
+        // A healing that jumps, a blessing on a whole class: the first is known, the others are to be found. (45 alone does not jump: Healing
+        // Wave has it, for one target.)
+        auto const spreads = [](std::uint8_t implicit) { return implicit == 37 || implicit == 61; };
         if (spell.effect_chain_targets[i] > 1 || spreads(spell.implicit_target_a[i]) || spreads(spell.implicit_target_b[i]))
             add(out.world);
     }
