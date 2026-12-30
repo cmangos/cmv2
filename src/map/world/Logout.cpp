@@ -52,21 +52,23 @@ void on_logout(MapCopy& m, entt::entity who, Packet const& /*empty*/)
         r.emplace_or_replace<Leaving>(who, m.later(at_once ? m.now() : m.now() + m.shared().rules.logout, who, &leave));
     if (at_once || already || life_of(m, who) == Life::dead) // it lies there, rooted already
         return;
-    if (stand_state(m, who) == 0 && (flags & (f::in_motion | f::swimming)) == 0)
-        stand(m, who, 1);
-    m.send(who, Opcode::SMSG_STANDSTATE_UPDATE, client::write_stand_state_update(stand_state(m, who)));
+    if (stand_state(m, who) == 0) // else it is told nothing: it sits already
+    {
+        if ((flags & (f::in_motion | f::swimming)) == 0)
+            stand(m, who, 1);
+        m.send(who, Opcode::SMSG_STANDSTATE_UPDATE, client::write_stand_state_update(stand_state(m, who)));
+    }
     order_root(m, who, true);
     mark(m, who, Field::UNIT_FIELD_FLAGS, frozen, true);
     if (client::since(link::Expansion::tbc))
         mark(m, who, Field::PLAYER_FIELD_BYTES, logging_out, true);
 }
 
-// False: it did not.
+// It sits still: its client asks to get up, when its player wants to go. False: it was not leaving.
 bool stay(MapCopy& m, entt::entity who)
 {
     if (m.registry().remove<Leaving>(who) == 0 || life_of(m, who) == Life::dead)
         return false;
-    stand(m, who, 0);
     mark(m, who, Field::UNIT_FIELD_FLAGS, frozen, false);
     if (client::since(link::Expansion::tbc))
         mark(m, who, Field::PLAYER_FIELD_BYTES, logging_out, false);
@@ -76,10 +78,7 @@ bool stay(MapCopy& m, entt::entity who)
 void on_cancel(MapCopy& m, entt::entity who, Packet const& /*empty*/)
 {
     if (stay(m, who))
-    {
         order_root(m, who, false);
-        m.send(who, Opcode::SMSG_STANDSTATE_UPDATE, client::write_stand_state_update(0));
-    }
     m.send(who, Opcode::SMSG_LOGOUT_CANCEL_ACK, {});
 }
 
@@ -94,7 +93,10 @@ void logout(Subjects& to)
 {
     to.packet(Opcode::CMSG_LOGOUT_REQUEST, &on_logout);
     to.packet(Opcode::CMSG_LOGOUT_CANCEL, &on_cancel);
-    to.departs([](MapCopy& m, entt::entity who) { stay(m, who); }); // its client gives it up too, and forgets it was rooted
+    to.departs([](MapCopy& m, entt::entity who) { // its client gives it up too, and forgets it was rooted
+        if (stay(m, who))
+            stand(m, who, 0);
+    });
 }
 
 } // namespace cm::map::world

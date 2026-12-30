@@ -1056,6 +1056,17 @@ BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE(leaving)
 
+namespace
+{
+
+// As 2 sees it.
+std::uint32_t seat_of_1(Play const& play)
+{
+    return play.known(2).value(1, Field::UNIT_FIELD_BYTES_1) & 0xFFU;
+}
+
+} // namespace
+
 BOOST_DATA_TEST_CASE(a_logout_takes_20_seconds_seated, boost::unit_test::data::make(versions), version)
 {
     Play play{version};
@@ -1087,6 +1098,7 @@ BOOST_DATA_TEST_CASE(a_logout_takes_20_seconds_seated, boost::unit_test::data::m
     BOOST_TEST(play.last->progress.played_level == 60);
 }
 
+// It stays seated: the official servers free it and no more, in the three versions. Its client asks to get up when its player wants to go.
 BOOST_DATA_TEST_CASE(a_logout_is_given_up, boost::unit_test::data::make(versions), version)
 {
     Play play{version};
@@ -1095,15 +1107,26 @@ BOOST_DATA_TEST_CASE(a_logout_is_given_up, boost::unit_test::data::make(versions
     play.turn();
     play.say(1, Opcode::CMSG_LOGOUT_REQUEST);
     play.turn();
-    BOOST_TEST((play.known(2).value(1, Field::UNIT_FIELD_BYTES_1) & 0xFF) == 1U); // seated
+    BOOST_TEST(seat_of_1(play) == 1U);
     BOOST_TEST((play.known(2).value(1, Field::UNIT_FIELD_FLAGS) & 0x40000) != 0U);
+    BOOST_TEST(play.heard(1, Opcode::SMSG_STANDSTATE_UPDATE).size() == 1U);
+    auto const before = play.told.size();
     play.say(1, Opcode::CMSG_LOGOUT_CANCEL);
-    BOOST_TEST(play.heard(1, Opcode::SMSG_LOGOUT_CANCEL_ACK).size() == 1U);
-    BOOST_TEST(play.heard(1, Opcode::SMSG_FORCE_MOVE_UNROOT).size() == 1U);
+    BOOST_REQUIRE(play.told.size() == before + 2);
+    BOOST_TEST((play.told[before].opcode == Opcode::SMSG_FORCE_MOVE_UNROOT));
+    BOOST_TEST((play.told[before + 1].opcode == Opcode::SMSG_LOGOUT_CANCEL_ACK));
     play.wait(25s);
     BOOST_TEST(play.logged_out.empty());
-    BOOST_TEST((play.known(2).value(1, Field::UNIT_FIELD_BYTES_1) & 0xFF) == 0U);
     BOOST_TEST((play.known(2).value(1, Field::UNIT_FIELD_FLAGS) & 0x40000) == 0U);
+    BOOST_TEST(seat_of_1(play) == 1U);
+    // It asks again: it sits, and is not told to.
+    play.say(1, Opcode::CMSG_LOGOUT_REQUEST);
+    BOOST_TEST(play.heard(1, Opcode::SMSG_LOGOUT_RESPONSE).size() == 2U);
+    BOOST_TEST(play.heard(1, Opcode::SMSG_STANDSTATE_UPDATE).size() == 1U);
+    play.say(1, Opcode::CMSG_LOGOUT_CANCEL);
+    play.say(1, Opcode::CMSG_STANDSTATECHANGE, client::write_stand_state_request(0));
+    play.turn();
+    BOOST_TEST(seat_of_1(play) == 0U);
     play.move(1, Opcode::MSG_MOVE_HEARTBEAT, home_x + 5, 9000, f::forward);
     BOOST_TEST(play.state(1)->place.pos_x == home_x + 5);
 }
