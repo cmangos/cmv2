@@ -18,12 +18,15 @@ struct Motion
     std::uint32_t delta = 0;   // our clock less its client's
     std::uint32_t told_ms = 0; // the time of the last one, as the others know it
     Place ground;              // where it last stood on it: it is saved there
+    float top = 0;             // how high it was since
 };
 
 // As one who comes now must know it: its last movement, on the same clock as those that follow.
 [[nodiscard]] client::MovementInfo motion_now(MapCopy const& m, entt::entity who);
 // What its client says it does, checked. Told to the others as `told`, or not.
 void move(MapCopy& m, entt::entity who, client::MovementInfo info, client::Opcode told, bool relayed);
+// Dead when its client comes: as if it had said it stands rooted.
+void root_at_once(MapCopy& m, entt::entity who);
 // It stands where its last movement put it, whatever its client says.
 void halt(MapCopy& m, entt::entity who);
 // It stands there from now on; those who see it are told, its own client is not. How it is then.

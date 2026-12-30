@@ -63,7 +63,7 @@ public:
         std::function<void(Guid)> logged_out;               // its time is over: remove() it
         std::function<void(Guid, std::string_view)> flooded; // the same, its client cut
         std::function<void(Guid)> changed{}; // its facts()
-        std::function<void(Guid)> moved{};   // to another map: to be saved soon
+        std::function<void(Guid)> moved{};   // to another map, or out of life or back to it: to be saved soon
         std::function<void(Guid)> lost{};    // on its way there, its client says nothing: cut it, and remove() it
         std::function<void(Guid)> who_is{};  // a client asks for the name of one that never came in: named(), when it is known
     };
@@ -81,6 +81,9 @@ public:
     // A packet of its client.
     void packet(Guid guid, std::uint16_t number, std::span<const std::uint8_t> body, Clock::time_point now);
     void turn(Clock::time_point now);
+    // For the corpses to come, given by the store; how many are left. Without one, who is dead waits for it to be released.
+    void give_corpse_numbers(std::uint64_t first, std::uint64_t last);
+    [[nodiscard]] std::uint64_t corpse_numbers_left() const noexcept;
 
     // Numbers for the items to come, that the store gave; how many are left.
     void give_item_ids(std::uint64_t first, std::uint64_t last);

@@ -332,7 +332,7 @@ void Keeper::turn(std::chrono::steady_clock::time_point now)
             write(guid, held, false, false);
         }
     ask_names(now);
-    ask_items(now);
+    ask_reserves(now);
 }
 
 void Keeper::ask_names(std::chrono::steady_clock::time_point now)
@@ -361,36 +361,41 @@ void Keeper::ask_names(std::chrono::steady_clock::time_point now)
     }
 }
 
-void Keeper::reserve_items(std::uint32_t count)
+void Keeper::reserve(msg::ReserveKind kind, std::uint32_t count)
 {
-    if (m_reserve.count != 0)
-        return;
-    m_reserve.key = m_keys.next();
-    m_reserve.count = count;
+    if (!m_reserves.contains(kind))
+        m_reserves[kind] = Reserve{.key = m_keys.next(), .count = count, .next = {}};
 }
 
-void Keeper::ask_items(std::chrono::steady_clock::time_point now)
+void Keeper::ask_reserves(std::chrono::steady_clock::time_point now)
 {
     auto const to = m_ready ? m_link->connection() : nullptr;
-    if (!to || m_reserve.count == 0 || m_reserve.asked || now < m_reserve.next)
+    if (!to)
         return;
-    m_reserve.asked = true;
-    to->request(msg::IdReserve{.key = m_reserve.key, .kind = msg::ReserveKind::item, .count = m_reserve.count},
-        [weak = weak_from_this()](cm::expected<msg::IdRange, link::Error> const& given) {
+    std::vector<msg::IdReserve> all;
+    for (auto& [kind, one] : m_reserves)
+        if (!one.asked && now >= one.next)
+        {
+            one.asked = true;
+            all.push_back({.key = one.key, .kind = kind, .count = one.count});
+        }
+    for (auto const& wanted : all)
+        to->request(wanted, [weak = weak_from_this(), kind = wanted.kind](cm::expected<msg::IdRange, link::Error> const& given) {
             auto const self = weak.lock();
             if (!self || self->m_stopped)
                 return;
-            self->m_reserve.asked = false;
+            auto& one = self->m_reserves[kind];
+            one.asked = false;
             if (!given || given->result != msg::IdResult::ok)
             {
-                self->m_reserve.next = std::chrono::steady_clock::now() + self->m_options.again;
-                if (given && given->result != msg::IdResult::unavailable && !std::exchange(self->m_reserve.refused, true))
-                    self->m_log.error("{}: the store gives no number for the items to come: none can be made", self->m_name);
+                one.next = std::chrono::steady_clock::now() + self->m_options.again;
+                if (given && given->result != msg::IdResult::unavailable && !std::exchange(one.refused, true))
+                    self->m_log.error("{}: the store gives no more numbers (kind {})", self->m_name, static_cast<int>(kind));
                 return;
             }
-            self->m_reserve.count = 0;
-            if (self->m_handlers.item_ids)
-                self->m_handlers.item_ids(given->first, given->last);
+            self->m_reserves.erase(kind);
+            if (self->m_handlers.reserved)
+                self->m_handlers.reserved(kind, given->first, given->last);
         });
 }
 

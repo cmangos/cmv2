@@ -7,6 +7,7 @@
 #include "map/world/AuraRules.h"
 #include "map/world/Auras.h"
 #include "map/world/Book.h"
+#include "map/world/Death.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
 #include "map/world/Stats.h"
@@ -137,6 +138,8 @@ void do_one(MapCopy& m, Doing const& doing, entt::entity on, std::size_t i)
     case spell_effect::energize: return energize(m, doing, on, power, amount_of(m, doing, i));
     case spell_effect::energize_a_part:
         return energize(m, doing, on, power, std::int64_t{power_most(m, on, power)} * amount_of(m, doing, i) / 100);
+    case spell_effect::raise:
+    case spell_effect::raise_a_part: return offer_life(m, doing.caster, on, spell, i, amount_of(m, doing, i));
     case spell_effect::learn: learn(m, on, static_cast<std::uint32_t>(spell.effect_trigger_spell.at(i))); return;
     default: return;
     }
@@ -154,6 +157,8 @@ bool is_done_here(gamedata::Spell const& spell, std::size_t effect) noexcept
     case spell_effect::heal:
     case spell_effect::energize:
     case spell_effect::learn:
+    case spell_effect::raise:
+    case spell_effect::raise_a_part:
     case spell_effect::heal_as_much_as_mine:
     case spell_effect::heal_a_part:
     case spell_effect::energize_a_part: return true;

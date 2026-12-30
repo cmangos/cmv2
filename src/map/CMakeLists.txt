@@ -33,6 +33,11 @@ if(TARGET cm_map_spells_tests)
 endif()
 # What it carries and wears: asked by its client, given, kept.
 cm_add_test(cm_map_items_tests DOMAINS map items SOURCES tests/ItemsTests.cpp LIBS cm::map EnTT::EnTT)
+# To die, to be a ghost, to live again.
+cm_add_test(cm_map_death_tests DOMAINS map SOURCES tests/DeathTests.cpp tests/GhostTests.cpp tests/Main.cpp LIBS cm::map EnTT::EnTT)
+if(TARGET cm_map_death_tests)
+    target_compile_definitions(cm_map_death_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data")
+endif()
 # How long a turn takes when 500 players stand in one place.
 cm_add_test(cm_map_crowd_tests DOMAINS map SOURCES tests/CrowdTests.cpp LIBS cm::map)
 cm_add_test(cm_map_keeper_tests DOMAINS map SOURCES tests/KeeperTests.cpp LIBS cm::map cm::link)

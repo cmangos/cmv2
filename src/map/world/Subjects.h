@@ -104,6 +104,7 @@ public:
     void lands(OnEntity hook) { m_lands.push_back(hook); }      // it is on a map, the first or another, its client was told nothing of it yet
     void arrived(OnEntity hook) { m_arrived.push_back(hook); }  // its client has its player, on each map
     void seen(OnSeen hook) { m_seen.push_back(hook); }          // a client was just told that another is there: in Step::send
+    void leaves(OnEntity hook) { m_leaves.push_back(hook); }    // it is about to go out of the world
     void departs(OnEntity hook) { m_departs.push_back(hook); }  // it is about to leave for another map
     template <class Component>
     void carries()
@@ -123,6 +124,7 @@ public:
     [[nodiscard]] std::vector<OnEntity> const& landing() const noexcept { return m_lands; }
     [[nodiscard]] std::vector<OnSeen> const& seeing() const noexcept { return m_seen; }
     [[nodiscard]] std::vector<OnEntity> const& departing() const noexcept { return m_departs; }
+    [[nodiscard]] std::vector<OnEntity> const& leaving() const noexcept { return m_leaves; }
     [[nodiscard]] std::vector<Carry> const& carrying() const noexcept { return m_carried; }
     [[nodiscard]] std::vector<OnEntity> const& arriving() const noexcept { return m_arrived; }
     [[nodiscard]] std::vector<OnEntity> const& dressing() const noexcept { return m_dressing; }
@@ -142,6 +144,7 @@ private:
     std::vector<OnEntity> m_lands;
     std::vector<OnSeen> m_seen;
     std::vector<OnEntity> m_departs;
+    std::vector<OnEntity> m_leaves;
     std::vector<Carry> m_carried;
     std::vector<OnEntity> m_arrived;
     std::vector<OnSave> m_saves;

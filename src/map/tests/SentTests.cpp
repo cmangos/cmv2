@@ -131,6 +131,7 @@ public:
         who.place.orientation = 1.5;
         who.progress.level = 1;
         who.progress.played_total = 100;
+        who.progress.health = 60;
         who.progress.played_level = 40;
         who.progress.money = 1234;
         BOOST_REQUIRE(world->enter(100 + guid, who, {.account = guid, .security = security, .expansion = version, .mute_remaining_s = 0, .flags = 0}, now));

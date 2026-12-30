@@ -508,6 +508,45 @@ BOOST_AUTO_TEST_CASE(the_map_is_killed_on_the_road)
 
 BOOST_AUTO_TEST_SUITE_END()
 
+BOOST_AUTO_TEST_SUITE(its_death)
+
+// Its corpse has a number of the store's, and all is on its disk at once: a map that is killed gives nobody its life back.
+BOOST_AUTO_TEST_CASE(the_map_is_killed_while_it_is_a_ghost)
+{
+    for (auto const version : versions)
+    {
+        PlayBench bench{{.saves = 1h}}; // but for what is written at once
+        auto& player = bench.master_in_world(version, "Maria");
+        // "health, corpses, their map".
+        auto const kept = [&]() -> std::string {
+            auto db = store::Database::open(bench.store_file(), {}).value();
+            std::string out;
+            BOOST_REQUIRE(store::each_row(db.query("SELECT p.health, COUNT(c.corpse_id), COALESCE(MAX(c.map_id), -1) FROM character_progress p "
+                                                   "LEFT JOIN character_corpse c ON c.character_id = p.character_id GROUP BY p.health"),
+                [&](store::Statement const& row) { out += std::format("{} {} {};", row.int64(0), row.int64(1), row.int64(2)); }));
+            return out;
+        };
+        PlayBench::type(player, ".die");
+        BOOST_TEST(eventually([&] { return kept() == "0 0 -1;"; }));
+        player.send(Opcode::CMSG_REPOP_REQUEST, version == Expansion::classic ? std::vector<std::uint8_t>{} : std::vector<std::uint8_t>{0});
+        BOOST_TEST(eventually([&] { return kept() == "1 1 0;"; }));
+        bench.kill_map();
+        BOOST_REQUIRE(player.comes_out());
+        bench.start_map();
+        bench.wait_for_worlds();
+        bench.enter(player);
+        BOOST_TEST(player.wait_for(Opcode::SMSG_CORPSE_RECLAIM_DELAY).has_value());
+        player.send(Opcode::MSG_CORPSE_QUERY);
+        auto const where = player.wait_for(Opcode::MSG_CORPSE_QUERY);
+        BOOST_REQUIRE(where.has_value());
+        BOOST_TEST(where->at(0) == 1);
+        PlayBench::type(player, ".revive");
+        BOOST_TEST(eventually([&] { return kept().ends_with(" 0 -1;") && !kept().starts_with("0 ") && !kept().starts_with("1 "); }));
+    }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
 BOOST_AUTO_TEST_SUITE(what_it_has)
 
 namespace

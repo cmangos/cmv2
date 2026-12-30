@@ -83,6 +83,12 @@ inline constexpr std::uint32_t presence = 6562; // a passive for its group too
 inline constexpr std::uint32_t of_its_pet = 60010; // a passive that acts on its pet alone
 inline constexpr std::uint32_t grows = 60011;      // a passive: two more of agility a level
 inline constexpr std::uint32_t skilled = 60012;    // a passive: five of defense
+inline constexpr std::uint32_t ghost = 8326;
+inline constexpr std::uint32_t wisp = 20584;
+inline constexpr std::uint32_t resurrection = 2006;
+inline constexpr std::uint32_t jumper_cables = 8342; // a part of what it had
+inline constexpr std::uint32_t slow_fall = 130;
+inline constexpr std::uint32_t safe_fall = 1860;
 inline constexpr std::uint32_t once_only = 60009; // makes the next spell quicker
 } // namespace id
 
@@ -170,6 +176,7 @@ inline Magic small_magic(Expansion version)
         stance.category = 47;
         stance.category_recovery_time = 1000;
         stance.spell_class_set = 4;
+        stance.attributes_ex_c = 0x100000;
     }
     make(id::of_battle_stance, "Battle Stance Passive", {{.effect = 6, .target = itself, .amount = 0, .aura = 10, .misc = 127}}).attributes = 0x1C0;
     make(id::of_defensive_stance, "Defensive Stance Passive", {{.effect = 6, .target = itself, .amount = 10, .aura = 101, .misc = 1}}).attributes = 0x1C0;
@@ -234,6 +241,25 @@ inline Magic small_magic(Expansion version)
     auto& once = make(id::once_only, "Presence", {{.effect = 6, .target = itself, .amount = -100, .aura = 108, .misc = 10}});
     once.proc_charges = 1;
 
+    for (auto const& [number, percent] : {std::pair{id::ghost, 25}, std::pair{id::wisp, 50}})
+    {
+        auto& one = make(number, number == id::ghost ? "Ghost" : "Wisp Spirit",
+            {{.effect = 6, .target = 0, .amount = percent, .aura = 31}, {.effect = 6, .target = 0, .amount = percent, .aura = 58}, {.effect = 6, .target = 0, .aura = 95}});
+        one.attributes = 0x2D800100;
+        one.attributes_ex_c = 0x100000;
+        one.duration_index = 21;
+    }
+    for (auto const number : {id::resurrection, id::jumper_cables})
+    {
+        auto& one = number == id::resurrection ? make(number, "Resurrection", {{.effect = 113, .target = 0, .amount = 70, .misc = 135}})
+                                               : make(number, "Jumper Cables", {{.effect = 18, .target = 0, .amount = 20}});
+        one.casting_time_index = 7;
+        one.interrupt_flags = 0x0F;
+        one.range_index = 4;
+        one.targets = 0x8000;
+    }
+    make(id::slow_fall, "Slow Fall", {{.effect = 6, .target = itself, .aura = 105}}).attributes = 0x40; // here, a passive
+    make(id::safe_fall, "Safe Fall", {{.effect = 6, .target = itself, .amount = 17, .aura = 144}}).attributes = 0x40;
     make(id::presence, "Heroic Presence", {{.effect = 35, .target = itself, .amount = 1, .aura = 54}}).attributes = 0x40;
     make(id::of_its_pet, "Of Its Pet", {{.effect = 119, .target = itself, .amount = 50, .aura = 29, .misc = 0}}).attributes = 0x40;
     auto& grows = make(id::grows, "Grows", {{.effect = 6, .target = itself, .amount = 0, .aura = 29, .misc = 1}});
@@ -263,7 +289,7 @@ inline Magic small_magic(Expansion version)
     data.cast_times = gamedata::Table<gamedata::SpellCastTime>{{{.id = 7, .base = 10'000}, {.id = 16, .base = 1500}}};
     data.durations = gamedata::Table<gamedata::SpellDuration>{{{.id = 8, .base = 15'000, .most = 15'000}, {.id = 21, .base = -1, .most = -1},
         {.id = 30, .base = 1'800'000, .most = 1'800'000}, {.id = 31, .base = 8000, .most = 8000}}};
-    data.ranges = gamedata::Table<gamedata::SpellRange>{{{.id = 1}, {.id = 5, .most = 40, .most_friend = 40}}};
+    data.ranges = gamedata::Table<gamedata::SpellRange>{{{.id = 1}, {.id = 4, .most = 30, .most_friend = 30}, {.id = 5, .most = 40, .most_friend = 40}}};
     data.abilities = gamedata::Table<gamedata::SkillLineAbility>{{{.id = 1, .skill = 26, .spell = id::strike, .next_rank = id::strike_2, .acquired = 2},
         {.id = 2, .skill = 26, .spell = id::battle_stance, .acquired = 2}, {.id = 3, .skill = 56, .spell = id::lesser_heal, .acquired = 2},
         {.id = 4, .skill = 613, .spell = id::fortitude}}};
@@ -357,7 +383,8 @@ public:
         say(guid, Opcode::CMSG_MESSAGECHAT, client::write_chat_request({.type = client::ChatType::CHAT_MSG_SAY, .language = 7, .target = {}, .text = line}).value());
     }
     // `on` 0: nobody is named.
-    void cast(Guid guid, std::uint32_t what, Guid on = 0, std::uint8_t count = 1)
+    // `named`: another GUID than a player's.
+    void cast(Guid guid, std::uint32_t what, Guid on = 0, std::uint8_t count = 1, std::uint64_t named = 0)
     {
         client::CastRequest request;
         request.spell = what;
@@ -365,7 +392,7 @@ public:
         if (on != 0)
         {
             request.targets.mask = client::target_flag::unit;
-            request.targets.object = on;
+            request.targets.object = named != 0 ? named : on;
         }
         say(guid, Opcode::CMSG_CAST_SPELL, client::write_cast_spell(request));
     }

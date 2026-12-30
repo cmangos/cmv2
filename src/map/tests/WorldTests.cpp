@@ -103,6 +103,7 @@ public:
         out.place.pos_z = home_z;
         out.place.orientation = 1.5;
         out.progress.played_total = 100;
+        out.progress.health = 60;
         out.progress.played_level = 40;
         return out;
     }

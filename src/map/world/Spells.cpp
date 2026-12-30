@@ -4,7 +4,9 @@
 #include "game/spells/Attributes.h"
 #include "map/world/AuraRules.h"
 #include "map/world/Auras.h"
+#include "map/world/Bodies.h"
 #include "map/world/Book.h"
+#include "map/world/Death.h"
 #include "map/world/Effects.h"
 #include "map/world/Emotes.h"
 #include "map/world/Moves.h"
@@ -98,7 +100,8 @@ class HasAuras final : public spells::Auras
 public:
     HasAuras(MapCopy const& m, entt::entity who) : m_map(m), m_who(who) {}
     [[nodiscard]] bool has(std::uint32_t spell) const override { return has_aura(m_map, m_who, spell); }
-    [[nodiscard]] std::uint32_t states() const override { return m_map.get(m_who, Field::UNIT_FIELD_AURASTATE); }
+    // A corpse has none, and other fields at this place.
+    [[nodiscard]] std::uint32_t states() const override { return m_map.registry().all_of<Player>(m_who) ? m_map.get(m_who, Field::UNIT_FIELD_AURASTATE) : 0; }
 
 private:
     MapCopy const& m_map;
@@ -157,15 +160,16 @@ spells::TargetState target_state(MapCopy const& m, entt::entity who, entt::entit
     spells::TargetState out;
     bool const itself = who == on;
     auto const* const other = r.try_get<Player>(on);
+    auto const* const corpse = r.try_get<Corpse>(on);
     out.aimed.itself = itself;
-    out.aimed.helpable = other != nullptr && other->side == r.get<Player>(who).side;
+    out.aimed.helpable = (other != nullptr ? other->side : corpse->side) == r.get<Player>(who).side;
     out.aimed.attackable = false; // nobody fights yet
     out.aimed.in_party = itself;  // the groups are not known here
     out.aimed.in_raid = itself;
-    out.aimed.alive = m.get(on, Field::UNIT_FIELD_HEALTH) != 0;
-    out.level = m.get(on, Field::UNIT_FIELD_LEVEL);
-    out.player = other != nullptr;
-    out.in_combat = (m.get(on, Field::UNIT_FIELD_FLAGS) & in_combat) != 0;
+    out.aimed.alive = other != nullptr && life_of(m, on) == Life::alive;
+    out.level = other != nullptr ? m.get(on, Field::UNIT_FIELD_LEVEL) : 1;
+    out.player = true; // or what is left of one
+    out.in_combat = other != nullptr && (m.get(on, Field::UNIT_FIELD_FLAGS) & in_combat) != 0;
     out.seen = itself || contains(r.get<Sight>(who).seen, m.ref(on).guid);
     out.in_sight = itself || in_line_of_sight(m, here, there);
     out.in_front = itself || is_in_front(here, there);
@@ -192,7 +196,7 @@ Situation situation(MapCopy const& m, entt::entity who, gamedata::Spell const& s
     auto& state = out.state;
     state.known = by_item || knows(m, who, spell.id);
     state.casting = r.all_of<Cast>(who);
-    state.alive = m.get(who, Field::UNIT_FIELD_HEALTH) != 0;
+    state.alive = life_of(m, who) == Life::alive;
     state.standing = stand_state(m, who) == 0;
     state.in_combat = (m.get(who, Field::UNIT_FIELD_FLAGS) & in_combat) != 0;
     state.form = r.get<Auras>(who).form;
@@ -246,6 +250,8 @@ Refusal refusal(MapCopy const& m, entt::entity who, gamedata::Spell const& spell
         return refused;
     if (spells::has_effect(spell, spell_effect::teleport) && !has_a_home(m, who))
         return {CastResult::bad_targets};
+    if (raises_the_dead(spell) && (!now.target || now.target->aimed.alive || !now.target->aimed.helpable))
+        return {now.target && now.target->aimed.alive ? CastResult::target_not_dead : CastResult::bad_targets};
     auto const whom = now.target ? on : who;
     if (!is_helpful(spell) || !std::ranges::any_of(spell.effect, puts_an_aura))
         return {};
@@ -634,12 +640,16 @@ bool cast(MapCopy& m, entt::entity who, client::CastRequest const& request, std:
     auto const* const spell = spell_of(m, request.spell);
     if (spell == nullptr)
         return refuse(m, who, request.spell, request.count, {magic(m) == nullptr ? CastResult::spell_unavailable : CastResult::not_known}), false;
-    bool const names_a_unit = (request.targets.mask & client::target_flag::unit) != 0 && request.targets.object != 0;
+    bool const raises = raises_the_dead(*spell);
+    auto const units = client::target_flag::unit | (raises ? client::target_flag::friend_corpse | client::target_flag::enemy_corpse : 0U);
+    bool const names_a_unit = (request.targets.mask & units) != 0 && request.targets.object != 0;
     auto on = names_a_unit ? m.find(request.targets.object) : entt::null;
+    if (on != entt::null && !r.all_of<Player>(on) && (!raises || body_of(m, request.targets.object) == entt::null))
+        on = entt::null; // a corpse, for a spell that has nothing to do with one; or bones
     if (names_a_unit && on == entt::null)
         return refuse(m, who, request.spell, request.count, {CastResult::bad_targets}), false;
     // What needs no unit is for who casts, whomever its client names.
-    if (spells::target_needed(*spell).where != spells::Where::target)
+    if (!raises && spells::target_needed(*spell).where != spells::Where::target)
         on = entt::null;
     bool const on_unit = on != entt::null && on != who;
     if ((item || knows(m, who, spell->id)) && !spells::is_passive(*spell))

@@ -127,7 +127,8 @@ void show_form(MapCopy& m, entt::entity who)
     else
         set_byte(m, who, Field::UNIT_FIELD_BYTES_1, 2, form);
     auto const& identity = m.registry().get<Character>(who).identity;
-    auto const looks = looks_of_form(form, identity.race);
+    constexpr std::uint32_t wisp = 10045;
+    auto const looks = has_aura(m, who, wisp_spell) ? wisp : looks_of_form(form, identity.race);
     m.set(who, Field::UNIT_FIELD_DISPLAYID, looks != 0 ? looks : m.get(who, Field::UNIT_FIELD_NATIVEDISPLAYID), m.by(who));
     set_byte(m, who, Field::UNIT_FIELD_BYTES_0, 3, power_of_form(form).value_or(power_of_class(identity.class_id)));
 }
@@ -640,6 +641,16 @@ void put_aura(MapCopy& m, entt::entity on, AuraCast const& cast)
         take_form(m, on, form, aura.id);
     if ((cast.spell.aura_interrupt_flags & spells::aura_interrupt::standing) != 0 && stand_state(m, on) == 0)
         stand(m, on, 1);
+}
+
+void put_by_itself(MapCopy& m, entt::entity who, std::uint32_t spell)
+{
+    auto const* const its = spell_of(m, spell);
+    if (its == nullptr)
+        return;
+    auto const level = level_of(m, who);
+    put_aura(m, who, {.spell = *its, .caster = m.ref(who).guid, .level = level, .effects = aura_effects(*its), .harmful = !is_helpful(*its),
+        .amounts = amounts_of(*its, level)});
 }
 
 void put_passive(MapCopy& m, entt::entity who, gamedata::Spell const& spell)

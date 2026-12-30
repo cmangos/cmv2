@@ -114,6 +114,7 @@ public:
         who.place.pos_y = home_y;
         who.place.pos_z = home_z;
         who.progress.played_total = 100;
+        who.progress.health = 60;
         who.progress.money = 77;
         who.rows.character_sheet.emplace().outfit_given = true;
         BOOST_REQUIRE(world->enter(100 + guid, who, {.account = 40 + guid, .security = 2, .expansion = version, .mute_remaining_s = 0, .flags = 0}, now));

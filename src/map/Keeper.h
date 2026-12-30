@@ -61,7 +61,7 @@ public:
         std::function<void(Guid, link::msg::WorldLeftReason)> left;
         std::function<void()> on_ready; // or not any more
         std::function<void(link::msg::CharacterName const&)> named{};
-        std::function<void(std::uint64_t first, std::uint64_t last)> item_ids{}; // what reserve_items() asked
+        std::function<void(link::msg::ReserveKind, std::uint64_t first, std::uint64_t last)> reserved{}; // what reserve() asked
     };
     using Loaded = std::function<void(cm::expected<Character, link::msg::WorldEnterResult>)>;
 
@@ -82,8 +82,8 @@ public:
     void soon(Guid guid);
     // Who has this number? The answer comes by `named`, however long the store is away: one that did not answer never says `unknown`.
     void who_is(Guid guid) { m_unnamed.insert(guid); }
-    // Numbers for items to come: `item_ids` has them once they are ours for good. Asked while it waits already: nothing more is.
-    void reserve_items(std::uint32_t count);
+    // Numbers for what is to come: `reserved` has them once they are ours for good. Asked while some of its kind are waited for: nothing more is.
+    void reserve(link::msg::ReserveKind kind, std::uint32_t count);
     void turn(std::chrono::steady_clock::time_point now); // the saves that are due, the names asked
     void stop();
 
@@ -113,7 +113,7 @@ private:
     void lose(Guid guid);
     void set_ready(bool ready);
     void ask_names(std::chrono::steady_clock::time_point now);
-    void ask_items(std::chrono::steady_clock::time_point now);
+    void ask_reserves(std::chrono::steady_clock::time_point now);
 
     boost::asio::io_context& m_io;
     cm::log::Log& m_log;
@@ -126,15 +126,15 @@ private:
     std::map<Guid, Held> m_held;
     std::set<Guid> m_unnamed; // to be asked
     std::chrono::steady_clock::time_point m_names_next;
-    struct Reserve // of numbers of items
+    struct Reserve // that is waited for
     {
-        std::uint64_t key = 0; // of the last one asked: asked again with the same, it is given once
-        std::uint32_t count = 0; // 0: none is wanted
+        std::uint64_t key = 0; // asked again with the same, it is given once
+        std::uint32_t count = 0;
         bool asked = false;
         bool refused = false; // said
         std::chrono::steady_clock::time_point next;
     };
-    Reserve m_reserve;
+    std::map<link::msg::ReserveKind, Reserve> m_reserves;
     link::IdempotencyKeys m_keys; // never those of the process that was here before us: the store would give us its numbers again
     std::uint64_t m_era = 0;
     std::string m_last_error;

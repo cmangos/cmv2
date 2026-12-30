@@ -55,6 +55,8 @@ public:
     entt::entity add(std::uint64_t guid, Place const& place, Fields fields);
     void remove(entt::entity entity);
     [[nodiscard]] std::size_t size() const noexcept { return m_index.size(); }
+    // Nobody plays there: it ends, with whatever is left on it.
+    [[nodiscard]] bool is_deserted() const { return m_registry.view<Client const>().empty(); }
     [[nodiscard]] EntityRef ref(entt::entity entity) const { return m_registry.get<EntityRef>(entity); }
     // entt::null: not here, or no more.
     [[nodiscard]] entt::entity find(EntityRef ref) const;
@@ -62,6 +64,8 @@ public:
 
     [[nodiscard]] Place const& place(entt::entity entity) const { return m_registry.get<Located>(entity).place; }
     void put(entt::entity entity, Place const& place);
+    // It looks around at the end of this turn, though it did not move: whom it may see changed, or who may see it.
+    void look_again(entt::entity entity);
 
     // --- The one door to its fields ---
 

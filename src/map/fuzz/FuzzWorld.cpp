@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Three players in a world, whatever their clients send, in any order: where each is saved is in the world, and no client is told
-// twice that somebody comes, or that somebody it never saw is gone. They go from map to map too.
+// twice that somebody comes, or that somebody it never saw is gone. They go from map to map too, die and live again.
 #include "game/client/packets/Chat.h"
 #include "game/client/packets/MoveOrders.h"
 #include "game/client/packets/World.h"
@@ -58,12 +58,18 @@ struct Play
         world = std::make_unique<World>(version, std::make_shared<Tables>(), log,
             World::Handlers{.send = [this](std::span<const std::uint64_t> to, Opcode opcode, Bytes const& body) { told(to, opcode, body); },
                 .logged_out = [this](Guid guid) { leave(guid); }, .flooded = [](Guid, std::string_view) {}, .lost = [this](Guid guid) { leave(guid); }});
+        world->give_corpse_numbers(1, 1'000'000);
         for (Guid guid = 1; guid <= 3; ++guid)
             enter(guid);
     }
 
     void enter(Guid guid)
     {
+        if (auto const at = kept.find(guid); at != kept.end()) // as it was
+        {
+            check(world->enter(100 + guid, at->second, {.account = guid, .security = 2, .expansion = version, .mute_remaining_s = 0, .flags = 0}, now));
+            return;
+        }
         Character who;
         who.identity.guid = guid;
         who.identity.name = "Player";
@@ -74,6 +80,8 @@ struct Play
     }
     void leave(Guid guid)
     {
+        if (auto its = world->state(guid, now))
+            kept[guid] = std::move(*its);
         world->remove(guid);
         seen[100 + guid].clear();
     }
@@ -103,6 +111,7 @@ struct Play
                 auto const& at = now_there->place;
                 check(std::isfinite(at.pos_x + at.pos_y + at.pos_z + at.orientation) && std::abs(at.pos_x) < 20000 && std::abs(at.pos_y) < 20000);
                 check(at.zone_id >= 0 && now_there->progress.played_total >= 0);
+                check(!now_there->rows.character_corpse || now_there->progress.health == 1); // a ghost
             }
     }
 
@@ -112,13 +121,15 @@ struct Play
     std::unique_ptr<World> world;
     Clock::time_point now{1000h};
     std::map<std::uint64_t, std::set<std::uint64_t>> seen; // by session
+    std::map<Guid, Character> kept;                        // of those who went out
 };
 
 constexpr std::array asked{Opcode::CMSG_LOGOUT_REQUEST, Opcode::CMSG_LOGOUT_CANCEL, Opcode::CMSG_NAME_QUERY, Opcode::CMSG_PLAYED_TIME, Opcode::CMSG_QUERY_TIME,
     Opcode::MSG_QUERY_NEXT_MAIL_TIME, Opcode::CMSG_ZONEUPDATE, Opcode::CMSG_REQUEST_RAID_INFO, Opcode::CMSG_GMTICKET_GETTICKET, Opcode::CMSG_MESSAGECHAT,
     Opcode::CMSG_TEXT_EMOTE, Opcode::CMSG_EMOTE, Opcode::CMSG_STANDSTATECHANGE, Opcode::CMSG_TIME_SYNC_RESP, Opcode::CMSG_MOVE_TIME_SKIPPED,
     Opcode::CMSG_FORCE_MOVE_ROOT_ACK, Opcode::CMSG_FORCE_MOVE_UNROOT_ACK, Opcode::MSG_MOVE_HEARTBEAT, Opcode::MSG_MOVE_START_FORWARD, Opcode::MSG_MOVE_STOP,
-    Opcode::MSG_MOVE_JUMP, Opcode::MSG_MOVE_TELEPORT_ACK, Opcode::MSG_MOVE_FALL_LAND, Opcode::MSG_MOVE_SET_FACING};
+    Opcode::MSG_MOVE_JUMP, Opcode::MSG_MOVE_TELEPORT_ACK, Opcode::MSG_MOVE_FALL_LAND, Opcode::MSG_MOVE_SET_FACING, Opcode::CMSG_REPOP_REQUEST, Opcode::MSG_CORPSE_QUERY,
+    Opcode::CMSG_RECLAIM_CORPSE, Opcode::CMSG_RESURRECT_RESPONSE, Opcode::CMSG_MOVE_WATER_WALK_ACK};
 
 } // namespace
 
@@ -166,6 +177,15 @@ extern "C" int LLVMFuzzerTestOneInput(std::uint8_t const* data, std::size_t size
         case 5:
             play.world->packet(guid, *client::wire(Opcode::MSG_MOVE_WORLDPORT_ACK), {}, play.now);
             break;
+        case 6: // it dies, it is released, it lives again
+        {
+            constexpr std::array<std::string_view, 2> words{".die", ".revive"};
+            if (in.byte() % 3 == 2)
+                play.world->packet(guid, *client::wire(Opcode::CMSG_REPOP_REQUEST), {}, play.now);
+            else if (auto const body = client::write_chat_request({.type = client::ChatType::CHAT_MSG_SAY, .language = 7, .target = {}, .text = std::string{words[in.byte() % 2]}}))
+                play.world->packet(guid, *client::wire(Opcode::CMSG_MESSAGECHAT), *body, play.now);
+            break;
+        }
         default:
         {
             auto const opcode = asked[in.byte() % asked.size()];

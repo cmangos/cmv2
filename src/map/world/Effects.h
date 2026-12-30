@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// What a spell does once it is cast. Done here, and nothing else yet: to put an aura, to heal, to give a power, to teach a spell, to go home.
+// What a spell does once it is cast. Done here, and nothing else yet: to put an aura, to heal, to give a power, to teach a spell, to go home, to raise the dead.
 #pragma once
 
 #include "game/spells/Formulas.h"
@@ -17,10 +17,12 @@ namespace spell_effect // Spell::effect, the clients' numbers
 inline constexpr std::uint8_t teleport = 5;
 inline constexpr std::uint8_t aura = 6;
 inline constexpr std::uint8_t heal = 10;
+inline constexpr std::uint8_t raise_a_part = 18; // the dead: a part of what they had
 inline constexpr std::uint8_t energize = 30;
 inline constexpr std::uint8_t learn = 36;
 inline constexpr std::uint8_t heal_as_much_as_mine = 67; // all the health of who casts
 inline constexpr std::uint8_t script = 77;
+inline constexpr std::uint8_t raise = 113; // so much health, and in its misc value so much mana
 inline constexpr std::uint8_t heal_a_part = 136;
 inline constexpr std::uint8_t energize_a_part = 137;
 } // namespace spell_effect

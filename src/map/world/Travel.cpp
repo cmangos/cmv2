@@ -4,6 +4,7 @@
 #include "game/client/packets/MoveOrders.h"
 #include "game/client/packets/Transfer.h"
 #include "map/world/Afar.h"
+#include "map/world/Bodies.h"
 #include "map/world/Chat.h"
 #include "map/world/Moves.h"
 #include "map/world/Orders.h"
@@ -95,7 +96,7 @@ void depart(MapCopy& m, entt::entity who, Destination const& to)
     auto& road = shared.road[guid];
     road = std::make_unique<MapCopy>(shared, MapKey{.map = to.map, .copy = 0});
     auto const entity = move_over(m, who, *road, to.place, {.since = m.now(), .until = {}});
-    if (m.size() == 0)
+    if (m.is_deserted())
         shared.maps.erase(m.key());
     changed(*road, entity);
     if (shared.handlers.moved)
@@ -216,7 +217,10 @@ MapCopy& map_of(Shared& shared, MapKey key)
 {
     auto& map = shared.maps[key];
     if (!map)
+    {
         map = std::make_unique<MapCopy>(shared, key);
+        lay_bodies(*map);
+    }
     return *map;
 }
 

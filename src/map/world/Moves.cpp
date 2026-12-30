@@ -4,6 +4,7 @@
 #include "game/client/packets/MoveOrders.h"
 #include "map/Version.h"
 #include "map/world/Clocks.h"
+#include "map/world/Death.h"
 #include "map/world/Emotes.h"
 #include "map/world/Orders.h"
 #include "map/world/Shared.h"
@@ -101,6 +102,7 @@ void land(MapCopy& m, entt::entity who)
     motion.last.orientation = place.orientation;
     motion.told_ms = m.now_ms();
     motion.ground = place;
+    motion.top = place.z;
     m.registry().emplace<Motion>(who, motion);
     m.registry().emplace<Pace>(who);
 }
@@ -124,8 +126,13 @@ MovementInfo motion_now(MapCopy const& m, entt::entity who)
     auto out = motion.last;
     out.time = motion.told_ms + static_cast<std::uint32_t>(std::max(static_cast<std::int32_t>(m.now_ms() - motion.told_ms), 0));
     if (!motion.moved)
-        out.flags = 0;
+        out.flags &= f::root;
     return out;
+}
+
+void root_at_once(MapCopy& m, entt::entity who)
+{
+    m.registry().get<Motion>(who).last.flags = f::root;
 }
 
 void move(MapCopy& m, entt::entity who, MovementInfo info, Opcode told, bool relayed)
@@ -141,7 +148,10 @@ void move(MapCopy& m, entt::entity who, MovementInfo info, Opcode told, bool rel
 
     Place const place{info.x, info.y, info.z, info.orientation};
     m.put(who, place);
-    if ((info.flags & (f::falling | f::falling_far)) == 0)
+    auto const top = std::max(motion.top, place.z);
+    bool const falls = (info.flags & (f::falling | f::falling_far)) != 0;
+    motion.top = falls ? top : place.z;
+    if (!falls)
         motion.ground = place;
     // Up from its seat, and no more dancing.
     constexpr auto steps = f::forward | f::backward | f::strafe_left | f::strafe_right | f::falling | f::ascending | f::descending;
@@ -168,6 +178,8 @@ void move(MapCopy& m, entt::entity who, MovementInfo info, Opcode told, bool rel
     motion.still = (info.flags & f::in_motion) == 0;
     info.time = time;
     tell_moved(m, who, info, told);
+    if (told == Opcode::MSG_MOVE_FALL_LAND)
+        fall(m, who, top - place.z);
 }
 
 void halt(MapCopy& m, entt::entity who)
@@ -199,6 +211,7 @@ MovementInfo set_down(MapCopy& m, entt::entity who, Place const& place)
     motion.told_ms = info.time;
     motion.still = true;
     motion.ground = place;
+    motion.top = place.z;
     m.put(who, place);
     tell_moved(m, who, info, Opcode::MSG_MOVE_TELEPORT);
     return info;

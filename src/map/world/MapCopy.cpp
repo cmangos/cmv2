@@ -102,6 +102,13 @@ void MapCopy::put(entt::entity entity, Place const& place)
     note_moved(entity, at);
 }
 
+void MapCopy::look_again(entt::entity entity)
+{
+    auto& at = m_registry.get<Located>(entity);
+    at.looked_from.reset();
+    note_moved(entity, at);
+}
+
 bool MapCopy::to_look(Located const& at) const
 {
     return !at.looked_from || !within(*at.looked_from, at.place, m_shared.rules.look_again);

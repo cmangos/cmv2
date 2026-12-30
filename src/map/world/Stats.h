@@ -42,7 +42,7 @@ void set_level(MapCopy& m, entt::entity who, std::uint8_t level);
 std::int64_t change_power(MapCopy& m, entt::entity who, std::uint8_t power, std::int64_t by);
 // For a cast, whose end tells its client what is left.
 void pay(MapCopy& m, entt::entity who, std::uint8_t power, std::uint32_t cost);
-std::int64_t change_health(MapCopy& m, entt::entity who, std::int64_t by); // never kills
+std::int64_t change_health(MapCopy& m, entt::entity who, std::int64_t by); // never kills, nor gives any to the dead
 // Its mana comes back slower for five seconds.
 void spent_mana(MapCopy& m, entt::entity who);
 

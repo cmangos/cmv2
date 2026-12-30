@@ -32,6 +32,8 @@ using RealmId = std::uint8_t;
 constexpr auto stats_every = 5s; // told of the players, to those of their groups who do not see them
 constexpr std::uint64_t items_low = 500; // numbers of items to come: more are asked below that
 constexpr std::uint32_t items_asked = 1000;
+constexpr std::uint64_t corpses_low = 100; // numbers of corpses to come: more are asked below that
+constexpr std::uint32_t corpses_asked = 500;
 constexpr std::uint64_t relay_id = 1; // there is one: the social service names it so too
 
 msg::LeaveReason told_as(WorldLeftReason why)
@@ -351,10 +353,15 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
                             at->second.world->named({.guid = who.character, .name = who.name, .race = who.race, .gender = who.gender,
                                 .class_id = who.class_id, .declined_names = who.declined_names});
                     },
-                .item_ids =
-                    [weak, id](std::uint64_t first, std::uint64_t last) {
+                .reserved =
+                    [weak, id](msg::ReserveKind kind, std::uint64_t first, std::uint64_t last) {
                         auto const self = weak.lock();
-                        if (auto const at = self ? self->realms.find(id) : std::map<RealmId, Realm>::iterator{}; self && at != self->realms.end())
+                        auto const at = self ? self->realms.find(id) : std::map<RealmId, Realm>::iterator{};
+                        if (!self || at == self->realms.end())
+                            return;
+                        if (kind == msg::ReserveKind::corpse)
+                            at->second.world->give_corpse_numbers(first, last);
+                        else
                             at->second.world->give_item_ids(first, last);
                     }});
         if (!keeper)
@@ -429,7 +436,9 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
         {
             realm.world->turn(now);
             if (realm.world->item_ids_left() < items_low)
-                realm.keeper->reserve_items(items_asked);
+                realm.keeper->reserve(msg::ReserveKind::item, items_asked);
+            if (realm.world->corpse_numbers_left() < corpses_low)
+                realm.keeper->reserve(msg::ReserveKind::corpse, corpses_asked);
             realm.keeper->turn(now);
             if (now >= next_stats)
                 tell_afar(id, realm);

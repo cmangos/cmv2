@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include "map/world/Sight.h"
 
+#include "game/client/packets/Death.h"
 #include "game/client/packets/Update.h"
 #include "map/Version.h"
+#include "map/world/Bodies.h"
+#include "map/world/Death.h"
 #include "map/world/Inventory.h"
 #include "map/world/Moves.h"
 #include "map/world/Shared.h"
@@ -45,27 +48,28 @@ void look(MapCopy& m, Link const& self)
     auto const& rules = m.shared().rules;
     auto const& here = m.place(self.entity);
     m.looked(self.entity);
-    auto const too_far = [&](std::vector<Link> const& all) {
+    // Out of reach, or one of the two is of another world now: a ghost.
+    auto const lost = [&](std::vector<Link> const& all, bool sees_it) {
         std::vector<Link> out;
         for (auto const& one : all)
-            if (!within(m.place(one.entity), here, rules.lost))
+            if (!within(m.place(one.entity), here, rules.lost) || !(sees_it ? may_see(m, self.entity, one.entity) : may_see(m, one.entity, self.entity)))
                 out.push_back(one);
         return out;
     };
     auto const* const mine = r.try_get<Sight>(self.entity); // nothing: it looks at nothing
     auto const& by = r.get<Seen>(self.entity).by;
     if (mine != nullptr)
-        for (auto const& one : too_far(mine->seen))
+        for (auto const& one : lost(mine->seen, true))
             forget(m, self, one);
-    for (auto const& one : too_far(by))
+    for (auto const& one : lost(by, false))
         forget(m, one, self);
     // Most of a crowd is known already: that is read in its own lists, without a look at the others'.
     m.around(here, rules.seen, [&](Link const& near) {
         if (near.entity == self.entity)
             return;
-        if (mine != nullptr && !contains(mine->seen, near.guid))
+        if (mine != nullptr && !contains(mine->seen, near.guid) && may_see(m, self.entity, near.entity))
             see(m, self, near);
-        if (!contains(by, near.guid) && r.all_of<Sight>(near.entity))
+        if (!contains(by, near.guid) && r.all_of<Sight>(near.entity) && may_see(m, near.entity, self.entity))
             see(m, near, self);
     });
 }
@@ -76,11 +80,17 @@ void look_around(MapCopy& m)
         look(m, one);
 }
 
-// How it is now, for one who comes to see it. Only the players are told of yet.
+// How it is now, for one who comes to see it: a player, or a corpse.
 template <Expansion E>
 void write_creation(MapCopy const& m, Link const& what, Bytes& body)
 {
-    client::write_create_player_block<E>(body, what.guid, motion_now(m, what.entity), speeds_of(m, what.entity));
+    if (m.registry().all_of<Corpse>(what.entity))
+    {
+        auto const& at = m.place(what.entity);
+        client::write_create_corpse_block<E>(body, what.guid, at.x, at.y, at.z, at.orientation);
+    }
+    else
+        client::write_create_player_block<E>(body, what.guid, motion_now(m, what.entity), speeds_of(m, what.entity));
     client::write_values(body, m.fields(what.entity).all(false));
 }
 

@@ -9,6 +9,7 @@
 #include "map/world/Auras.h"
 #include "map/world/Book.h"
 #include "map/world/Chat.h"
+#include "map/world/Death.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
 #include "map/world/StatFields.h"
@@ -424,7 +425,7 @@ void set_level(MapCopy& m, entt::entity who, std::uint8_t level)
     level_passives(m, who);
     changed_worn(m, who); // an heirloom has the numbers of this level
     settle(m, who);
-    if (auto const* const now = stats_of(m, who))
+    if (auto const* const now = stats_of(m, who); now != nullptr && life_of(m, who) == Life::alive)
     {
         m.set(who, Field::UNIT_FIELD_HEALTH, now->max_health, m.by(who));
         m.set(who, Field::UNIT_FIELD_POWER1, now->max_mana, m.by(who));
@@ -474,7 +475,7 @@ void pay(MapCopy& m, entt::entity who, std::uint8_t power, std::uint32_t cost)
 std::int64_t change_health(MapCopy& m, entt::entity who, std::int64_t by)
 {
     std::int64_t const before = m.get(who, Field::UNIT_FIELD_HEALTH);
-    if (before == 0)
+    if (life_of(m, who) != Life::alive)
         return 0;
     std::int64_t const most = std::max(m.get(who, Field::UNIT_FIELD_MAXHEALTH), 1U);
     auto const after = std::clamp<std::int64_t>(before + by, 1, most);

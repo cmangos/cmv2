@@ -4,6 +4,7 @@
 #include "game/client/packets/Chat.h"
 #include "game/client/packets/MoveOrders.h"
 #include "map/world/Chat.h"
+#include "map/world/Death.h"
 #include "map/world/Logout.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
@@ -57,7 +58,7 @@ void on_stand_state(MapCopy& m, entt::entity who, Packet const& packet)
     auto const state = client::read_stand_state(packet.body);
     if (!state)
         return;
-    if (!is_leaving(m, who) && std::ranges::find(states, *state) != states.end())
+    if (!is_leaving(m, who) && life_of(m, who) != Life::dead && std::ranges::find(states, *state) != states.end())
         return stand(m, who, static_cast<std::uint8_t>(*state));
     // Its client did it already: without an answer, it stays so for itself alone.
     auto const refusal = client::stand_state_refused(stand_state(m, who));

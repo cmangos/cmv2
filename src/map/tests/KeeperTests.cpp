@@ -66,7 +66,11 @@ public:
                 .left = [this](Guid, WorldLeftReason why) { left.push_back(why); },
                 .on_ready = [] {},
                 .named = [this](msg::CharacterName const& who) { names.push_back(who); },
-                .item_ids = [this](std::uint64_t first, std::uint64_t last) { numbers.emplace_back(first, last); }})
+                .reserved =
+                    [this](msg::ReserveKind kind, std::uint64_t first, std::uint64_t last) {
+                        kinds.push_back(kind);
+                        numbers.emplace_back(first, last);
+                    }})
                      .value();
         authority->pin_centre(keeper->key(), link::PeerRole::map, 101, "map");
         run([this] { return keeper->ready(); });
@@ -164,6 +168,7 @@ public:
 
     std::vector<msg::CharacterName> names;
     int name_queries = 0;
+    std::vector<msg::ReserveKind> kinds; // of what was given
     std::vector<msg::IdReserve> reserves;
     std::vector<std::pair<std::uint64_t, std::uint64_t>> numbers;
     bool busy = false;
@@ -370,8 +375,8 @@ BOOST_AUTO_TEST_CASE(numbers_for_the_items_to_come)
 {
     Stage stage;
     stage.busy = true;
-    stage.keeper->reserve_items(50);
-    stage.keeper->reserve_items(50); // it waits already
+    stage.keeper->reserve(msg::ReserveKind::item, 50);
+    stage.keeper->reserve(msg::ReserveKind::item, 50); // it waits already
     stage.run([&] { return stage.reserves.size() >= 3; });
     BOOST_TEST(stage.numbers.empty());
     stage.busy = false;
@@ -384,11 +389,17 @@ BOOST_AUTO_TEST_CASE(numbers_for_the_items_to_come)
         BOOST_TEST((one.kind == msg::ReserveKind::item));
     }
     auto const asked = stage.reserves.size();
-    stage.keeper->reserve_items(20);
+    stage.keeper->reserve(msg::ReserveKind::item, 20);
     stage.cut();
     stage.run([&] { return stage.numbers.size() == 2; });
     BOOST_TEST(stage.reserves.size() > asked);
     BOOST_TEST(stage.reserves.back().key != stage.reserves.front().key); // other ones
+    // Another kind does not wait for the first.
+    stage.keeper->reserve(msg::ReserveKind::item, 20);
+    stage.keeper->reserve(msg::ReserveKind::corpse, 5);
+    stage.run([&] { return stage.numbers.size() == 4; });
+    BOOST_TEST(std::ranges::count(stage.kinds, msg::ReserveKind::corpse) == 1);
+    BOOST_TEST((stage.kinds.back() == msg::ReserveKind::corpse ? stage.numbers[3].second - stage.numbers[3].first : stage.numbers[2].second - stage.numbers[2].first) == 4U);
 }
 
 BOOST_AUTO_TEST_CASE(who_quits_says_so_and_nobody_else)

@@ -3,6 +3,7 @@
 
 #include "game/client/packets/MoveOrders.h"
 #include "game/client/packets/World.h"
+#include "map/world/Death.h"
 #include "map/world/Emotes.h"
 #include "map/world/Moves.h"
 #include "map/world/Orders.h"
@@ -49,7 +50,7 @@ void on_logout(MapCopy& m, entt::entity who, Packet const& /*empty*/)
     bool const already = is_leaving(m, who);
     if (at_once || !already)
         r.emplace_or_replace<Leaving>(who, m.later(at_once ? m.now() : m.now() + m.shared().rules.logout, who, &leave));
-    if (at_once || already)
+    if (at_once || already || life_of(m, who) == Life::dead) // it lies there, rooted already
         return;
     if (stand_state(m, who) == 0 && (flags & (f::in_motion | f::swimming)) == 0)
         stand(m, who, 1);
@@ -63,7 +64,7 @@ void on_logout(MapCopy& m, entt::entity who, Packet const& /*empty*/)
 // False: it did not.
 bool stay(MapCopy& m, entt::entity who)
 {
-    if (m.registry().remove<Leaving>(who) == 0)
+    if (m.registry().remove<Leaving>(who) == 0 || life_of(m, who) == Life::dead)
         return false;
     stand(m, who, 0);
     mark(m, who, Field::UNIT_FIELD_FLAGS, frozen, false);

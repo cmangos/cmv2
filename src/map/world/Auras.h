@@ -79,6 +79,9 @@ struct AuraCast
     std::optional<std::chrono::milliseconds> lasts{};
 };
 void put_aura(MapCopy& m, entt::entity on, AuraCast const& cast);
+// Of itself, for good, without a cast: what being a ghost is. Nothing when the spell is not known here.
+void put_by_itself(MapCopy& m, entt::entity who, std::uint32_t spell);
+inline constexpr std::uint32_t wisp_spell = 20584; // a night elf's ghost: it looks so too
 // Its passive acts from now on, or no more. A form asked for by the spell takes effect with the form.
 void put_passive(MapCopy& m, entt::entity who, gamedata::Spell const& spell);
 void forget_passive(MapCopy& m, entt::entity who, std::uint32_t spell);

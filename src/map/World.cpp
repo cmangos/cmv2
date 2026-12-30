@@ -134,9 +134,12 @@ void World::remove(Guid guid)
     auto const at = find(*m_shared, guid);
     if (!at)
         return;
+    VersionOf const scope{m_shared->version};
+    for (auto const hook : m_shared->subjects.leaving())
+        hook(*at.map, at.entity);
     at.map->remove(at.entity);
     m_shared->players.erase(guid);
-    if (m_shared->road.erase(guid) == 0 && at.map->size() == 0)
+    if (m_shared->road.erase(guid) == 0 && at.map->is_deserted())
         m_shared->maps.erase(at.map->key());
 }
 
@@ -199,6 +202,16 @@ void World::give_item_ids(std::uint64_t first, std::uint64_t last)
 std::uint64_t World::item_ids_left() const noexcept
 {
     return m_shared->goods.ids.left();
+}
+
+void World::give_corpse_numbers(std::uint64_t first, std::uint64_t last)
+{
+    m_shared->bodies.numbers.add(first, last);
+}
+
+std::uint64_t World::corpse_numbers_left() const noexcept
+{
+    return m_shared->bodies.numbers.left();
 }
 
 // --- What is known of its players from outside ---
