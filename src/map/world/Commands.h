@@ -2,6 +2,9 @@
 // What a game master types in the chat: `.gps`, `.name what follows`. Each belongs to a subject, which adds it in one line (Subjects.h). Each
 // use is a line of the log, with its words, whose it is and where it stands: a command that takes a secret must not be made. To a player, the
 // line is a line like any other; to who may not, there is no such command.
+//
+// The beginning of a name is enough when no other command that one may use begins so: `.dist` for `.distance`. When several do, none is run:
+// they are listed, one a line.
 #pragma once
 
 #include "map/world/Entities.h"
@@ -15,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 
 namespace cm::map::world
 {
@@ -57,6 +61,9 @@ public:
 private:
     std::string_view m_rest;
 };
+
+// The player of that name, as it is typed, and the map it is on; nullptr: nobody of that name plays.
+[[nodiscard]] std::pair<MapCopy*, entt::entity> player_named(MapCopy const& m, std::string_view name);
 
 struct Command
 {

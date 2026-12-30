@@ -109,6 +109,8 @@ struct TimeSyncResponse
                                                                   std::uint32_t until_reset);
 [[nodiscard]] std::vector<std::uint8_t> write_next_mail_time(bool unread);
 [[nodiscard]] cm::expected<std::uint32_t, std::string> read_zone_update(std::span<const std::uint8_t> body);
+[[nodiscard]] cm::expected<std::uint64_t, std::string> read_set_selection(std::span<const std::uint8_t> body); // its target; 0: none
+[[nodiscard]] std::vector<std::uint8_t> write_set_selection(std::uint64_t guid); // the tests' client
 [[nodiscard]] cm::expected<std::uint64_t, std::string> read_set_active_mover(std::span<const std::uint8_t> body);
 [[nodiscard]] std::vector<std::uint8_t> write_raid_instance_info_none();
 

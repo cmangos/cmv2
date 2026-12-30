@@ -446,6 +446,19 @@ BOOST_AUTO_TEST_CASE(gps_is_a_game_masters)
         say(3, ".password secret");
         BOOST_TEST((lines == std::map<std::uint64_t, Texts>{{103, {"There is no such command."}}}));
         BOOST_TEST(!logged.at(0).contains("secret"));
+        // The beginning of its name is enough, but when several begin so.
+        say(3, ".Gp now");
+        BOOST_TEST(lines[103].size() == 2U);
+        BOOST_TEST(logged.at(0).ends_with(": .Gp now (.gps)"));
+        say(3, ".re");
+        BOOST_TEST((lines == std::map<std::uint64_t, Texts>{{103, {".reputation", ".resettalents", ".revive"}}}));
+        BOOST_TEST(logged.at(0).starts_with("chat command, refused,"));
+        say(2, ".re");
+        BOOST_TEST((lines == std::map<std::uint64_t, Texts>{{102, {"There is no such command."}}}));
+        say(2, ".gp");
+        BOOST_TEST((lines == std::map<std::uint64_t, Texts>{{102, {"There is no such command."}}}));
+        say(3, ".gpss");
+        BOOST_TEST((lines == std::map<std::uint64_t, Texts>{{103, {"There is no such command."}}}));
         say(1, ".gps");
         BOOST_TEST(lines.size() == 3U); // said, and heard
         BOOST_TEST(logged.empty());

@@ -245,6 +245,23 @@ cm::expected<std::uint32_t, std::string> read_zone_update(std::span<const std::u
     return zone;
 }
 
+cm::expected<std::uint64_t, std::string> read_set_selection(std::span<const std::uint8_t> body)
+{
+    bytes::Reader r{body};
+    auto const guid = r.u64();
+    if (!r.ok() || !r.at_end())
+        return cm::unexpected(std::string{"CMSG_SET_SELECTION: not one GUID"});
+    return guid;
+}
+
+std::vector<std::uint8_t> write_set_selection(std::uint64_t guid)
+{
+    std::vector<std::uint8_t> out;
+    for (unsigned b = 0; b < 8; ++b)
+        out.push_back(static_cast<std::uint8_t>(guid >> (8 * b)));
+    return out;
+}
+
 cm::expected<std::uint64_t, std::string> read_set_active_mover(std::span<const std::uint8_t> body)
 {
     bytes::Reader r{body};

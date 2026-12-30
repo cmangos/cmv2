@@ -20,8 +20,6 @@
 #include "map/world/Stats.h"
 #include "map/world/Travel.h"
 
-#include <cm/link/Text.h>
-
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -296,12 +294,11 @@ void arrive(MapCopy& m, entt::entity who)
 // It, or the one that is named; entt::null: nobody of that name plays.
 std::pair<MapCopy*, entt::entity> whom(MapCopy& m, entt::entity who, Arguments& words)
 {
-    auto const name = link::fold_case(words.rest());
+    auto const name = words.rest();
     if (name.empty())
         return {&m, who};
-    for (auto const& [guid, map] : m.shared().players)
-        if (auto const one = map->find(guid); link::fold_case(map->registry().get<Character>(one).identity.name) == name)
-            return {map, one};
+    if (auto const found = player_named(m, name); found.first != nullptr)
+        return found;
     system_line(m, who, "Nobody of this name is in the world.");
     return {&m, entt::null};
 }

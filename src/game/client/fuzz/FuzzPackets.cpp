@@ -131,6 +131,7 @@ constexpr auto readers = std::to_array<Reader>({
     [](Body b) { return again(b, read_time_sync_response, write_time_sync_response); },
     &only<read_played_time>,
     &only<read_zone_update>,
+    &only<read_set_selection>,
     &only<read_set_active_mover>,
     &only<read_realm_split>,
     &only<read_ping>,

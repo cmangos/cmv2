@@ -143,6 +143,18 @@ public:
         auto const elsewhere = other();
         world->remove(guid);
     }
+    // What the character 1, a game master, is answered; and whom it takes as its target.
+    std::string asks(std::string const& what)
+    {
+        told.clear();
+        talk(1, ChatType::CHAT_MSG_SAY, client::language_common, what);
+        return lines(1).at(0).text;
+    }
+    void takes(std::uint64_t guid)
+    {
+        say(1, Opcode::CMSG_SET_SELECTION, client::write_set_selection(guid));
+        turn();
+    }
     void wait(std::chrono::milliseconds time)
     {
         for (auto const end = now + time; now < end;)
@@ -1024,6 +1036,58 @@ BOOST_DATA_TEST_CASE(commands_are_for_game_masters, boost::unit_test::data::make
     BOOST_TEST(play.lines(1).empty());
     BOOST_REQUIRE(play.lines(2).size() == 2U); // no such command, twice
     BOOST_TEST((play.lines(2)[0].type == ChatType::CHAT_MSG_SYSTEM));
+}
+
+BOOST_DATA_TEST_CASE(how_far_its_target_is, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    link::msg::AccountFact const master{.account = 1, .security = 2, .expansion = version, .mute_remaining_s = 0, .flags = 0};
+    play.enter(Play::character(1), master);
+    auto other = Play::character(2, home_x + 30, home_y + 40);
+    other.place.pos_z = home_z - 120;
+    play.enter(other);
+    play.enter(3, home_x + 300);
+    auto elsewhere = Play::character(4);
+    elsewhere.place.map_id = 1;
+    play.enter(elsewhere);
+    play.turn();
+    BOOST_TEST(play.asks(".distance") == "Take a target first, or say a name: .distance Bob");
+    play.takes(2);
+    BOOST_TEST(play.asks(".dist") == "Playerc: 130.00 yards; 50.00 on the ground, 120.00 lower. You do not see it.");
+    BOOST_TEST(play.asks(".dist playerd") == "Playerd: 300.00 yards; 300.00 on the ground, 0.00 higher. You do not see it.");
+    BOOST_TEST(play.asks(".dist Playere") == "Playere is not on this map.");
+    BOOST_TEST(play.asks(".dist Nobody") == "Nobody of this name is in the world.");
+    // Whoever sees it knows its target.
+    play.told.clear();
+    play.takes(1);
+    BOOST_TEST(play.asks(".dist") == "Playerb: 0.00 yards; 0.00 on the ground, 0.00 higher.");
+    play.takes(4); // of its group, clicked in its list
+    BOOST_TEST(play.asks(".dist") == "Playere is not on this map.");
+    play.takes(77); // nobody
+    BOOST_TEST(play.asks(".dist") == "Take a target first, or say a name: .distance Bob");
+    play.takes(2);
+    play.say(1, Opcode::CMSG_SET_SELECTION, {1, 2, 3}); // no GUID: nothing changes
+    BOOST_TEST(play.asks(".dist").starts_with("Playerc: 130"));
+    play.takes(0);
+    BOOST_TEST(play.asks(".dist").starts_with("Take a target"));
+}
+
+BOOST_DATA_TEST_CASE(whoever_sees_it_knows_its_target, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.enter(2, home_x + 10);
+    play.turn();
+    play.say(1, Opcode::CMSG_SET_SELECTION, client::write_set_selection(2));
+    play.turn();
+    BOOST_TEST(play.known(2).value(1, Field::UNIT_FIELD_TARGET) == 2U);
+    play.enter(3); // later
+    play.turn();
+    BOOST_TEST(play.known(3).value(1, Field::UNIT_FIELD_TARGET) == 2U);
+    play.say(1, Opcode::CMSG_SET_SELECTION, client::write_set_selection(0));
+    play.turn();
+    BOOST_TEST(play.known(2).value(1, Field::UNIT_FIELD_TARGET) == 0U);
+    BOOST_TEST(play.known(3).value(1, Field::UNIT_FIELD_TARGET) == 0U);
 }
 
 BOOST_AUTO_TEST_CASE(one_that_is_muted_says_nothing_until_then)
