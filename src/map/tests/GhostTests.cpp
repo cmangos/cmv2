@@ -227,6 +227,33 @@ BOOST_DATA_TEST_CASE(who_sees_a_ghost, each_version, version)
     BOOST_TEST((sees(1, 5) && sees(5, 1) && !sees(1, 2) && !sees(1, 3)));
 }
 
+// Alive again it walks on water no more: its client falls, from no height, and says it. As a heartbeat, the clients of the others would
+// play that fall with the speed of its last jump: it hops.
+BOOST_DATA_TEST_CASE(it_does_not_hop_when_it_lives_again, each_version, version)
+{
+    Deaths play{version};
+    play.enter(1, priest, {}, 30);
+    play.enter(2, priest, {}, 30, home_x + 5);
+    play.type(1, ".die");
+    play.turn();
+    play.type(1, ".revive");
+    play.turn();
+    play.told.clear();
+    client::MoveOrderAck said{.guid = 1, .counter = 9, .movement = client::MovementInfo{}};
+    auto& at = *said.movement;
+    at.flags = f::falling;
+    at.time = static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(play.now.time_since_epoch()).count());
+    at.x = home_x;
+    at.y = home_y;
+    at.z = home_z;
+    auto body = client::write_move_order_ack(said);
+    body.insert(body.end(), 4, std::uint8_t{0}); // no more
+    play.say(1, Opcode::CMSG_MOVE_WATER_WALK_ACK, body);
+    play.wait(200ms);
+    BOOST_TEST(play.heard(2, Opcode::MSG_MOVE_WATER_WALK).size() == 1U);
+    BOOST_TEST(play.heard(2, Opcode::MSG_MOVE_HEARTBEAT).empty());
+}
+
 // Who saw it die is told that it is a ghost, that stands, before it loses it: else its client would show it getting up when it comes back.
 BOOST_DATA_TEST_CASE(a_ghost_fades_for_who_saw_it_die, each_version * boost::unit_test::data::make({60.0F, 400.0F}), version, distance)
 {

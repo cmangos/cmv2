@@ -242,7 +242,8 @@ void on_water_walk_ack(MapCopy& m, entt::entity who, Packet const& packet)
 {
     auto const ack = client::read_water_walk_ack(packet.body);
     if (ack && ack->guid == m.ref(who).guid && ack->movement && !stands_rooted(m, who))
-        move(m, who, *ack->movement, Opcode::MSG_MOVE_HEARTBEAT, true);
+        // It falls, from no height: as a heartbeat, the clients of the others would play that fall with the speed of its last jump.
+        move(m, who, *ack->movement, Opcode::MSG_MOVE_WATER_WALK, true);
 }
 
 // --- With its player ---
