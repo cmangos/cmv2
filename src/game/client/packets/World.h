@@ -92,9 +92,17 @@ struct ActionButton
     std::uint32_t action = 0; // a spell, an item, a macro (24 bits)
     std::uint8_t type = 0;    // 0 spell, 64 macro, 128 item...
 };
+// Why the bar is told, a byte of 3.3.5a's.
+enum class BarTold : std::uint8_t
+{
+    at_arrival = 0,
+    other_talents = 1, // it went to its other set of them
+};
 // The buttons given; the others empty. Fails for a button past the client's bar.
 [[nodiscard]] cm::expected<std::vector<std::uint8_t>, std::string> write_action_buttons(
-    std::span<const ActionButton> buttons);
+    std::span<const ActionButton> buttons, BarTold why = BarTold::at_arrival);
+// 3.3.5a's, before it goes to its other set: the bar is empty, and its client says nothing of the spells that go meanwhile.
+[[nodiscard]] cm::expected<std::vector<std::uint8_t>, std::string> write_action_buttons_away();
 // The talents and the glyphs of the player, 3.3.5a's (an error before it, and past what its client keeps: 2 specs, 255
 // talents in each).
 struct TalentRank

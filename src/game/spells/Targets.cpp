@@ -6,6 +6,13 @@
 namespace cm::spells
 {
 
+namespace
+{
+
+constexpr std::uint8_t effect_glyph = 74; // in one's own socket, though its row names an enemy
+
+} // namespace
+
 TargetRule target_rule(std::uint8_t implicit) noexcept
 {
     switch (implicit)
@@ -90,7 +97,7 @@ TargetRule target_needed(gamedata::Spell const& spell) noexcept
     TargetRule needed;
     for (std::size_t i = 0; i < spell.effect.size(); ++i)
     {
-        if (spell.effect[i] == 0)
+        if (spell.effect[i] == 0 || spell.effect[i] == effect_glyph)
             continue;
         for (auto const implicit : {spell.implicit_target_a[i], spell.implicit_target_b[i]})
         {
@@ -114,6 +121,11 @@ Reach reach_of(gamedata::Spell const& spell, bool on_unit) noexcept
             continue;
         auto const bit = static_cast<std::uint8_t>(1U << i);
         auto const add = [bit](std::uint8_t& to) { to = static_cast<std::uint8_t>(to | bit); };
+        if (spell.effect[i] == effect_glyph)
+        {
+            add(out.caster);
+            continue;
+        }
         auto const a = target_rule(spell.implicit_target_a[i]);
         auto const b = target_rule(spell.implicit_target_b[i]);
         if (a.where == Where::nowhere && b.where == Where::nowhere)

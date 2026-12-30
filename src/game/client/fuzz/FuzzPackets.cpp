@@ -21,6 +21,7 @@
 #include "game/client/packets/Ping.h"
 #include "game/client/packets/Queries.h"
 #include "game/client/packets/Speeds.h"
+#include "game/client/packets/Talents.h"
 #include "game/client/packets/Spells.h"
 #include "game/client/packets/Units.h"
 #include "game/client/packets/Trade.h"
@@ -65,7 +66,7 @@ std::size_t again(Body body, ReadIt read, WriteIt write)
     return 1;
 }
 
-constexpr std::array<Reader, 118> readers{
+constexpr std::array<Reader, 75> readers{
     &only<read_cast_spell>,
     &only<read_use_item>,
     &only<read_cancel_cast>,
@@ -129,6 +130,10 @@ constexpr std::array<Reader, 118> readers{
     [](Body b) { return again(b, read_move_order, write_move_order); },
     &only<read_move_order_ack>,
     &only<read_pace_ack>,
+    &only<read_learn_talent>,
+    &only<read_learn_talents>,
+    &only<read_remove_glyph>,
+    &only<read_talent_wipe_confirm>,
     [](Body b) { return again(b, read_teleport, [](Teleport const& t) { return write_teleport(t.order, t.to); }); },
     &only<read_teleport_ack>,
     &only<read_values_update>,

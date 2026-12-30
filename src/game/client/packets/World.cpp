@@ -150,11 +150,21 @@ cm::expected<std::vector<std::uint8_t>, std::string> write_empty_action_buttons(
     return std::vector<std::uint8_t>(action_buttons_head() + action_bar_size() * 4, 0);
 }
 
-cm::expected<std::vector<std::uint8_t>, std::string> write_action_buttons(std::span<const ActionButton> buttons)
+cm::expected<std::vector<std::uint8_t>, std::string> write_action_buttons_away()
+{
+    constexpr std::uint8_t away = 2;
+    if (before(Expansion::wotlk))
+        return cm::unexpected(std::string{"SMSG_ACTION_BUTTONS: never empty in this version"});
+    return std::vector<std::uint8_t>{away};
+}
+
+cm::expected<std::vector<std::uint8_t>, std::string> write_action_buttons(std::span<const ActionButton> buttons, BarTold why)
 {
     auto out = write_empty_action_buttons();
     if (!out)
         return out;
+    if (action_buttons_head() != 0)
+        out->front() = static_cast<std::uint8_t>(why);
     for (auto const& b : buttons)
     {
         std::size_t const at = action_buttons_head() + std::size_t{b.button} * 4;
