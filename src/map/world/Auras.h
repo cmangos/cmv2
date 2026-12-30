@@ -101,6 +101,8 @@ bool remove_aura(MapCopy& m, entt::entity who, std::uint32_t id);
 void remove_auras_of(MapCopy& m, entt::entity who, std::uint32_t spell); // that were cast
 // After any of these, once.
 void settle(MapCopy& m, entt::entity who);
+// To be watched, when one of them ends by a step: settle() calls it.
+void mark_fragile(MapCopy& m, entt::entity who);
 // The amounts of its passives, at its level now.
 void level_passives(MapCopy& m, entt::entity who);
 

@@ -2,17 +2,18 @@
 #include "map/world/Auras.h"
 
 #include "game/client/packets/Auras.h"
-#include "game/client/packets/Spells.h"
 #include "game/client/packets/Vitals.h"
 #include "game/spells/Attributes.h"
 #include "game/spells/Formulas.h"
+#include "map/world/AuraDisplay.h"
 #include "map/world/AuraRules.h"
 #include "map/world/Book.h"
 #include "map/world/Emotes.h"
+#include "map/world/Recoveries.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
 #include "map/world/Speeds.h"
-#include "map/world/Spells.h"
+#include "map/world/SpellModifiers.h"
 #include "map/world/Stats.h"
 #include "map/world/Travel.h"
 
@@ -34,31 +35,8 @@ namespace
 constexpr std::uint8_t warrior = 1;
 constexpr std::uint32_t battle_stance = 2457;
 constexpr std::uint32_t ends_out_of_the_world = 0x00080000; // Spell::aura_interrupt_flags: at a change of map, at a logout
-constexpr std::uint32_t ends_by_moving = spells::aura_interrupt::moving | spells::aura_interrupt::turning | spells::aura_interrupt::standing;
 
 constexpr std::int64_t longest_kept = std::int64_t{365} * 24 * 3600 * 1000; // ms: no aura lasts longer, whatever its row says
-
-// What its clients were told of its auras, by slot. Its own has its player when it is there.
-struct Told
-{
-    struct One
-    {
-        std::uint8_t slot = 0;
-        std::uint32_t id = 0;
-        std::uint32_t spell = 0;
-        std::uint8_t stacks = 0;
-        std::uint64_t caster = 0;
-        Clock::time_point until{};
-        friend bool operator==(One const&, One const&) = default;
-    };
-    std::vector<One> all;
-};
-
-// One of its auras ends when it moves, turns or stands up.
-struct Fragile
-{
-    Place from;
-};
 
 Auras& auras_of(MapCopy& m, entt::entity who)
 {
@@ -80,140 +58,6 @@ std::uint8_t free_slot(Auras const& auras, bool harmful)
         if (!taken.test(slot))
             return static_cast<std::uint8_t>(slot);
     return Aura::no_slot;
-}
-
-// Of those its unit shows.
-client::ShownAura shown_as(MapCopy const& m, Aura const& aura, gamedata::Spell const& spell, Clock::time_point now)
-{
-    client::ShownAura out;
-    out.slot = aura.slot;
-    out.spell = aura.spell;
-    out.effects = aura.effects;
-    out.level = aura.level;
-    out.stacks = spell.cumulative_aura != 0 ? aura.stacks : 0;
-    out.cancelable = !aura.harmful && (spell.attributes & spells::attribute::not_cancelable) == 0;
-    out.harmful = aura.harmful;
-    out.caster = aura.caster;
-    if (auto const left = left_of(aura, now))
-    {
-        out.max_ms = static_cast<std::int32_t>(aura.lasts->count());
-        out.left_ms = static_cast<std::int32_t>(left->count());
-    }
-    (void)m;
-    return out;
-}
-
-std::vector<client::ShownAura> all_shown(MapCopy const& m, entt::entity who)
-{
-    std::vector<client::ShownAura> out;
-    for (auto const& aura : auras_of(m, who).all)
-        if (auto const* const spell = aura.slot != Aura::no_slot ? spell_of(m, aura.spell) : nullptr)
-            out.push_back(shown_as(m, aura, *spell, m.now()));
-    std::ranges::sort(out, {}, &client::ShownAura::slot);
-    return out;
-}
-
-void set_byte(MapCopy& m, entt::entity who, Field field, unsigned byte, std::uint8_t value)
-{
-    auto const shift = 8 * byte;
-    m.set(who, field, (m.get(who, field) & ~(0xFFU << shift)) | std::uint32_t{value} << shift, m.by(who));
-}
-
-void show_form(MapCopy& m, entt::entity who)
-{
-    auto const form = auras_of(m, who).form;
-    if (client::since(link::Expansion::tbc))
-        set_byte(m, who, Field::UNIT_FIELD_BYTES_2, 3, form);
-    else
-        set_byte(m, who, Field::UNIT_FIELD_BYTES_1, 2, form);
-    auto const& identity = m.registry().get<Character>(who).identity;
-    constexpr std::uint32_t wisp = 10045;
-    auto const looks = has_aura(m, who, wisp_spell) ? wisp : looks_of_form(form, identity.race);
-    m.set(who, Field::UNIT_FIELD_DISPLAYID, looks != 0 ? looks : m.get(who, Field::UNIT_FIELD_NATIVEDISPLAYID), m.by(who));
-    set_byte(m, who, Field::UNIT_FIELD_BYTES_0, 3, power_of_form(form).value_or(power_of_class(identity.class_id)));
-}
-
-// Before 3.3.5a: every slot made again, a word at a time; what did not change is not told.
-void show_slots(MapCopy& m, entt::entity who)
-{
-    constexpr std::size_t most = 56;
-    std::array<std::uint32_t, most> ids{};
-    std::array<std::uint32_t, most / 4> flags{};
-    std::array<std::uint32_t, most / 4> levels{};
-    std::array<std::uint32_t, most / 4> applications{};
-    std::size_t const bits = client::since(link::Expansion::tbc) ? 8 : 4;
-    std::size_t const per_word = 32 / bits;
-    std::size_t const slots = std::min<std::size_t>(client::aura_slots(), most);
-    for (auto const& aura : all_shown(m, who))
-    {
-        std::size_t const slot = aura.slot;
-        ids.at(slot) = aura.spell;
-        flags.at(slot / per_word) |= std::uint32_t{client::aura_flags(aura, aura.caster == m.ref(who).guid)} << (bits * (slot % per_word));
-        levels.at(slot / 4) |= std::uint32_t{aura.level} << (8 * (slot % 4));
-        applications.at(slot / 4) |= std::uint32_t{client::aura_applications(aura)} << (8 * (slot % 4));
-    }
-    auto const set = [&](Field field, std::span<const std::uint32_t> words) {
-        for (std::size_t i = 0; i < words.size(); ++i)
-            m.set(who, field, words[i], m.by(who), static_cast<std::uint16_t>(i));
-    };
-    set(Field::UNIT_FIELD_AURA, std::span{ids}.first(slots));
-    set(Field::UNIT_FIELD_AURAFLAGS, std::span{flags}.first(slots / per_word));
-    set(Field::UNIT_FIELD_AURALEVELS, std::span{levels}.first(slots / 4));
-    set(Field::UNIT_FIELD_AURAAPPLICATIONS, std::span{applications}.first(slots / 4));
-}
-
-std::vector<Told::One> told_now(Auras const& auras)
-{
-    std::vector<Told::One> out;
-    for (auto const& aura : auras.all)
-        if (aura.slot != Aura::no_slot)
-            out.push_back({aura.slot, aura.id, aura.spell, aura.stacks, aura.caster, aura.until});
-    std::ranges::sort(out, {}, &Told::One::slot);
-    return out;
-}
-
-// To its player and, in 2.4.3, to who put it.
-void tell_time(MapCopy const& m, entt::entity who, client::ShownAura const& aura, bool again)
-{
-    if (client::since(link::Expansion::wotlk))
-        return;
-    m.send(who, Opcode::SMSG_UPDATE_AURA_DURATION, client::write_update_aura_duration(aura));
-    if (client::before(link::Expansion::tbc))
-        return;
-    auto const guid = m.ref(who).guid;
-    auto const caster = m.find(aura.caster);
-    if (caster == entt::null || !m.registry().all_of<Client>(caster))
-        return;
-    if (caster != who && !contains(m.registry().get<Sight>(caster).seen, guid))
-        return;
-    m.send(caster, again ? Opcode::SMSG_SET_EXTRA_AURA_INFO_NEED_UPDATE : Opcode::SMSG_SET_EXTRA_AURA_INFO, client::write_set_extra_aura_info(guid, aura));
-}
-
-void tell_changes(MapCopy& m, entt::entity who)
-{
-    auto* const told = m.registry().try_get<Told>(who);
-    if (told == nullptr)
-        return; // its arrival tells them all
-    auto now = told_now(auras_of(m, who));
-    if (now == told->all)
-        return;
-    auto const shown = all_shown(m, who);
-    std::vector<client::ShownAura> changes;
-    for (auto const& one : told->all)
-        if (!std::ranges::contains(now, one.slot, &Told::One::slot))
-            changes.push_back({.slot = one.slot});
-    for (auto const& one : now)
-    {
-        auto const before = std::ranges::find(told->all, one.slot, &Told::One::slot);
-        if (before != told->all.end() && *before == one)
-            continue;
-        auto const& aura = *std::ranges::find(shown, one.slot, &client::ShownAura::slot);
-        changes.push_back(aura);
-        tell_time(m, who, aura, before != told->all.end() && before->id == one.id && before->stacks == one.stacks);
-    }
-    if (client::since(link::Expansion::wotlk) && !changes.empty())
-        m.send(watchers(m, who, true), Opcode::SMSG_AURA_UPDATE, client::write_aura_update(m.ref(who).guid, changes));
-    told->all = std::move(now);
 }
 
 // --- To come and to go ---
@@ -453,37 +297,6 @@ void land(MapCopy& m, entt::entity who)
     }
 }
 
-void arrive(MapCopy& m, entt::entity who)
-{
-    auto const& auras = auras_of(m, who);
-    m.registry().emplace<Told>(who, told_now(auras));
-    auto const shown = all_shown(m, who);
-    if (shown.empty())
-        return;
-    if (client::since(link::Expansion::wotlk))
-        return m.send(who, Opcode::SMSG_AURA_UPDATE_ALL, client::write_aura_update_all(m.ref(who).guid, shown));
-    for (auto const& aura : shown)
-        tell_time(m, who, aura, false);
-}
-
-// One that comes to see it, and has just been told of it.
-void seen(MapCopy const& m, entt::entity viewer, entt::entity what)
-{
-    auto const* const auras = m.registry().try_get<Auras>(what);
-    if (auras == nullptr || client::before(link::Expansion::tbc))
-        return;
-    auto shown = all_shown(m, what);
-    auto const guid = m.ref(what).guid;
-    if (client::before(link::Expansion::wotlk)) // those it cast alone
-        std::erase_if(shown, [&](auto const& one) { return one.caster != m.ref(viewer).guid; });
-    if (shown.empty())
-        return;
-    if (client::since(link::Expansion::wotlk))
-        m.send(viewer, Opcode::SMSG_AURA_UPDATE_ALL, client::write_aura_update_all(guid, shown));
-    else
-        m.send(viewer, Opcode::SMSG_INIT_EXTRA_AURA_INFO, client::write_init_extra_aura_info(guid, shown));
-}
-
 void depart(MapCopy& m, entt::entity who)
 {
     std::vector<std::uint32_t> out;
@@ -519,60 +332,6 @@ void save(MapCopy const& m, entt::entity who, Character& to)
                 rows.character_aura_effect.push_back({.aura_index = index, .effect_index = i, .base_points = aura.amounts.at(static_cast<std::size_t>(i)),
                     .periodic_time_ms = static_cast<std::int32_t>(aura.periods.at(static_cast<std::size_t>(i)))});
     }
-}
-
-// --- What ends them ---
-
-void on_cancel(MapCopy& m, entt::entity who, Packet const& packet)
-{
-    auto const id = client::read_cancel_spell(packet.body);
-    auto const* const spell = id ? spell_of(m, *id) : nullptr;
-    if (spell == nullptr || (spell->attributes & spells::attribute::not_cancelable) != 0 || !is_helpful(*spell))
-        return;
-    if (form_of(*spell) != 0 && m.registry().get<Character>(who).identity.class_id == warrior)
-        return; // never without a stance
-    remove_auras_of(m, who, *id);
-    settle(m, who);
-}
-
-void look_at_the_fragile(MapCopy& m)
-{
-    std::vector<entt::entity> all; // to take one away may change who is among them
-    for (auto const who : m.registry().view<Fragile>())
-        all.push_back(who);
-    for (auto const who : all)
-    {
-        auto const& from = m.registry().get<Fragile>(who).from;
-        auto const& here = m.place(who);
-        std::uint32_t did = 0;
-        if (from.x != here.x || from.y != here.y || from.z != here.z)
-            did |= spells::aura_interrupt::moving;
-        if (from.orientation != here.orientation)
-            did |= spells::aura_interrupt::turning;
-        if (stand_state(m, who) == 0)
-            did |= spells::aura_interrupt::standing;
-        std::vector<std::uint32_t> out;
-        for (auto const& aura : auras_of(m, who).all)
-            if (auto const* const spell = spell_of(m, aura.spell);
-                aura.origin == Aura::Origin::cast && spell != nullptr && (spell->aura_interrupt_flags & did) != 0)
-                out.push_back(aura.id);
-        for (auto const id : out)
-            remove_aura(m, who, id);
-        if (!out.empty())
-            settle(m, who);
-    }
-}
-
-void mark_fragile(MapCopy& m, entt::entity who)
-{
-    bool const fragile = std::ranges::any_of(auras_of(m, who).all, [&](Aura const& aura) {
-        auto const* const spell = aura.origin == Aura::Origin::cast ? spell_of(m, aura.spell) : nullptr;
-        return spell != nullptr && (spell->aura_interrupt_flags & ends_by_moving) != 0;
-    });
-    if (!fragile)
-        m.registry().remove<Fragile>(who);
-    else if (!m.registry().all_of<Fragile>(who))
-        m.registry().emplace<Fragile>(who, m.place(who));
 }
 
 } // namespace
@@ -713,12 +472,10 @@ void remove_auras_of(MapCopy& m, entt::entity who, std::uint32_t spell)
 void settle(MapCopy& m, entt::entity who)
 {
     show_form(m, who);
-    if (client::before(link::Expansion::wotlk))
-        show_slots(m, who);
     refresh_stats(m, who);
     refresh_speeds(m, who);
     refresh_modifiers(m, who);
-    tell_changes(m, who);
+    show_auras(m, who);
     mark_fragile(m, who);
 }
 
@@ -768,15 +525,11 @@ bool acts(MapCopy const& m, entt::entity who, Aura const& aura, gamedata::Spell 
 
 void auras(Subjects& to)
 {
-    to.packet(Opcode::CMSG_CANCEL_AURA, &on_cancel);
     to.carries<Auras>();
     to.enters(&enter);
     to.lands(&land);
-    to.arrived(&arrive);
     to.departs(&depart);
     to.saves(&save);
-    to.seen(&seen);
-    to.step(Step::act, &look_at_the_fragile);
 }
 
 } // namespace cm::map::world

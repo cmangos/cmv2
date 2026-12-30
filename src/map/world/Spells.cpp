@@ -6,12 +6,16 @@
 #include "map/world/Auras.h"
 #include "map/world/Bodies.h"
 #include "map/world/Book.h"
+#include "map/world/Casts.h"
 #include "map/world/Death.h"
 #include "map/world/Effects.h"
 #include "map/world/Emotes.h"
 #include "map/world/Moves.h"
+#include "map/world/Recoveries.h"
+#include "map/world/Runes.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
+#include "map/world/SpellModifiers.h"
 #include "map/world/Stats.h"
 #include "map/world/Travel.h"
 
@@ -25,7 +29,6 @@ namespace cm::map::world
 {
 
 namespace f = client::move_flag;
-namespace gen = link::msg::gen;
 using client::Field;
 using client::Opcode;
 using link::Expansion;
@@ -37,63 +40,14 @@ namespace
 {
 
 constexpr std::uint8_t warrior = 1;
-constexpr std::uint8_t death_knight = 6;
 constexpr std::uint32_t in_combat = 0x00080000; // UNIT_FIELD_FLAGS
-constexpr auto rune_comes_back = std::chrono::seconds{10};
 constexpr std::uint32_t too_far_above = 10; // levels: a rank is not for who is that much under it
 constexpr std::uint32_t travels = f::forward | f::backward | f::strafe_left | f::strafe_right | f::falling | f::falling_far;
-
-struct Cast // the one it casts, or channels
-{
-    std::uint32_t spell = 0;
-    std::uint8_t count = 0;
-    client::SpellTargets targets;
-    EntityRef on; // nothing: no unit
-    std::optional<ByItem> item;
-    Clock::time_point since;
-    Clock::time_point until;
-    std::uint64_t deadline = 0;
-    Place from;
-    bool channels = false;
-    std::uint8_t pushed = 0; // times
-};
-
-struct Recovering // goes with it
-{
-    spells::Cooldowns cooldowns;
-};
-
-struct Changing // its spells; goes with it
-{
-    spells::Modifiers now;
-};
-struct ModifiersTold // to its client, that is there
-{
-    std::vector<spells::Modifiers::Total> all;
-};
-
-struct RuneSet // a death knight's
-{
-    spells::Runes runes{{{0}, {0}, {1}, {1}, {2}, {2}}};
-    std::array<Clock::time_point, 6> back{};
-};
 
 struct NotDone // spells said in the log already: of the map
 {
     std::vector<std::uint32_t> said;
 };
-
-spells::Time time_of(Clock::time_point at)
-{
-    return std::chrono::duration_cast<milliseconds>(at.time_since_epoch()).count();
-}
-
-// The family of the spells of a class (SpellClassSet).
-std::uint8_t family_of(std::uint8_t class_id)
-{
-    constexpr std::array<std::uint8_t, 12> families{0, 4, 10, 9, 8, 6, 15, 11, 3, 5, 0, 7};
-    return class_id < families.size() ? families.at(class_id) : std::uint8_t{0};
-}
 
 class HasAuras final : public spells::Auras
 {
@@ -115,25 +69,6 @@ struct Situation
     spells::CasterState state;
     std::optional<spells::TargetState> target;
 };
-
-spells::Caster caster_of(MapCopy const& m, entt::entity who, gamedata::Spell const& spell)
-{
-    auto const& known = *magic(m);
-    auto const& identity = m.registry().get<Character>(who).identity;
-    spells::Caster out;
-    std::optional<std::uint32_t> skill;
-    if (auto const from = spells::skill_of(known.spells, spell.id, identity.race, identity.class_id); from && known.skills.is_profession(*from))
-        skill = skill_value(m, who, *from);
-    out.level = spells::spell_level(spell, level_of(m, who), skill);
-    if (auto const* const stats = stats_of(m, who))
-    {
-        out.cast_speed = stats->cast_time_factor;
-        out.ranged_attack_ms = stats->attacks[cm::stats::attack::ranged].time_ms;
-    }
-    if (auto const* const changing = m.registry().try_get<Changing>(who))
-        out.modifiers = &changing->now;
-    return out;
-}
 
 spells::Powers powers_of(MapCopy const& m, entt::entity who)
 {
@@ -203,16 +138,11 @@ Situation situation(MapCopy const& m, entt::entity who, gamedata::Spell const& s
     state.warrior = r.get<Character>(who).identity.class_id == warrior;
     state.moving = (r.get<Motion>(who).last.flags & travels) != 0;
     state.powers = powers_of(m, who);
-    if (auto const* const runes = r.try_get<RuneSet>(who))
-        state.runes = runes->runes;
+    if (auto const runes = runes_of(m, who))
+        state.runes = *runes;
     if (on != entt::null)
         out.target = target_state(m, who, on);
     return out;
-}
-
-void refuse(MapCopy const& m, entt::entity who, std::uint32_t spell, std::uint8_t count, Refusal const& why)
-{
-    m.send(who, Opcode::SMSG_CAST_RESULT, client::write_cast_refused(spell, count, why));
 }
 
 // Once for each spell and each map.
@@ -246,7 +176,7 @@ Refusal refusal(MapCopy const& m, entt::entity who, gamedata::Spell const& spell
         request.item = item->kind;
         request.item_recovery = item->recovery;
     }
-    if (auto const refused = spells::check(magic(m)->spells, spell, now.caster, now.state, m.registry().get<Recovering>(who).cooldowns, request))
+    if (auto const refused = spells::check(magic(m)->spells, spell, now.caster, now.state, cooldowns_of(m, who), request))
         return refused;
     if (spells::has_effect(spell, spell_effect::teleport) && !has_a_home(m, who))
         return {CastResult::bad_targets};
@@ -296,60 +226,9 @@ void tell_failed(MapCopy const& m, entt::entity who, Cast const& cast, Refusal c
     refuse(m, who, cast.spell, cast.count, why);
 }
 
-// 1.12.1's packets of a channel say nobody's name: for its own client alone.
-void tell_channel(MapCopy const& m, entt::entity who, Opcode opcode, Bytes const& body)
-{
-    if (client::since(Expansion::tbc))
-        m.send(watchers(m, who, true), opcode, body);
-    else
-        m.send(who, opcode, body);
-}
-
-void show_channel(MapCopy& m, entt::entity who, std::uint64_t object, std::uint32_t spell)
-{
-    m.set(who, Field::UNIT_FIELD_CHANNEL_OBJECT, static_cast<std::uint32_t>(object), m.by(who));
-    m.set(who, Field::UNIT_FIELD_CHANNEL_OBJECT, static_cast<std::uint32_t>(object >> 32U), m.by(who), 1);
-    m.set(who, Field::UNIT_CHANNEL_SPELL, spell, m.by(who));
-    m.set(who, Field::UNIT_FIELD_CHANNEL_SPELL, spell, m.by(who)); // the same, in 3.3.5a
-}
-
-void end_channel(MapCopy& m, entt::entity who)
-{
-    auto const cast = m.registry().get<Cast>(who);
-    m.registry().remove<Cast>(who);
-    auto const guid = m.ref(who).guid;
-    tell_channel(m, who, Opcode::MSG_CHANNEL_UPDATE, client::write_channel_update(guid, 0));
-    show_channel(m, who, 0, 0);
-    if (cast.until <= m.now())
-        return; // its time was over: so is that of what it held
-    std::vector<entt::entity> all{who};
-    if (auto const on = cast.on ? m.find(cast.on) : entt::null; on != entt::null && on != who)
-        all.push_back(on);
-    for (auto const on : all)
-    {
-        std::vector<std::uint32_t> held;
-        for (auto const& aura : m.registry().get<Auras>(on).all)
-            if (aura.origin == Aura::Origin::cast && aura.spell == cast.spell && aura.caster == guid)
-                held.push_back(aura.id);
-        for (auto const id : held)
-            remove_aura(m, on, id);
-        if (!held.empty())
-            settle(m, on);
-    }
-}
-
-void channel_over(MapCopy& m, entt::entity who, Deadline const& deadline)
-{
-    if (auto const* const cast = m.registry().try_get<Cast>(who); cast != nullptr && cast->channels && cast->deadline == deadline.number)
-        end_channel(m, who);
-}
-
-void take_runes(MapCopy& m, entt::entity who, std::array<std::uint8_t, 3> const& asked, client::SpellGo& go);
-
 // Everything went well: it is paid, done, told. `at_once`: nobody heard of it yet.
-void finish(MapCopy& m, entt::entity who, Cast cast, gamedata::Spell const& spell, bool at_once)
+void finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell const& spell, bool at_once)
 {
-    auto& r = m.registry();
     auto const& data = magic(m)->spells;
     auto const guid = m.ref(who).guid;
     auto const on = cast.on ? m.find(cast.on) : entt::null;
@@ -385,21 +264,11 @@ void finish(MapCopy& m, entt::entity who, Cast cast, gamedata::Spell const& spel
 
     auto recovery = spells::recovery(data, spell, caster, cast.item ? cast.item->recovery : spells::ItemRecovery{});
     recovery.global_ms = 0; // it runs since the start
-    r.get<Recovering>(who).cooldowns.start(spell.id, cast.item ? cast.item->kind : 0, recovery, time_of(m.now()));
+    cooldowns_of(m, who).start(spell.id, cast.item ? cast.item->kind : 0, recovery, time_of(m.now()));
 
     if (spells::is_channelled(spell))
         if (auto const lasts = spells::duration(data, spell, caster); lasts && *lasts != 0)
-        {
-            cast.channels = true;
-            cast.since = m.now();
-            cast.until = m.now() + milliseconds{*lasts};
-            cast.from = m.place(who);
-            cast.deadline = m.later(cast.until, who, &channel_over);
-            r.emplace_or_replace<Cast>(who, cast);
-            auto const object = on_unit ? m.ref(on).guid : guid;
-            show_channel(m, who, object, spell.id);
-            tell_channel(m, who, Opcode::MSG_CHANNEL_START, client::write_channel_start(guid, spell.id, *lasts));
-        }
+            begin_channel(m, who, cast, *lasts);
     do_effects(m, {.spell = spell, .caster = who, .target = on_unit ? on : who, .on_unit = on_unit, .how = caster});
     // What it did is told first, as the official servers: the channel, the auras, what was healed; then the cast.
     if (at_once)
@@ -431,43 +300,7 @@ void cast_over(MapCopy& m, entt::entity who, Deadline const& deadline)
     auto const ms = static_cast<std::uint32_t>(std::chrono::duration_cast<milliseconds>(cast.until - cast.since).count());
     if (auto const refused = refusal(m, who, *spell, now, {.finishing = true, .cast_ms = ms}, on, cast.item))
         return tell_failed(m, who, cast, refused);
-    finish(m, who, std::move(cast), *spell, false);
-}
-
-// --- Runes ---
-
-void rune_back(MapCopy& m, entt::entity who, Deadline const& /*deadline*/)
-{
-    if (auto* const its = m.registry().try_get<RuneSet>(who))
-        for (std::size_t i = 0; i < its->runes.size(); ++i)
-            its->runes.at(i).ready = its->runes.at(i).ready || its->back.at(i) <= m.now();
-}
-
-std::uint8_t ready_runes(spells::Runes const& runes)
-{
-    std::uint8_t out = 0;
-    for (std::size_t i = 0; i < runes.size(); ++i)
-        out = static_cast<std::uint8_t>(out | (runes.at(i).ready ? 1U << i : 0U));
-    return out;
-}
-
-void take_runes(MapCopy& m, entt::entity who, std::array<std::uint8_t, 3> const& asked, client::SpellGo& go)
-{
-    auto* const its = m.registry().try_get<RuneSet>(who);
-    if (its == nullptr || asked == std::array<std::uint8_t, 3>{})
-        return;
-    client::RunesUsed used{.before = ready_runes(its->runes), .after = 0, .back = {}};
-    auto const taken = spells::choose_runes(its->runes, asked).value_or(0);
-    for (std::size_t i = 0; i < its->runes.size(); ++i)
-        if ((taken >> i & 1U) != 0)
-        {
-            its->runes.at(i).ready = false;
-            its->back.at(i) = m.now() + rune_comes_back;
-            used.back.push_back(0);
-        }
-    used.after = ready_runes(its->runes);
-    go.runes = std::move(used);
-    m.later(m.now() + rune_comes_back, who, &rune_back);
+    finish(m, who, cast, *spell, false);
 }
 
 // --- What its client asks ---
@@ -484,13 +317,6 @@ void on_cancel_cast(MapCopy& m, entt::entity who, Packet const& packet)
     auto const* const cast = m.registry().try_get<Cast>(who);
     if (asked && cast != nullptr && !cast->channels && cast->spell == asked->spell)
         stop_casting(m, who, CastResult::interrupted);
-}
-
-void on_cancel_channel(MapCopy& m, entt::entity who, Packet const& packet)
-{
-    auto const asked = client::read_cancel_spell(packet.body);
-    if (auto const* const cast = m.registry().try_get<Cast>(who); asked && cast != nullptr && cast->channels && cast->spell == *asked)
-        end_channel(m, who);
 }
 
 // Those who cast and took a step.
@@ -513,71 +339,6 @@ void look_at_their_steps(MapCopy& m)
 
 // --- With its player ---
 
-void enter(MapCopy& m, entt::entity who)
-{
-    auto& r = m.registry();
-    auto const& character = r.get<Character>(who);
-    auto& cooldowns = r.emplace<Recovering>(who).cooldowns;
-    auto const now = time_of(m.now());
-    // What went by since they were written, by the hour of the server.
-    auto const written = std::chrono::duration_cast<milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-    for (auto const& row : character.rows.character_spell_cooldown)
-    {
-        constexpr std::int64_t longest = std::int64_t{365} * 24 * 3600 * 1000; // whatever the row says
-        auto const away = written - std::clamp<std::int64_t>(row.saved_at, 0, written);
-        auto const end = [&](std::int64_t left) { return left > away ? now + std::min(left - away, longest) : 0; };
-        spells::Cooldown one{.spell = static_cast<std::uint32_t>(row.spell_id), .item = static_cast<std::uint32_t>(row.item_entry),
-            .category = static_cast<std::uint32_t>(row.category_id), .spell_end = end(row.remaining_ms), .category_end = end(row.category_remaining_ms)};
-        if (one.spell_end != 0 || one.category_end != 0)
-            cooldowns.restore(one);
-    }
-    r.emplace<Changing>(who, Changing{spells::Modifiers{family_of(character.identity.class_id)}});
-}
-
-std::vector<gen::CharacterSpellCooldownRow> cooldown_rows(MapCopy const& m, entt::entity who)
-{
-    auto const now = time_of(m.now());
-    auto const saved = std::chrono::duration_cast<milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-    std::vector<gen::CharacterSpellCooldownRow> out;
-    for (auto const& one : m.registry().get<Recovering>(who).cooldowns.all())
-    {
-        // Held until its aura ends: the aura is kept, and begins it.
-        gen::CharacterSpellCooldownRow const row{.spell_id = static_cast<std::int32_t>(one.spell), .item_entry = static_cast<std::int32_t>(one.item),
-            .category_id = static_cast<std::int32_t>(one.category), .remaining_ms = std::max<std::int64_t>(one.spell_end - now, 0),
-            .category_remaining_ms = std::max<std::int64_t>(one.category_end - now, 0), .saved_at = saved};
-        // One row for each spell: that of the item that holds it the longest.
-        if (one.held || (row.remaining_ms == 0 && row.category_remaining_ms == 0))
-            continue;
-        auto const same = std::ranges::find(out, row.spell_id, &gen::CharacterSpellCooldownRow::spell_id);
-        if (same == out.end())
-            out.push_back(row);
-        else if (std::max(same->remaining_ms, same->category_remaining_ms) < std::max(row.remaining_ms, row.category_remaining_ms))
-            *same = row;
-    }
-    return out;
-}
-
-void land(MapCopy& m, entt::entity who)
-{
-    auto& r = m.registry();
-    // Its client is told of them with its book, from its rows.
-    r.get<Character>(who).rows.character_spell_cooldown = cooldown_rows(m, who);
-    if (client::since(Expansion::wotlk) && r.get<Character>(who).identity.class_id == death_knight)
-        r.emplace<RuneSet>(who);
-}
-
-void tell_modifier(MapCopy const& m, entt::entity who, spells::Modifiers::Total const& total)
-{
-    if (auto const body = client::write_spell_modifier(total.bit, total.op, total.value))
-        m.send(who, total.percent ? Opcode::SMSG_SET_PCT_SPELL_MODIFIER : Opcode::SMSG_SET_FLAT_SPELL_MODIFIER, *body);
-}
-
-void arrive(MapCopy& m, entt::entity who)
-{
-    m.registry().emplace<ModifiersTold>(who);
-    refresh_modifiers(m, who);
-}
-
 // One that comes to see it while it casts.
 void seen(MapCopy const& m, entt::entity viewer, entt::entity what)
 {
@@ -596,12 +357,30 @@ void seen(MapCopy const& m, entt::entity viewer, entt::entity what)
         tell_start(m, {m.registry().get<Client>(viewer).session}, what, *cast, *spell, left);
 }
 
-void save(MapCopy const& m, entt::entity who, Character& to)
+} // namespace
+
+spells::Caster caster_of(MapCopy const& m, entt::entity who, gamedata::Spell const& spell)
 {
-    to.rows.character_spell_cooldown = cooldown_rows(m, who);
+    auto const& known = *magic(m);
+    auto const& identity = m.registry().get<Character>(who).identity;
+    spells::Caster out;
+    std::optional<std::uint32_t> skill;
+    if (auto const from = spells::skill_of(known.spells, spell.id, identity.race, identity.class_id); from && known.skills.is_profession(*from))
+        skill = skill_value(m, who, *from);
+    out.level = spells::spell_level(spell, level_of(m, who), skill);
+    if (auto const* const stats = stats_of(m, who))
+    {
+        out.cast_speed = stats->cast_time_factor;
+        out.ranged_attack_ms = stats->attacks[cm::stats::attack::ranged].time_ms;
+    }
+    out.modifiers = modifiers_of(m, who);
+    return out;
 }
 
-} // namespace
+void refuse(MapCopy const& m, entt::entity who, std::uint32_t spell, std::uint8_t count, Refusal const& why)
+{
+    m.send(who, Opcode::SMSG_CAST_RESULT, client::write_cast_refused(spell, count, why));
+}
 
 bool in_line_of_sight(MapCopy const& /*m*/, Place const& /*from*/, Place const& /*to*/)
 {
@@ -669,11 +448,11 @@ bool cast(MapCopy& m, entt::entity who, client::CastRequest const& request, std:
     Cast begun{.spell = spell->id, .count = request.count, .targets = request.targets, .on = on == entt::null ? EntityRef{} : m.ref(on), .item = item,
         .since = m.now(), .until = m.now() + milliseconds{ms}, .from = m.place(who)};
     auto const recovery = spells::recovery(data, *spell, now.caster, item ? item->recovery : spells::ItemRecovery{});
-    r.get<Recovering>(who).cooldowns.start(
+    cooldowns_of(m, who).start(
         spell->id, item ? item->kind : 0, {.global_category = recovery.global_category, .global_ms = recovery.global_ms}, time_of(m.now()));
     if (ms == 0)
     {
-        finish(m, who, std::move(begun), *spell, true);
+        finish(m, who, begun, *spell, true);
         return true;
     }
     tell_start(m, watchers(m, who, true), who, begun, *spell, ms);
@@ -700,7 +479,7 @@ bool stop_casting(MapCopy& m, entt::entity who, CastResult why)
     auto const cast = *at;
     m.registry().remove<Cast>(who);
     if (auto const* const spell = spell_of(m, cast.spell)) // what did not happen gives it back
-        m.registry().get<Recovering>(who).cooldowns.clear_global(spell->start_recovery_category);
+        cooldowns_of(m, who).clear_global(spell->start_recovery_category);
     tell_failed(m, who, cast, {why});
     return true;
 }
@@ -714,95 +493,26 @@ void push_back(MapCopy& m, entt::entity who)
     bool const wotlk = client::since(Expansion::wotlk);
     if (wotlk && cast->pushed >= 2)
         return; // twice at most
-    auto const guid = m.ref(who).guid;
-    // Half a second, and a quarter of a channel, in 3.3.5a; before, a second the first time, then a fifth of one less each time.
-    auto const before = std::max<int>(1000 - (200 * cast->pushed), 200);
     if (cast->channels)
-    {
-        if ((spell->channel_interrupt_flags & 0x4000U) == 0)
-            return;
-        auto const all = std::chrono::duration_cast<milliseconds>(cast->until - cast->since);
-        auto const less = wotlk ? all / 4 : milliseconds{before};
-        ++cast->pushed;
-        cast->until = std::max(cast->until - less, m.now());
-        cast->deadline = m.later(cast->until, who, &channel_over);
-        auto const left = static_cast<std::uint32_t>(std::chrono::duration_cast<milliseconds>(cast->until - m.now()).count());
-        return tell_channel(m, who, Opcode::MSG_CHANNEL_UPDATE, client::write_channel_update(guid, left));
-    }
+        return push_channel_back(m, who);
     if ((spell->interrupt_flags & spells::interrupt::pushed_back) == 0)
         return;
     // Never longer than it was at first.
-    auto const more = std::min<Clock::duration>(milliseconds{wotlk ? 500 : before}, m.now() - cast->since);
+    auto const more = std::min<Clock::duration>(milliseconds{wotlk ? 500 : blow_before_wotlk(cast->pushed)}, m.now() - cast->since);
     ++cast->pushed;
     cast->since += more;
     cast->until += more;
     cast->deadline = m.later(cast->until, who, &cast_over);
     m.send(watchers(m, who, true), Opcode::SMSG_SPELL_DELAYED,
-        client::write_spell_delayed(guid, static_cast<std::uint32_t>(std::chrono::duration_cast<milliseconds>(more).count())));
-}
-
-void aura_ended(MapCopy& m, std::uint64_t caster, gamedata::Spell const& spell)
-{
-    auto const who = m.find(caster);
-    auto* const recovering = who == entt::null ? nullptr : m.registry().try_get<Recovering>(who);
-    if (recovering == nullptr || (spell.attributes & spells::attribute::recovery_on_event) == 0)
-        return;
-    if (recovering->cooldowns.event(spell.id, spells::recovery(magic(m)->spells, spell, caster_of(m, who, spell)), time_of(m.now())))
-        m.send(who, Opcode::SMSG_COOLDOWN_EVENT, client::write_cooldown_event(spell.id, caster));
-}
-
-void refresh_modifiers(MapCopy& m, entt::entity who)
-{
-    auto& r = m.registry();
-    auto const version = m.shared().version;
-    spells::Modifiers now{family_of(r.get<Character>(who).identity.class_id)};
-    for (auto const& aura : r.get<Auras>(who).all)
-    {
-        auto const* const spell = spell_of(m, aura.spell);
-        if (spell == nullptr || !acts(m, who, aura, *spell))
-            continue;
-        std::array const masks{&spell->effect_spell_class_mask_a, &spell->effect_spell_class_mask_b, &spell->effect_spell_class_mask_c};
-        for (std::size_t i = 0; i < 3; ++i)
-        {
-            auto const kind = spell->effect_aura.at(i);
-            if ((aura.effects >> i & 1U) == 0 || (kind != aura_kind::modifies && kind != aura_kind::modifies_a_part) || spell->effect_misc_value.at(i) < 0 ||
-                spell->effect_misc_value.at(i) >= spells::modifier_ops(version))
-                continue;
-            auto const mask = client::since(Expansion::wotlk) ? *masks.at(i) : spells::ClassMask{spell->effect_item_type.at(i), 0, 0};
-            now.add(version, static_cast<spells::Op>(spell->effect_misc_value.at(i)), kind == aura_kind::modifies_a_part, mask, aura.amounts.at(i) * aura.stacks);
-        }
-    }
-    r.emplace_or_replace<Changing>(who, Changing{std::move(now)});
-    auto* const told = r.try_get<ModifiersTold>(who);
-    if (told == nullptr)
-        return;
-    auto const& changing = r.get<Changing>(who).now;
-    std::vector<spells::Modifiers::Total> const all{changing.totals().begin(), changing.totals().end()};
-    auto const same = [](spells::Modifiers::Total const& a, spells::Modifiers::Total const& b) {
-        return a.bit == b.bit && a.op == b.op && a.percent == b.percent;
-    };
-    for (auto const& old : told->all)
-        if (std::ranges::none_of(all, [&](auto const& one) { return same(one, old); }))
-            tell_modifier(m, who, {old.bit, old.op, old.percent, 0});
-    for (auto const& one : all)
-        if (!std::ranges::contains(told->all, one))
-            tell_modifier(m, who, one);
-    told->all = all;
+        client::write_spell_delayed(m.ref(who).guid, static_cast<std::uint32_t>(std::chrono::duration_cast<milliseconds>(more).count())));
 }
 
 void spells(Subjects& to)
 {
     to.packet(Opcode::CMSG_CAST_SPELL, &on_cast);
     to.packet(Opcode::CMSG_CANCEL_CAST, &on_cancel_cast);
-    to.packet(Opcode::CMSG_CANCEL_CHANNELLING, &on_cancel_channel);
-    to.carries<Recovering>();
-    to.carries<Changing>();
     to.carries<Carrying>();
-    to.enters(&enter);
-    to.lands(&land);
-    to.arrived(&arrive);
     to.departs([](MapCopy& m, entt::entity who) { stop_casting(m, who, CastResult::interrupted); });
-    to.saves(&save);
     to.seen(&seen);
     to.step(Step::act, &look_at_their_steps);
 }

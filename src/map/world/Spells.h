@@ -46,11 +46,6 @@ void push_back(MapCopy& m, entt::entity who);
 // No wall between them. Always, until the walls are known: the one place that says it.
 [[nodiscard]] bool in_line_of_sight(MapCopy const& m, Place const& from, Place const& to);
 
-// Of its caster, that may be gone: a spell that recovers from the end of its aura does from now on.
-void aura_ended(MapCopy& m, std::uint64_t caster, gamedata::Spell const& spell);
-// What its auras change of its spells, made again; its client is told what changed.
-void refresh_modifiers(MapCopy& m, entt::entity who);
-
 // Why it cannot be cast here whoever asks, for the log; empty: it can.
 [[nodiscard]] std::string not_done_here(gamedata::Spell const& spell, link::Expansion version, bool on_unit, bool carries);
 
