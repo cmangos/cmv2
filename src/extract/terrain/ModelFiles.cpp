@@ -75,18 +75,43 @@ std::uint16_t water_type(std::uint32_t mine, unsigned square, std::uint32_t flag
     return kind == 0 && (flags & is_ocean) != 0 ? in_buildings[1] : in_buildings.at(kind);
 }
 
+// Of a finite angle in degrees. Not std::sin nor std::cos: their last bits are those of each system's library, and the files must be the
+// same whatever system made them. Sums and products alone are the same everywhere (and never two in one: CMakeLists.txt of src/terrain).
+std::pair<double, double> sine_and_cosine(double degrees) noexcept
+{
+    auto const within = std::fmod(degrees, 360.0); // exact
+    auto const quarters = std::floor(within / 90 + 0.5);
+    auto const x = (within - quarters * 90) * std::numbers::pi / 180; // an eighth of a turn at most
+    auto const square = x * x;
+    double sine = 1;
+    double cosine = 1;
+    for (int n = 18; n > 0; n -= 2) // their series, from the least term
+    {
+        sine = 1 - sine * square / (n * (n + 1));
+        cosine = 1 - cosine * square / (n * (n - 1));
+    }
+    sine *= x;
+    switch (static_cast<int>(quarters) & 3)
+    {
+        case 0: return {sine, cosine};
+        case 1: return {cosine, -sine};
+        case 2: return {-sine, -cosine};
+        default: return {-cosine, sine};
+    }
+}
+
 } // namespace
 
 std::array<float, 4> turned_by(std::array<float, 3> const& degrees)
 {
     auto const about = [](float by, double more, std::size_t axis) {
-        auto const half = (static_cast<double>(by) * std::numbers::pi / 180 + more) / 2;
-        std::array<double, 4> out{0, 0, 0, std::cos(half)};
-        out.at(axis) = std::sin(half);
+        auto const [sine, cosine] = sine_and_cosine((static_cast<double>(by) + more) / 2);
+        std::array<double, 4> out{0, 0, 0, cosine};
+        out.at(axis) = sine;
         return out;
     };
     // Their axes and ours: y is up there, and they look the other way.
-    auto const whole = terrain::turn_then(about(degrees[1], std::numbers::pi, 2), terrain::turn_then(about(degrees[0], 0, 1), about(degrees[2], 0, 0)));
+    auto const whole = terrain::turn_then(about(degrees[1], 180, 2), terrain::turn_then(about(degrees[0], 0, 1), about(degrees[2], 0, 0)));
     std::array<float, 4> out{};
     std::ranges::transform(whole, out.begin(), [](double value) { return static_cast<float>(value); });
     return out;

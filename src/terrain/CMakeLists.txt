@@ -16,6 +16,11 @@ add_library(cm::terrain ALIAS cm_terrain)
 target_include_directories(cm_terrain PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(cm_terrain PUBLIC cm::bytes cm::link PRIVATE cm::extract_manifest cm::paths cm::zlib cm_warnings)
 target_compile_features(cm_terrain PUBLIC cxx_std_23)
+# The files are the same whatever system made them: a product and a sum are never made one, rounded once (what Clang and GCC do where the
+# processor can, as those of Apple). Visual Studio does not do it by itself.
+if(NOT MSVC)
+    target_compile_options(cm_terrain PUBLIC -ffp-contract=off)
+endif()
 
 # On files made by the tests; on those of real clients too if CM_REAL_CLIENT_DATA says where cm_extract wrote them.
 cm_add_test(cm_terrain_tests DOMAINS terrain

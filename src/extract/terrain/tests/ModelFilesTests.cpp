@@ -4,8 +4,10 @@
 
 #include <boost/test/unit_test.hpp>
 
+#include <bit>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <utility>
 
 using namespace cm;
@@ -194,6 +196,24 @@ BOOST_AUTO_TEST_CASE(how_things_are_turned)
     BOOST_TEST((turned({90, 180, 0}, {1, 0, 0}) == Is{0, 0, -1}));  // it leans forward
     BOOST_TEST((turned({0, 180, 90}, {0, 1, 0}) == Is{0, 0, 1}));   // to its side
     BOOST_TEST((turned({90, 270, 0}, {0, 0, 1}) == Is{0, 1, 0}));
+}
+
+// Near what the system's own functions say, and to the last bit the same on every system: the number is that of all of them.
+BOOST_AUTO_TEST_CASE(turned_the_same_on_every_system)
+{
+    auto const reference = [](double degrees) { return degrees * std::numbers::pi / 360; };
+    std::uint32_t print = 2166136261U;
+    for (int i = -7300; i <= 7300; ++i)
+    {
+        auto const by = static_cast<float>(i) * 0.0987F;
+        auto const only = turned_by({0, by, 0});
+        auto const half = reference(static_cast<double>(by) + 180);
+        BOOST_TEST_REQUIRE(std::abs(static_cast<double>(only[2]) - std::sin(half)) < 1e-7, by);
+        BOOST_TEST_REQUIRE(std::abs(static_cast<double>(only[3]) - std::cos(half)) < 1e-7, by);
+        for (auto const part : turned_by({by, by * 0.7F, by * -1.3F}))
+            print = (print ^ std::bit_cast<std::uint32_t>(part)) * 16777619U;
+    }
+    BOOST_TEST(print == 1088506902U);
 }
 
 BOOST_AUTO_TEST_CASE(cut_or_any_byte)

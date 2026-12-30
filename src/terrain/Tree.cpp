@@ -109,7 +109,8 @@ private:
                 longest = i;
         auto const in_two = [&] { // whatever they are, it goes down by half
             auto const half = things.size() / 2;
-            std::ranges::nth_element(things, things.begin() + static_cast<std::ptrdiff_t>(half), [&](auto a, auto b) {
+            // Sorted, though parting them would do: nth_element() leaves each half in an order of its library's own, and the file would have it.
+            std::ranges::sort(things, [&](auto a, auto b) {
                 auto const at = middle_of(m_boxes[a], longest);
                 auto const other = middle_of(m_boxes[b], longest);
                 return at != other ? at < other : a < b;

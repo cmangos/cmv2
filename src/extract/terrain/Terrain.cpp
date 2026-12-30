@@ -159,7 +159,7 @@ Done make_map(PartContext const& context, World const& world, World::Map const& 
     placed = tiles.placed;
     for (auto& tile : made)
         std::ranges::move(tile.placed, std::back_inserter(placed));
-    std::ranges::sort(placed);
+    std::ranges::stable_sort(placed); // 0 and -0 are equal, and are not the same bytes
     auto const same = std::ranges::unique(placed);
     placed.erase(same.begin(), same.end());
     if (file.empty())

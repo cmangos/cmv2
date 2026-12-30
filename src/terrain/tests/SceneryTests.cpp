@@ -413,7 +413,8 @@ BOOST_AUTO_TEST_CASE(as_all_of_them_one_by_one)
     for (int p = 0; p < 60; ++p)
     {
         auto const which = static_cast<std::uint32_t>(p % 12);
-        auto& one = village.stand(which, {static_cast<float>(any(-100, 100)), static_cast<float>(any(-100, 100)), static_cast<float>(any(-20, 20))}, 0, static_cast<float>(any(0.3, 2)));
+        auto const scale = static_cast<float>(any(0.3, 2)); // drawn apart: each compiler has its own order for what a call is given
+        auto& one = village.stand(which, {static_cast<float>(any(-100, 100)), static_cast<float>(any(-100, 100)), static_cast<float>(any(-20, 20))}, 0, scale);
         std::array<double, 4> turned{any(-1, 1), any(-1, 1), any(-1, 1), any(-1, 1)};
         auto const length = std::sqrt(turned[0] * turned[0] + turned[1] * turned[1] + turned[2] * turned[2] + turned[3] * turned[3]);
         for (std::size_t i = 0; i < 4; ++i)
@@ -544,6 +545,8 @@ BOOST_AUTO_TEST_CASE(a_tree)
     });
     BOOST_TEST(seen == same.size());
     BOOST_TEST(make_tree({}, 4).nodes.empty());
+    // Those that nothing tells apart stay in their order: no library's own way to part them is seen in the file.
+    BOOST_TEST(std::ranges::is_sorted(tree.order));
     // A node that would send a walk back, or out.
     for (std::uint32_t const link : {0U, 1U, 1'000'000U, leaf_bit | 15U << 27 | 4999U})
     {
