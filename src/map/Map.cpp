@@ -387,6 +387,14 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
                         log.warning("character {} is put out: its client did not come to its new map", guid);
                         cut(id, guid);
                     },
+                .together =
+                    [this, id, keeper = realm.keeper.get()](Guid a, Guid b, std::function<bool()> const& change) {
+                        return keeper->together(a, b, change, [weak = weak_from_this(), id, a, b] {
+                            auto const self = weak.lock();
+                            if (auto const its = self ? self->realms.find(id) : std::map<RealmId, Realm>::iterator{}; self && its != self->realms.end())
+                                its->second.world->kept(a, b);
+                        });
+                    },
                 .who_is = [keeper = realm.keeper.get()](Guid guid) { keeper->who_is(guid); }},
             options.rules);
         log.info("a world for {} ({})", about.name, link::to_string(about.expansion));

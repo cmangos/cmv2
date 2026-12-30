@@ -6,6 +6,7 @@
 #include "map/world/Logout.h"
 #include "map/world/Shared.h"
 #include "map/world/Spells.h"
+#include "map/world/Trade.h"
 
 #include <algorithm>
 #include <limits>
@@ -239,6 +240,7 @@ Holdings holdings(MapCopy& m, entt::entity who)
     for (auto& held : all)
     {
         held.fixed = std::ranges::contains(holders, static_cast<std::int64_t>(held.id));
+        held.shown = is_shown(m, who, held.id);
         out.add(held);
     }
     return out;
@@ -277,46 +279,90 @@ std::optional<Deal::Gain> fresh(MapCopy& m, std::uint32_t entry, std::uint32_t c
     return gain;
 }
 
-cm::expected<std::vector<Got>, Refusal> settle(MapCopy& m, entt::entity who, Deal const& deal)
+namespace
 {
-    auto& money = m.registry().get<Character>(who).progress.money;
+
+struct Plan
+{
+    std::optional<std::pair<Holdings, Holdings>> items; // before and after
+};
+
+// Whether it can be, and how: nothing changes.
+cm::expected<Plan, Refusal> plan(MapCopy& m, entt::entity who, Deal const& deal)
+{
+    auto const money = m.registry().get<Character>(who).progress.money;
     if (deal.money < 0 && (deal.money < -most_money || money < -deal.money))
         return cm::unexpected(Refusal{Error::no_money, 0, 0});
     if (deal.money > 0 && deal.money > most_money - money)
         return cm::unexpected(Refusal{Error::too_much_money, 0, 0});
-    std::vector<Got> got;
-    if (!deal.losses.empty() || !deal.gains.empty())
+    if (deal.losses.empty() && deal.gains.empty())
+        return Plan{};
+    if (!items_known(m.shared()))
+        return cm::unexpected(Refusal{Error::not_now, 0, 0});
+    auto const before = holdings(m, who);
+    auto after = before;
+    for (auto const& loss : deal.losses)
+        if (auto const lost = after.lose(loss.item, loss.count); !lost)
+            return cm::unexpected(lost.error());
+    for (std::size_t n = 0; n < deal.gains.size(); ++n)
     {
-        if (!items_known(m.shared()))
-            return cm::unexpected(Refusal{Error::not_now, 0, 0});
-        auto const before = holdings(m, who);
-        auto after = before;
-        for (auto const& loss : deal.losses)
-            if (auto const lost = after.lose(loss.item, loss.count); !lost)
-                return cm::unexpected(lost.error());
-        for (std::size_t n = 0; n < deal.gains.size(); ++n)
-        {
-            auto const& gain = deal.gains[n];
-            if (gain.like.entry <= 0 || gain.like.stack_count <= 0)
-                return cm::unexpected(Refusal{Error::not_found, 0, 0});
-            Held like;
-            like.kind = &kind_of(m.shared(), gain.like).rules;
-            like.bound = (gain.like.flags & bound_bit) != 0;
-            like.single = gain.like.random_property != 0 || gain.like.text_id.has_value() || gain.like.gift_creator_id.has_value() || !gain.enchantments.empty();
-            if (auto const stored = after.gain(like, static_cast<std::uint32_t>(gain.like.stack_count), static_cast<std::uint32_t>(n)); !stored)
-                return cm::unexpected(stored.error());
-        }
-        auto applied = apply(m, who, before, after, &deal);
+        auto const& gain = deal.gains[n];
+        if (gain.like.entry <= 0 || gain.like.stack_count <= 0)
+            return cm::unexpected(Refusal{Error::not_found, 0, 0});
+        Held like;
+        like.kind = &kind_of(m.shared(), gain.like).rules;
+        like.bound = (gain.like.flags & bound_bit) != 0;
+        like.single = gain.like.random_property != 0 || gain.like.text_id.has_value() || gain.like.gift_creator_id.has_value() || !gain.enchantments.empty();
+        if (auto const stored = after.gain(like, static_cast<std::uint32_t>(gain.like.stack_count), static_cast<std::uint32_t>(n)); !stored)
+            return cm::unexpected(stored.error());
+    }
+    return Plan{std::pair{before, std::move(after)}};
+}
+
+cm::expected<std::vector<Got>, Refusal> carry_out(MapCopy& m, entt::entity who, Deal const& deal, Plan const& plan)
+{
+    std::vector<Got> got;
+    if (plan.items)
+    {
+        auto applied = apply(m, who, plan.items->first, plan.items->second, &deal);
         if (!applied)
             return cm::unexpected(applied.error());
         got = std::move(applied->got);
     }
     if (deal.money != 0)
     {
+        auto& money = m.registry().get<Character>(who).progress.money;
         money += deal.money;
         m.set(who, Field::PLAYER_FIELD_COINAGE, static_cast<std::uint32_t>(money), m.by(who));
     }
     return got;
+}
+
+} // namespace
+
+cm::expected<std::vector<Got>, Refusal> settle(MapCopy& m, entt::entity who, Deal const& deal)
+{
+    auto const planned = plan(m, who, deal);
+    if (!planned)
+        return cm::unexpected(planned.error());
+    return carry_out(m, who, deal, *planned);
+}
+
+cm::expected<void, Unfit> exchange(MapCopy& m, entt::entity a, Deal const& first, entt::entity b, Deal const& second)
+{
+    auto const one = plan(m, a, first);
+    if (!one)
+        return cm::unexpected(Unfit{a, one.error()});
+    auto const other = plan(m, b, second);
+    if (!other)
+        return cm::unexpected(Unfit{b, other.error()});
+    // All that carry_out() could still refuse, for the two, before one is changed: no item is born here that would want a number.
+    for (auto const& [who, its] : {std::pair{a, &*one}, std::pair{b, &*other}})
+        if (its->items && !its->items->second.sound())
+            return cm::unexpected(Unfit{who, {Error::not_now, 0, 0}});
+    if (!carry_out(m, a, first, *one) || !carry_out(m, b, second, *other))
+        m.shared().log.error("characters {} and {}: half of an exchange only, which the store will refuse", m.ref(a).guid, m.ref(b).guid);
+    return {};
 }
 
 std::uint32_t room_for(MapCopy& m, entt::entity who, std::uint32_t entry, std::uint32_t count)

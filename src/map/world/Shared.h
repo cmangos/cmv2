@@ -30,6 +30,7 @@ struct Shared
     Names names{};
     Bodies bodies{};
     Goods goods{};
+    std::uint32_t last_trade = 0; // its number, for the clients
     std::map<MapKey, std::unique_ptr<MapCopy>> maps{}; // those where somebody is
     std::map<Guid, std::unique_ptr<MapCopy>> road{};   // those who go from one to another, each alone on where it goes: Travel.h
     std::vector<Guid> going{};   // those who are to leave for another map, at the end of the turn

@@ -38,6 +38,8 @@ cm_add_test(cm_map_death_tests DOMAINS map SOURCES tests/DeathTests.cpp tests/Gh
 if(TARGET cm_map_death_tests)
     target_compile_definitions(cm_map_death_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data")
 endif()
+# What two players give each other.
+cm_add_test(cm_map_trade_tests DOMAINS map items SOURCES tests/TradeTests.cpp LIBS cm::map EnTT::EnTT)
 # How long a turn takes when 500 players stand in one place.
 cm_add_test(cm_map_crowd_tests DOMAINS map SOURCES tests/CrowdTests.cpp LIBS cm::map)
 cm_add_test(cm_map_keeper_tests DOMAINS map SOURCES tests/KeeperTests.cpp LIBS cm::map cm::link)

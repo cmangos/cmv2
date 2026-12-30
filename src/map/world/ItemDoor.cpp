@@ -60,15 +60,19 @@ public:
         for (std::size_t i = 0; i < m_now.size(); ++i)
             if (differs(i))
             {
+                if (i < m_was.size() && m_was[i].shown)
+                    return not_now; // another player looks at it
                 m_changed.push_back(i);
-                born += i >= m_was.size() ? 1 : 0;
+                born += i >= m_was.size() && !moved(m_now[i]) ? 1 : 0;
             }
         if (m_changed.empty())
             return Applied{};
         if (shared.goods.ids.left() < born)
             return not_now;
         for (std::size_t i = 0; i < m_now.size(); ++i)
-            m_ids.push_back(i < m_was.size() || m_now[i].count == 0 ? m_now[i].id : shared.goods.ids.take());
+            m_ids.push_back(i < m_was.size() || m_now[i].count == 0 ? m_now[i].id
+                            : moved(m_now[i])                       ? static_cast<std::uint64_t>(m_deal->gains[m_now[i].gained].like.item_id)
+                                                                    : shared.goods.ids.take());
         write_rows();
         bear();
         auto out = place();
@@ -95,6 +99,7 @@ private:
         return m_now[i].count != m_was[i].count || m_now[i].place != m_was[i].place || m_now[i].bound != m_was[i].bound ||
                bag_of(m_before, m_was[i]) != bag_of(m_after, m_now[i]);
     }
+    [[nodiscard]] bool moved(Held const& held) const { return m_deal != nullptr && held.gained < m_deal->gains.size() && m_deal->gains[held.gained].moved; }
     [[nodiscard]] std::uint64_t id_at(Spot at) const
     {
         auto const* const held = m_after.at(at);
@@ -136,6 +141,7 @@ private:
                 row = gain.like;
                 add_belongings(gain.enchantments, [](auto const&) { return true; }, m_rows.item_enchantment, id);
                 add_belongings(gain.charges, [](auto const&) { return true; }, m_rows.item_spell_charge, id);
+                add_belongings(gain.gifts, [](auto const&) { return true; }, m_rows.item_gift, id);
             }
             row.item_id = id;
             put_row(row, held);

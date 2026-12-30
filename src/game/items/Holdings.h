@@ -16,7 +16,7 @@
 //   - the room for what leaves the hands counts the place the weapon leaves.
 //
 // The bank's places are refused unless the bank is open (Wearer::at_bank).
-// Not here yet: an item being looted or traded (Held::fixed is where that stops it); the limits by category of 3.3.5a; a unique gem in what
+// Not here yet: an item being looted (Held::fixed is where that stops it); the limits by category of 3.3.5a; a unique gem in what
 // is worn.
 #pragma once
 
@@ -130,6 +130,7 @@ struct Held
     bool bound = false;
     bool single = false; // unlike another of its kind (a text, a random property, an enchantment): never merged
     bool fixed = false;  // rows hang on it that are in no place, or it is not its to move: stays in its own slots
+    bool shown = false;  // to another player, in the window of a trade: nothing is put on it, it is not used; that it stays is the caller's
     std::uint32_t split_from = none; // born of a split: the item it left
     std::uint32_t gained = none;     // born of gain(): its number
 };

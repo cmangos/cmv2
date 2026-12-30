@@ -83,6 +83,8 @@ struct Deal
         link::msg::gen::ItemRow like;
         std::vector<link::msg::gen::ItemEnchantmentRow> enchantments{}; // of a single one; their item_id is not read
         std::vector<link::msg::gen::ItemSpellChargeRow> charges{};      // likewise
+        std::vector<link::msg::gen::ItemGiftRow> gifts{};               // likewise
+        bool moved = false; // the very item like.item_id, that another loses: exchange() alone
     };
     struct Loss
     {
@@ -105,6 +107,13 @@ struct Got
 // A new item as it is made: whole, for its time. None: there is no such item, or nobody knows.
 [[nodiscard]] std::optional<Deal::Gain> fresh(MapCopy& m, std::uint32_t entry, std::uint32_t count);
 [[nodiscard]] cm::expected<std::vector<Got>, items::Refusal> settle(MapCopy& m, entt::entity who, Deal const& deal);
+// Two players at once, `first` for one and `second` for the other: both, or neither. An item one loses and the other gains keeps its number.
+struct Unfit
+{
+    entt::entity who = entt::null; // the one it is refused to
+    items::Refusal why;
+};
+[[nodiscard]] cm::expected<void, Unfit> exchange(MapCopy& m, entt::entity a, Deal const& first, entt::entity b, Deal const& second);
 // A line of its chat for each place.
 void tell_got(MapCopy& m, entt::entity who, Deal const& deal, std::span<const Got> got);
 // How many of `count` it has room for, and may have.

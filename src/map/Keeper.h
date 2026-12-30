@@ -8,6 +8,8 @@
 //   a sheet      one that has none (it never played since there are) is given an empty one, with its first write
 //   it leaves    its last write gives it back with it: it is out only once that is on the disk. It says whether its player quit the
 //                game: the first reason counts, for a client that is cut once its time was over did quit
+//   together     two that give each other something: one write for the two, that the store keeps as a whole or not at all. It fell on the
+//                way: neither has it, whatever was played since; both are out, and come back as they are on the disk
 //   lost         the store started again, or gave it to another: nothing more is written, and its player is out
 //
 // One thread. What it says comes later, never from within a call.
@@ -27,6 +29,7 @@
 
 #include <boost/asio/io_context.hpp>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -34,6 +37,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace cm::map
 {
@@ -80,6 +84,10 @@ public:
     void leave(Guid guid, link::msg::WorldLeftReason why);
     // It is written at the next turn, without waiting for its hour.
     void soon(Guid guid);
+    // What each of the two has is written by itself, change() is made in the world, and what it changed is written, for the two at once. False:
+    // nothing changed; change() said no, or was not even called, the store being away or one of the two on its way out. `kept`: it is on
+    // the disk. It never is: both are out, `left` says so.
+    [[nodiscard]] bool together(Guid a, Guid b, std::function<bool()> const& change, std::function<void()> kept);
     // Who has this number? The answer comes by `named`, however long the store is away: one that did not answer never says `unknown`.
     void who_is(Guid guid) { m_unnamed.insert(guid); }
     // Numbers for what is to come: `reserved` has them once they are ours for good. Asked while some of its kind are waited for: nothing more is.
@@ -109,6 +117,7 @@ private:
     void ask(Guid guid, Epoch epoch);
     void take_state(Guid guid, Held& held) const;
     void write(Guid guid, Held& held, bool leaves, bool whole);
+    [[nodiscard]] bool shared_since(Guid guid, Epoch epoch, link::Seq from) const;
     void acknowledged(link::msg::DurableAck const& ack);
     void lose(Guid guid);
     void set_ready(bool ready);
@@ -124,6 +133,12 @@ private:
     std::shared_ptr<link::DurableOutbox> m_outbox;
     std::shared_ptr<link::Reconnector> m_link;
     std::map<Guid, Held> m_held;
+    struct Exchange // of which the store said nothing yet
+    {
+        std::array<link::Numbered, 2> parts;
+        std::function<void()> kept;
+    };
+    std::vector<Exchange> m_exchanges;
     std::set<Guid> m_unnamed; // to be asked
     std::chrono::steady_clock::time_point m_names_next;
     struct Reserve // that is waited for

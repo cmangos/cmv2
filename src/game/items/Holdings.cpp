@@ -291,7 +291,7 @@ void Holdings::put(std::size_t i, Place place) noexcept
 
 bool Holdings::merges(Held const& from, Held const& into) const noexcept
 {
-    return from.kind == into.kind && !from.kind->bag() && !from.single && !into.single && !from.fixed &&
+    return from.kind == into.kind && !from.kind->bag() && !from.single && !into.single && !from.fixed && !from.shown && !into.shown &&
            into.count < into.kind->stack;
 }
 
@@ -740,6 +740,7 @@ Checked Holdings::split(Place from, Place to, std::uint32_t count, Wearer const&
     part.count = count;
     part.place = {Place::anywhere, Place::any};
     part.fixed = false;
+    part.shown = false;
     part.split_from = static_cast<std::uint32_t>(a);
     m_items[a].count -= count;
     auto const n = m_items.size();
@@ -796,6 +797,8 @@ Checked Holdings::may_use(Place from, Wearer const& who) const
         return refuse(Error::dead);
     if (type_of(*held->kind) != Type::none && !worn(from))
         return refuse(Error::not_found);
+    if (held->shown)
+        return refuse(Error::not_now);
     return may_wear(*held->kind, who);
 }
 

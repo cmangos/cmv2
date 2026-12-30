@@ -7,6 +7,7 @@
 #include <boost/asio/post.hpp>
 #include <boost/asio/steady_timer.hpp>
 
+#include <algorithm>
 #include <set>
 #include <utility>
 
@@ -38,13 +39,19 @@ cm::expected<std::shared_ptr<Keeper>, std::string> Keeper::open(
     self->m_key = key->fingerprint();
     std::weak_ptr<Keeper> const weak = self;
     // The store asks for all of it: what it was sent from `from` on is lost, and a whole one says it again.
-    self->m_outbox->on_full_state([weak](link::Entity guid, Epoch epoch, link::Seq /*from*/) {
+    self->m_outbox->on_full_state([weak](link::Entity guid, Epoch epoch, link::Seq from) {
         auto const keeper = weak.lock();
         if (!keeper)
             return;
         auto const at = keeper->m_held.find(static_cast<Guid>(guid));
         if (at == keeper->m_held.end() || at->second.epoch != epoch)
             return;
+        if (keeper->shared_since(at->first, epoch, from))
+        {
+            // As a whole, it would have what another gave it, and that the other still has: what the store has is right for the two.
+            keeper->m_log.warning("{}: an exchange of character {} did not reach the store: it is out, as it was before", keeper->m_name, guid);
+            return keeper->lose(at->first);
+        }
         keeper->m_log.warning("{}: character {} is written again as a whole, the store missed something", keeper->m_name, guid);
         keeper->take_state(at->first, at->second);
         keeper->write(at->first, at->second, at->second.last.has_value(), true);
@@ -306,6 +313,66 @@ void Keeper::write(Guid guid, Held& held, bool leaves, bool whole)
     }
 }
 
+bool Keeper::together(Guid a, Guid b, std::function<bool()> const& change, std::function<void()> kept)
+{
+    std::array const both{m_held.find(a), m_held.find(b)};
+    if (m_stopped || !m_ready || a == b || std::ranges::any_of(both, [&](auto const& one) { return one == m_held.end() || !one->second.in_world || one->second.last; }))
+        return false;
+    // The store looks whether they have as much together after as before: nothing else is in the write of the two.
+    for (auto const& one : both)
+    {
+        take_state(one->first, one->second);
+        write(one->first, one->second, false, false);
+    }
+    if (!change())
+        return false;
+    std::vector<link::Held> who;
+    for (auto const& one : both)
+    {
+        take_state(one->first, one->second);
+        who.push_back({one->first, one->second.epoch});
+    }
+    auto const seqs = m_outbox->write_group<msg::CharacterWrites>(who, [&](std::span<link::Seq const> given) {
+        msg::CharacterWrites out;
+        for (std::size_t i = 0; i < both.size(); ++i)
+        {
+            auto& held = both.at(i)->second;
+            auto& part = out.writes.emplace_back(msg::WriteEntry{both.at(i)->first, held.epoch, given[i], {}});
+            part.difference.changes = msg::rows::difference(held.sent, held.rows);
+            part.difference.changes.character_place = {gen::OneOp::put, *held.rows.character_place};
+            part.difference.changes.character_progress = {gen::OneOp::put, *held.rows.character_progress};
+        }
+        // What one has no more because the other has it is not destroyed.
+        for (std::size_t i = 0; i < both.size(); ++i)
+            std::erase_if(out.writes.at(i).difference.changes.item.deleted, [&](auto const& key) {
+                return std::ranges::contains(out.writes.at(1 - i).difference.changes.item.put, key.item_id, &gen::ItemRow::item_id);
+            });
+        return out;
+    });
+    if (!seqs) // it was changed: what the store has is what they come back with, not from within this call
+    {
+        m_log.error("{}: an exchange of the characters {} and {} cannot be written: {}", m_name, a, b, seqs.error().message);
+        asio::post(m_io, [weak = weak_from_this(), a, b] {
+            if (auto const self = weak.lock(); self && !self->m_stopped)
+                for (auto const guid : {a, b})
+                    self->lose(guid);
+        });
+        return true;
+    }
+    for (auto const& one : both)
+        one->second.before = std::exchange(one->second.sent, one->second.rows);
+    m_exchanges.push_back({{link::Numbered{a, who[0].epoch, seqs->at(0)}, link::Numbered{b, who[1].epoch, seqs->at(1)}}, std::move(kept)});
+    return true;
+}
+
+// Whether it exchanged something with another in one of its writes from `from` on.
+bool Keeper::shared_since(Guid guid, Epoch epoch, link::Seq from) const
+{
+    return std::ranges::any_of(m_exchanges, [&](Exchange const& one) {
+        return std::ranges::any_of(one.parts, [&](link::Numbered const& part) { return part.entity == guid && part.epoch == epoch && part.seq >= from; });
+    });
+}
+
 void Keeper::leave(Guid guid, WorldLeftReason why)
 {
     auto const at = m_held.find(guid);
@@ -412,7 +479,18 @@ void Keeper::acknowledged(msg::DurableAck const& ack)
         out.emplace_back(entry.character, at->second.why);
         m_held.erase(at);
     }
+    std::vector<std::function<void()>> kept; // one of the two says it for both
+    std::erase_if(m_exchanges, [&](Exchange& one) {
+        bool const is = std::ranges::any_of(one.parts, [&](link::Numbered const& part) {
+            return std::ranges::any_of(ack.entries, [&](auto const& entry) { return entry.character == part.entity && entry.epoch == part.epoch && entry.seq >= part.seq; });
+        });
+        if (is)
+            kept.push_back(std::move(one.kept));
+        return is;
+    });
     m_outbox->acknowledge(ack);
+    for (auto const& say : kept)
+        say();
     for (auto const& [guid, why] : out)
         m_handlers.left(guid, why);
 }
@@ -420,7 +498,8 @@ void Keeper::acknowledged(msg::DurableAck const& ack)
 // Not ours any more: what was not written is lost, and nothing more is.
 void Keeper::lose(Guid guid)
 {
-    m_outbox->drop(guid);
+    m_outbox->drop(guid); // the other one of an exchange is lost there
+    std::erase_if(m_exchanges, [&](Exchange const& one) { return std::ranges::contains(one.parts, guid, &link::Numbered::entity); });
     auto const at = m_held.find(guid);
     if (at == m_held.end())
         return;

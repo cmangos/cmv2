@@ -196,6 +196,12 @@ struct Client
                 BOOST_TEST(!objects.contains(guid));
                 blocks.push_back("create " + std::to_string(guid));
             }
+            else if (guid < world::items_guid && !objects.contains(guid))
+            {
+                values(r, guid); // another player: its items are not told
+                objects.erase(guid);
+                continue;
+            }
             else
             {
                 BOOST_TEST(objects.contains(guid));

@@ -65,6 +65,9 @@ public:
         std::function<void(Guid)> changed{}; // its facts()
         std::function<void(Guid)> moved{};   // to another map, or out of life or back to it: to be saved soon
         std::function<void(Guid)> lost{};    // on its way there, its client says nothing: cut it, and remove() it
+        // Two exchange something: change() does it here, for the two or for neither, within this call, and it is to be kept for the two or for
+        // neither: kept(), once it is. False: change() said no, or was not called. Without it, nothing is kept at all.
+        std::function<bool(Guid, Guid, std::function<bool()> const& change)> together{};
         std::function<void(Guid)> who_is{};  // a client asks for the name of one that never came in: named(), when it is known
     };
 
@@ -85,6 +88,7 @@ public:
     void give_corpse_numbers(std::uint64_t first, std::uint64_t last);
     [[nodiscard]] std::uint64_t corpse_numbers_left() const noexcept;
 
+    void kept(Guid a, Guid b); // what Handlers::together was asked for them
     // Numbers for the items to come, that the store gave; how many are left.
     void give_item_ids(std::uint64_t first, std::uint64_t last);
     [[nodiscard]] std::uint64_t item_ids_left() const noexcept;

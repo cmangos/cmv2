@@ -4,6 +4,7 @@
 #include "map/world/Afar.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
+#include "map/world/Trade.h"
 #include "map/world/Travel.h"
 
 #include <utility>
@@ -192,6 +193,12 @@ void World::turn(Clock::time_point now)
             shared.handlers.lost(guid); // it is removed there
     for (auto const guid : std::exchange(shared.leaving, {}))
         shared.handlers.logged_out(guid); // it is removed there
+}
+
+void World::kept(Guid a, Guid b)
+{
+    VersionOf const scope{m_shared->version};
+    world::trade_kept(*m_shared, a, b);
 }
 
 void World::give_item_ids(std::uint64_t first, std::uint64_t last)
