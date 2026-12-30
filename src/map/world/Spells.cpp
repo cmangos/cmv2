@@ -280,15 +280,16 @@ void finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
     if (spells::is_channelled(spell))
         if (auto const lasts = spells::duration(data, spell, caster); lasts && *lasts != 0)
             begin_channel(m, who, cast, *lasts);
-    do_effects(m, {.spell = spell, .caster = who, .target = on_unit ? on : who, .on_unit = on_unit, .how = caster,
-                         .socket = cast.item ? cast.item->socket : 0});
-    // What it did is told first, as the official servers: the channel, the auras, what was healed; then the cast.
+    // As the official servers: what it does to who casts is told before the cast, with the channel; what it does to another, after.
+    Doing const doing{.spell = spell, .caster = who, .target = on_unit ? on : who, .on_unit = on_unit, .how = caster, .socket = cast.item ? cast.item->socket : 0};
+    do_effects(m, doing, false);
     if (at_once)
         tell_start(m, watchers(m, who, true), who, cast, spell, 0);
     if (auto const done = client::write_cast_done(spell.id)) // 1.12.1: before the end, else its bar stays
         m.send(who, Opcode::SMSG_CAST_RESULT, *done);
     if (auto const body = client::write_spell_go(go))
         m.send(watchers(m, who, true), Opcode::SMSG_SPELL_GO, *body);
+    do_effects(m, doing, true);
     if (spells::has_effect(spell, spell_effect::teleport))
         go_home(m, who); // last: it may be elsewhere then
 }

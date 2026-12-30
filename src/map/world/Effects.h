@@ -53,7 +53,8 @@ struct Doing
     spells::Caster const& how;
     std::uint32_t socket = 0;         // of a glyph
 };
-void do_effects(MapCopy& m, Doing const& doing); // all but to go home
+// On who casts, or on the unit it is cast on when that is another: all but to go home.
+void do_effects(MapCopy& m, Doing const& doing, bool on_the_other);
 void go_home(MapCopy& m, entt::entity who);      // has_a_home()
 
 } // namespace cm::map::world

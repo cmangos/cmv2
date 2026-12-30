@@ -188,31 +188,28 @@ void go_home(MapCopy& m, entt::entity who)
                         .place = {static_cast<float>(*sheet.home_x), static_cast<float>(*sheet.home_y), static_cast<float>(*sheet.home_z), m.place(who).orientation}});
 }
 
-void do_effects(MapCopy& m, Doing const& doing)
+void do_effects(MapCopy& m, Doing const& doing, bool on_the_other)
 {
+    if (on_the_other && !doing.on_unit)
+        return;
     auto const& spell = doing.spell;
     auto const reach = spells::reach_of(spell, doing.on_unit);
-    std::vector<entt::entity> on{doing.caster};
-    if (doing.on_unit)
-        on.push_back(doing.target);
-    for (auto const who : on)
+    auto const who = on_the_other ? doing.target : doing.caster;
+    auto const its = on_the_other ? reach.target : reach.caster;
+    std::uint8_t auras = 0;
+    for (std::size_t i = 0; i < 3; ++i)
     {
-        auto const its = who == doing.caster ? reach.caster : reach.target;
-        std::uint8_t auras = 0;
-        for (std::size_t i = 0; i < 3; ++i)
-        {
-            if ((its >> i & 1U) == 0)
-                continue;
-            if (spell.effect.at(i) == spell_effect::aura)
-                auras = static_cast<std::uint8_t>(auras | 1U << i);
-            else
-                do_one(m, doing, who, i);
-        }
-        if (auras == 0)
+        if ((its >> i & 1U) == 0)
             continue;
-        put(m, doing, who, auras);
-        settle(m, who);
+        if (spell.effect.at(i) == spell_effect::aura)
+            auras = static_cast<std::uint8_t>(auras | 1U << i);
+        else
+            do_one(m, doing, who, i);
     }
+    if (auras == 0)
+        return;
+    put(m, doing, who, auras);
+    settle(m, who);
 }
 
 } // namespace cm::map::world

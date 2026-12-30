@@ -56,9 +56,9 @@ BOOST_DATA_TEST_CASE(a_heal_on_another, each_version, version)
     BOOST_TEST(play.field(2, Field::UNIT_FIELD_HEALTH) < 90U);
     play.turn();
     // 1.12.1's answer comes at its end, before anything else; since 2.4.3 there is none.
-    BOOST_TEST(play.names(1) == (version == Expansion::classic ? "SMSG_SPELL_START SMSG_SPELLHEALLOG SMSG_CAST_RESULT SMSG_SPELL_GO"
-                                                               : "SMSG_SPELL_START SMSG_SPELLHEALLOG SMSG_SPELL_GO"));
-    BOOST_TEST(play.names(2) == "SMSG_SPELL_START SMSG_SPELLHEALLOG SMSG_SPELL_GO");
+    BOOST_TEST(play.names(1) == (version == Expansion::classic ? "SMSG_SPELL_START SMSG_CAST_RESULT SMSG_SPELL_GO SMSG_SPELLHEALLOG"
+                                                               : "SMSG_SPELL_START SMSG_SPELL_GO SMSG_SPELLHEALLOG"));
+    BOOST_TEST(play.names(2) == "SMSG_SPELL_START SMSG_SPELL_GO SMSG_SPELLHEALLOG");
     auto const go = client::read_spell_go(play.heard(2, Opcode::SMSG_SPELL_GO).at(0)).value();
     BOOST_TEST(go.hits == std::vector<std::uint64_t>{2}, boost::test_tools::per_element());
     BOOST_TEST(int{go.head.count} == (version == Expansion::wotlk ? 7 : 0));
@@ -76,10 +76,10 @@ BOOST_DATA_TEST_CASE(the_order_of_what_is_told_of_one_at_once, each_version, ver
     Two play{version};
     play.cast(1, id::fortitude, 2);
     BOOST_TEST(play.names(1) == (version == Expansion::classic ? "SMSG_SPELL_START SMSG_CAST_RESULT SMSG_SPELL_GO"
-                                 : version == Expansion::tbc   ? "SMSG_SET_EXTRA_AURA_INFO SMSG_SPELL_START SMSG_SPELL_GO"
-                                                               : "SMSG_AURA_UPDATE SMSG_SPELL_START SMSG_SPELL_GO"));
-    BOOST_TEST(play.names(2) == (version == Expansion::wotlk ? "SMSG_AURA_UPDATE SMSG_SPELL_START SMSG_SPELL_GO"
-                                                             : "SMSG_UPDATE_AURA_DURATION SMSG_SPELL_START SMSG_SPELL_GO"));
+                                 : version == Expansion::tbc   ? "SMSG_SPELL_START SMSG_SPELL_GO SMSG_SET_EXTRA_AURA_INFO"
+                                                               : "SMSG_SPELL_START SMSG_SPELL_GO SMSG_AURA_UPDATE"));
+    BOOST_TEST(play.names(2) == (version == Expansion::wotlk ? "SMSG_SPELL_START SMSG_SPELL_GO SMSG_AURA_UPDATE"
+                                                             : "SMSG_SPELL_START SMSG_SPELL_GO SMSG_UPDATE_AURA_DURATION"));
     auto const start = client::read_spell_start(play.heard(1, Opcode::SMSG_SPELL_START).at(0)).value();
     auto const go = client::read_spell_go(play.heard(1, Opcode::SMSG_SPELL_GO).at(0)).value();
     BOOST_TEST(start.head.flags == (version == Expansion::wotlk ? 0x40002U : 0x2U));
