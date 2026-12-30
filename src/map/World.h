@@ -106,8 +106,8 @@ public:
     void renamed(Guid guid);
     // 0: none.
     void set_guild(Guid guid, std::uint32_t guild, std::uint8_t rank);
-    // Of its group: all who see it know.
-    void set_leader(Guid guid, bool leads);
+    // Its group, or raid (0: none): they see each other's ghosts. Whether it leads it: all who see it know.
+    void set_group(Guid guid, std::uint32_t group, bool leads);
     // What the others know of it from afar.
     [[nodiscard]] std::optional<link::msg::GameFacts> facts(Guid guid) const;
     // What those of its group are shown who do not see it here: `seen_by` do.

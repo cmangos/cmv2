@@ -186,12 +186,12 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
                 if (auto const at = there->realms.find(its.realm); at != there->realms.end())
                     at->second.world->set_guild(its.character, its.guild, its.rank);
             });
-            connection->on<msg::PlayerLeads>([weak](msg::PlayerLeads const& its) {
+            connection->on<msg::PlayerGroup>([weak](msg::PlayerGroup const& its) {
                 auto const there = weak.lock();
                 if (!there || there->ended)
                     return;
                 if (auto const at = there->realms.find(its.realm); at != there->realms.end())
-                    at->second.world->set_leader(its.character, its.leads);
+                    at->second.world->set_group(its.character, its.group, its.leads);
             });
             for (auto& [id, realm] : self->realms)
                 self->tell_realm(connection, id, realm);

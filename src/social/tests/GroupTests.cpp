@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <tuple>
 #include <functional>
 
 using namespace cm;
@@ -598,26 +599,27 @@ BOOST_AUTO_TEST_CASE(one_of_the_last_two_goes)
     }
 }
 
-// Its map marks who leads: told when that changes, and again when the map comes back.
-BOOST_AUTO_TEST_CASE(the_map_knows_who_leads)
+// Its map knows the group of each, and marks who leads: told when that changes, and again when the map comes back.
+BOOST_AUTO_TEST_CASE(the_map_knows_the_group_and_who_leads)
 {
-    std::vector<std::pair<Guid, bool>> told;
-    realm->groups.set_map([&](Player const& player, bool leads) { told.emplace_back(player.guid, leads); });
-    using Told = std::vector<std::pair<Guid, bool>>;
+    using Told = std::vector<std::tuple<Guid, std::uint32_t, bool>>;
+    Told told;
+    realm->groups.set_map([&](Player const& player, std::uint32_t its_group, bool leads) { told.emplace_back(player.guid, its_group, leads); });
     realm->groups.tell_map(std::array{lea, ana, bob, eva});
-    BOOST_TEST((told == Told{{lea, true}}));
+    BOOST_TEST((told == Told{{lea, 21, true}, {ana, 21, false}, {bob, 21, false}})); // Eva has none
     told.clear();
     change({.change = msg::GroupChange::loot, .loot_threshold = 3});
     BOOST_TEST(told.empty());
     change({.change = msg::GroupChange::leader, .character = ana});
     std::ranges::sort(told);
-    BOOST_TEST((told == Told{{lea, false}, {ana, true}}));
+    BOOST_TEST((told == Told{{lea, 21, false}, {ana, 21, true}}));
     told.clear();
     come(ana, "Ana", relay_a, 22, map_1, 2); // anew: her map made her again
-    BOOST_TEST((told == Told{{ana, true}}));
+    BOOST_TEST((told == Told{{ana, 21, true}}));
     told.clear();
     change({.change = msg::GroupChange::disbanded});
-    BOOST_TEST((told == Told{{ana, false}}));
+    std::ranges::sort(told);
+    BOOST_TEST((told == Told{{lea, 0, false}, {ana, 0, false}, {bob, 0, false}}));
 }
 
 // Who ignores one of its group does not hear it, and no invitation of it either; the others do.

@@ -226,6 +226,67 @@ BOOST_DATA_TEST_CASE(who_sees_a_ghost, each_version, version)
     BOOST_TEST((sees(1, 5) && sees(5, 1) && !sees(1, 2) && !sees(1, 3)));
 }
 
+// Who saw it die is told that it is a ghost, that stands, before it loses it: else its client would show it getting up when it comes back.
+BOOST_DATA_TEST_CASE(a_ghost_fades_for_who_saw_it_die, each_version, version)
+{
+    Deaths play{version};
+    play.enter(1, priest, {}, 30, yard_x + 60);
+    play.enter(2, priest, {}, 30, yard_x + 70);
+    play.type(1, ".die");
+    play.turn();
+    BOOST_TEST(value_of(*play.update_with(2, 1, Field::UNIT_FIELD_HEALTH), Field::UNIT_FIELD_HEALTH) == 0U);
+    play.told.clear();
+    play.release(1);
+    play.enter(3, priest, {}, 30, yard_x + 80);
+    play.turn();
+    BOOST_TEST(play.sights(2) == (Texts{"+3", "+corpse 501"}), one_after_the_other);
+    auto const told = play.update_with(2, 1, Field::UNIT_FIELD_HEALTH);
+    BOOST_TEST_REQUIRE(told.has_value());
+    BOOST_TEST(value_of(*told, Field::UNIT_FIELD_HEALTH) == 1U);
+    BOOST_TEST((value_of(*told, Field::PLAYER_FLAGS) & 0x10U) != 0U);
+    BOOST_TEST(!play.sees(3, 1)); // it did not see it die
+    play.told.clear();
+    play.wait(1200ms);
+    BOOST_TEST(play.sights(2) == (Texts{"-1"}), one_after_the_other);
+    play.told.clear();
+    play.type(1, ".revive");
+    play.turn();
+    BOOST_TEST(std::ranges::contains(play.sights(2), "+1"));
+}
+
+// Those of its group see it, wherever it is, and it sees them; it lives again before their eyes.
+BOOST_DATA_TEST_CASE(those_of_a_group_see_its_ghosts, each_version, version)
+{
+    Deaths play{version};
+    for (Guid const guid : {1U, 2U, 3U})
+        play.enter(guid, priest, {}, 30, yard_x + 50 + static_cast<float>(guid) * 10);
+    play.turn();
+    play.world->set_group(1, 9, true);
+    play.world->set_group(2, 9, false);
+    play.world->set_group(3, 8, false); // of another
+    play.die_and_release(1);
+    play.go(1, yard_x + 10); // far from its corpse
+    play.wait(3s);
+    BOOST_TEST((play.sees(2, 1) && play.sees(1, 2)));
+    BOOST_TEST((!play.sees(3, 1) && !play.sees(1, 3)));
+    play.told.clear();
+    play.type(1, ".revive");
+    play.turn();
+    BOOST_TEST(!std::ranges::contains(play.sights(2), "+1")); // changed, not made again
+    BOOST_TEST(value_of(*play.update_with(2, 1, Field::UNIT_FIELD_HEALTH), Field::UNIT_FIELD_HEALTH) > 1U);
+    BOOST_TEST(std::ranges::contains(play.sights(3), "+1"));
+    // It leaves the group while it is a ghost, and comes into the other.
+    play.die_and_release(1);
+    play.wait(3s);
+    BOOST_TEST(play.sees(2, 1));
+    play.world->set_group(1, 0, false);
+    play.turn();
+    BOOST_TEST((!play.sees(2, 1) && !play.sees(3, 1)));
+    play.world->set_group(1, 8, false);
+    play.turn();
+    BOOST_TEST((!play.sees(2, 1) && play.sees(3, 1) && play.sees(1, 3)));
+}
+
 BOOST_DATA_TEST_CASE(a_night_elf_is_a_wisp, each_version, version)
 {
     Deaths play{version};

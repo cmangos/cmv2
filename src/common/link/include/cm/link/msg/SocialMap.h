@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Family 0x21xx: maps → the social service, presence and game facts; and back, what the others see of a player that its map does not
-// decide: its guild (PlayerGuild), whether it leads its group (PlayerLeads).
+// decide: its guild (PlayerGuild), its group (PlayerGroup).
 //
 //   SocialGameData                state: the channels of the game and the cities, at every connection, before
 //                                 SocialHello (protocol 9); the social service takes the first map's of each realm
@@ -321,29 +321,31 @@ struct PlayerGuild
     friend bool operator==(PlayerGuild const&, PlayerGuild const&) = default;
 };
 
-// The social service → map (state): whether a player it has in its world leads its group. Said when it changes, and again of those who do
-// when the map comes back; until then, who comes in leads none.
-struct PlayerLeads
+// The social service → map (state): the group of a player it has in its world, a raid as a whole, and whether it leads it. Those of one group
+// see each other's ghosts. Said when it changes, and again of those who have one when the map comes back; until then, who comes in has none.
+struct PlayerGroup
 {
     static constexpr Opcode opcode{0x2107};
     static constexpr MessageClass message_class = MessageClass::state;
 
     std::uint8_t realm = 1;
     std::uint32_t character = limits::min_character;
+    std::uint32_t group = 0; // 0: none
     bool leads = false;
 
     static void fields(auto& self, auto& io)
     {
         io.u8(self.realm, limits::min_realm_id, limits::max_realm_id);
         io.u32(self.character, limits::min_character, limits::max_character);
+        io.u32(self.group);
         io.boolean(self.leads);
     }
-    friend bool operator==(PlayerLeads const&, PlayerLeads const&) = default;
+    friend bool operator==(PlayerGroup const&, PlayerGroup const&) = default;
 };
 
 // The family, for Registry.h.
 using SocialMapFamily = TypeList<GameFacts, Route, PlayerPresence, SocialWelcome, SocialHello, PlayerEntered,
-                                 PlayerLeft, PlayerFacts, GameChannelRule, SocialGameData, PlayerGuild, PlayerLeads>;
+                                 PlayerLeft, PlayerFacts, GameChannelRule, SocialGameData, PlayerGuild, PlayerGroup>;
 
 } // namespace msg
 

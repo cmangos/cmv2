@@ -4,6 +4,7 @@
 #include "game/client/packets/Death.h"
 #include "game/spells/Attributes.h"
 #include "game/spells/CastResult.h"
+#include "map/world/Afar.h"
 #include "map/world/Auras.h"
 #include "map/world/Bodies.h"
 #include "map/world/Book.h"
@@ -37,6 +38,7 @@ namespace
 {
 
 constexpr auto released_after = 6min;    // the clients count it by themselves: their own constant
+constexpr auto fades_after = 1s;         // a ghost, for those who saw it die
 constexpr auto ask_again = 1s;           // for the number of its corpse
 constexpr auto one_death = 30s;          // more to wait
 constexpr std::uint8_t most_deaths = 4;  // that count
@@ -64,6 +66,10 @@ struct Deaths // the last ones
     std::uint8_t counted = 0;
     Clock::time_point last;
     Clock::time_point corpse; // it can be taken back from then on
+};
+struct Fading // a ghost, for those who saw it die
+{
+    Clock::time_point until;
 };
 struct Offer // to live again
 {
@@ -369,6 +375,10 @@ void release(MapCopy& m, entt::entity who)
     order_root(m, who, false);
     mark(m, who, Field::UNIT_FIELD_FLAGS, cannot_act, false);
     haunt(m, who);
+    // They are told what it is now, and lose it a moment later, as from the official servers: a client that kept it dead would show it getting
+    // up when it comes back. Not where it goes too far to be seen.
+    m.registry().emplace_or_replace<Fading>(who, Fading{.until = m.now() + fades_after});
+    m.later(m.now() + fades_after, who, [](MapCopy& map, entt::entity whose, Deadline const&) { map.look_again(whose); });
     walk_on_water(m, who, true);
     stop_timers(m, who);
     lay_body(m, who);
@@ -383,7 +393,7 @@ void revive(MapCopy& m, entt::entity who, Restored const& with)
     if (was == Life::alive)
         return;
     auto& r = m.registry();
-    r.remove<Dead, Ghost, Offer>(who);
+    r.remove<Dead, Ghost, Offer, Fading>(who);
     m.send(who, Opcode::SMSG_DEATH_RELEASE_LOC, client::write_release_place({}));
     if (was == Life::ghost)
     {
@@ -484,8 +494,15 @@ bool may_see(MapCopy const& m, entt::entity viewer, entt::entity what)
     auto const& r = m.registry();
     auto const* const ghost = r.try_get<Ghost>(viewer);
     bool const of_a_ghost = r.all_of<Ghost>(what);
+    if (same_group(m, viewer, what)) // a raid as a whole
+        return true;
     if (ghost == nullptr)
-        return !of_a_ghost;
+    {
+        if (!of_a_ghost)
+            return true;
+        auto const* const fading = r.try_get<Fading>(what);
+        return fading != nullptr && m.now() < fading->until && r.all_of<Sight>(viewer) && contains(r.get<Sight>(viewer).seen, m.ref(what).guid);
+    }
     return of_a_ghost || r.all_of<Corpse>(what) || (ghost->map == m.key().map && within(m.place(viewer), ghost->body, by_its_corpse));
 }
 

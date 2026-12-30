@@ -139,7 +139,7 @@ void Groups::arrived(std::span<const Guid> guids, Clock::time_point now)
         if (player == nullptr || !m_mirrors.ready(guid) || std::exchange(m_here[guid], player->route.session) == player->route.session)
             continue;
         m_quitting.erase(guid);
-        m_leading.erase(guid); // it has just come into its map
+        m_on_map.erase(guid); // it has just come into its map
         tell_map(guid);
         auto const* const group = m_mirrors.group_of(guid);
         if (group == nullptr)
@@ -159,7 +159,7 @@ void Groups::leaving(std::span<const Guid> guids, std::span<const Guid> quit, Cl
     {
         m_invitations.erase(guid);
         m_stats.erase(guid);
-        m_leading.erase(guid);
+        m_on_map.erase(guid);
         if (m_here.erase(guid) == 0)
             continue;
         auto const* const group = m_mirrors.group_of(guid);
@@ -193,7 +193,7 @@ void Groups::tell_map(std::span<const Guid> guids)
 {
     for (auto const guid : guids)
     {
-        m_leading.erase(guid);
+        m_on_map.erase(guid);
         tell_map(guid);
     }
 }
@@ -204,9 +204,12 @@ void Groups::tell_map(Guid guid)
     if (!m_map || player == nullptr || !m_mirrors.ready(guid))
         return;
     auto const* const group = m_mirrors.group_of(guid);
-    bool const leads = group != nullptr && group->leader == guid;
-    if (leads ? m_leading.insert(guid).second : m_leading.erase(guid) != 0)
-        m_map(*player, leads);
+    std::pair<GroupId, bool> const now{group != nullptr ? group->id : 0, group != nullptr && group->leader == guid};
+    auto const known = m_on_map.find(guid);
+    if (now == (known == m_on_map.end() ? std::pair<GroupId, bool>{} : known->second))
+        return;
+    m_on_map[guid] = now;
+    m_map(*player, now.first, now.second);
 }
 
 void Groups::tick(Clock::time_point now)

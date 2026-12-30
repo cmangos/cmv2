@@ -53,6 +53,16 @@ namespace world
 namespace
 {
 
+struct Grouped // as the social service says
+{
+    std::uint32_t group = 0; // 0: none
+};
+
+} // namespace
+
+namespace
+{
+
 std::uint8_t level_of(MapCopy const& m, entt::entity who)
 {
     return static_cast<std::uint8_t>(std::clamp<std::int64_t>(m.registry().get<Character>(who).progress.level, 1, 255));
@@ -133,14 +143,24 @@ void set_guild(MapCopy& m, entt::entity who, std::uint32_t guild, std::uint8_t r
     m.set(who, Field::PLAYER_GUILDRANK, rank, {});
 }
 
-void set_leader(MapCopy& m, entt::entity who, bool leads)
+void set_group(MapCopy& m, entt::entity who, std::uint32_t group, bool leads)
 {
+    if (std::exchange(m.registry().get_or_emplace<Grouped>(who).group, group) != group)
+        m.look_again(who); // it sees some ghosts, or no more
     auto const flags = m.get(who, Field::PLAYER_FLAGS);
     m.set(who, Field::PLAYER_FLAGS, leads ? flags | player_flag::leads_a_group : flags & ~player_flag::leads_a_group, {});
 }
 
+bool same_group(MapCopy const& m, entt::entity a, entt::entity b)
+{
+    auto const* const its = m.registry().try_get<Grouped>(a);
+    auto const* const other = m.registry().try_get<Grouped>(b);
+    return its != nullptr && other != nullptr && its->group != 0 && its->group == other->group;
+}
+
 void afar(Subjects& to)
 {
+    to.carries<Grouped>();
     to.packet(Opcode::CMSG_LOW_LEVEL_RAID, &on_low_level_raids);
     to.packet(Opcode::CMSG_LOW_LEVEL_RAID_USER, &on_low_level_raids);
 }

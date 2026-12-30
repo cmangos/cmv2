@@ -288,11 +288,11 @@ void World::set_guild(Guid guid, std::uint32_t guild, std::uint8_t rank)
         world::set_guild(*at.map, at.entity, guild, rank);
 }
 
-void World::set_leader(Guid guid, bool leads)
+void World::set_group(Guid guid, std::uint32_t group, bool leads)
 {
     VersionOf const scope{m_shared->version};
     if (auto const at = find(*m_shared, guid))
-        world::set_leader(*at.map, at.entity, leads);
+        world::set_group(*at.map, at.entity, group, leads);
 }
 
 std::optional<link::msg::GameFacts> World::facts(Guid guid) const
