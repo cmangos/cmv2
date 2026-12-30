@@ -132,7 +132,7 @@ BOOST_AUTO_TEST_CASE(the_water_of_the_tile)
     AdtSource source;
     source.old_water[9][0].levels.fill(1); // both in a chunk: that of the chunk first
     source.new_water = {
-        {.chunk = 3, .type = 2, .shape = 2, .least = -1, .greatest = 7}, // the ocean: flat, its least level
+        {.chunk = 3, .type = 2, .shape = 2, .least = -1, .greatest = 7, .levels = std::vector<float>(81, 9.0F)}, // the ocean: flat, its data are not levels
         {.chunk = 3, .type = 5, .column = 6, .row = 1, .columns = 2, .rows = 1, .squares = 0b10, .levels = {9, 1, 2, 9, 3, 4}},
         {.chunk = 9, .type = 21, .levels = std::vector<float>(81, 4.0F)},
         {.chunk = 200, .type = 1, .least = 8}, // no data: flat
