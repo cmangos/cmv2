@@ -13,9 +13,15 @@
 #include <boost/beast/http.hpp>
 #include <boost/beast/websocket.hpp>
 
+#include <cm/link/Text.h>
+
 #include <algorithm>
+#include <charconv>
+#include <chrono>
 #include <exception>
 #include <format>
+#include <functional>
+#include <optional>
 #include <ranges>
 
 namespace cm::web
@@ -89,6 +95,32 @@ std::size_t HttpRequest::count(std::string_view lower_name) const noexcept
     return static_cast<std::size_t>(std::ranges::count(headers | std::views::keys, lower_name));
 }
 
+namespace
+{
+
+using namespace std::chrono_literals;
+constexpr auto slow = 3s; // for a page to be open, or told something
+
+// "/ws?asked=1798619446105": when the page wanted it, by the clock of its browser. Nothing: it does not say, or its clock is not ours.
+std::optional<std::chrono::milliseconds> kept_by_its_browser(std::string_view target)
+{
+    constexpr std::string_view name = "?asked=";
+    auto const at = target.find(name);
+    if (at == std::string_view::npos)
+        return std::nullopt;
+    auto const text = target.substr(at + name.size());
+    std::int64_t asked = 0;
+    if (auto const [end, error] = std::from_chars(text.data(), text.data() + text.size(), asked); error != std::errc{} || end != text.data() + text.size())
+        return std::nullopt;
+    auto const now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    constexpr std::int64_t longest = 3'600'000;
+    if (asked > now || asked < now - longest)
+        return std::nullopt;
+    return std::chrono::milliseconds{now - asked};
+}
+
+} // namespace
+
 // A WebSocket: only sent to.
 class HttpServer::Page
 {
@@ -116,6 +148,9 @@ public:
         m_socket.async_close(why, [self](error_code const&) {});
     }
 
+    // Once the first message has gone out.
+    void on_first_sent(std::function<void()> tell) { m_on_first_sent = std::move(tell); }
+
     void drop()
     {
         m_closing = true;
@@ -128,6 +163,8 @@ private:
         m_sending = std::exchange(m_next, nullptr);
         m_socket.async_write(asio::buffer(*m_sending), [this, self](error_code const& error, std::size_t) {
             m_sending.reset();
+            if (auto const tell = std::exchange(m_on_first_sent, nullptr); tell && !error)
+                tell();
             if (!error && m_next && !m_closing)
                 write(self);
         });
@@ -137,6 +174,7 @@ private:
     Owner m_owner;
     std::shared_ptr<std::string const> m_sending;
     std::shared_ptr<std::string const> m_next;
+    std::function<void()> m_on_first_sent;
     bool m_closing = false;
 };
 
@@ -267,6 +305,13 @@ private:
         auto& socket = m_page->socket();
         auto const& silence = m_server->m_limits.silence;
         socket.set_option(websocket::stream_base::timeout{m_server->m_limits.request, silence, true});
+        auto const began = std::chrono::steady_clock::now();
+        auto const since = [](std::chrono::steady_clock::time_point then) {
+            return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - then);
+        };
+        // A browser may keep it to itself before it asks us: what it says of that is the only trace of it.
+        auto const kept = kept_by_its_browser(request.target());
+        auto const agent = link::printable_text(std::string_view{request[http::field::user_agent]}.substr(0, 200));
         socket.set_option(websocket::stream_base::decorator([](websocket::response_type& reply) { dress(reply); }));
         socket.read_message_max(256);
         error_code error;
@@ -274,6 +319,12 @@ private:
         if (error || m_server == nullptr)
             co_return;
         m_is_open = true;
+        m_server->m_log.print(kept.value_or(0ms) > slow ? log::Level::warning : log::Level::info, "the page: {} is open from {}{}, {}", m_number, m_peer.to_string(),
+            kept ? std::format(", {} ms after it was wanted by the clock of its browser", kept->count()) : std::string{}, agent);
+        m_page->on_first_sent([this, began, since] {
+            if (auto const waited = since(began); m_server != nullptr)
+                m_server->m_log.print(waited > slow ? log::Level::warning : log::Level::info, "the page: {} was sent the state of the server, {} ms after it asked", m_number, waited.count());
+        });
         m_server->m_handlers.on_pages(m_server->pages());
         if (m_server != nullptr && m_server->m_last_sent)
             m_page->send(shared_from_this(), m_server->m_last_sent);
@@ -289,6 +340,8 @@ private:
                 co_await socket.async_read(buffer, asio::redirect_error(asio::use_awaitable, error));
             }
         }
+        if (m_server != nullptr)
+            m_server->m_log.info("the page: {} is closed after {} s: {} (code {})", m_number, since(began).count() / 1000, error.message(), static_cast<unsigned>(socket.reason().code));
     }
 
 public:

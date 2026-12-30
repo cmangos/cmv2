@@ -35,6 +35,7 @@
 #include <memory>
 #include <mutex>
 #include <set>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -647,6 +648,38 @@ BOOST_AUTO_TEST_CASE(the_tries_that_are_refused_do_not_fill_the_log)
     // None is forgotten: the next line counts them.
     BOOST_TEST(eventually([&] { return browser.login("admin", "guess").status == 429 && lines() > most; }));
     BOOST_TEST(server.said("tries refused since the last line"));
+}
+
+// A page that is late: did its browser keep the connection to itself, or did we say nothing? The log tells.
+BOOST_AUTO_TEST_CASE(the_log_tells_how_long_a_page_waited)
+{
+    Server server;
+    server.start();
+    auto browser = server.logged_in();
+    auto const now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    {
+        LivePage at_once{browser, {}, std::format("/ws?asked={}", now)};
+        LivePage late{browser, {{"User-Agent", "Slow"}}, std::format("/ws?asked={}", now - 53'000)};
+        LivePage mute{browser, {{"User-Agent", "Mute"}}, "/ws?asked=yesterday"};
+        BOOST_REQUIRE(mute.opening.status == 101);
+        BOOST_REQUIRE(at_once.text().has_value());
+        BOOST_REQUIRE(late.text().has_value());
+        BOOST_TEST(server.said(" was sent the state of the server, "));
+    }
+    BOOST_TEST(server.said(" is closed after "));
+    BOOST_TEST(server.said(", Mute"));
+    std::istringstream in{server.all_said()};
+    std::size_t open = 0;
+    for (std::string line; std::getline(in, line);)
+        if (line.contains(" is open from "))
+        {
+            ++open;
+            bool const slow = line.contains("Slow");
+            BOOST_TEST(line.contains("warning") == slow, line);
+            BOOST_TEST(line.contains(", 53") == slow, line);
+            BOOST_TEST(line.contains("by the clock of its browser") == !line.contains("Mute"), line);
+        }
+    BOOST_TEST(open == 3U);
 }
 
 BOOST_AUTO_TEST_CASE(an_account_removed_or_changed_is_out_at_once)

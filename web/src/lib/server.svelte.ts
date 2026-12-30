@@ -58,7 +58,7 @@ function disconnect() {
 function connect() {
   disconnect();
   server.live = 'connecting';
-  const mine = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  const mine = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?asked=${Date.now()}`); // when: the server's log tells how long the browser kept it
   socket = mine;
   let watch = 0;
   // Nothing for a while: the machine went away without a word.
