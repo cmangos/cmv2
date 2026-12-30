@@ -78,6 +78,70 @@ BOOST_DATA_TEST_CASE(another_level, each_version, version)
     }
 }
 
+// A level takes 400, then 900, then 1400.
+BOOST_DATA_TEST_CASE(what_it_earns_makes_its_level, each_version, version)
+{
+    Play play{version};
+    play.enter(1, warrior, {}, 1);
+    auto const xp = [&] { return play.field(1, Field::PLAYER_XP); };
+    auto const level = [&] { return play.field(1, Field::UNIT_FIELD_LEVEL); };
+    play.type(1, ".addxp 399");
+    BOOST_TEST((level() == 1U && xp() == 399U));
+    BOOST_TEST(play.lines(1).back() == "399 of experience: 399 x 1.");
+    BOOST_TEST_REQUIRE(play.heard(1, Opcode::SMSG_LOG_XPGAIN).size() == 1U);
+    BOOST_TEST(play.heard(1, Opcode::SMSG_LOG_XPGAIN)[0] == client::write_experience_gain({.victim = 0, .total = 399, .by_a_kill = true, .without_rest = 399}), boost::test_tools::per_element());
+    play.told.clear();
+    play.type(1, ".addxp 2 quest");
+    BOOST_TEST((level() == 2U && xp() == 1U));
+    BOOST_TEST(play.heard(1, Opcode::SMSG_LOG_XPGAIN).at(0) == client::write_experience_gain({.victim = 0, .total = 2, .by_a_kill = false}), boost::test_tools::per_element());
+    // Told what it earned, then its level.
+    auto const place = [&](Opcode what) { return std::ranges::find(play.told, what, &Told::opcode) - play.told.begin(); };
+    BOOST_TEST(place(Opcode::SMSG_LOG_XPGAIN) < place(Opcode::SMSG_LEVELUP_INFO));
+    play.told.clear();
+    play.type(1, ".addxp 2300 explore"); // 899, 1400: two levels at once, and one is left
+    BOOST_TEST((level() == 4U && xp() == 1U));
+    BOOST_TEST(play.heard(1, Opcode::SMSG_LEVELUP_INFO).size() == 1U);
+    BOOST_TEST((play.state(1).progress.level == 4 && play.state(1).progress.xp == 1));
+    // The dead earn nothing.
+    play.type(1, ".die");
+    play.type(1, ".addxp 5");
+    BOOST_TEST(xp() == 1U);
+    play.type(1, ".revive");
+    // The last level: nothing more.
+    play.type(1, std::format(".level {}", gamedata::last_level(version) - 1));
+    play.type(1, ".addxp 4000000000");
+    BOOST_TEST((level() == gamedata::last_level(version) && xp() == 0U));
+    play.told.clear();
+    play.type(1, ".addxp 5");
+    BOOST_TEST(xp() == 0U);
+    BOOST_TEST(play.heard(1, Opcode::SMSG_LOG_XPGAIN).empty());
+    for (auto const* const bad : {".addxp", ".addxp 0", ".addxp x", ".addxp 5 gift", ".addxp 5 quest now"})
+    {
+        play.type(1, bad);
+        BOOST_TEST(play.lines(1).back().starts_with(".addxp a number"));
+    }
+}
+
+BOOST_DATA_TEST_CASE(the_rates_of_a_server, each_version, version)
+{
+    using enum rules::Rule;
+    Play play{version};
+    play.enter(1, warrior, {}, 30);
+    rules::Rules other;
+    BOOST_TEST((other.set(xp_rate, 1.5) && other.set(xp_rate_kill, 2) && other.set(xp_rate_quest, 0.25) && other.set(xp_rate_explore, 0)));
+    play.world->set_rules(other);
+    auto const earns = [&](std::string const& line) {
+        auto const before = play.field(1, Field::PLAYER_XP);
+        play.type(1, line);
+        return play.field(1, Field::PLAYER_XP) - before;
+    };
+    BOOST_TEST(earns(".addxp 100 kill") == 300U);
+    BOOST_TEST(earns(".addxp 100 quest") == 38U); // 37.5
+    BOOST_TEST(earns(".addxp 100 explore") == 0U);
+    play.world->set_rules({});
+    BOOST_TEST(earns(".addxp 100 explore") == 100U);
+}
+
 BOOST_DATA_TEST_CASE(what_acts_on_it_counts_and_the_way_does_not, each_version, version)
 {
     Play play{version};

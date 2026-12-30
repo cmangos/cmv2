@@ -4,6 +4,7 @@
 #include "game/client/Version.h"
 #include "game/client/packets/Update.h"
 
+#include <bit>
 #include <span>
 
 namespace cm::client
@@ -38,6 +39,23 @@ void append_heal(std::vector<std::uint8_t>& out, Gain const& heal)
 }
 
 } // namespace
+
+std::vector<std::uint8_t> write_experience_gain(ExperienceGain const& gain)
+{
+    std::vector<std::uint8_t> out;
+    append_u32(out, static_cast<std::uint32_t>(gain.victim));
+    append_u32(out, static_cast<std::uint32_t>(gain.victim >> 32U));
+    append_u32(out, gain.total);
+    out.push_back(gain.by_a_kill ? 0 : 1);
+    if (gain.by_a_kill)
+    {
+        append_u32(out, gain.without_rest);
+        append_u32(out, std::bit_cast<std::uint32_t>(gain.group));
+    }
+    if (since(Expansion::tbc))
+        out.push_back(0);
+    return out;
+}
 
 std::vector<std::uint8_t> write_heal_log(Gain const& heal, bool critical)
 {

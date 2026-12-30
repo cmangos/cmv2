@@ -32,6 +32,10 @@ enum class Rule : std::uint8_t
     chat_yell_distance,
     chat_emote_distance,
     logout_time,
+    xp_rate,
+    xp_rate_kill,
+    xp_rate_quest,
+    xp_rate_explore,
 };
 
 struct RuleDef
@@ -45,7 +49,7 @@ struct RuleDef
     std::string_view description;
 };
 
-inline constexpr std::array<RuleDef, 17> all{{
+inline constexpr std::array<RuleDef, 21> all{{
     {Rule::duel_countdown, "duel.countdown", 3, 1, 60, "seconds", "Between the moment a duel is accepted and its beginning"}, // below 1, the clients count for ever
     {Rule::duel_leave_distance, "duel.leave_distance", 50, 5, 500, "yards", "Who goes farther than this from the flag of its duel is told to come back"},
     {Rule::duel_return_distance, "duel.return_distance", 40, 5, 500, "yards", "How near the flag it must come back"},
@@ -63,6 +67,10 @@ inline constexpr std::array<RuleDef, 17> all{{
     {Rule::chat_yell_distance, "chat.yell_distance", 300, 1, 1000, "yards", "How far one hears who yells"},
     {Rule::chat_emote_distance, "chat.emote_distance", 25, 1, 533, "yards", "How far the line of an emote is read, /wave or /me"},
     {Rule::logout_time, "logout.time", 20, 0, 600, "seconds", "How long one sits before it leaves the game; 0: at once, as a game master (the clients always show 20)"},
+    {Rule::xp_rate, "xp.rate", 1, 0, 1000, "times", "All the experience one earns, as many times that of the original game; those of a kind, below, come on top of it"},
+    {Rule::xp_rate_kill, "xp.rate_kill", 1, 0, 1000, "times", "That of the monsters, on top of xp.rate"},
+    {Rule::xp_rate_quest, "xp.rate_quest", 1, 0, 1000, "times", "That of the quests, on top of xp.rate"},
+    {Rule::xp_rate_explore, "xp.rate_explore", 1, 0, 1000, "times", "That of the places one discovers, on top of xp.rate"},
 }};
 
 [[nodiscard]] constexpr bool in_order() noexcept

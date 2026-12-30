@@ -67,6 +67,25 @@ BOOST_AUTO_TEST_CASE(a_level_won)
     BOOST_TEST((write_power_update(0x0105, 1, 300) == Bytes{0x03, 0x05, 0x01, 1, 0x2C, 0x01, 0, 0}));
 }
 
+BOOST_AUTO_TEST_CASE(experience_earned)
+{
+    ExperienceGain const kill{.victim = 0xF130000000000005, .total = 300, .by_a_kill = true, .without_rest = 150, .group = 1.5F};
+    ExperienceGain const quest{.victim = 0, .total = 1000, .by_a_kill = false};
+    Bytes const of_a_kill{5, 0, 0, 0, 0, 0, 0x30, 0xF1, 0x2C, 1, 0, 0, 0, 150, 0, 0, 0, 0, 0, 0xC0, 0x3F};
+    Bytes const of_a_quest{0, 0, 0, 0, 0, 0, 0, 0, 0xE8, 3, 0, 0, 1};
+    for (auto const version : {Expansion::classic, Expansion::tbc, Expansion::wotlk})
+    {
+        VersionOf const scope{version};
+        for (auto const& [gain, bytes] : {std::pair{kill, of_a_kill}, {quest, of_a_quest}})
+        {
+            auto expected = bytes;
+            if (version != Expansion::classic)
+                expected.push_back(0);
+            BOOST_TEST((write_experience_gain(gain) == expected));
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(what_a_spell_gives)
 {
     Gain const gain{.target = 5, .caster = 6, .spell = 139, .amount = 50, .too_much = 8};

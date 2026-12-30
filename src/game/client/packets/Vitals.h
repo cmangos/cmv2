@@ -2,6 +2,8 @@
 // What a player gains, and what it has left, beside its fields:
 //
 //   SMSG_LEVELUP_INFO   u32 level, u32 health won, 5 (3.3.5a: 7) x u32 of each power won, 5 x u32 of each attribute won
+//   SMSG_LOG_XPGAIN     u64 the victim (0: none), u32 all of it, u8 0: by a kill, 1: not; by a kill: u32 what it is without the rest, f32 the
+//                       part of its group; since 2.4.3 u8 1: with a friend it brought
 //   SMSG_POWER_UPDATE   3.3.5a: packed GUID, u8 which power, u32 what it has now
 //   SMSG_SPELLHEALLOG      packed GUID healed, packed GUID who healed, u32 spell, u32 amount, 3.3.5a: u32 too much, u32 absorbed;
 //                          u8 critical, since 2.4.3 u8 0
@@ -28,6 +30,15 @@ struct LevelUp
     std::array<std::uint32_t, 5> attributes{};
 };
 [[nodiscard]] std::vector<std::uint8_t> write_level_up(LevelUp const& won);
+struct ExperienceGain
+{
+    std::uint64_t victim = 0;
+    std::uint32_t total = 0;
+    bool by_a_kill = true;
+    std::uint32_t without_rest = 0; // of a kill
+    float group = 1;                // of a kill
+};
+[[nodiscard]] std::vector<std::uint8_t> write_experience_gain(ExperienceGain const& gain);
 struct Gain // of health or of a power, by a spell
 {
     std::uint64_t target = 0;
