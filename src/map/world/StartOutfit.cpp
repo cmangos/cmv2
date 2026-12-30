@@ -27,6 +27,8 @@ void try_again(MapCopy& m, entt::entity who, Deadline const& /*its*/)
 
 void give_outfit(MapCopy& m, entt::entity who)
 {
+    if (!m.registry().all_of<Character, Inventory>(who))
+        return;
     auto& shared = m.shared();
     auto& character = m.registry().get<Character>(who);
     auto& sheet = character.rows.character_sheet;

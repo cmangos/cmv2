@@ -56,6 +56,8 @@ void make_inventory(MapCopy& m, entt::entity who)
         auto const& item = inventory.items.emplace_back(own_item(rows, row, facts_of(kind_of(shared, row)), guid(), owner, owner));
         m.set_guid(who, field->name, item.guid, by, field->offset);
         show_worn(m, who, item.slot, &item);
+        if (item.slot < slot::bag_end && kind_of(shared, row).known)
+            note_outfit(m, who, item.slot, &item);
     }
     for (auto const& row : rows.item)
     {
@@ -76,6 +78,8 @@ void make_inventory(MapCopy& m, entt::entity who)
 
 void enter(MapCopy& m, entt::entity who)
 {
+    if (!m.registry().all_of<Character>(who))
+        return;
     make_inventory(m, who);
     auto const by = m.by(who);
     if (auto const& sheet = m.registry().get<Character>(who).rows.character_sheet)

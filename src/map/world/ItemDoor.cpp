@@ -37,21 +37,6 @@ gen::ItemRow* row_of(gen::CharacterRows& rows, std::uint64_t id) noexcept
     return at == rows.item.end() ? nullptr : &*at;
 }
 
-// What its characters' screen shows, when it is out: what it wears, and its bags.
-void outfit_row(MapCopy& m, entt::entity who, std::uint8_t where, OwnItem const* item)
-{
-    auto& rows = m.registry().get<Character>(who).rows;
-    std::erase_if(rows.character_outfit, [&](gen::CharacterOutfitRow const& row) { return row.equip_slot == where; });
-    if (item == nullptr)
-        return;
-    auto const& kind = kind_of(m.shared(), item->fields.get(Field::OBJECT_FIELD_ENTRY));
-    if (!kind.known)
-        return;
-    gen::CharacterOutfitRow const row{.equip_slot = where, .display_id = static_cast<std::int32_t>(kind.display), .inventory_type = kind.rules.inventory_type, .enchant_visual = 0};
-    rows.character_outfit.insert(std::ranges::upper_bound(rows.character_outfit, row.equip_slot, {}, &gen::CharacterOutfitRow::equip_slot), row);
-}
-
-
 class Change
 {
 public:
@@ -240,7 +225,7 @@ private:
             show_worn(m_map, m_who, at, item);
             if (at < slot::bag_end)
             {
-                outfit_row(m_map, m_who, at, item);
+                note_outfit(m_map, m_who, at, item);
                 m_dressed = true;
             }
         }
@@ -284,6 +269,20 @@ private:
 };
 
 } // namespace
+
+void note_outfit(MapCopy& m, entt::entity who, std::uint8_t where, OwnItem const* item)
+{
+    auto& rows = m.registry().get<Character>(who).rows;
+    std::erase_if(rows.character_outfit, [&](gen::CharacterOutfitRow const& row) { return row.equip_slot == where; });
+    if (item == nullptr)
+        return;
+    auto const& kind = kind_of(m.shared(), item->fields.get(Field::OBJECT_FIELD_ENTRY));
+    if (!kind.known)
+        return;
+    gen::CharacterOutfitRow const row{.equip_slot = where, .display_id = static_cast<std::int32_t>(kind.display), .inventory_type = kind.rules.inventory_type, .enchant_visual = 0};
+    rows.character_outfit.insert(std::ranges::upper_bound(rows.character_outfit, row.equip_slot, {}, &gen::CharacterOutfitRow::equip_slot), row);
+}
+
 
 cm::expected<Applied, Refusal> apply(MapCopy& m, entt::entity who, Holdings const& before, Holdings const& after, Deal const* deal)
 {

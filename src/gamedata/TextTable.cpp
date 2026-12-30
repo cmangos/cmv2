@@ -15,7 +15,6 @@ namespace
 {
 
 constexpr std::uint32_t all_bits = 0xFFFFFFFF;
-constexpr std::uintmax_t max_file = std::uintmax_t{1} << 20;
 
 } // namespace
 
@@ -50,10 +49,10 @@ std::string shown(std::filesystem::path const& file)
     return cm::paths::to_utf8(file);
 }
 
-cm::expected<std::string, std::string> content(std::filesystem::path const& file)
+cm::expected<std::string, std::string> content(std::filesystem::path const& file, std::uintmax_t most)
 {
     std::error_code error;
-    if (auto const size = std::filesystem::file_size(file, error); error || size > max_file)
+    if (auto const size = std::filesystem::file_size(file, error); error || size > most)
         return cm::unexpected(std::format("{}: {}", shown(file), error ? error.message() : "too large"));
     std::ifstream in{file, std::ios::binary};
     std::string text{std::istreambuf_iterator<char>{in}, {}};

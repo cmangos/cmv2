@@ -134,6 +134,8 @@ struct Applied
 };
 [[nodiscard]] cm::expected<Applied, items::Refusal> apply(
     MapCopy& m, entt::entity who, items::Holdings const& before, items::Holdings const& after, Deal const* deal);
+// What the screen of its characters shows of this slot, one of those it wears or of its bags, when it is out. Null: nothing.
+void note_outfit(MapCopy& m, entt::entity who, std::uint8_t slot, OwnItem const* item);
 // The refusal, about these items (their GUIDs for the clients; 0: none).
 void tell_refusal(MapCopy const& m, entt::entity who, items::Refusal const& refusal, std::uint64_t item = 0, std::uint64_t other = 0);
 [[nodiscard]] std::uint64_t guid_of(MapCopy const& m, entt::entity who, items::Held const* held);

@@ -31,6 +31,8 @@ cm_add_test(cm_map_spells_tests DOMAINS map
 if(TARGET cm_map_spells_tests)
     target_compile_definitions(cm_map_spells_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data")
 endif()
+# What it carries and wears: asked by its client, given, kept.
+cm_add_test(cm_map_items_tests DOMAINS map items SOURCES tests/ItemsTests.cpp LIBS cm::map EnTT::EnTT)
 # How long a turn takes when 500 players stand in one place.
 cm_add_test(cm_map_crowd_tests DOMAINS map SOURCES tests/CrowdTests.cpp LIBS cm::map)
 cm_add_test(cm_map_keeper_tests DOMAINS map SOURCES tests/KeeperTests.cpp LIBS cm::map cm::link)

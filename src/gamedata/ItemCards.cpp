@@ -207,7 +207,14 @@ cm::expected<ItemCards, std::string> ItemCards::parse(std::string_view text)
 
 cm::expected<ItemCards, std::string> ItemCards::read(std::filesystem::path const& file)
 {
-    return text::read<ItemCards>(file);
+    constexpr std::uintmax_t most = 256UL * 1024 * 1024;
+    auto const all = text::content(file, most);
+    if (!all)
+        return cm::unexpected(all.error());
+    auto out = parse(*all);
+    if (!out)
+        return cm::unexpected(text::shown(file) + ", " + out.error());
+    return out;
 }
 
 std::optional<ItemCard> ItemCards::find(std::uint32_t entry) const
