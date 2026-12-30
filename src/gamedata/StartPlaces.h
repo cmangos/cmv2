@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Where a new character begins: a table of ours, tables/start_places.txt beside the program (data/ in the sources). The client has
 // nothing of it. A line: games, races, classes (numbers separated by commas, or *), its level, then the map, the zone, x, y, z and the
-// direction. The first line that fits is the one.
+// direction, and the area that its hearthstone names. The first line that fits is the one.
 #pragma once
 
 #include <cm/bytes/Expected.h>
@@ -26,6 +26,7 @@ struct StartPlace
     float y = 0;
     float z = 0;
     float orientation = 0;
+    std::uint32_t home = 0; // the area its hearthstone names
 
     friend bool operator==(StartPlace const&, StartPlace const&) = default;
 };

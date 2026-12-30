@@ -54,7 +54,7 @@ inline bool eventually(std::function<bool()> const& condition, std::chrono::mill
 }
 
 // Humans, warriors and mages; orcs of 2.4.3, for who has the expansion.
-inline std::shared_ptr<Creation const> small_creation(std::string const& places = "* * * 1 0 12 -8949.95 -132.493 83.5312 0")
+inline std::shared_ptr<Creation const> small_creation(std::string const& places = "* * * 1 0 12 -8949.95 -132.493 83.5312 0 9")
 {
     using namespace gamedata;
     std::vector<CharacterData> all;
@@ -90,7 +90,7 @@ public:
     {
         RelayTimes times{.proof = 10s, .answer = 0ms, .opening = 15s, .screen = 20s, .request = 8s, .again = 20ms, .silent = 120s, .idle = 900s, .port = 100ms, .sweep = 50ms};
         std::map<std::string, std::string> settings{};
-        std::string places = "* * * 1 0 12 -8949.95 -132.493 83.5312 0";
+        std::string places = "* * * 1 0 12 -8949.95 -132.493 83.5312 0 9";
         bool with_creation = true;
         bool exempt_loopback = true;
         std::vector<Expansion> realms{Expansion::classic, Expansion::tbc, Expansion::wotlk}; // all on one port

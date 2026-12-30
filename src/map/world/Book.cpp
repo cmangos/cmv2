@@ -123,7 +123,7 @@ void give_home(MapCopy const& m, Character& who)
     if (sheet.home_map_id || !home)
         return;
     sheet.home_map_id = static_cast<std::int32_t>(home->map);
-    sheet.home_zone_id = static_cast<std::int32_t>(home->zone);
+    sheet.home_zone_id = static_cast<std::int32_t>(home->home);
     sheet.home_x = home->x;
     sheet.home_y = home->y;
     sheet.home_z = home->z;

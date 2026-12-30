@@ -31,12 +31,12 @@ cm::expected<StartPlaces, std::string> StartPlaces::parse(std::string_view text)
         Line one;
         auto& at = one.place;
         unsigned level = 0;
-        words >> races >> classes >> level >> at.map >> at.zone >> at.x >> at.y >> at.z >> at.orientation;
+        words >> races >> classes >> level >> at.map >> at.zone >> at.x >> at.y >> at.z >> at.orientation >> at.home;
         auto const of_versions = text::set_of(versions, true);
         auto const of_races = text::set_of(races, false);
         auto const of_classes = text::set_of(classes, false);
         if (!words || (words >> rest) || level < 1 || level > 80 || !of_versions || !of_races || !of_classes)
-            return cm::unexpected(std::format("line {}: expected \"games races classes level map zone x y z direction\"", number));
+            return cm::unexpected(std::format("line {}: expected \"games races classes level map zone x y z direction home\"", number));
         // The clients load the world there: a place outside of it would end them.
         constexpr float edge = 17066;
         if (!(std::abs(at.x) < edge) || !(std::abs(at.y) < edge) || !(std::abs(at.z) < edge) || !std::isfinite(at.orientation))

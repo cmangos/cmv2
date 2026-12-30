@@ -8,14 +8,16 @@
 # The places are those the official servers gave (the first home of a character), read on the network. The direction was only seen
 # for the humans, the dwarves, the gnomes and the draenei: 0 elsewhere.
 #
-# games      races  classes  level  map  zone  x          y           z         direction
-wotlk        *      6        55     609  4298  2355.84    -5664.77    426.03    0         # Acherus
-*            1      *        1      0    12    -8949.95   -132.493    83.5312   0         # Northshire
-*            2,8    *        1      1    14    -618.52    -4251.67    38.72     0         # Valley of Trials
-*            3,7    *        1      0    1     -6240.32   331.033     382.758   0         # Coldridge Valley
-*            4      *        1      1    141   10311.3    831.46      1326.41   0         # Shadowglen
-*            5      *        1      0    85    1676.35    1677.45     121.67    0         # Deathknell
-*            6      *        1      1    215   -2917.58   -257.98     53.0      0         # Camp Narache
-tbc,wotlk    11     *        1      530  3524  -3961.64   -13931.2    100.615   2.083644  # Ammen Vale
+# home: the area that its hearthstone names, smaller than its zone. Read on the network too, but that of Sunstrider Isle.
+#
+# games      races  classes  level  map  zone  x          y           z         direction     home
+wotlk        *      6        55     609  4298  2355.84    -5664.77    426.03    0             4342  # Acherus
+*            1      *        1      0    12    -8949.95   -132.493    83.5312   0             9     # Northshire
+*            2,8    *        1      1    14    -618.52    -4251.67    38.72     0             363   # Valley of Trials
+*            3,7    *        1      0    1     -6240.32   331.033     382.758   0             132   # Coldridge Valley
+*            4      *        1      1    141   10311.3    831.46      1326.41   0             188   # Shadowglen
+*            5      *        1      0    85    1676.35    1677.45     121.67    0             2117  # Deathknell
+*            6      *        1      1    215   -2917.58   -257.98     53.0      0             221   # Camp Narache
+tbc,wotlk    11     *        1      530  3524  -3961.64   -13931.2    100.615   2.083644      3526  # Ammen Vale
 # Not seen: the graveyard of Sunstrider Isle, as the client has it.
-tbc,wotlk    10     *        1      530  3430  10458.55   -6364.61    39.79     0         # Sunstrider Isle
+tbc,wotlk    10     *        1      530  3430  10458.55   -6364.61    39.79     0             3431  # Sunstrider Isle

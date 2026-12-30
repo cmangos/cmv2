@@ -599,7 +599,7 @@ BOOST_AUTO_TEST_CASE(without_the_data_of_the_client_everything_but_creating_work
 
 BOOST_AUTO_TEST_CASE(a_race_without_a_place_is_not_made)
 {
-    Bench bench{{.places = "tbc 1 * 1 0 12 1 2 3 0"}};
+    Bench bench{{.places = "tbc 1 * 1 0 12 1 2 3 0 9"}};
     auto player = bench.at_screen(Expansion::wotlk, "bob");
     BOOST_TEST((player.create(maria()) == ResponseCode::CHAR_CREATE_DISABLED));
 }

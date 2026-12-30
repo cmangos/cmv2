@@ -181,6 +181,7 @@ BOOST_DATA_TEST_CASE(its_home_is_where_its_race_begins_until_it_has_another, eac
     auto const sheet = play.state(1).rows.character_sheet.value();
     BOOST_TEST(sheet.home_map_id.value() == 0);
     BOOST_TEST(sheet.home_x.value() == -8900);
+    BOOST_TEST(sheet.home_zone_id.value() == 9); // the area, not the zone
     float x = 0;
     std::memcpy(&x, play.heard(1, Opcode::SMSG_BINDPOINTUPDATE).at(0).data(), 4);
     BOOST_TEST(x == -8900);

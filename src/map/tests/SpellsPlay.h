@@ -325,7 +325,7 @@ public:
         auto base = gamedata::BaseStats::read(CM_TABLES, version);
         BOOST_REQUIRE(base.has_value());
         shared_tables->set_growth(version, {std::move(*base), gamedata::StatTables::without_client(version)});
-        shared_tables->set_start_places(gamedata::StartPlaces::parse("* * * 1 0 12 -8900 -100 80 0").value());
+        shared_tables->set_start_places(gamedata::StartPlaces::parse("* * * 1 0 12 -8900 -100 80 0 9").value());
         if (with == With::everything)
             shared_tables->set_magic(version, small_magic(version));
         open();
