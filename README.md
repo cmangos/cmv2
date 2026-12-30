@@ -28,6 +28,7 @@ The plan:
 | Dying: the ghost, the graveyard, the corpse taken back, another player's resurrection, falls. Whom each graveyard serves comes from a file you may make (`src/gamedata/Graveyards.h`) | done, no spirit healer yet |
 | The dungeon finder of 3.3.5a: roles, queue, proposal, party, votes | done, up to the door: no dungeon is open yet |
 | Two players trade: items and money, for the two or for neither, whatever falls | done, no enchantment of what the last place shows yet |
+| Reputations with the factions, war and peace; titles; helm and cloak hidden; looking at another player | done, no way to win one yet but a game master's |
 | Entering the world, still empty: walking, seeing each other, talking around, and coming back where one was, whatever falls | done |
 | A new core for the maps, what lives in them, mods in Lua | **next** |
 
