@@ -6,6 +6,7 @@
 #include <cm/link/Expansion.h>
 #include <cm/link/Limits.h>
 #include <cm/link/msg/Realm.h>
+#include <cm/link/msg/SocialCalendar.h>
 #include <cm/link/msg/SocialGroup.h>
 #include <cm/link/msg/SocialPeople.h>
 #include <cm/link/msg/StoreAuction.h>
@@ -376,6 +377,36 @@ std::vector<Operation> tickets()
     return out;
 }
 
+// The calendar (Calendar.h). Its dates are numbers of the client, not seconds.
+std::vector<Operation> calendar()
+{
+    using namespace link::msg;
+    auto const most = std::int64_t{std::numeric_limits<std::uint32_t>::max()};
+    auto const player = [](std::string name) {
+        auto column = integer(std::move(name));
+        column.references("character_identity", "character_id", OnDelete::cascade);
+        return column;
+    };
+    auto guild = integer("guild_id");
+    guild.nullable().references("guild", "guild_id", OnDelete::cascade);
+    std::vector<Operation> out;
+    out.push_back(create_table(table("calendar_event",
+        {integer("event_id").between(1, most).primary_key(), realm_ref(), player("creator_id"), guild, text("title", max_calendar_title).not_empty(), text("body_text"),
+            integer("event_type").between(0, 4), integer("repeat_option").between(0, 3), integer("dungeon_id").between(0, most), integer("starts_at").between(0, most),
+            integer("locks_at").between(0, most), integer("flags").between(0, most)})));
+    out.push_back(create_index(index("ix_calendar_event_creator", "calendar_event", {"creator_id"})));
+    out.push_back(create_index(index("ix_calendar_event_guild", "calendar_event", {"guild_id", "starts_at"})));
+    out.push_back(create_index(index("ix_calendar_event_time", "calendar_event", {"realm_id", "starts_at"})));
+    auto to = integer("event_id");
+    to.references("calendar_event", "event_id", OnDelete::cascade);
+    out.push_back(create_table(table("calendar_invite",
+        {integer("invite_id").between(1, most).primary_key(), to, player("character_id"), integer("status").between(0, static_cast<std::int64_t>(GuestStatus::tentative)),
+            integer("moderation").between(0, static_cast<std::int64_t>(GuestRank::creator)), integer("answered_at").between(0, most)})));
+    out.push_back(create_index(unique_index("uq_calendar_invite", "calendar_invite", {"event_id", "character_id"})));
+    out.push_back(create_index(index("ix_calendar_invite_of", "calendar_invite", {"character_id"})));
+    return out;
+}
+
 std::vector<Migration> migrations()
 {
     std::vector<Operation> first;
@@ -425,7 +456,8 @@ std::vector<Migration> migrations()
     return {{1, "realms, characters, names", std::move(first)}, {2, "who holds a character", std::move(second)}, {3, "items", items()}, {4, "mail", mail()},
         {5, "friends and ignored", contacts()}, {6, "groups", groups()}, {7, "guilds", guilds()}, {8, "auctions", auctions()}, {9, "to erase characters", erasing()},
         {10, "the sheet of a character", sheet()}, {11, "spells, talents, skills, what a character is", own_rows()},
-        {12, "what the clients keep here", client_data()}, {13, "tickets to the game masters", tickets()}};
+        {12, "what the clients keep here", client_data()}, {13, "tickets to the game masters", tickets()},
+        {14, "the calendar", calendar()}};
 }
 
 } // namespace

@@ -22,25 +22,6 @@ using store::Error;
 namespace
 {
 
-// Of the races that players have, the same in every version. Another one, that someone added: nothing is known of it.
-std::optional<link::Faction> faction_of(std::int64_t race)
-{
-    switch (race)
-    {
-    case 1:                                           // human
-    case 3:                                           // dwarf
-    case 4:                                           // night elf
-    case 7:                                           // gnome
-    case 11: return link::Faction::alliance;          // draenei
-    case 2:                                           // orc
-    case 5:                                           // undead
-    case 6:                                           // tauren
-    case 8:                                           // troll
-    case 10: return link::Faction::horde;             // blood elf
-    default: return std::nullopt;
-    }
-}
-
 struct Known
 {
     std::int64_t id = 0;
@@ -77,6 +58,24 @@ cm::expected<std::vector<std::uint32_t>, Error> who_have_it(store::Database& db,
 }
 
 } // namespace
+
+std::optional<link::Faction> faction_of(std::int64_t race)
+{
+    switch (race)
+    {
+    case 1:                                           // human
+    case 3:                                           // dwarf
+    case 4:                                           // night elf
+    case 7:                                           // gnome
+    case 11: return link::Faction::alliance;          // draenei
+    case 2:                                           // orc
+    case 5:                                           // undead
+    case 6:                                           // tauren
+    case 8:                                           // troll
+    case 10: return link::Faction::horde;             // blood elf
+    default: return std::nullopt;
+    }
+}
 
 cm::expected<msg::ContactsLoaded, Error> contacts_of(store::Database& db, msg::ContactsLoad const& asked)
 {

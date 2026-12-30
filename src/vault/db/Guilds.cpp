@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "vault/db/Guilds.h"
 
+#include "vault/db/Calendar.h"
 #include "vault/db/Characters.h"
 #include "vault/db/Ids.h"
 #include "vault/db/Leases.h"
@@ -141,7 +142,7 @@ public:
     [[nodiscard]] Done leave(std::uint32_t character, std::uint32_t by)
     {
         add(GuildChange::left, character, by);
-        return run("DELETE FROM guild_member WHERE character_id = ?", character);
+        return run("DELETE FROM guild_member WHERE character_id = ?", character).and_then([&] { return calendar_left_guild(*m_db, id(), character); });
     }
     [[nodiscard]] Done set_rank(std::uint32_t character, std::uint8_t rank, std::uint32_t by)
     {

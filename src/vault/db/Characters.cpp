@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "vault/db/Characters.h"
 
+#include "vault/db/Calendar.h"
 #include "vault/db/Contacts.h"
 #include "vault/db/Groups.h"
 #include "vault/db/Guilds.h"
@@ -409,7 +410,8 @@ cm::expected<void, Refusal> delete_character(
             return refuse(done.error());
         if (auto const done = contact_deleted(db, news, realm, id)
                                   .and_then([&] { return group_member_deleted(db, news, id); })
-                                  .and_then([&] { return guild_member_deleted(db, news, id, now); });
+                                  .and_then([&] { return guild_member_deleted(db, news, id, now); })
+                                  .and_then([&] { return calendar_deleted(db, id); });
             !done)
             return refuse(done.error());
         return {};

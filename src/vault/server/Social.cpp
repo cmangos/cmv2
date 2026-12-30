@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "vault/server/Social.h"
 
+#include "vault/db/Calendar.h"
 #include "vault/db/Contacts.h"
 #include "vault/db/Groups.h"
 #include "vault/db/Guilds.h"
@@ -158,6 +159,7 @@ void Social::accept(std::shared_ptr<link::Connection> connection)
     m_impl->serve<msg::ContactWrite>(*social, write_contact, msg::ContactWritten{.status = msg::ContactWriteStatus::unavailable, .contact = {}});
     m_impl->serve<msg::MirrorLoad>(*social, mirrors_of);
     m_impl->serve<msg::GuildLogQuery>(*social, guild_log);
+    m_impl->serve<msg::CalendarAsk>(*social, ask_calendar);
     m_impl->serve_once<msg::GroupEdit>(*social, m_impl->group_edits, edit_group);
     m_impl->serve_once<msg::GuildEdit>(*social, m_impl->guild_edits,
         [now = m_impl->unix_now](store::Database& on, News& news, msg::GuildEdit const& asked) { return edit_guild(on, news, asked, now()); });

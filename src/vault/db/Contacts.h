@@ -13,10 +13,14 @@
 #include <cm/store/Error.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 namespace cm::vault
 {
+
+// Of the races that players have, the same in every version. Another one, that someone added: nothing is known of it.
+[[nodiscard]] std::optional<link::Faction> faction_of(std::int64_t race);
 
 // One list for each character asked, in the same order.
 [[nodiscard]] cm::expected<link::msg::ContactsLoaded, store::Error> contacts_of(store::Database& db, link::msg::ContactsLoad const& asked);

@@ -6,6 +6,7 @@
 //           MirrorLoad --------> the groups and the guilds of characters, and those that are not as it holds them
 //           GroupEdit, GuildEdit one change, done once for its key: answered once it is on the disk
 //           GuildLogQuery -----> what happened in a guild
+//           CalendarAsk -------> what a player does with the calendar: answered with who must hear what
 //   store:  ContactGone -------> a character that some have in their list was deleted, or has another name
 //           GroupChanged,        what changed in a group or in a guild, before the answer to who asked for it
 //           GuildChanged

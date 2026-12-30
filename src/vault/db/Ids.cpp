@@ -21,6 +21,8 @@ std::int64_t last_of(IdKind kind)
     case IdKind::group:
     case IdKind::pet:
     case IdKind::ticket:
+    case IdKind::calendar_event:
+    case IdKind::calendar_invite:
     case IdKind::text:
     case IdKind::corpse: break;
     }
