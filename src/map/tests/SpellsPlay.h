@@ -89,6 +89,8 @@ inline constexpr std::uint32_t resurrection = 2006;
 inline constexpr std::uint32_t jumper_cables = 8342; // a part of what it had
 inline constexpr std::uint32_t slow_fall = 130;
 inline constexpr std::uint32_t safe_fall = 1860;
+inline constexpr std::uint32_t duel = 7266;
+inline constexpr std::uint32_t begs = 7267;
 inline constexpr std::uint32_t once_only = 60009; // makes the next spell quicker
 } // namespace id
 
@@ -258,6 +260,12 @@ inline Magic small_magic(Expansion version)
         one.range_index = 4;
         one.targets = 0x8000;
     }
+    auto& duel = make(id::duel, "Duel", {{.effect = 83, .target = 25, .misc = 21680}});
+    duel.range_index = 4;
+    duel.start_recovery_time = 0;
+    auto& begs = make(id::begs, "Beg", {{.effect = 6, .target = itself, .aura = 12}});
+    begs.duration_index = 8;
+    begs.start_recovery_time = 0;
     make(id::slow_fall, "Slow Fall", {{.effect = 6, .target = itself, .aura = 105}}).attributes = 0x40; // here, a passive
     make(id::safe_fall, "Safe Fall", {{.effect = 6, .target = itself, .amount = 17, .aura = 144}}).attributes = 0x40;
     make(id::presence, "Heroic Presence", {{.effect = 35, .target = itself, .amount = 1, .aura = 54}}).attributes = 0x40;

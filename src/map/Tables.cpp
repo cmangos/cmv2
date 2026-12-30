@@ -170,6 +170,10 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
             game.titles = std::move(*titles);
         else
             say(titles.error());
+        if (auto areas = client->read<AreaRules>())
+            game.areas = std::move(*areas);
+        else
+            say(areas.error());
         auto outfits = client->read<gamedata::CharStartOutfit>();
         auto prices = client->read<BankSlotPrice>();
         if (outfits && prices)

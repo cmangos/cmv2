@@ -49,6 +49,15 @@ struct BankSlotPrice
     static constexpr auto table() { return gamedata::describe("dbc_bank_bag_slot_prices", gamedata::column<&BankSlotPrice::cost>("Cost")); }
 };
 
+// A place of the world, however small.
+struct AreaRules
+{
+    std::uint32_t id = 0;
+    std::uint32_t flags = 0;
+
+    static constexpr auto table() { return gamedata::describe("dbc_area_table", gamedata::column<&AreaRules::flags>("Flags")); }
+};
+
 struct Race
 {
     std::array<std::uint32_t, 2> display{}; // male, female
@@ -120,6 +129,8 @@ public:
     void set_outfits(link::Expansion version, gamedata::Table<gamedata::CharStartOutfit> outfits) { game(version).outfits = std::move(outfits); }
     [[nodiscard]] gamedata::Table<BankSlotPrice> const& bank_prices(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).bank_prices; }
     void set_bank_prices(link::Expansion version, gamedata::Table<BankSlotPrice> prices) { game(version).bank_prices = std::move(prices); }
+    [[nodiscard]] gamedata::Table<AreaRules> const& areas(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).areas; }
+    void set_areas(link::Expansion version, gamedata::Table<AreaRules> areas) { game(version).areas = std::move(areas); }
     // Where the dead come back; none is known without the client's data.
     [[nodiscard]] gamedata::Graveyards const& graveyards(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).graveyards; }
     void set_graveyards(link::Expansion version, gamedata::Graveyards graveyards) { game(version).graveyards = std::move(graveyards); }
@@ -162,6 +173,7 @@ private:
         std::string items_why_not = "none were given";
         gamedata::Table<gamedata::CharStartOutfit> outfits;
         gamedata::Table<BankSlotPrice> bank_prices;
+        gamedata::Table<AreaRules> areas;
         std::shared_ptr<terrain::Terrains const> terrain;
         std::string why_not;
     };

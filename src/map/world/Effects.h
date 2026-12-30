@@ -24,6 +24,7 @@ inline constexpr std::uint8_t learn = 36;
 inline constexpr std::uint8_t heal_as_much_as_mine = 67; // all the health of who casts
 inline constexpr std::uint8_t glyph = 74;
 inline constexpr std::uint8_t script = 77;
+inline constexpr std::uint8_t duel = 83;
 inline constexpr std::uint8_t raise = 113; // so much health, and in its misc value so much mana
 inline constexpr std::uint8_t heal_a_part = 136;
 inline constexpr std::uint8_t energize_a_part = 137;

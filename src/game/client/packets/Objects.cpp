@@ -142,9 +142,9 @@ ObjectValues object_values(PlacedObject const& o, ObjectLook const& look)
 }
 
 template <link::Expansion E>
-void write_create_object_block(std::vector<std::uint8_t>& out, PlacedObject const& o, ObjectLook const& look)
+void write_create_object_head(std::vector<std::uint8_t>& out, PlacedObject const& o, std::uint8_t type)
 {
-    bool const transport = is_transport(look.type);
+    bool const transport = is_transport(type);
     out.push_back(o.appears ? create_object2 : create_object);
     write_packed_guid(out, o.guid);
     bytes::Writer w{64};
@@ -179,6 +179,16 @@ void write_create_object_block(std::vector<std::uint8_t>& out, PlacedObject cons
     }
     auto const view = w.view();
     out.insert(out.end(), view.begin(), view.end());
+}
+
+template void write_create_object_head<Expansion::classic>(std::vector<std::uint8_t>&, PlacedObject const&, std::uint8_t);
+template void write_create_object_head<Expansion::tbc>(std::vector<std::uint8_t>&, PlacedObject const&, std::uint8_t);
+template void write_create_object_head<Expansion::wotlk>(std::vector<std::uint8_t>&, PlacedObject const&, std::uint8_t);
+
+template <link::Expansion E>
+void write_create_object_block(std::vector<std::uint8_t>& out, PlacedObject const& o, ObjectLook const& look)
+{
+    write_create_object_head<E>(out, o, look.type);
     write_values(out, object_values(o, look).all());
 }
 

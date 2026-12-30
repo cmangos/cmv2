@@ -21,6 +21,7 @@ add_library(cm_game_client STATIC
     packets/Combat.cpp
     packets/Compress.cpp
     packets/Death.cpp
+    packets/Duels.cpp
     packets/Frame.cpp
     packets/Gossip.cpp
     packets/Group.cpp

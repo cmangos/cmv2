@@ -156,7 +156,10 @@ private:
 };
 [[nodiscard]] ObjectValues object_values(PlacedObject const& object, ObjectLook const& look);
 
-// The whole block for the version E, its values with it, appended to `out`.
+// The block for the version E up to its values, for whoever keeps them itself (write_values), appended to `out`.
+template <link::Expansion E>
+void write_create_object_head(std::vector<std::uint8_t>& out, PlacedObject const& object, std::uint8_t type);
+// The whole block, its values with it.
 template <link::Expansion E>
 void write_create_object_block(std::vector<std::uint8_t>& out, PlacedObject const& object, ObjectLook const& look);
 

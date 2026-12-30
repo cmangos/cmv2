@@ -38,6 +38,7 @@ public:
     bool set(client::Field field, std::uint32_t value, std::uint16_t offset = 0);
     void set_float(client::Field field, float value);
     void set_guid(client::Field field, std::uint64_t guid, std::uint16_t offset = 0);
+    void take(std::span<const client::IndexedValue> values); // seen by all
     [[nodiscard]] std::uint32_t get(client::Field field, std::uint16_t offset = 0) const;
 
     [[nodiscard]] bool changed() const noexcept { return !m_changed.empty(); }

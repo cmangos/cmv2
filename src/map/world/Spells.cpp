@@ -8,6 +8,7 @@
 #include "map/world/Book.h"
 #include "map/world/Casts.h"
 #include "map/world/Death.h"
+#include "map/world/Duels.h"
 #include "map/world/Effects.h"
 #include "map/world/Emotes.h"
 #include "map/world/Items.h"
@@ -99,8 +100,9 @@ spells::TargetState target_state(MapCopy const& m, entt::entity who, entt::entit
     auto const* const other = r.try_get<Player>(on);
     auto const* const corpse = r.try_get<Corpse>(on);
     out.aimed.itself = itself;
-    out.aimed.helpable = (other != nullptr ? other->side : corpse->side) == r.get<Player>(who).side;
-    out.aimed.attackable = false; // nobody fights yet
+    bool const fights = are_fighting(m, who, on);
+    out.aimed.helpable = !fights && (other != nullptr ? other->side : corpse->side) == r.get<Player>(who).side;
+    out.aimed.attackable = fights; // in a duel alone, for now
     out.aimed.in_party = itself;  // the groups are not known here
     out.aimed.in_raid = itself;
     out.aimed.alive = other != nullptr && life_of(m, on) == Life::alive;
@@ -186,6 +188,9 @@ Refusal refusal(MapCopy const& m, entt::entity who, gamedata::Spell const& spell
         return {now.target && now.target->aimed.alive ? CastResult::target_not_dead : CastResult::bad_targets};
     if (item && item->used_up != 0 && !has_item(m, who, item->used_up))
         return {CastResult::item_gone};
+    if (spells::has_effect(spell, spell_effect::duel))
+        if (auto const why = duel_refusal(m, who, on); why != CastResult::none)
+            return {why};
     if (auto const why = glyph_refusal(m, who, spell, item ? item->socket : 0))
         return why;
     for (std::size_t i = 0; i < 3; ++i)
@@ -404,6 +409,12 @@ bool in_line_of_sight(MapCopy const& m, Place const& from, Place const& to)
     constexpr double eyes = 2;
     auto const eyes_of = [](Place const& at) { return terrain::Vec{static_cast<double>(at.x), static_cast<double>(at.y), static_cast<double>(at.z) + eyes}; };
     return terrain->sees(m.key().map, eyes_of(from), eyes_of(to));
+}
+
+void cast_by_itself(MapCopy& m, entt::entity who, std::uint32_t spell)
+{
+    if (auto const* const its = spell_of(m, spell))
+        finish(m, who, {.spell = spell, .count = 0, .targets = {}, .on = {}, .item = {}, .since = m.now(), .until = m.now(), .from = m.place(who)}, *its, true);
 }
 
 std::string not_done_here(gamedata::Spell const& spell, Expansion version, bool on_unit, bool carries)

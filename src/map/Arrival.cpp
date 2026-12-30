@@ -116,6 +116,15 @@ bool Fields::set(Field field, std::uint32_t value, std::uint16_t offset)
     return true;
 }
 
+void Fields::take(std::span<const client::IndexedValue> values)
+{
+    for (auto const& one : values)
+    {
+        m_values.insert_or_assign(one.index, Value{one.value, true});
+        m_changed.insert(one.index);
+    }
+}
+
 void Fields::set_float(Field field, float value)
 {
     set(field, std::bit_cast<std::uint32_t>(value));

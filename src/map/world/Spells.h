@@ -8,7 +8,7 @@
 //   stopped    by its player, by a step, by leaving its map; put back by a blow (push_back(), for the fight to come)
 //   ended      checked again, then paid, then its recovery begins, then it does what it does
 //
-// Between two players only, and nobody can be harmed yet. Without the client's data, everything is refused.
+// Between two players only; nobody can be harmed but in a duel (Duels.h). Without the client's data, everything is refused.
 #pragma once
 
 #include "game/client/packets/Spells.h"
@@ -42,6 +42,8 @@ struct Carrying
 [[nodiscard]] bool is_casting(MapCopy const& m, entt::entity who); // or channelling
 // False: it cast nothing.
 bool stop_casting(MapCopy& m, entt::entity who, spells::CastResult why);
+// What the world makes it cast on itself, at once: nothing is checked.
+void cast_by_itself(MapCopy& m, entt::entity who, std::uint32_t spell);
 // It was hit while it cast.
 void push_back(MapCopy& m, entt::entity who);
 

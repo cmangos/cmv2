@@ -9,6 +9,7 @@
 #include "map/world/Inventory.h"
 #include "map/world/Moves.h"
 #include "map/world/Retention.h"
+#include "map/world/Objects.h"
 #include "map/world/Shared.h"
 #include "map/world/Speeds.h"
 
@@ -83,7 +84,7 @@ void look_around(MapCopy& m)
         look(m, one);
 }
 
-// How it is now, for one who comes to see it: a player, or a corpse.
+// How it is now, for one who comes to see it: a player, a corpse, or an object.
 template <Expansion E>
 void write_creation(MapCopy const& m, Link const& what, Bytes& body)
 {
@@ -92,6 +93,8 @@ void write_creation(MapCopy const& m, Link const& what, Bytes& body)
         auto const& at = m.place(what.entity);
         client::write_create_corpse_block<E>(body, what.guid, at.x, at.y, at.z, at.orientation);
     }
+    else if (auto const* const object = m.registry().try_get<Object>(what.entity))
+        client::write_create_object_head<E>(body, object->placed, object->type);
     else
         client::write_create_player_block<E>(body, what.guid, motion_now(m, what.entity), speeds_of(m, what.entity));
     client::write_values(body, m.fields(what.entity).all(false));

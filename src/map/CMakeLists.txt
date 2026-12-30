@@ -35,6 +35,11 @@ endif()
 cm_add_test(cm_map_items_tests DOMAINS map items SOURCES tests/ItemsTests.cpp LIBS cm::map EnTT::EnTT)
 # What it chooses to show, its reputations, its titles; to look at another one.
 cm_add_test(cm_map_sheet_tests DOMAINS map SOURCES tests/InspectTests.cpp tests/Main.cpp tests/ReputationTests.cpp tests/TitlesTests.cpp LIBS cm::map EnTT::EnTT)
+# Two that fight.
+cm_add_test(cm_map_duels_tests DOMAINS map SOURCES tests/DuelsTests.cpp tests/Main.cpp LIBS cm::map EnTT::EnTT)
+if(TARGET cm_map_duels_tests)
+    target_compile_definitions(cm_map_duels_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data")
+endif()
 # To die, to be a ghost, to live again.
 cm_add_test(cm_map_death_tests DOMAINS map SOURCES tests/DeathTests.cpp tests/GhostTests.cpp tests/Main.cpp LIBS cm::map EnTT::EnTT)
 if(TARGET cm_map_death_tests)
