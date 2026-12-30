@@ -4,6 +4,7 @@
 #include "game/client/packets/Inventory.h"
 #include "game/client/packets/Vendor.h"
 #include "map/world/Logout.h"
+#include "map/world/Reputation.h"
 #include "map/world/Shared.h"
 #include "map/world/Spells.h"
 #include "map/world/Trade.h"
@@ -159,7 +160,7 @@ std::uint64_t guid_of(MapCopy const& m, entt::entity who, Held const* held)
 
 // --- As the rules see it ---
 
-Who::Who(MapCopy const& m, entt::entity who) : m_rows(m.registry().get<Character>(who).rows)
+Who::Who(MapCopy const& m, entt::entity who) : m_map(m), m_who(who), m_rows(m.registry().get<Character>(who).rows)
 {
     auto const& character = m.registry().get<Character>(who);
     auto const flags = m.get(who, Field::UNIT_FIELD_FLAGS);
@@ -192,13 +193,7 @@ bool Who::knows(std::uint32_t spell) const
 
 std::uint32_t Who::faction_rank(std::uint32_t faction) const
 {
-    // Where each rank ends, from hated (0) to exalted (7). What its race and its class begin with is not read yet.
-    static constexpr std::array<std::int64_t, 7> ends{-6000, -3000, 0, 3000, 9000, 21000, 42000};
-    std::int64_t standing = 0;
-    for (auto const& row : m_rows.character_reputation)
-        if (row.faction_id == static_cast<std::int32_t>(faction))
-            standing += row.standing;
-    return static_cast<std::uint32_t>(std::ranges::upper_bound(ends, standing) - ends.begin());
+    return world::faction_rank(m_map, m_who, faction);
 }
 
 Holdings holdings(MapCopy& m, entt::entity who)

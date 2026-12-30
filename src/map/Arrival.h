@@ -6,6 +6,7 @@
 #include "game/client/packets/Movement.h"
 #include "game/client/packets/Update.h"
 #include "game/client/packets/World.h"
+#include "game/client/packets/WorldInfo.h"
 #include "game/client/tables/gen/Tables.h"
 #include "map/Tables.h"
 
@@ -68,6 +69,8 @@ struct Character
     // The weapons and the armours its spells let it use, a bit for each kind: for its client, no row.
     std::uint32_t weapons = 0;
     std::uint32_t armours = 0;
+    // Its reputations by their place in its client's list, as they are when it comes to a map: for its client, no row.
+    std::vector<client::FactionStanding> factions{};
 };
 
 // Its first 128 skills, that its client shows: f(the place, the row).

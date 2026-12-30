@@ -368,7 +368,7 @@ void tell_spells_and_world(
     Character const& character, std::uint32_t map, std::uint32_t zone, bool login, std::chrono::system_clock::time_point now, Tell const& tell)
 {
     tell_book(character, tell);
-    tell(Opcode::SMSG_INITIALIZE_FACTIONS, client::write_initialize_factions({}));
+    tell(Opcode::SMSG_INITIALIZE_FACTIONS, client::write_initialize_factions(character.factions));
     auto const achievements = [&] {
         if (client::since(Expansion::wotlk))
             tell_if(tell, Opcode::SMSG_ALL_ACHIEVEMENT_DATA, client::write_no_achievements());

@@ -33,6 +33,8 @@ if(TARGET cm_map_spells_tests)
 endif()
 # What it carries and wears: asked by its client, given, kept.
 cm_add_test(cm_map_items_tests DOMAINS map items SOURCES tests/ItemsTests.cpp LIBS cm::map EnTT::EnTT)
+# What it chooses to show, its reputations, its titles; to look at another one.
+cm_add_test(cm_map_sheet_tests DOMAINS map SOURCES tests/InspectTests.cpp tests/Main.cpp tests/ReputationTests.cpp tests/TitlesTests.cpp LIBS cm::map EnTT::EnTT)
 # To die, to be a ghost, to live again.
 cm_add_test(cm_map_death_tests DOMAINS map SOURCES tests/DeathTests.cpp tests/GhostTests.cpp tests/Main.cpp LIBS cm::map EnTT::EnTT)
 if(TARGET cm_map_death_tests)

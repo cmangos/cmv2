@@ -133,6 +133,8 @@ public:
     [[nodiscard]] std::uint32_t faction_rank(std::uint32_t faction) const override;
 
 private:
+    MapCopy const& m_map;
+    entt::entity m_who;
     link::msg::gen::CharacterRows const& m_rows;
 };
 // Makes it what `after` says, from `before`, what it is; a gain is one of the deal's. A refusal changes nothing.

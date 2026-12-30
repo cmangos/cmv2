@@ -8,6 +8,7 @@
 #include "game/talents/Tree.h"
 #include "gamedata/BaseStats.h"
 #include "gamedata/Characters.h"
+#include "gamedata/Factions.h"
 #include "gamedata/GameChannels.h"
 #include "gamedata/Graveyards.h"
 #include "gamedata/ItemBonuses.h"
@@ -19,6 +20,7 @@
 #include "gamedata/StartStats.h"
 #include "gamedata/StatTables.h"
 #include "gamedata/Table.h"
+#include "gamedata/Titles.h"
 
 #include <cm/link/Expansion.h>
 #include <cm/link/msg/Realm.h>
@@ -114,6 +116,11 @@ public:
     // Where the dead come back; none is known without the client's data.
     [[nodiscard]] gamedata::Graveyards const& graveyards(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).graveyards; }
     void set_graveyards(link::Expansion version, gamedata::Graveyards graveyards) { game(version).graveyards = std::move(graveyards); }
+    // Those one has a reputation with, and the titles; none is known without the client's data.
+    [[nodiscard]] gamedata::Factions const& factions(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).factions; }
+    void set_factions(link::Expansion version, gamedata::Factions factions) { game(version).factions = std::move(factions); }
+    [[nodiscard]] gamedata::Table<gamedata::Title> const& titles(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).titles; }
+    void set_titles(link::Expansion version, gamedata::Table<gamedata::Title> titles) { game(version).titles = std::move(titles); }
     [[nodiscard]] gamedata::StartStats const& stats() const noexcept { return m_stats; }
     // Null: the client's data are not there.
     [[nodiscard]] Magic const* magic(link::Expansion version) const noexcept;
@@ -134,6 +141,8 @@ private:
         std::map<std::uint32_t, TextEmote> emotes;
         std::optional<gamedata::Places> places; // always
         gamedata::Graveyards graveyards;
+        gamedata::Factions factions;
+        gamedata::Table<gamedata::Title> titles;
         std::optional<Magic> magic;
         std::optional<Growth> growth;
         std::shared_ptr<gamedata::ItemCards const> items;

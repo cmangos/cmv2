@@ -156,6 +156,14 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
         }
         else
             say(!skills ? skills.error() : !spells ? spells.error() : talents.error());
+        if (auto factions = gamedata::Factions::read(*client))
+            game.factions = std::move(*factions);
+        else
+            say(factions.error());
+        if (auto titles = client->read<gamedata::Title>())
+            game.titles = std::move(*titles);
+        else
+            say(titles.error());
         auto outfits = client->read<gamedata::CharStartOutfit>();
         auto prices = client->read<BankSlotPrice>();
         if (outfits && prices)
