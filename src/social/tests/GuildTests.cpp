@@ -579,4 +579,69 @@ BOOST_AUTO_TEST_CASE(an_invitation_that_failed_is_over)
     BOOST_TEST((last(*a, 2, GuildEventKind::result)->code == GuildCode::ok));
 }
 
+// It is the guild that invites: who asked for it may be out of it since, or have no right to invite any more.
+BOOST_AUTO_TEST_CASE(an_invitation_is_from_the_guild)
+{
+    auto const invited_by_ana = [&] {
+        asked.clear();
+        command(ana, GuildVerb::invite, "Eva");
+    };
+    msg::GuildChanged lower;
+    lower.change = msg::GuildChange::member_rank;
+    lower.character = ana;
+    lower.rank = 3; // who may not invite
+    lower.actor = lea;
+    auto raised = lower;
+    raised.rank = 1;
+
+    invited_by_ana();
+    change(lower);
+    command(eva, GuildVerb::accept);
+    BOOST_REQUIRE(asked.size() == 1u);
+    BOOST_TEST(asked[0].edit.actor == lea); // the master, who always may
+    answer(0, msg::GuildResult::invalid, 8);
+
+    // Heard of only with the answer of the store.
+    change(raised);
+    invited_by_ana();
+    command(eva, GuildVerb::accept);
+    BOOST_REQUIRE(asked.size() == 1u);
+    BOOST_TEST(asked[0].edit.actor == ana);
+    change(lower);
+    answer(0, msg::GuildResult::version_conflict, guild.version);
+    BOOST_REQUIRE(asked.size() == 2u);
+    BOOST_TEST(asked[1].edit.actor == lea);
+    answer(1, msg::GuildResult::invalid, guild.version);
+
+    change(raised);
+    invited_by_ana();
+    msg::GuildChanged gone;
+    gone.change = msg::GuildChange::left;
+    gone.character = ana;
+    change(gone);
+    command(eva, GuildVerb::accept);
+    BOOST_REQUIRE(asked.size() == 1u);
+    BOOST_TEST(asked[0].edit.actor == lea);
+    // The store knows better: its words are about who invites, not about who is invited.
+    for (auto const result : {msg::GuildResult::no_rights, msg::GuildResult::not_in_guild, msg::GuildResult::not_found})
+    {
+        answer(asked.size() - 1, result, guild.version);
+        BOOST_TEST((last(*a, 5, GuildEventKind::result)->code == GuildCode::no_invitation));
+        command(lea, GuildVerb::invite, "Eva");
+        command(eva, GuildVerb::accept);
+    }
+}
+
+// The guild is no more.
+BOOST_AUTO_TEST_CASE(an_invitation_ends_with_its_guild)
+{
+    command(ana, GuildVerb::invite, "Eva");
+    msg::GuildChanged disband;
+    disband.change = msg::GuildChange::disbanded;
+    change(disband);
+    command(eva, GuildVerb::accept);
+    BOOST_TEST(asked.empty());
+    BOOST_TEST((last(*a, 5, GuildEventKind::result)->code == GuildCode::no_invitation));
+}
+
 BOOST_AUTO_TEST_SUITE_END()

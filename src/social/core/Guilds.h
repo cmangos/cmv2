@@ -3,7 +3,8 @@
 // and writes; what changed comes back from it, and is told to those of the guild who play.
 //
 //   invitations  kept here, two minutes; none is left when the service starts again. Who is invited plays, is of the same faction
-//                (Rules.h), does not ignore who invites, has no guild and no other invitation
+//                (Rules.h), does not ignore who invites, has no guild and no other invitation. It is from the guild: it holds when who
+//                invited has left it, or may not invite any more
 //   at once      two members change the guild together: the store takes one, and the other is asked again, without a word to its player
 //   the roster   of all its members: how they are for those who play, how the store saw them last for the others. The officers' notes only
 //                for whom may read them

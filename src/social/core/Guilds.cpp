@@ -40,6 +40,13 @@ std::vector<msg::GuildRank> ranks_of(GuildState const& guild)
     return out;
 }
 
+// The store lets in who is brought by a member that may invite. An invitation is from the guild: whoever sent it may have left since, or
+// have lost the right to; then it is the master who brings it.
+Guid who_lets_in(GuildState const& guild, Guid inviter)
+{
+    return (guild.rights(inviter) & right::invite) != 0 ? inviter : guild.leader;
+}
+
 } // namespace
 
 GuildCode code_of(msg::GuildResult result) noexcept
@@ -369,8 +376,7 @@ void Guilds::accept(Player const& asker, Clock::time_point now)
     auto const invitation = it->second;
     // Over, whatever comes of it: its client asks once, and it may then be invited again.
     m_invitations.erase(it);
-    // In the name of who invited it, whose rank must still allow it: the store looks.
-    auto wanted = request(*guild, GuildOp::join, invitation.inviter);
+    auto wanted = request(*guild, GuildOp::join, who_lets_in(*guild, invitation.inviter));
     wanted.target = asker.guid;
     edit(asker.route, GuildVerb::accept, std::move(wanted), guild->name);
 }
@@ -416,11 +422,14 @@ void Guilds::edit(msg::Route const& to, GuildVerb verb, msg::GuildEdit request, 
             {
                 auto again = request;
                 again.version = reply->version;
+                if (auto const* const guild = verb == GuildVerb::accept ? m_mirrors.guild(request.guild) : nullptr)
+                    again.actor = who_lets_in(*guild, request.actor); // the change may be about it
                 return edit(to, verb, std::move(again), name, tries - 1);
             }
-            if (verb == GuildVerb::accept)
-                code = GuildCode::no_invitation;
         }
+        // About the guild or who invites, and it is who comes in that reads it.
+        if (verb == GuildVerb::accept && (code == GuildCode::busy || code == GuildCode::no_rights || code == GuildCode::not_in_guild))
+            code = GuildCode::no_invitation;
         result(to, verb, code, name);
     };
     if (!m_store || !m_store(request, done))
