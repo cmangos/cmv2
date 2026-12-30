@@ -346,7 +346,7 @@ BOOST_DATA_TEST_CASE(its_client_is_told_what_the_official_servers_told, each_ver
                                           "SMSG_INITIALIZE_FACTIONS", "SMSG_INIT_WORLD_STATES", "SMSG_LOGIN_SETTIMESPEED", "SMSG_UPDATE_OBJECT", "SMSG_TIME_SYNC_REQ"}
                                     : Texts{"SMSG_BINDPOINTUPDATE", "SMSG_TALENT_UPDATE", "SMSG_INSTANCE_DIFFICULTY", "SMSG_INITIAL_SPELLS",
                                           "SMSG_SEND_UNLEARN_SPELLS", "SMSG_ACTION_BUTTONS", "SMSG_INITIALIZE_FACTIONS", "SMSG_INIT_WORLD_STATES",
-                                          "SMSG_ALL_ACHIEVEMENT_DATA", "SMSG_LOGIN_SETTIMESPEED", "SMSG_UPDATE_OBJECT", "SMSG_TIME_SYNC_REQ"};
+                                          "SMSG_ALL_ACHIEVEMENT_DATA", "SMSG_LOGIN_SETTIMESPEED", "SMSG_UPDATE_OBJECT", "SMSG_TIME_SYNC_REQ", "SMSG_AURA_UPDATE_ALL"};
     BOOST_TEST(play.names(1) == wanted, boost::test_tools::per_element());
     auto const self = client::read_create_active_player(play.heard(1, Opcode::SMSG_UPDATE_OBJECT).at(0));
     BOOST_REQUIRE_MESSAGE(self, (self ? "" : self.error()));
@@ -387,7 +387,9 @@ BOOST_DATA_TEST_CASE(a_light_is_around_who_arrives, each_version, version)
     BOOST_TEST(lights(play, 2, 1).empty()); // it does not know it yet
     play.turn();
     BOOST_TEST(lights(play, 1, 1) == both, boost::test_tools::per_element());
-    BOOST_TEST(play.names(2) == (Texts{"SMSG_UPDATE_OBJECT", "SMSG_SPELL_START", "SMSG_SPELL_GO"}), boost::test_tools::per_element());
+    BOOST_TEST(play.names(2) == (version == Expansion::wotlk ? Texts{"SMSG_UPDATE_OBJECT", "SMSG_AURA_UPDATE_ALL", "SMSG_SPELL_START", "SMSG_SPELL_GO"}
+                                                             : Texts{"SMSG_UPDATE_OBJECT", "SMSG_SPELL_START", "SMSG_SPELL_GO"}),
+        boost::test_tools::per_element());
     BOOST_TEST(lights(play, 2, 1) == both, boost::test_tools::per_element());
     play.told.clear();
     play.turn(20);

@@ -366,7 +366,7 @@ BOOST_DATA_TEST_CASE(whatever_happens, each_version, version)
                 away.emplace(guid, play.state(guid));
                 play.world->remove(guid);
                 seen[guid].clear();
-                play.told.clear();
+                std::erase_if(play.told, [&](auto const& one) { return one.session == guid + 100; }); // the others keep theirs
                 play.turn();
             }
         }

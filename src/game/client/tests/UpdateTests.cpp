@@ -86,7 +86,7 @@ BOOST_AUTO_TEST_CASE(items_are_created_before_their_player)
     auto const player = read_create_active_player(out);
     BOOST_TEST_REQUIRE(player.has_value(), (player ? std::string{} : player.error()));
     BOOST_TEST(player->guid == 42U);
-    // An update whose last block is not the player's is not its creation.
+    // An update without a block of the player's own is not its creation.
     std::vector<std::uint8_t> alone;
     write_update_head<Expansion::tbc>(alone, 1);
     BOOST_TEST(write_create_item_block<Expansion::tbc>(alone, bag, false));

@@ -464,9 +464,10 @@ cm::expected<CreatedObject, std::string> read_create_active_player(std::span<con
     auto objects = read_create_objects(body);
     if (!objects)
         return cm::unexpected(objects.error());
-    if (objects->empty() || objects->back().type_id != type_player || (objects->back().flags & flag_self) == 0)
-        return cm::unexpected(std::string{"SMSG_UPDATE_OBJECT: its last block does not create the active player"});
-    return std::move(objects->back());
+    auto const its = std::ranges::find_if(*objects, [](CreatedObject const& one) { return one.type_id == type_player && (one.flags & flag_self) != 0; });
+    if (its == objects->end())
+        return cm::unexpected(std::string{"SMSG_UPDATE_OBJECT: no block creates the active player"});
+    return std::move(*its);
 }
 
 } // namespace cm::client

@@ -74,6 +74,28 @@ BOOST_DATA_TEST_CASE(a_blessing_on_another_in_each_versions_own_way, each_versio
     BOOST_TEST(play.heard(3, Opcode::SMSG_SET_EXTRA_AURA_INFO).empty());
 }
 
+// Whoever has no aura is told so: 3.3.5a's client keeps what was in its memory until then, and may take the clothes off all it sees. Its own
+// list first, then those of who was there already, whose creation came with its own.
+BOOST_AUTO_TEST_CASE(who_has_none_is_told_so_before_those_of_the_others)
+{
+    Three play{Expansion::wotlk};
+    play.turn();
+    play.told.clear();
+    play.enter(4, priest, {}, 60, home_x);
+    auto const updates = play.heard(4, Opcode::SMSG_UPDATE_OBJECT);
+    BOOST_TEST_REQUIRE(updates.size() == 1U);
+    auto const made = client::read_create_objects(updates[0]);
+    BOOST_TEST_REQUIRE(made.has_value());
+    BOOST_TEST(std::ranges::count(*made, 4, &client::CreatedObject::type_id) == 4);
+    auto const all = play.heard(4, Opcode::SMSG_AURA_UPDATE_ALL);
+    BOOST_TEST_REQUIRE(all.size() == 4U);
+    BOOST_TEST((all[0] == Bytes{1, 4}));
+    play.told.clear();
+    play.turn();
+    BOOST_TEST(play.heard(4, Opcode::SMSG_AURA_UPDATE_ALL).empty()); // once
+    BOOST_TEST(play.heard(1, Opcode::SMSG_AURA_UPDATE_ALL).size() == 1U);
+}
+
 BOOST_DATA_TEST_CASE(who_comes_to_see_it_learns_of_them, each_version, version)
 {
     Three play{version};
@@ -85,12 +107,13 @@ BOOST_DATA_TEST_CASE(who_comes_to_see_it_learns_of_them, each_version, version)
     auto const all = play.heard(4, Opcode::SMSG_AURA_UPDATE_ALL);
     if (version == Expansion::wotlk)
     {
-        // The warrior's: after its creation.
-        BOOST_TEST_REQUIRE(all.size() == 1U);
-        BOOST_TEST(int{all[0].at(1)} == 2);
-        auto const at = [&](Opcode opcode) { return std::ranges::find_if(play.told, [&](Told const& one) { return one.session == 104 && one.opcode == opcode; }); };
+        // Its own, none; then those of the three others, the warrior's among them, after their creation.
+        BOOST_TEST_REQUIRE(all.size() == 4U);
+        BOOST_TEST((all[0] == Bytes{1, 4}));
+        BOOST_TEST(std::ranges::count_if(all, [](Bytes const& one) { return one.at(1) == 2 && one.size() > 2; }) == 1);
+        auto const its = std::ranges::find_if(play.told, [](Told const& one) { return one.session == 104 && one.opcode == Opcode::SMSG_AURA_UPDATE_ALL && one.body.at(1) == 2; });
         auto const last_update = std::ranges::find_last_if(play.told, [](Told const& one) { return one.session == 104 && one.opcode == Opcode::SMSG_UPDATE_OBJECT; }).begin();
-        BOOST_TEST((last_update < at(Opcode::SMSG_AURA_UPDATE_ALL)));
+        BOOST_TEST((last_update < its));
         return;
     }
     BOOST_TEST(all.empty()); // in its fields

@@ -30,6 +30,8 @@ std::string place_of(float x)
 // It knows nobody else than itself and who comes.
 bool sees(Player& player, std::uint64_t guid)
 {
+    if (player.near.erase(guid) != 0)
+        return true;
     for (;;)
     {
         auto const body = player.wait_for(Opcode::SMSG_UPDATE_OBJECT, 10s);

@@ -166,8 +166,8 @@ void arrive(MapCopy& m, entt::entity who)
     auto const& auras = auras_of(m, who);
     m.registry().emplace<Told>(who, told_now(auras));
     auto const shown = all_shown(m, who);
-    if (shown.empty())
-        return;
+    // Told when there is none too, as the official servers do. 3.3.5a's client clears there its table of the kinds of auras a unit has; until
+    // then it holds what was in its memory, and one bit of it (the aura 273) takes the clothes off all the others it sees.
     if (client::since(link::Expansion::wotlk))
         return m.send(who, Opcode::SMSG_AURA_UPDATE_ALL, client::write_aura_update_all(m.ref(who).guid, shown));
     for (auto const& aura : shown)
@@ -184,11 +184,9 @@ void seen(MapCopy const& m, entt::entity viewer, entt::entity what)
     auto const guid = m.ref(what).guid;
     if (client::before(link::Expansion::wotlk)) // those it cast alone
         std::erase_if(shown, [&](auto const& one) { return one.caster != m.ref(viewer).guid; });
-    if (shown.empty())
-        return;
-    if (client::since(link::Expansion::wotlk))
+    if (client::since(link::Expansion::wotlk)) // none, too: see above
         m.send(viewer, Opcode::SMSG_AURA_UPDATE_ALL, client::write_aura_update_all(guid, shown));
-    else
+    else if (!shown.empty())
         m.send(viewer, Opcode::SMSG_INIT_EXTRA_AURA_INFO, client::write_init_extra_aura_info(guid, shown));
 }
 

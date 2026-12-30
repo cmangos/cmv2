@@ -172,8 +172,18 @@ std::vector<std::uint64_t> watchers(MapCopy const& m, entt::entity of, bool itse
     return out;
 }
 
-void create_self(MapCopy& m, entt::entity entity)
+std::vector<Link> create_self(MapCopy& m, entt::entity entity)
 {
+    // Those that are near already come in the same packet, as the official servers do. Beyond so many, at the end of the turn.
+    std::vector<Link> near;
+    if (auto* const sight = m.registry().try_get<Sight>(entity))
+    {
+        look(m, {m.ref(entity).guid, entity});
+        auto& waiting = sight->appeared;
+        auto const now = static_cast<std::ptrdiff_t>(std::min(creations_per_update, waiting.size()));
+        near.assign(waiting.begin(), waiting.begin() + now);
+        waiting.erase(waiting.begin(), waiting.begin() + now);
+    }
     auto const& place = m.place(entity);
     client::Movement at;
     at.time_ms = m.now_ms();
@@ -184,14 +194,17 @@ void create_self(MapCopy& m, entt::entity entity)
     at.speeds = speeds_of(m, entity);
     Bytes body;
     in_version(m.shared().version, [&]<Expansion E>() {
-        client::write_update_head<E>(body, 1 + item_count(m, entity));
+        client::write_update_head<E>(body, static_cast<std::uint32_t>(1 + item_count(m, entity) + near.size()));
         write_items<E>(m, entity, body); // before who has them
         client::write_create_self_block<E>(body, m.ref(entity).guid, at);
+        client::write_values(body, m.fields(entity).all(true));
+        for (auto const& one : near)
+            write_creation<E>(m, one, body);
     });
-    client::write_values(body, m.fields(entity).all(true));
     m.send(entity, Opcode::SMSG_UPDATE_OBJECT, std::move(body));
     items_told(m, entity);
     m.told(entity);
+    return near;
 }
 
 void forget_all(MapCopy& m, entt::entity entity)

@@ -441,7 +441,7 @@ struct Play
             BOOST_TEST(client.guid(guid, Field::ITEM_FIELD_CONTAINED) == (bag == own ? 1U : client.at(1, own, bag)));
         }
         // Nothing more for its client, and what it sees named is there.
-        BOOST_TEST(client.objects.size() == rows().item.size() + 1);
+        BOOST_TEST(std::ranges::count_if(client.objects, [](auto const& one) { return one.first == 1 || one.first >= world::items_guid; }) == std::ssize(rows().item) + 1);
         for (int s = 0; s < 150; ++s)
             if (auto const slot = static_cast<std::uint8_t>(s); world::slot_field(slot))
                 if (auto const guid = client.at(1, own, slot); guid != 0)

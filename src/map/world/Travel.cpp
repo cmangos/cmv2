@@ -236,9 +236,13 @@ void appear(MapCopy& m, entt::entity who, Entry entry)
         tell_before(rows, film_of(m, who), now, tell);
     else
         tell_before_again(rows, {m.key().map, place.x, place.y, place.z, place.orientation}, m.registry().get<Player>(who).zone, now, tell);
-    create_self(m, who);
+    auto const near = create_self(m, who);
     for (auto const hook : shared.subjects.arriving())
         hook(m, who);
+    // After its own: 3.3.5a's client reads the table of its player's auras to dress the others.
+    for (auto const& one : near)
+        for (auto const hook : shared.subjects.seeing())
+            hook(m, who, one.entity);
 }
 
 void depart_all(Shared& shared)

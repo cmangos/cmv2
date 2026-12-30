@@ -23,8 +23,8 @@ struct Seen // of everything
 // The sessions of those who see it and know it already, with its own or not. Those who are to be told of it first, in the update that ends
 // this turn, learn there how it is by then.
 [[nodiscard]] std::vector<std::uint64_t> watchers(MapCopy const& m, entt::entity of, bool itself);
-// It is made for its own client.
-void create_self(MapCopy& m, entt::entity entity);
+// It is made for its own client, with those that are near it already: they are given back, what goes with each is still to be told (Subjects::seen).
+[[nodiscard]] std::vector<Link> create_self(MapCopy& m, entt::entity entity);
 // It leaves: those who see it are told at the end of the turn.
 void forget_all(MapCopy& m, entt::entity entity);
 

@@ -418,7 +418,8 @@ BOOST_DATA_TEST_CASE(a_login_in_the_order_of_the_official_servers, boost::unit_t
     std::vector<std::string> const wotlk{"SMSG_ACCOUNT_DATA_TIMES", "MSG_SET_DUNGEON_DIFFICULTY", "SMSG_LOGIN_VERIFY_WORLD",
         "SMSG_ACCOUNT_DATA_TIMES", "SMSG_FEATURE_SYSTEM_STATUS", "SMSG_CONTACT_LIST", "SMSG_TALENT_UPDATE", "SMSG_BINDPOINTUPDATE",
         "SMSG_INSTANCE_DIFFICULTY", "SMSG_INITIAL_SPELLS", "SMSG_SEND_UNLEARN_SPELLS", "SMSG_ACTION_BUTTONS", "SMSG_INITIALIZE_FACTIONS",
-        "SMSG_INIT_WORLD_STATES", "SMSG_ALL_ACHIEVEMENT_DATA", "SMSG_LOGIN_SETTIMESPEED", "SMSG_UPDATE_OBJECT", "SMSG_TIME_SYNC_REQ"};
+        "SMSG_INIT_WORLD_STATES", "SMSG_ALL_ACHIEVEMENT_DATA", "SMSG_LOGIN_SETTIMESPEED", "SMSG_UPDATE_OBJECT", "SMSG_TIME_SYNC_REQ",
+        "SMSG_AURA_UPDATE_ALL"}; // it has none: told all the same
     BOOST_TEST(names == (version == Expansion::classic ? classic : version == Expansion::tbc ? tbc : wotlk), boost::test_tools::per_element());
 }
 
@@ -761,7 +762,7 @@ BOOST_DATA_TEST_CASE(a_newcomer_learns_how_it_moves_now, boost::unit_test::data:
     play.now += 100ms;
     play.move(1, Opcode::MSG_MOVE_HEARTBEAT, home_x + 3, 5500, f::forward);
     auto const next = play.moves(2, Opcode::MSG_MOVE_HEARTBEAT).at(0);
-    BOOST_TEST(next.time - seen.motion.time == 100U);
+    BOOST_TEST(next.time - seen.motion.time == 200U); // it was told as it came in, a turn before
 }
 
 BOOST_AUTO_TEST_CASE(a_crowd_is_told_in_several_updates)
@@ -774,7 +775,7 @@ BOOST_AUTO_TEST_CASE(a_crowd_is_told_in_several_updates)
     play.enter(1);
     play.turn();
     BOOST_TEST(play.known(1).there.size() == 151U);
-    BOOST_TEST(play.heard(1, Opcode::SMSG_UPDATE_OBJECT).size() == 4U); // itself, 64, 64, 22
+    BOOST_TEST(play.heard(1, Opcode::SMSG_UPDATE_OBJECT).size() == 3U); // itself and 64, 64, 22
 }
 
 BOOST_AUTO_TEST_CASE(two_maps_do_not_see_each_other)

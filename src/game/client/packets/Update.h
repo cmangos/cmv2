@@ -156,7 +156,7 @@ struct UpdatedValues
     std::uint64_t guid, Movement const& movement, Values const& values);
 
 // What a test reads back of a block that creates an object: its GUID, type id, update flags, position and values
-// (read_create_active_player: the active player's block of an update that creates it, after its items, if any;
+// (read_create_active_player: the active player's block of an update that creates it, among its items and those near it;
 // read_create_objects: every block).
 struct CreatedObject
 {

@@ -77,7 +77,15 @@ BOOST_AUTO_TEST_CASE(five_hundred_in_one_place)
     deliveries = packets = 0;
     first([&] { world.turn(now += 100ms); });
     first.say("the turn when they all see each other for the first time");
-    BOOST_TEST(packets == std::size_t{crowd} * 10); // 499 others, 64 at a time; and the light around each, two packets
+    // Each has been told of 64 at the most of those before it as it came in; the rest of the 499 now, 64 at a time; and the light around each, two
+    // packets. In 3.3.5a the auras of each that is told now, though there are none.
+    std::size_t expected = 0;
+    for (std::size_t before = 0; before < crowd; ++before)
+    {
+        auto const now_told = crowd - 1 - std::min<std::size_t>(before, 64);
+        expected += (now_told + 63) / 64 + now_told + 2;
+    }
+    BOOST_TEST(packets == expected);
     BOOST_TEST(world.afar(1)->seen_by.size() == crowd - 1);
 
     Timed still;
