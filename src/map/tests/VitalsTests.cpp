@@ -52,6 +52,10 @@ BOOST_DATA_TEST_CASE(another_level, each_version, version)
     BOOST_TEST(play.field(1, Field::UNIT_FIELD_HEALTH) == play.field(1, Field::UNIT_FIELD_MAXHEALTH));
     BOOST_TEST(play.field(1, Field::UNIT_FIELD_POWER1) == play.field(1, Field::UNIT_FIELD_MAXPOWER1));
     BOOST_TEST(play.field(1, Field::PLAYER_NEXT_LEVEL_XP) == 7600U);
+    // And when it comes back, too.
+    Play later{version};
+    later.enter(now);
+    BOOST_TEST(later.field(1, Field::PLAYER_NEXT_LEVEL_XP) == 7600U);
     BOOST_TEST(now.rows.character_skill[0].skill_value == 50);
     BOOST_TEST(now.rows.character_skill[1].skill_value == 3);
     BOOST_TEST(now.rows.character_skill[1].skill_max == 50);

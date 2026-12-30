@@ -261,6 +261,8 @@ void come_back(MapCopy& m, entt::entity who, Deadline const& /*deadline*/)
 
 void enter(MapCopy& m, entt::entity who)
 {
+    if (auto const* const growth = m.shared().tables->growth(m.shared().version))
+        m.set(who, Field::PLAYER_NEXT_LEVEL_XP, growth->base.experience(level_of(m, who)), m.by(who));
     if (stats_of(m, who) == nullptr)
         return; // what it begins with (Arrival.cpp)
     auto const& character = m.registry().get<Character>(who);
