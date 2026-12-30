@@ -1200,7 +1200,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             return answer(c, Opcode::SMSG_CHAR_CREATE, ResponseCode::CHAR_CREATE_ERROR);
         if (c->write)
             return answer(c, Opcode::SMSG_CHAR_CREATE, ResponseCode::CHAR_CREATE_ERROR);
-        auto const start = creation ? creation->check(*c->version, *wanted, c->account.fact.expansion) : cm::unexpected(ResponseCode::CHAR_CREATE_DISABLED);
+        auto const start = creation ? creation->check(*c->version, *wanted, c->account.fact.expansion, c->realm.realm) : cm::unexpected(ResponseCode::CHAR_CREATE_DISABLED);
         if (!start)
             return answer(c, Opcode::SMSG_CHAR_CREATE, start.error());
         auto request = to_create(*wanted);

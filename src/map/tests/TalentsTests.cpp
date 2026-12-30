@@ -842,7 +842,7 @@ BOOST_DATA_TEST_CASE(real_trees, each_version, version)
         BOOST_TEST_MESSAGE("CM_REAL_CLIENT_DATA is not set: passed over");
         return;
     }
-    auto tables = Tables::read(paths::from_utf8(where), std::filesystem::path{CM_TABLES} / "start_stats.txt");
+    auto tables = Tables::read(paths::from_utf8(where));
     BOOST_TEST_REQUIRE(tables->magic(version) != nullptr, tables->why_not(version));
     auto const& trees = tables->magic(version)->talents;
     auto const last = gamedata::last_level(version);

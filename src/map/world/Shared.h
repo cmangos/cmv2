@@ -24,6 +24,7 @@ struct Shared
     World::Handlers handlers;
     WorldRules rules;
     Subjects subjects{};
+    std::shared_ptr<rules::Game const> own{}; // the tables of the rules of its realm; nothing: those of `tables`
     rules::Rules game{}; // those a server may have otherwise (rules/Rules.h): asked when they are needed, never kept
 
     Clock::time_point now{};
@@ -47,6 +48,15 @@ struct Shared
     };
     bool holds = false; // the first time of a turn: what is sent waits
     std::vector<Packet> held{};
+
+    [[nodiscard]] gamedata::BaseStats const* base_stats() const
+    {
+        auto const* const growth = tables->growth(version);
+        return own && own->base ? &*own->base : growth != nullptr ? &growth->base : nullptr;
+    }
+    [[nodiscard]] gamedata::StartPlaces const& start_places() const { return own ? own->places : tables->start_places(); }
+    [[nodiscard]] gamedata::StartBars const& start_bars() const { return own ? own->bars : tables->start_bars(); }
+    [[nodiscard]] gamedata::StartStats const& start_stats() const { return own ? own->stats : tables->stats(); }
 
     void send(std::vector<std::uint64_t> sessions, client::Opcode opcode, Bytes body);
     void release();

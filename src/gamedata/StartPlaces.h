@@ -39,6 +39,8 @@ public:
     [[nodiscard]] static cm::expected<StartPlaces, std::string> parse(std::string_view text);
     [[nodiscard]] static cm::expected<StartPlaces, std::string> read(std::filesystem::path const& file);
 
+    // One more, of one race and one class, below 32; those that came before it are looked at first.
+    void add(link::Expansion version, std::uint8_t race, std::uint8_t class_id, StartPlace const& one);
     [[nodiscard]] std::optional<StartPlace> of(link::Expansion version, std::uint8_t race, std::uint8_t class_id) const;
     [[nodiscard]] bool empty() const noexcept { return m_lines.empty(); }
 

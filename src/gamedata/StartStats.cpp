@@ -49,6 +49,12 @@ cm::expected<StartStats, std::string> StartStats::read(std::filesystem::path con
     return text::read<StartStats>(file);
 }
 
+void StartStats::add(link::Expansion version, std::uint8_t race, std::uint8_t class_id, StartStat const& one)
+{
+    if (race < 32 && class_id < 32)
+        m_lines.push_back({.versions = 1U << static_cast<unsigned>(version), .races = 1U << race, .classes = 1U << class_id, .stat = one});
+}
+
 std::optional<StartStat> StartStats::of(link::Expansion version, std::uint8_t race, std::uint8_t class_id) const
 {
     for (auto const& line : m_lines)

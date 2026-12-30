@@ -7,6 +7,7 @@
 #include "game/client/packets/CharCreate.h"
 #include "gamedata/CharacterRules.h"
 #include "gamedata/StartPlaces.h"
+#include "rules/Game.h"
 
 #include <cm/bytes/Expected.h>
 #include <cm/link/msg/StoreData.h>
@@ -14,6 +15,8 @@
 #include <array>
 #include <filesystem>
 #include <memory>
+#include <optional>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -30,10 +33,12 @@ public:
     };
 
     // Slow: the whole of it is read. Never fails: what lacks is said by why_not().
-    [[nodiscard]] static std::shared_ptr<Creation const> read(std::filesystem::path const& client_data, std::filesystem::path const& start_places);
+    [[nodiscard]] static std::shared_ptr<Creation> read(std::filesystem::path const& client_data);
 
     // Of data that are in memory already, each of a version.
     [[nodiscard]] static std::shared_ptr<Creation const> of(std::vector<gamedata::CharacterData> data, gamedata::StartPlaces places);
+    // What is changed of the original rules: where they begin is among them.
+    void set_rules(std::vector<rules::Change> changes) { m_changes = std::move(changes); }
 
     // Empty: characters of this version can be created. Else why not, and what to type.
     [[nodiscard]] std::string const& why_not(link::Expansion version) const noexcept;
@@ -41,7 +46,7 @@ public:
 
     // Where it begins, or what its client is told. `expansion`: what the account may play.
     [[nodiscard]] cm::expected<Start, client::ResponseCode> check(
-        link::Expansion version, client::CharCreate const& wanted, link::Expansion expansion) const;
+        link::Expansion version, client::CharCreate const& wanted, link::Expansion expansion, std::int64_t realm = 0) const;
     // What it wears at first, by slot, for the list.
     [[nodiscard]] std::vector<link::msg::OutfitSlot> outfit(
         link::Expansion version, std::uint8_t race, std::uint8_t class_id, std::uint8_t gender) const;
@@ -53,7 +58,8 @@ private:
         std::string why_not = "not read yet";
     };
     std::array<Game, link::expansion_count> m_games;
-    gamedata::StartPlaces m_places;
+    std::optional<gamedata::StartPlaces> m_places; // a test's; else those of the rules
+    std::vector<rules::Change> m_changes;
 };
 
 } // namespace cm::relay

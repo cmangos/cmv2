@@ -120,6 +120,28 @@ BOOST_DATA_TEST_CASE(a_new_character_finds_its_bar_filled_once, each_version, ve
     BOOST_TEST(buttons().empty());
 }
 
+// The rules of its realm, as they are when it comes; who plays already is told at once what its level takes now.
+BOOST_DATA_TEST_CASE(a_realm_may_have_other_rules, each_version, version)
+{
+    Play play{version};
+    play.enter(1, warrior, {}, 10);
+    auto const original = play.field(1, Field::PLAYER_NEXT_LEVEL_XP);
+    BOOST_TEST(original == rules::original_game(version).base->experience(10));
+    auto const game = std::to_string(static_cast<int>(version));
+    std::vector<rules::Change> const changed{{.cell = {"experience", game + "/10", "experience"}, .realm = 0, .how = rules::How::multiplies, .value = 0.5, .by = {}, .at = 0},
+        {.cell = {"start_button", game + "/1/1/20", "is_item"}, .realm = 0, .how = rules::How::sets, .value = 0, .by = {}, .at = 0},
+        {.cell = {"start_button", game + "/1/1/20", "action"}, .realm = 0, .how = rules::How::sets, .value = 78, .by = {}, .at = 0}};
+    play.world->set_game(std::make_shared<rules::Game const>(rules::game_of(rules::the_originals(), changed, 1, version)));
+    play.turn();
+    BOOST_TEST(play.field(1, Field::PLAYER_NEXT_LEVEL_XP) == (original + 1) / 2);
+    auto who = Play::character(2, warrior, {}, 1);
+    who.rows.character_sheet->spells_given = false;
+    play.enter(who);
+    auto const bar = play.state(2).rows.character_action;
+    BOOST_TEST(std::ranges::contains(bar, std::int16_t{20}, &gen::CharacterActionRow::button));
+    BOOST_TEST(play.state(2).rows.character_sheet->home_x.value() != -8900); // of the game, no longer of the tables of the test
+}
+
 BOOST_DATA_TEST_CASE(what_it_knows_is_told_before_it_is_made, each_version, version)
 {
     Play play{version};

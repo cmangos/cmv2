@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: MIT
+#include "rules/Game.h"
+
+#include "gamedata/StatTables.h"
+
+#include <array>
+#include <cstdint>
+#include <stdexcept>
+#include <string_view>
+#include <utility>
+
+namespace cm::rules::text // made by the build
+{
+extern const std::string_view base_attributes;
+extern const std::string_view base_pools;
+extern const std::string_view experience;
+extern const std::string_view start_bars;
+extern const std::string_view start_places;
+extern const std::string_view start_stats;
+} // namespace cm::rules::text
+
+namespace cm::rules
+{
+
+namespace
+{
+
+using link::Expansion;
+
+constexpr std::array versions{Expansion::classic, Expansion::tbc, Expansion::wotlk};
+constexpr std::uint8_t last_race = 11;
+constexpr std::uint8_t last_class = 11;
+constexpr bool exists(std::uint8_t which) noexcept { return which != 9; } // the ninth race: goblins, of no version here
+
+// f(race, class): those a player may be, whether they go together or not: that is the client's to say.
+template <class F>
+void each_kind(F const& f)
+{
+    for (std::uint8_t race = 1; race <= last_race; ++race)
+        for (std::uint8_t of_class = 1; of_class <= last_class; ++of_class)
+            if (exists(race) && of_class != 10)
+                f(race, of_class);
+}
+
+template <class T>
+T whole(double value)
+{
+    return static_cast<T>(value);
+}
+
+gamedata::StartPlace place_of(std::vector<double> const& v)
+{
+    return {.level = whole<std::uint8_t>(v[0]), .map = whole<std::uint32_t>(v[1]), .zone = whole<std::uint32_t>(v[2]), .x = whole<float>(v[3]), .y = whole<float>(v[4]),
+        .z = whole<float>(v[5]), .orientation = whole<float>(v[6]), .home = whole<std::uint32_t>(v[7])};
+}
+
+} // namespace
+
+cm::expected<AllRows, std::string> originals()
+{
+    auto const places = gamedata::StartPlaces::parse(text::start_places);
+    auto const stats = gamedata::StartStats::parse(text::start_stats);
+    auto const bars = gamedata::StartBars::parse(text::start_bars);
+    if (!places)
+        return cm::unexpected("start_places: " + places.error());
+    if (!stats)
+        return cm::unexpected("start_stats: " + stats.error());
+    if (!bars)
+        return cm::unexpected("start_bars: " + bars.error());
+    AllRows out;
+    auto const rows = [&](Table table) -> Rows& { return out.at(static_cast<std::size_t>(table)); };
+    for (auto const version : versions)
+    {
+        std::int64_t const game = static_cast<int>(version);
+        auto const base = gamedata::BaseStats::parse({.attributes = text::base_attributes, .pools = text::base_pools, .experience = text::experience}, version);
+        if (!base)
+            return cm::unexpected(base.error());
+        for (std::uint8_t level = 1; base->experience(level) != 0; ++level)
+            rows(Table::experience)[{game, level}] = {static_cast<double>(base->experience(level))};
+        for (std::uint8_t of_class = 1; of_class <= last_class; ++of_class)
+            for (std::uint8_t level = 1; level <= gamedata::last_level(version); ++level)
+                if (auto const one = base->of_class(of_class, level))
+                {
+                    std::vector<double> values{one->attributes.begin(), one->attributes.end()};
+                    values.push_back(one->health);
+                    values.push_back(one->mana);
+                    rows(Table::class_level)[{game, of_class, level}] = std::move(values);
+                }
+        for (std::uint8_t race = 1; race <= last_race; ++race)
+            if (auto const more = base->of_race(race))
+                rows(Table::race_bonus)[{game, race}] = {more->begin(), more->end()};
+        each_kind([&](std::uint8_t race, std::uint8_t of_class) {
+            Key const key{game, race, of_class};
+            if (auto const at = places->of(version, race, of_class))
+                rows(Table::start_place)[key] = {static_cast<double>(at->level), static_cast<double>(at->map), static_cast<double>(at->zone), static_cast<double>(at->x), static_cast<double>(at->y),
+                    static_cast<double>(at->z), static_cast<double>(at->orientation), static_cast<double>(at->home)};
+            if (auto const one = stats->of(version, race, of_class))
+                rows(Table::start_stat)[key] = {static_cast<double>(one->health), static_cast<double>(one->mana), static_cast<double>(one->next_level)};
+            for (auto const& one : bars->of(version, race, of_class))
+                rows(Table::start_button)[{game, race, of_class, one.button}] = {one.item ? 1.0 : 0.0, static_cast<double>(one.action)};
+        });
+    }
+    return out;
+}
+
+Game game_of(AllRows const& originals, std::vector<Change> const& changed, std::int64_t realm, Expansion version)
+{
+    std::int64_t const game = static_cast<int>(version);
+    // f(key, values) for the rows of this version.
+    auto const each = [&](Table table, auto const& f) {
+        for (auto const& [key, values] : final_rows(table, originals, changed, realm))
+            if (key[0] == game && key[1] <= 0xFF && key[2] <= 0xFF && key[3] <= 0xFF)
+                f(key, values);
+    };
+    Game out;
+    out.rules = final_values(changed, realm);
+    gamedata::BaseStats::Rows base;
+    each(Table::experience, [&](Key const& key, std::vector<double> const& values) { base.experience.push_back({static_cast<std::uint8_t>(key[1]), whole<std::uint32_t>(values[0])}); });
+    each(Table::class_level, [&](Key const& key, std::vector<double> const& values) {
+        gamedata::BaseStat one;
+        for (std::size_t i = 0; i < one.attributes.size(); ++i)
+            one.attributes.at(i) = whole<std::uint16_t>(values[i]);
+        one.health = whole<std::uint32_t>(values[5]);
+        one.mana = whole<std::uint32_t>(values[6]);
+        base.classes.push_back({static_cast<std::uint8_t>(key[1]), static_cast<std::uint8_t>(key[2]), one});
+    });
+    each(Table::race_bonus, [&](Key const& key, std::vector<double> const& values) {
+        std::array<std::int16_t, 5> more{};
+        for (std::size_t i = 0; i < more.size(); ++i)
+            more.at(i) = whole<std::int16_t>(values[i]);
+        base.races.push_back({static_cast<std::uint8_t>(key[1]), more});
+    });
+    out.base = gamedata::BaseStats::of_rows(base, version);
+    each(Table::start_place, [&](Key const& key, std::vector<double> const& values) {
+        out.places.add(version, static_cast<std::uint8_t>(key[1]), static_cast<std::uint8_t>(key[2]), place_of(values));
+    });
+    each(Table::start_stat, [&](Key const& key, std::vector<double> const& v) {
+        out.stats.add(version, static_cast<std::uint8_t>(key[1]), static_cast<std::uint8_t>(key[2]),
+            {.health = whole<std::uint32_t>(v[0]), .mana = whole<std::uint32_t>(v[1]), .next_level = whole<std::uint32_t>(v[2])});
+    });
+    each(Table::start_button, [&](Key const& key, std::vector<double> const& v) {
+        out.bars.add(version, static_cast<std::uint8_t>(key[1]), static_cast<std::uint8_t>(key[2]),
+            {.button = static_cast<std::uint8_t>(key[3]), .item = v[0] != 0, .action = whole<std::uint32_t>(v[1])});
+    });
+    return out;
+}
+
+AllRows const& the_originals()
+{
+    static AllRows const all_of_them = [] {
+        auto made = originals();
+        if (!made) // ours, looked at by the tests
+            throw std::logic_error("the original rules of the game: " + made.error());
+        return std::move(*made);
+    }();
+    return all_of_them;
+}
+
+Game const& original_game(Expansion version)
+{
+    static std::array<Game, link::expansion_count> const games{game_of(the_originals(), {}, every_realm, Expansion::classic),
+        game_of(the_originals(), {}, every_realm, Expansion::tbc), game_of(the_originals(), {}, every_realm, Expansion::wotlk)};
+    return games.at(static_cast<std::size_t>(version));
+}
+
+std::optional<gamedata::StartPlace> start_place_of(
+    std::vector<Change> const& changed, std::int64_t realm, Expansion version, std::uint8_t race, std::uint8_t class_id)
+{
+    auto const rows = final_rows(Table::start_place, the_originals(), changed, realm);
+    auto const at = rows.find({static_cast<int>(version), race, class_id});
+    return at == rows.end() ? std::nullopt : std::optional{place_of(at->second)};
+}
+
+} // namespace cm::rules

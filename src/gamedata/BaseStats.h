@@ -13,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace cm::gamedata
@@ -42,6 +43,24 @@ public:
     [[nodiscard]] static cm::expected<BaseStats, std::string> parse(Texts const& texts, link::Expansion version);
     // The three files, in this folder.
     [[nodiscard]] static cm::expected<BaseStats, std::string> read(std::filesystem::path const& folder, link::Expansion version);
+
+    // The same from rows; every level of every class that is there, or it is refused.
+    struct Rows
+    {
+        struct Class
+        {
+            std::uint8_t id = 0;
+            std::uint8_t level = 0;
+            BaseStat stat;
+        };
+        std::vector<std::pair<std::uint8_t, std::uint32_t>> experience; // of a level
+        std::vector<Class> classes;
+        std::vector<std::pair<std::uint8_t, std::array<std::int16_t, 5>>> races;
+    };
+    [[nodiscard]] static cm::expected<BaseStats, std::string> of_rows(Rows const& rows, link::Expansion version);
+    // Those of a class alone, and what a race adds to them.
+    [[nodiscard]] std::optional<BaseStat> of_class(std::uint8_t class_id, std::uint8_t level) const noexcept;
+    [[nodiscard]] std::optional<std::array<std::int16_t, 5>> of_race(std::uint8_t race) const noexcept;
 
     // None for a race or a class the version has not, or a level it has not. Whether the two go together, the client says.
     [[nodiscard]] std::optional<BaseStat> of(std::uint8_t race, std::uint8_t class_id, std::uint8_t level) const noexcept;

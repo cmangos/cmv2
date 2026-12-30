@@ -838,6 +838,36 @@ BOOST_AUTO_TEST_CASE(the_social_service_and_the_groups)
     BOOST_TEST(told[before + 2].version == 6U);
 }
 
+// The rules of the game: no realm is needed; the original stays beside what is changed.
+BOOST_AUTO_TEST_CASE(the_rules_by_their_commands)
+{
+    Server server;
+    server.start();
+    json::object const distance{{"name", "duel.leave_distance"}};
+    auto const with = [&](std::string_view key, json::value value) {
+        auto out = distance;
+        out[key] = std::move(value);
+        return out;
+    };
+    auto const value_for = [&](std::int64_t realm) { return server.ok("rule.show", with("realm", realm)).at("value").as_int64(); };
+    BOOST_TEST(server.ok("rule.list").at("rules").as_array().size() >= 5U);
+    BOOST_TEST(server.ok("rule.list", {{"begins", "duel.r"}}).at("rules").as_array().size() == 2U);
+    BOOST_TEST(server.ok("rule.set", with("value", "100")).at("value").as_int64() == 100);
+    auto for_one = with("value", "72.5");
+    for_one["realm"] = 2;
+    BOOST_TEST(server.ok("rule.set", for_one).at("value").as_string() == "72.5");
+    BOOST_TEST(value_for(1) == 100);
+    auto const shown = server.ok("rule.show", distance);
+    BOOST_TEST(shown.at("original").as_int64() == 50);
+    BOOST_TEST(shown.at("changes").as_array().size() == 2U);
+    BOOST_TEST(server.ok("rule.reset", with("realm", 2)).at("value").as_int64() == 100);
+    BOOST_TEST(server.ok("rule.reset", distance).at("value").as_int64() == 50);
+    BOOST_TEST(server.ok("rule.show", distance).at("changes").as_array().empty());
+    for (std::string const wrong : {"4", "501", "far", "", " 60", "1e999", "nan"})
+        BOOST_TEST(server.refused("rule.set", with("value", json::value(wrong))).starts_with("invalid_argument"), wrong);
+    BOOST_TEST(server.refused("rule.show", {{"name", "no.such"}}).starts_with("not_found"));
+}
+
 // An administrator makes a guild; the social service hears it, and asks for the changes.
 BOOST_AUTO_TEST_CASE(the_guilds_by_their_commands_and_by_the_social_service)
 {

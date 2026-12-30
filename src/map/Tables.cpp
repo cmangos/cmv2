@@ -55,17 +55,15 @@ constexpr std::array known_races{
     Known{11, {{16125, 16126}, 1629, Faction::alliance}}, // draenei
 };
 
-void read_growth(std::filesystem::path const& folder, Expansion version, gamedata::ClientData* client, std::optional<Growth>& out,
+void read_growth(Expansion version, gamedata::ClientData* client, std::optional<Growth>& out,
     std::function<void(std::string const&)> const& say)
 {
-    auto base = gamedata::BaseStats::read(folder, version);
-    if (!base)
-        return say(base.error());
+    auto const& base = rules::original_game(version).base;
     if (client != nullptr)
     {
         if (auto rates = gamedata::StatTables::read(*client))
         {
-            out.emplace(std::move(*base), std::move(*rates));
+            out.emplace(*base, std::move(*rates));
             if (auto items = gamedata::ItemBonuses::read(*client))
                 out->items = std::move(*items);
             else
@@ -75,7 +73,7 @@ void read_growth(std::filesystem::path const& folder, Expansion version, gamedat
         else
             say(rates.error());
     }
-    out.emplace(std::move(*base), gamedata::StatTables::without_client(version));
+    out.emplace(*base, gamedata::StatTables::without_client(version));
 }
 
 } // namespace
@@ -89,23 +87,12 @@ Tables::Tables(gamedata::StartStats stats) : m_stats(std::move(stats))
         game(version).places.emplace(version);
 }
 
-std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_data, std::filesystem::path const& start_stats, std::filesystem::path const& items)
+std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_data, std::filesystem::path const& items)
 {
-    auto stats = gamedata::StartStats::read(start_stats);
-    auto const lacks = stats ? std::string{} : "the health of the new characters: " + stats.error();
-    auto out = std::make_shared<Tables>(stats ? std::move(*stats) : gamedata::StartStats{});
-    auto const folder = start_stats.parent_path();
-    if (auto places = gamedata::StartPlaces::read(folder / "start_places.txt"))
-        out->m_start_places = std::move(*places); // else the relay says it
-    auto bars = gamedata::StartBars::read(folder / "start_bars.txt");
-    if (bars)
-        out->m_start_bars = std::move(*bars);
+    auto out = std::make_shared<Tables>();
     for (auto const version : {Expansion::classic, Expansion::tbc, Expansion::wotlk})
     {
         auto& game = out->game(version);
-        game.why_not = lacks;
-        if (!bars)
-            game.why_not += (game.why_not.empty() ? "" : "; ") + ("the bar of the new characters: " + bars.error());
         if (!items.empty())
         {
             if (auto cards = gamedata::ItemCards::read(item_file(items, version)))
@@ -116,7 +103,7 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
         auto const say = [&game](std::string const& why) { game.why_not += (game.why_not.empty() ? "" : "; ") + why; };
         out->set_terrain(version, terrain::Terrains::open(client_data, version)); // it says itself what it lacks
         auto client = gamedata::ClientData::open(client_data, version);
-        read_growth(folder, version, client ? &*client : nullptr, game.growth, say);
+        read_growth(version, client ? &*client : nullptr, game.growth, say);
         if (!client)
         {
             say(client.error());

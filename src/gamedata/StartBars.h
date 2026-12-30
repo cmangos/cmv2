@@ -34,6 +34,8 @@ public:
     [[nodiscard]] static cm::expected<StartBars, std::string> parse(std::string_view text);
     [[nodiscard]] static cm::expected<StartBars, std::string> read(std::filesystem::path const& file);
 
+    // One more button of one race and one class, below 32. Those of a bar come one after the other.
+    void add(link::Expansion version, std::uint8_t race, std::uint8_t class_id, StartButton const& one);
     [[nodiscard]] std::span<StartButton const> of(link::Expansion version, std::uint8_t race, std::uint8_t class_id) const; // empty: none is known
 
 private:

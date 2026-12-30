@@ -47,10 +47,9 @@ std::optional<std::uint8_t> slot_of(std::uint8_t inventory_type) noexcept
 
 } // namespace
 
-std::shared_ptr<Creation const> Creation::read(std::filesystem::path const& client_data, std::filesystem::path const& start_places)
+std::shared_ptr<Creation> Creation::read(std::filesystem::path const& client_data)
 {
     auto out = std::make_shared<Creation>();
-    auto places = gamedata::StartPlaces::read(start_places);
     for (auto const version : {link::Expansion::classic, link::Expansion::tbc, link::Expansion::wotlk})
     {
         auto& game = out->m_games.at(static_cast<std::size_t>(version));
@@ -67,10 +66,8 @@ std::shared_ptr<Creation const> Creation::read(std::filesystem::path const& clie
             continue;
         }
         game.data = std::move(*data);
-        game.why_not = places ? std::string{} : "where the characters begin: " + places.error();
+        game.why_not.clear();
     }
-    if (places)
-        out->m_places = std::move(*places);
     return out;
 }
 
@@ -98,7 +95,7 @@ bool Creation::complete() const noexcept
 }
 
 cm::expected<Creation::Start, ResponseCode> Creation::check(
-    link::Expansion version, client::CharCreate const& wanted, link::Expansion expansion) const
+    link::Expansion version, client::CharCreate const& wanted, link::Expansion expansion, std::int64_t realm) const
 {
     auto const& game = m_games.at(static_cast<std::size_t>(version));
     if (!game.why_not.empty())
@@ -111,7 +108,8 @@ cm::expected<Creation::Start, ResponseCode> Creation::check(
     gamedata::Appearance const looks{wanted.skin, wanted.face, wanted.hair_style, wanted.hair_colour, wanted.facial_hair};
     if (!gamedata::looks_allowed(data, wanted.race, wanted.class_id, wanted.gender, looks))
         return cm::unexpected(ResponseCode::CHAR_CREATE_FAILED);
-    auto const place = m_places.of(version, wanted.race, wanted.class_id);
+    auto const place = m_places ? m_places->of(version, wanted.race, wanted.class_id)
+                                : rules::start_place_of(m_changes, realm, version, wanted.race, wanted.class_id);
     if (!place)
         return cm::unexpected(ResponseCode::CHAR_CREATE_DISABLED);
     return Start{.level = place->level, .place = {.map = place->map, .instance = 0, .zone = place->zone, .x = place->x, .y = place->y, .z = place->z,

@@ -5,7 +5,7 @@
 add_library(cm_relay STATIC Calendar.cpp Channels.cpp Chat.cpp ClientData.cpp Creation.cpp Dungeons.cpp Groups.cpp Guilds.cpp PacketLog.cpp People.cpp Relay.cpp RelayService.cpp Social.cpp Tickets.cpp Translate.cpp ZoneNames.cpp)
 add_library(cm::relay ALIAS cm_relay)
 target_include_directories(cm_relay PUBLIC "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(cm_relay PUBLIC cm::admin cm::centre cm::game_client cm::gamedata cm::link cm::log cm::supervise
+target_link_libraries(cm_relay PUBLIC cm::admin cm::centre cm::game_client cm::gamedata cm::link cm::log cm::rules_game cm::supervise
     PRIVATE cm::crypto cm::login_admission cm::login_protocol cm::paths cm_warnings)
 
 # Real login and store services, and clients that speak as the real ones.

@@ -3,6 +3,7 @@
 
 #include "map/world/Afar.h"
 #include "map/world/Shared.h"
+#include "map/world/Stats.h"
 #include "map/world/Sight.h"
 #include "map/world/Trade.h"
 #include "map/world/Travel.h"
@@ -100,6 +101,15 @@ void World::set_rules(rules::Rules const& rules)
     m_shared->game = rules;
 }
 
+void World::set_game(std::shared_ptr<rules::Game const> game)
+{
+    VersionOf const scope{m_shared->version};
+    m_shared->game = game->rules;
+    m_shared->own = std::move(game);
+    for (auto const& [guid, map] : m_shared->players)
+        world::tell_what_its_level_takes(*map, map->find(guid));
+}
+
 // --- In and out ---
 
 bool World::enter(std::uint64_t session, Character character, link::msg::AccountFact const& account, Clock::time_point now)
@@ -118,7 +128,7 @@ bool World::enter(std::uint64_t session, Character character, link::msg::Account
     auto& m = world::map_of(shared, key);
     auto const entity = m.add(guid,
         {static_cast<float>(at.pos_x), static_cast<float>(at.pos_y), static_cast<float>(at.pos_z), static_cast<float>(at.orientation)},
-        make_fields(character, *race, shared.tables->stats().of(shared.version, who.race, who.class_id)));
+        make_fields(character, *race, shared.start_stats().of(shared.version, who.race, who.class_id)));
     auto& r = m.registry();
     r.emplace<Client>(entity, Client{.session = session, .account = account, .account_at = now});
     r.emplace<Player>(entity,

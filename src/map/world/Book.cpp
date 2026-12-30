@@ -122,7 +122,7 @@ void give_bar(MapCopy const& m, Character& who)
     if (!bar.empty())
         return;
     auto const& shared = m.shared();
-    for (auto const& one : shared.tables->start_bars().of(shared.version, who.identity.race, who.identity.class_id))
+    for (auto const& one : shared.start_bars().of(shared.version, who.identity.race, who.identity.class_id))
         if (one.item || find_spell(who.rows, one.action) != who.rows.character_spell.end())
             bar.push_back({.spec = 0, .button = one.button, .action_id = static_cast<std::int32_t>(one.action),
                 .action_type = one.item ? client::action_type::item : client::action_type::spell});
@@ -133,7 +133,7 @@ void give_home(MapCopy const& m, Character& who)
 {
     auto& sheet = *who.rows.character_sheet;
     auto const& shared = m.shared();
-    auto const home = shared.tables->start_places().of(shared.version, who.identity.race, who.identity.class_id);
+    auto const home = shared.start_places().of(shared.version, who.identity.race, who.identity.class_id);
     if (sheet.home_map_id || !home)
         return;
     sheet.home_map_id = static_cast<std::int32_t>(home->map);

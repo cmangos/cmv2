@@ -272,7 +272,7 @@ BOOST_AUTO_TEST_CASE(real_files_everyone_enters_and_casts)
         BOOST_TEST_MESSAGE("CM_REAL_CLIENT_DATA is not set: passed over");
         return;
     }
-    auto const tables = Tables::read(cm::paths::from_utf8(where), std::filesystem::path{CM_TABLES} / "start_stats.txt");
+    auto const tables = Tables::read(cm::paths::from_utf8(where));
     for (auto const version : {Expansion::classic, Expansion::tbc, Expansion::wotlk})
     {
         BOOST_TEST_REQUIRE(tables->why_not(version) == "");

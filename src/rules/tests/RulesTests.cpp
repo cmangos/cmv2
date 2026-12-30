@@ -3,12 +3,13 @@
 #define BOOST_TEST_MODULE cm_rules
 #include <boost/test/included/unit_test.hpp>
 
-#include "rules/Database.h"
+#include "rules/Game.h"
 #include "rules/Watch.h"
 
 #include <cm/test/Server.h>
 #include <cm/test/TempDir.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -49,6 +50,7 @@ struct Base
     std::unique_ptr<cm::test::ServerDatabase> server;
     store::Place place = dir / "rules.db";
     std::unique_ptr<store::Database> db;
+    AllRows whole = originals().value();
     Author const admin{.who = Who::administrator, .name = "cyb"};
     Author const mod{.who = Who::mod, .name = "long duels"};
     Author const event{.who = Who::event, .name = "tournament"};
@@ -65,7 +67,7 @@ struct Base
     void open()
     {
         db.reset();
-        auto opened = open_database(place, "test", 100);
+        auto opened = open_database(place, whole, "test", 100);
         BOOST_REQUIRE_MESSAGE(opened, (opened ? std::string{} : store::describe(opened.error())));
         db = std::make_unique<store::Database>(std::move(*opened));
     }
@@ -74,11 +76,11 @@ struct Base
     [[nodiscard]] std::int64_t now() const { return revision(*db).value(); }
     void set(double value, Author const& by, std::int64_t of = every_realm, Rule rule = Rule::duel_leave_distance)
     {
-        BOOST_REQUIRE(change(*db, rule, of, How::sets, value, by, 200).has_value());
+        BOOST_REQUIRE(change(*db, cell_of(rule), of, How::sets, value, by, 200).has_value());
     }
     void times(double value, Author const& by, std::int64_t of = every_realm)
     {
-        BOOST_REQUIRE(change(*db, Rule::duel_leave_distance, of, How::multiplies, value, by, 200).has_value());
+        BOOST_REQUIRE(change(*db, cell_of(Rule::duel_leave_distance), of, How::multiplies, value, by, 200).has_value());
     }
     void by_hand(std::string const& rule, std::string const& value)
     {
@@ -103,10 +105,10 @@ BOOST_AUTO_TEST_CASE(the_original_until_somebody_changes_it)
     BOOST_TEST(rules().of(Rule::duel_return_distance) == 40); // nothing else
     // The original is still there, and comes back.
     BOOST_TEST(db->scalar_int64("SELECT COUNT(*) FROM rule WHERE rule_name = 'duel.leave_distance' AND original = 50").value().value() == 1);
-    BOOST_TEST(take_back(*db, Rule::duel_leave_distance, every_realm, Who::administrator).value() == 1);
+    BOOST_TEST(take_back(*db, cell_of(Rule::duel_leave_distance), every_realm, Who::administrator).value() == 1);
     BOOST_TEST(distance() == 50);
     auto const after = now();
-    BOOST_TEST(take_back(*db, Rule::duel_leave_distance, every_realm, Who::administrator).value() == 0);
+    BOOST_TEST(take_back(*db, cell_of(Rule::duel_leave_distance), every_realm, Who::administrator).value() == 0);
     BOOST_TEST(now() == after); // nothing changed: nobody has to read again
 }
 
@@ -167,7 +169,7 @@ BOOST_AUTO_TEST_CASE(for_one_realm_or_for_all)
     BOOST_TEST(distance(1) == 122);
     BOOST_TEST(distance(2) == 210);
     BOOST_TEST(take_back(*db, event).value() == 2);
-    BOOST_TEST(take_back(*db, Rule::duel_leave_distance, 2, Who::administrator).value() == 1);
+    BOOST_TEST(take_back(*db, cell_of(Rule::duel_leave_distance), 2, Who::administrator).value() == 1);
     BOOST_TEST(distance(2) == 61);
 }
 
@@ -209,6 +211,81 @@ BOOST_AUTO_TEST_CASE(what_is_written_by_hand_and_makes_no_sense_changes_nothing)
     by_hand("no.such.rule", "5");
     set(60, mod); // and does not stand in the way of what does
     BOOST_TEST(distance() == 60);
+}
+
+BOOST_AUTO_TEST_CASE(the_tables_are_the_texts_of_ours_a_row_for_each)
+{
+    BOOST_TEST((original_rows(*db).value() == whole));
+    for (auto const& def : tables)
+        for (auto const& [key, values] : whole.at(static_cast<std::size_t>(def.table)))
+        {
+            BOOST_TEST_REQUIRE(fits(def, values), def.name << " " << text_of(def, key));
+            BOOST_TEST_REQUIRE((key_of(def, text_of(def, key)) == key));
+        }
+    BOOST_TEST(db->scalar_int64("SELECT COUNT(*) FROM experience").value().value() == 59 + 69 + 79);
+    BOOST_TEST(db->scalar_int64("SELECT experience FROM experience WHERE game_id = 0 AND level_id = 1").value().value() == 400);
+    BOOST_TEST(db->scalar_int64("SELECT home_area FROM start_place WHERE game_id = 0 AND race_id = 3 AND class_id = 1").value().value() == 132);
+    // Read back, they are what the texts say.
+    for (auto const version : {link::Expansion::classic, link::Expansion::tbc, link::Expansion::wotlk})
+    {
+        auto const made = game_of(original_rows(*db).value(), {}, realm, version);
+        BOOST_TEST_REQUIRE(made.base.has_value());
+        auto const read = gamedata::BaseStats::read(CM_TABLES, version).value();
+        auto const bars = gamedata::StartBars::read(std::filesystem::path{CM_TABLES} / "start_bars.txt").value();
+        auto const places = gamedata::StartPlaces::read(std::filesystem::path{CM_TABLES} / "start_places.txt").value();
+        auto const stats = gamedata::StartStats::read(std::filesystem::path{CM_TABLES} / "start_stats.txt").value();
+        for (std::uint8_t level = 0; level <= 81; ++level)
+            BOOST_TEST_REQUIRE(made.base->experience(level) == read.experience(level));
+        for (std::uint8_t race = 1; race <= 11; ++race)
+            for (std::uint8_t of_class = 1; of_class <= 11; ++of_class)
+            {
+                if (race == 9 || of_class == 10)
+                    continue;
+                for (std::uint8_t level = 1; level <= 80; ++level)
+                    BOOST_TEST_REQUIRE((made.base->of(race, of_class, level) == read.of(race, of_class, level)));
+                BOOST_TEST_REQUIRE((made.places.of(version, race, of_class) == places.of(version, race, of_class)));
+                BOOST_TEST_REQUIRE((made.stats.of(version, race, of_class) == stats.of(version, race, of_class)));
+                auto sorted = std::vector(bars.of(version, race, of_class).begin(), bars.of(version, race, of_class).end());
+                std::ranges::sort(sorted, {}, &gamedata::StartButton::button);
+                BOOST_TEST_REQUIRE(std::ranges::equal(made.bars.of(version, race, of_class), sorted));
+            }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(a_table_is_changed_one_value_at_a_time)
+{
+    auto const wotlk = link::Expansion::wotlk;
+    auto const game = [&](std::int64_t of = realm) { return game_of(original_rows(*db).value(), changes(*db).value(), of, wotlk); };
+    auto const set_cell = [&](std::string const& table, std::string const& row, std::string const& column, double value, Author const& by, std::int64_t of = every_realm,
+                              How how = How::sets) { BOOST_REQUIRE(change(*db, {table, row, column}, of, how, value, by, 200).has_value()); };
+    // The undead priests alone begin elsewhere, on one realm.
+    set_cell("start_place", "2/5/5", "map", 1, admin, 2);
+    BOOST_TEST(game(2).places.of(wotlk, 5, 5)->map == 1U);
+    BOOST_TEST(game(2).places.of(wotlk, 5, 8)->map == 0U);
+    BOOST_TEST(game(1).places.of(wotlk, 5, 5)->map == 0U);
+    // A level that takes half as much, as long as an event lasts.
+    set_cell("experience", "2/10", "experience", 1001, admin);
+    set_cell("experience", "2/10", "experience", 0.5, event, every_realm, How::multiplies);
+    BOOST_TEST(game().base->experience(10) == 501U); // to the nearest
+    BOOST_TEST(take_back(*db, event).value() == 1);
+    BOOST_TEST(game().base->experience(10) == 1001U);
+    // A button more, once both its values are given; one less.
+    auto const before = game().bars.of(wotlk, 1, 1).size();
+    set_cell("start_button", "2/1/1/20", "is_item", 1, mod);
+    BOOST_TEST(game().bars.of(wotlk, 1, 1).size() == before);
+    set_cell("start_button", "2/1/1/20", "action", 6948, mod);
+    BOOST_TEST(game().bars.of(wotlk, 1, 1).size() == before + 1);
+    set_cell("start_button", "2/1/1/0", "*", 0, mod);
+    BOOST_TEST(game().bars.of(wotlk, 1, 1).size() == before);
+    BOOST_TEST(take_back(*db, mod).value() == 3);
+    BOOST_TEST(game().bars.of(wotlk, 1, 1).size() == before);
+    // What makes no sense.
+    for (Cell const& cell : {Cell{"experience", "2/10", "health"}, Cell{"experience", "2", "experience"}, Cell{"experience", "2/x", "experience"},
+             Cell{"experience", "2/10/1", "experience"}, Cell{"nothing", "1", "x"}})
+        BOOST_TEST(!makes_sense(cell, How::sets, 5), cell.table << " " << cell.row << " " << cell.column);
+    BOOST_TEST(!makes_sense({"experience", "2/10", "experience"}, How::sets, 0));
+    BOOST_TEST(!makes_sense({"experience", "2/10", "experience"}, How::sets, 1.5));
+    BOOST_TEST(makes_sense({"start_place", "2/1/1", "x"}, How::sets, 1.5));
 }
 
 // Who plays by them hears of each change, and of nothing else; before the database is there, of nothing.

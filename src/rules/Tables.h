@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: MIT
+// The rules of the game that are tables: what a level takes, where a new character begins... Numbers alone, a row for each version of the game (0:
+// 1.12.1, 1: 2.4.3, 2: 3.3.5a), race, class or level it is about: so that one of them is changed without the others.
+//
+// To add one: a line here, and its original in Originals.cpp.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace cm::rules
+{
+
+enum class Table : std::uint8_t
+{
+    experience,
+    class_level,
+    race_bonus,
+    start_place,
+    start_stat,
+    start_button,
+};
+inline constexpr std::size_t table_count = 6;
+
+struct ColumnDef
+{
+    std::string_view name;
+    double min = 0;
+    double max = 0;
+    bool real = false; // else a whole number
+};
+
+struct TableDef
+{
+    Table table{};
+    std::string_view name;
+    std::span<std::string_view const> keys; // whole numbers, the version first
+    std::span<ColumnDef const> values;
+};
+
+namespace detail
+{
+inline constexpr double many = 0x7FFFFFFF;
+inline constexpr double edge = 17066; // of the world: the clients load it there
+inline constexpr std::array<std::string_view, 2> by_level{"game", "level"};
+inline constexpr std::array<std::string_view, 3> by_class_level{"game", "class", "level"};
+inline constexpr std::array<std::string_view, 2> by_race{"game", "race"};
+inline constexpr std::array<std::string_view, 3> by_race_class{"game", "race", "class"};
+inline constexpr std::array<std::string_view, 4> by_button{"game", "race", "class", "button"};
+inline constexpr std::array experience{ColumnDef{"experience", 1, many}};
+inline constexpr std::array class_level{ColumnDef{"strength", 1, 10'000}, ColumnDef{"agility", 1, 10'000}, ColumnDef{"stamina", 1, 10'000}, ColumnDef{"intellect", 1, 10'000},
+    ColumnDef{"spirit", 1, 10'000}, ColumnDef{"health", 1, 1'000'000}, ColumnDef{"mana", 0, 1'000'000}};
+inline constexpr std::array race_bonus{ColumnDef{"strength", -10'000, 10'000}, ColumnDef{"agility", -10'000, 10'000}, ColumnDef{"stamina", -10'000, 10'000},
+    ColumnDef{"intellect", -10'000, 10'000}, ColumnDef{"spirit", -10'000, 10'000}};
+inline constexpr std::array start_place{ColumnDef{"start_level", 1, 80}, ColumnDef{"map", 0, 100'000}, ColumnDef{"zone", 0, 100'000}, ColumnDef{"x", -edge, edge, true},
+    ColumnDef{"y", -edge, edge, true}, ColumnDef{"z", -edge, edge, true}, ColumnDef{"direction", -7, 7, true}, ColumnDef{"home_area", 0, 100'000}};
+inline constexpr std::array start_stat{ColumnDef{"health", 1, 1'000'000}, ColumnDef{"mana", 0, 1'000'000}, ColumnDef{"experience", 0, 1'000'000}};
+inline constexpr std::array start_button{ColumnDef{"is_item", 0, 1}, ColumnDef{"action", 1, 0xFFFFFF}};
+} // namespace detail
+
+inline constexpr std::array<TableDef, table_count> tables{{
+    {Table::experience, "experience", detail::by_level, detail::experience},
+    {Table::class_level, "class_level", detail::by_class_level, detail::class_level},
+    {Table::race_bonus, "race_bonus", detail::by_race, detail::race_bonus},
+    {Table::start_place, "start_place", detail::by_race_class, detail::start_place},
+    {Table::start_stat, "start_stat", detail::by_race_class, detail::start_stat},
+    {Table::start_button, "start_button", detail::by_button, detail::start_button},
+}};
+
+inline constexpr std::size_t most_keys = 4;
+using Key = std::array<std::int64_t, most_keys>; // the rest 0
+using Rows = std::map<Key, std::vector<double>>; // the values in the order of the columns
+using AllRows = std::array<Rows, table_count>;
+
+[[nodiscard]] constexpr TableDef const& def_of(Table table) noexcept
+{
+    return tables[static_cast<std::size_t>(table)];
+}
+[[nodiscard]] TableDef const* find_table(std::string_view name) noexcept;
+[[nodiscard]] std::string text_of(TableDef const& table, Key const& key); // "2/5/12"
+[[nodiscard]] std::optional<Key> key_of(TableDef const& table, std::string_view text);
+[[nodiscard]] bool fits(ColumnDef const& column, double value) noexcept;
+[[nodiscard]] bool fits(TableDef const& table, std::vector<double> const& values) noexcept;
+
+} // namespace cm::rules

@@ -46,4 +46,6 @@ std::int64_t change_health(MapCopy& m, entt::entity who, std::int64_t by); // ne
 // Its mana comes back slower for five seconds.
 void spent_mana(MapCopy& m, entt::entity who);
 
+void tell_what_its_level_takes(MapCopy& m, entt::entity who); // of experience
+
 } // namespace cm::map::world

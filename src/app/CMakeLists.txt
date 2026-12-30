@@ -16,14 +16,6 @@ add_custom_target(cm_web_page ALL
     VERBATIM)
 add_dependencies(cm cm_web_page) # who builds cm alone has it too
 
-# Our own tables of the game, which the server reads: copied beside the program too.
-file(GLOB CM_TABLES CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/data/*.txt")
-add_custom_target(cm_tables ALL
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:cm>/tables"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${CM_TABLES} "$<TARGET_FILE_DIR:cm>/tables"
-    VERBATIM)
-add_dependencies(cm cm_tables)
-
 cm_add_test(cm_app_tests DOMAINS app SOURCES tests/CommandLineTests.cpp LIBS cm_app)
 cm_add_test(cm_command_tests DOMAINS app cli SOURCES tests/CommandTests.cpp TIMEOUT 400
     LIBS cm::admin cm::bzip2 cm::centre cm::crypto cm::extract_db cm::extract_manifest cm::game_client cm::gamedata cm::link cm::link_testing cm::login_db cm::login_testing cm::paths cm::supervise cm::store cm::vault_db cm::web_db cm::zlib)

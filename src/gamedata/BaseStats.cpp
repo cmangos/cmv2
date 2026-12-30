@@ -220,6 +220,42 @@ cm::expected<BaseStats, std::string> BaseStats::read(std::filesystem::path const
     return out;
 }
 
+cm::expected<BaseStats, std::string> BaseStats::of_rows(Rows const& rows, link::Expansion version)
+{
+    BaseStats out;
+    out.m_last_level = last_level(version);
+    out.m_experience.resize(out.m_last_level);
+    for (auto const& [level, experience] : rows.experience)
+        if (level >= 1 && level < out.m_last_level)
+            out.m_experience[level - 1U] = experience;
+    for (auto const& [race, more] : rows.races)
+        if (race < out.m_races.size())
+            out.m_races.at(race) = {.known = true, .more = more};
+    for (auto const& one : rows.classes)
+        if (one.id < out.m_classes.size() && one.level >= 1 && one.level <= out.m_last_level)
+        {
+            auto& levels = out.m_classes.at(one.id);
+            levels.resize(out.m_last_level);
+            levels[one.level - 1U] = {.attributes_known = true, .pools_known = true, .stat = one.stat};
+        }
+    if (auto const done = out.check(); !done)
+        return cm::unexpected(done.error());
+    return out;
+}
+
+std::optional<BaseStat> BaseStats::of_class(std::uint8_t class_id, std::uint8_t level) const noexcept
+{
+    if (class_id >= m_classes.size() || level == 0 || level > m_classes[class_id].size())
+        return std::nullopt;
+    auto const& at = m_classes[class_id][level - 1U];
+    return at.attributes_known && at.pools_known ? std::optional{at.stat} : std::nullopt;
+}
+
+std::optional<std::array<std::int16_t, 5>> BaseStats::of_race(std::uint8_t race) const noexcept
+{
+    return race < m_races.size() && m_races[race].known ? std::optional{m_races[race].more} : std::nullopt;
+}
+
 std::optional<BaseStat> BaseStats::of(std::uint8_t race, std::uint8_t class_id, std::uint8_t level) const noexcept
 {
     if (race >= m_races.size() || class_id >= m_classes.size() || !m_races[race].known || level == 0 || level > m_classes[class_id].size())

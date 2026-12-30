@@ -8,7 +8,7 @@
 
 #include "game/client/packets/World.h"
 #include "map/Arrival.h"
-#include "rules/Rules.h"
+#include "rules/Game.h"
 #include "map/Tables.h"
 
 #include <cm/link/msg/Session.h>
@@ -135,6 +135,7 @@ public:
     [[nodiscard]] link::Expansion version() const noexcept;
     void set_tables(std::shared_ptr<Tables const> tables);
     void set_rules(rules::Rules const& rules); // the original game until then
+    void set_game(std::shared_ptr<rules::Game const> game); // the tables too: until then, those of Tables. Who plays is told what its level takes
 
 private:
     friend world::Shared& world::shared_of(World& world);

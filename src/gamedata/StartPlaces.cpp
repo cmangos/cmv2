@@ -55,6 +55,12 @@ cm::expected<StartPlaces, std::string> StartPlaces::read(std::filesystem::path c
     return text::read<StartPlaces>(file);
 }
 
+void StartPlaces::add(link::Expansion version, std::uint8_t race, std::uint8_t class_id, StartPlace const& one)
+{
+    if (race < 32 && class_id < 32)
+        m_lines.push_back({.versions = 1U << static_cast<unsigned>(version), .races = 1U << race, .classes = 1U << class_id, .place = one});
+}
+
 std::optional<StartPlace> StartPlaces::of(link::Expansion version, std::uint8_t race, std::uint8_t class_id) const
 {
     for (auto const& line : m_lines)

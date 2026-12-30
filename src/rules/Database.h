@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // The database of the rules of the game: how it works, not what is in the world.
 //
-//   rule      the original game, a row for each rule. Written by the program alone, whole, at each version that has it otherwise: never change it
-//             by hand, it would be lost
-//   changed   what somebody wants otherwise: which value of which row of which table, and who (an administrator, a mod, an event). To take a mod
+//   rule      the original game, a row for each rule that is a number (Rules.h); then a table for each of Tables.h. Written by the program alone,
+//             whole, at each version that has them otherwise: never change them by hand, it would be lost
+//   changed   what somebody wants otherwise: which value of which row ("2/5/12": its keys) of which table, and who (an administrator, a mod, an
+//             event). A row that is not in the original is there once all its values are given; the column "*" at 0 takes a row out. To take a mod
 //             away, or to end an event, is to take its rows away: the original comes back by itself. An update never touches them.
 //             For one realm, or for all of them (0)
 //   state     a number that grows with every change: whoever plays by the rules sees that it must read them again
@@ -15,6 +16,7 @@
 #pragma once
 
 #include "rules/Rules.h"
+#include "rules/Tables.h"
 
 #include <cm/bytes/Expected.h>
 #include <cm/store/Connection.h>
@@ -35,7 +37,8 @@ inline constexpr std::string_view file_name = "rules.db";   // in the folder of 
 
 [[nodiscard]] store::Schema schema();
 // Made, or brought to this version; its originals are those of the program.
-[[nodiscard]] cm::expected<store::Database, store::Error> open_database(store::Place const& place, std::string_view software, std::int64_t now);
+[[nodiscard]] cm::expected<store::Database, store::Error> open_database(
+    store::Place const& place, AllRows const& originals, std::string_view software, std::int64_t now);
 
 enum class Who : std::uint8_t // in the order they are applied
 {
@@ -51,15 +54,29 @@ enum class How : std::uint8_t
 inline constexpr std::int64_t every_realm = 0;
 inline constexpr double most_times = 1000;
 [[nodiscard]] bool makes_sense(RuleDef const& rule, How how, double value) noexcept;
+
 struct Author
 {
     Who who = Who::administrator;
     std::string name; // of the mod, of the event, of the account
 };
 
+inline constexpr std::string_view rule_table = "rule"; // the name of the table of Rules.h, its rows by their names
+inline constexpr std::string_view whole_row = "*";
+
+struct Cell
+{
+    std::string table;
+    std::string row;
+    std::string column;
+
+    friend bool operator==(Cell const&, Cell const&) = default;
+};
+[[nodiscard]] Cell cell_of(Rule rule);
+
 struct Change
 {
-    std::string rule;
+    Cell cell;
     std::int64_t realm = every_realm;
     How how = How::sets;
     double value = 0;
@@ -67,16 +84,19 @@ struct Change
     std::int64_t at = 0;
 };
 
+[[nodiscard]] Rows final_rows(Table table, AllRows const& originals, std::vector<Change> const& changed, std::int64_t realm);
 [[nodiscard]] Rules final_values(std::vector<Change> const& changed, std::int64_t realm); // in the order of changes()
 [[nodiscard]] cm::expected<Rules, store::Error> read_rules(store::Database& db, std::int64_t realm);
+[[nodiscard]] bool makes_sense(Cell const& cell, How how, double value);
 [[nodiscard]] cm::expected<std::int64_t, store::Error> revision(store::Database& db);
-[[nodiscard]] cm::expected<std::vector<Change>, store::Error> changes(store::Database& db); // by rule, in the order they are applied
+[[nodiscard]] cm::expected<std::vector<Change>, store::Error> changes(store::Database& db); // by cell, in the order they are applied
+[[nodiscard]] cm::expected<AllRows, store::Error> original_rows(store::Database& db);
 
-// One value for each author and each realm: a second takes the place of the first. What it sets is within the bounds of the rule,
-// what it multiplies by is from 0 to most_times: the caller looked (makes_sense).
-cm::expected<void, store::Error> change(store::Database& db, Rule rule, std::int64_t realm, How how, double value, Author const& by, std::int64_t now);
+// One value for each author and each realm: a second takes the place of the first. The caller looked whether it makes sense; what
+// does not is read as if it were not there.
+cm::expected<void, store::Error> change(store::Database& db, Cell const& cell, std::int64_t realm, How how, double value, Author const& by, std::int64_t now);
 // How many it took away.
-cm::expected<int, store::Error> take_back(store::Database& db, Rule rule, std::int64_t realm, Who who); // whatever their names, for that realm or for all
+cm::expected<int, store::Error> take_back(store::Database& db, Cell const& cell, std::int64_t realm, Who who); // whatever their names, for that realm or for all
 cm::expected<int, store::Error> take_back(store::Database& db, Author const& by);              // all it changed, everywhere
 
 } // namespace cm::rules

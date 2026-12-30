@@ -84,6 +84,17 @@ cm::expected<StartBars, std::string> StartBars::read(std::filesystem::path const
     return text::read<StartBars>(file);
 }
 
+void StartBars::add(link::Expansion version, std::uint8_t race, std::uint8_t class_id, StartButton const& one)
+{
+    if (race >= 32 || class_id >= 32)
+        return;
+    Line line{.versions = 1U << static_cast<unsigned>(version), .races = 1U << race, .classes = 1U << class_id, .buttons = {one}};
+    if (!m_lines.empty() && m_lines.back().versions == line.versions && m_lines.back().races == line.races && m_lines.back().classes == line.classes)
+        m_lines.back().buttons.push_back(one);
+    else
+        m_lines.push_back(std::move(line));
+}
+
 std::span<StartButton const> StartBars::of(link::Expansion version, std::uint8_t race, std::uint8_t class_id) const
 {
     for (auto const& line : m_lines)

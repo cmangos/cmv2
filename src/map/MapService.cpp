@@ -62,7 +62,7 @@ struct MapService::Impl
     std::unique_ptr<rules::Watch> rules_watch;
     std::thread reader;
     bool reading = false;
-    using Seen = std::array<std::optional<std::filesystem::file_time_type>, 10>;
+    using Seen = std::array<std::optional<std::filesystem::file_time_type>, 9>;
     std::optional<Seen> read_at; // the files as they were when they were read
     bool stopping = false;
 
@@ -91,7 +91,7 @@ struct MapService::Impl
         if (auto const listening = api->listen(admin::socket_path(options.data_dir, admin::Service::map)); !listening)
             return cm::unexpected(listening.error());
         // The first time, before anyone comes: what a character is made of must be known.
-        auto first = Tables::read(options.client_data, options.start_stats, options.items);
+        auto first = Tables::read(options.client_data, options.items);
         read_at = files();
         auto opened = Map::open(io, log, std::move(first), options.map);
         if (!opened)
@@ -137,7 +137,7 @@ struct MapService::Impl
         };
         auto const items = [&](link::Expansion version) { return at(item_file(options.items, version)); };
         auto const terrain = [&](link::Expansion version) { return at(extract::manifest_path(options.client_data, version, extract::parts::terrain)); };
-        return {at(options.client_data / "client.db"), at(options.start_stats), items(link::Expansion::classic), items(link::Expansion::tbc), items(link::Expansion::wotlk),
+        return {at(options.client_data / "client.db"), items(link::Expansion::classic), items(link::Expansion::tbc), items(link::Expansion::wotlk),
             at(options.client_data / graveyards_file), at(options.client_data / spell_masks_file),
             terrain(link::Expansion::classic), terrain(link::Expansion::tbc), terrain(link::Expansion::wotlk)};
     }
@@ -154,7 +154,7 @@ struct MapService::Impl
             if (reader.joinable())
                 reader.join();
             reader = std::thread{[this] {
-                auto tables = Tables::read(options.client_data, options.start_stats, options.items);
+                auto tables = Tables::read(options.client_data, options.items);
                 asio::post(io, [this, tables = std::move(tables)] {
                     reading = false;
                     if (!stopping)
@@ -216,7 +216,6 @@ int run_map(centre::ServiceOptions const& options)
     MapServiceOptions wanted;
     wanted.data_dir = options.data_dir;
     wanted.client_data = options.data_dir / "client";
-    wanted.start_stats = cm::paths::executable_dir() / "tables" / "start_stats.txt";
     wanted.items = options.data_dir / "items";
     wanted.log = &host->log();
     wanted.watchdog = &runtime.watchdog();

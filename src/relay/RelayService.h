@@ -24,7 +24,6 @@ struct RelayServiceOptions
 {
     std::filesystem::path data_dir;     // its socket is there
     std::filesystem::path client_data;  // where cm_extract wrote
-    std::filesystem::path start_places; // StartPlaces.h
     cm::log::Log* log = nullptr;
     supervise::Watchdog* watchdog = nullptr;
     std::function<boost::json::object()> program_status; // what `status` says of the program (version, pid...)

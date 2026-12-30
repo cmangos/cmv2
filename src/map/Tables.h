@@ -22,6 +22,7 @@
 #include "gamedata/StatTables.h"
 #include "gamedata/Table.h"
 #include "gamedata/Titles.h"
+#include "rules/Game.h"
 #include "terrain/Terrains.h"
 
 #include <cm/link/Expansion.h>
@@ -99,8 +100,7 @@ inline constexpr std::string_view spell_masks_file = "spell_masks.txt";
 class Tables
 {
 public:
-    // The other tables of ours are beside `start_stats`.
-    [[nodiscard]] static std::shared_ptr<Tables const> read(std::filesystem::path const& client_data, std::filesystem::path const& start_stats,
+    [[nodiscard]] static std::shared_ptr<Tables const> read(std::filesystem::path const& client_data,
         std::filesystem::path const& items = {}); // where the cards of the items are; empty: there are none
     // Without any file: the races, and what a test gives.
     explicit Tables(gamedata::StartStats stats = {});

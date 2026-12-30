@@ -452,10 +452,9 @@ BOOST_DATA_TEST_CASE(what_its_client_asks_is_answered, boost::unit_test::data::m
 // Without the client's data, the races of the game are known; with them, they are the client's.
 BOOST_AUTO_TEST_CASE(the_tables_with_and_without_the_clients_data)
 {
-    auto const ours = std::filesystem::path{CM_TABLES};
-    auto const without = Tables::read("no-such-folder", ours / "start_stats.txt");
+    auto const without = Tables::read("no-such-folder");
     auto const* const real = std::getenv("CM_REAL_CLIENT_DATA");
-    auto const with = real != nullptr ? Tables::read(real, ours / "start_stats.txt") : without;
+    auto const with = real != nullptr ? Tables::read(real) : without;
     for (auto const version : versions)
     {
         BOOST_TEST(without->why_not(version).contains("cm_extract"), without->why_not(version));
@@ -487,10 +486,10 @@ BOOST_AUTO_TEST_CASE(the_tables_with_and_without_the_clients_data)
              {5, {1, 4, 5, 8, 9}}, {6, {1, 3, 7, 11}}, {7, {1, 4, 8, 9}}, {8, {1, 3, 4, 5, 7, 8}}, {10, {2, 3, 4, 5, 8, 9}}, {11, {1, 2, 3, 5, 7, 8}}})
         for (auto const class_id : classes)
         {
-            auto const stat = without->stats().of(Expansion::wotlk, static_cast<std::uint8_t>(race), static_cast<std::uint8_t>(class_id));
+            auto const stat = rules::original_game(Expansion::wotlk).stats.of(Expansion::wotlk, static_cast<std::uint8_t>(race), static_cast<std::uint8_t>(class_id));
             BOOST_TEST_REQUIRE(stat.has_value(), "race " << race << ", class " << class_id);
             BOOST_TEST((stat->mana == 0) == (class_id == 1 || class_id == 4));
-            BOOST_TEST(without->stats().of(Expansion::wotlk, static_cast<std::uint8_t>(race), 6)->health > 3000U);
+            BOOST_TEST(rules::original_game(Expansion::wotlk).stats.of(Expansion::wotlk, static_cast<std::uint8_t>(race), 6)->health > 3000U);
         }
 }
 

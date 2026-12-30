@@ -32,6 +32,8 @@ public:
     [[nodiscard]] static cm::expected<StartStats, std::string> parse(std::string_view text);
     [[nodiscard]] static cm::expected<StartStats, std::string> read(std::filesystem::path const& file);
 
+    // One more, of one race and one class, below 32; those that came before it are looked at first.
+    void add(link::Expansion version, std::uint8_t race, std::uint8_t class_id, StartStat const& one);
     [[nodiscard]] std::optional<StartStat> of(link::Expansion version, std::uint8_t race, std::uint8_t class_id) const;
 
 private:

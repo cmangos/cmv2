@@ -150,7 +150,7 @@ std::optional<cm::stats::Stats> compute(MapCopy& m, entt::entity who)
     cm::stats::Character character;
     character.class_id = identity.class_id;
     character.level = std::min(level_of(m, who), growth->rates.max_level());
-    auto const base = growth->base.of(identity.race, identity.class_id, character.level);
+    auto const base = shared.base_stats()->of(identity.race, identity.class_id, character.level);
     if (!base)
         return std::nullopt;
     character.base = *base;
@@ -261,8 +261,7 @@ void come_back(MapCopy& m, entt::entity who, Deadline const& /*deadline*/)
 
 void enter(MapCopy& m, entt::entity who)
 {
-    if (auto const* const growth = m.shared().tables->growth(m.shared().version))
-        m.set(who, Field::PLAYER_NEXT_LEVEL_XP, growth->base.experience(level_of(m, who)), m.by(who));
+    tell_what_its_level_takes(m, who);
     if (stats_of(m, who) == nullptr)
         return; // what it begins with (Arrival.cpp)
     auto const& character = m.registry().get<Character>(who);
@@ -347,6 +346,12 @@ std::uint8_t attacks_for(MapCopy const& m, entt::entity who, gamedata::Spell con
     return out;
 }
 
+void tell_what_its_level_takes(MapCopy& m, entt::entity who)
+{
+    if (auto const* const base = m.shared().base_stats())
+        m.set(who, Field::PLAYER_NEXT_LEVEL_XP, base->experience(level_of(m, who)), m.by(who));
+}
+
 void recompute(MapCopy& m, entt::entity who, Outfit const& outfit)
 {
     auto const& shared = m.shared();
@@ -422,8 +427,7 @@ void set_level(MapCopy& m, entt::entity who, std::uint8_t level)
     progress.played_level = 0;
     m.set(who, Field::UNIT_FIELD_LEVEL, level, m.by(who));
     m.set(who, Field::PLAYER_XP, 0, m.by(who));
-    if (auto const* const growth = m.shared().tables->growth(m.shared().version))
-        m.set(who, Field::PLAYER_NEXT_LEVEL_XP, growth->base.experience(level), m.by(who));
+    tell_what_its_level_takes(m, who);
     skills_at_level(m, who);
     talents_at_level(m, who);
     level_passives(m, who);
