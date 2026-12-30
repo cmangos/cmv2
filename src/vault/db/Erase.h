@@ -2,7 +2,7 @@
 // A character is erased: nothing of it is left, and it cannot be given back. The deleted ones, once they have been so for long enough
 // or when an administrator says so; all those of an account that is erased.
 //
-//   goes with it      its place, its progress, its lists, its bags and its bank, its letters, what it sells, its offers
+//   goes with it      its place, its progress, its lists, its bags and its bank, its letters, what it sells, its offers, its tickets
 //   goes elsewhere    what is another's: the offer made for what it sold, what it was sent and had not paid for, or that had not
 //                     arrived; its guild and its group go on without it, led by somebody else if it led them
 //   stays             the letters it sent, the things it made: they are others'. They name a number that nobody has any more, nor will

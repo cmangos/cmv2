@@ -12,6 +12,7 @@
 #include <cm/link/msg/StoreClient.h>
 #include <cm/link/msg/StoreData.h>
 #include <cm/link/msg/StoreMail.h>
+#include <cm/link/msg/StoreTicket.h>
 #include <cm/store/Tables.h>
 
 #include <filesystem>
@@ -359,6 +360,22 @@ std::vector<Operation> client_data()
     return out;
 }
 
+// The tickets to the game masters (Tickets.h). The account of a game master is the login service's: not here.
+std::vector<Operation> tickets()
+{
+    auto author = integer("character_id");
+    author.references("character_identity", "character_id", OnDelete::cascade);
+    std::vector<Operation> out;
+    out.push_back(create_table(table("gm_ticket",
+        {integer("ticket_id").between(1, std::numeric_limits<std::uint32_t>::max()).primary_key(), realm_ref(), author, byte("category"),
+            integer("state").between(0, static_cast<std::int64_t>(link::msg::TicketState::answered)), integer("map_id").at_least(0), real("pos_x"), real("pos_y"),
+            real("pos_z"), text("body_text"), integer("created_at"), integer("updated_at"), integer("seen_at").nullable(), integer("closed_at").nullable(),
+            integer("assignee_account_id").nullable().at_least(1), text("answer"), text("notes")})));
+    out.push_back(create_index(index("ix_gm_ticket_author", "gm_ticket", {"character_id", "state"})));
+    out.push_back(create_index(index("ix_gm_ticket_wait", "gm_ticket", {"realm_id", "state", "created_at"})));
+    return out;
+}
+
 std::vector<Migration> migrations()
 {
     std::vector<Operation> first;
@@ -408,7 +425,7 @@ std::vector<Migration> migrations()
     return {{1, "realms, characters, names", std::move(first)}, {2, "who holds a character", std::move(second)}, {3, "items", items()}, {4, "mail", mail()},
         {5, "friends and ignored", contacts()}, {6, "groups", groups()}, {7, "guilds", guilds()}, {8, "auctions", auctions()}, {9, "to erase characters", erasing()},
         {10, "the sheet of a character", sheet()}, {11, "spells, talents, skills, what a character is", own_rows()},
-        {12, "what the clients keep here", client_data()}};
+        {12, "what the clients keep here", client_data()}, {13, "tickets to the game masters", tickets()}};
 }
 
 } // namespace

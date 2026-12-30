@@ -9,6 +9,7 @@
 //   store:  ContactGone -------> a character that some have in their list was deleted, or has another name
 //           GroupChanged,        what changed in a group or in a guild, before the answer to who asked for it
 //           GuildChanged
+//           TicketAlert -------> a ticket to the game masters
 //
 // Even what only reads goes through the writer of the base: so an answer and what is told come in the order it happened, and a list
 // never shows, after it was said that somebody is gone, that he is still there.

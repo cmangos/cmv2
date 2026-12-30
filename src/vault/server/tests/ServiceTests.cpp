@@ -15,6 +15,7 @@
 #include <cm/link/msg/StoreCentre.h>
 #include <cm/link/msg/StoreClient.h>
 #include <cm/link/msg/StoreScreen.h>
+#include <cm/link/msg/StoreTicket.h>
 #include <cm/link/test/Ports.h>
 #include <cm/log/Log.h>
 #include <cm/store/Vfs.h>
@@ -236,7 +237,7 @@ BOOST_AUTO_TEST_CASE(a_new_one_is_empty_and_says_so)
     auto const status = server.ok("status");
     BOOST_TEST(status.at("realms").as_array().empty());
     BOOST_TEST(status.at("databases").as_array().size() == 1U);
-    BOOST_TEST(status.at("database").at("schema").as_int64() == 12);
+    BOOST_TEST(status.at("database").at("schema").as_int64() == 13);
     BOOST_TEST(status.at("service").as_string() == "store");
     auto const brief = server.ok("status", {{"brief", true}});
     BOOST_TEST(brief.at("databases").as_array().size() == 1U);
@@ -606,7 +607,9 @@ struct Services
         server.make(3, 8, {"Zed", "Kim"});
         server.start();
         login.emplace(login_key, centre.fingerprint(), link::PeerRole::login, port);
-        relay.emplace(relay_key, centre.fingerprint(), link::PeerRole::relay, port);
+        relay.emplace(relay_key, centre.fingerprint(), link::PeerRole::relay, port, [this](std::shared_ptr<link::Connection> const& connection) {
+            connection->on<link::msg::TicketAlert>([this](link::msg::TicketAlert one) { note(relayed, std::move(one)); });
+        });
         come();
     }
 
@@ -616,6 +619,7 @@ struct Services
             connection->on<link::msg::ContactGone>([this](link::msg::ContactGone one) { note(contacts, std::move(one)); });
             connection->on<link::msg::GroupChanged>([this](link::msg::GroupChanged one) { note(groups, std::move(one)); });
             connection->on<link::msg::GuildChanged>([this](link::msg::GuildChanged one) { note(guilds, std::move(one)); });
+            connection->on<link::msg::TicketAlert>([this](link::msg::TicketAlert one) { note(tickets, std::move(one)); });
         });
     }
     template <class T>
@@ -649,12 +653,81 @@ struct Services
     std::vector<link::msg::ContactGone> contacts;
     std::vector<link::msg::GroupChanged> groups;
     std::vector<link::msg::GuildChanged> guilds;
+    std::vector<link::msg::TicketAlert> tickets;
+    std::vector<link::msg::TicketAlert> relayed; // those that the relay hears
     std::optional<Peer> login;
     std::optional<Peer> relay;
     std::optional<Peer> social;
 };
 
 } // namespace
+
+// The relay asks for the sessions that are open; the game masters by the commands. The social service and the relay hear of each change.
+BOOST_AUTO_TEST_CASE(the_tickets_of_the_players_and_the_commands_of_the_game_masters)
+{
+    namespace msg = link::msg;
+    Services s;
+    auto& server = s.server;
+    auto const maria = s.number("Maria");
+    msg::TicketCreate wanted{.key = 1, .session = 50, .account = 7, .character = maria, .category = 0, .map = 530, .x = 1, .y = 2, .z = 3, .text = "help"};
+    auto const query = msg::TicketQuery{.session = 50, .account = 7, .character = maria};
+    BOOST_TEST((s.relay->ask(wanted).error().code == link::Errc::refused)); // no such session
+    BOOST_TEST((s.relay->ask(query).error().code == link::Errc::refused));
+    msg::SessionTable table;
+    table.version = 1;
+    table.full = true;
+    for (auto const& [session, account] : {std::pair{50U, 7U}, {51U, 8U}})
+        table.opened.push_back({.relay = 1, .session = session, .account = account, .security = 0, .expansion = link::last_expansion, .client_family = "wotlk-3.3.5"});
+    BOOST_REQUIRE(s.login->ask(table).has_value());
+    BOOST_TEST((s.relay->ask(query).error().code == link::Errc::unavailable)); // on which realm is not known yet
+    for (auto const& [session, account] : {std::pair{50U, 7U}, {51U, 8U}})
+        BOOST_REQUIRE(s.relay->ask(msg::CharacterList{.session = session, .realm = 3, .account = account}).has_value());
+
+    auto const opened = s.relay->ask(wanted).value();
+    BOOST_REQUIRE((opened.result == msg::TicketResult::ok));
+    BOOST_TEST((s.relay->ask(wanted).value() == opened)); // the same key
+    BOOST_TEST(s.heard(s.tickets).size() == 1U);          // told before the answer, and once
+    BOOST_TEST(s.heard(s.tickets).front().author_name == "Maria");
+    BOOST_TEST(s.relay->ask(query)->ticket.text == "help");
+    // Not one of the account of that session.
+    BOOST_TEST(!s.relay->ask(msg::TicketQuery{.session = 51, .account = 8, .character = maria})->found);
+    BOOST_TEST((s.relay->ask(msg::TicketEdit{.key = 2, .session = 51, .account = 8, .character = maria, .verb = msg::TicketVerb::abandon, .text = {}})->result ==
+        msg::TicketResult::not_found));
+
+    auto const listed = server.ok("ticket.list").at("tickets").as_array();
+    BOOST_REQUIRE(listed.size() == 1U);
+    BOOST_TEST(listed.at(0).at("character").as_string() == "Maria");
+    BOOST_TEST(listed.at(0).at("state").as_string() == "open");
+    json::object const its{{"number", std::int64_t{opened.ticket}}};
+    auto const with = [&](std::string const& key, json::value value) {
+        auto out = its;
+        out[key] = std::move(value);
+        return out;
+    };
+    BOOST_TEST(server.ok("ticket.show", its).at("account").as_int64() == 7);
+    BOOST_TEST(server.refused("ticket.show", {{"number", 999}}).starts_with("not_found"));
+    BOOST_TEST(server.ok("ticket.assign", with("account", 12)).at("assignee").as_int64() == 12);
+    BOOST_TEST(server.ok("ticket.assign", with("account", 0)).at("assignee").is_null());
+    BOOST_TEST(server.ok("ticket.note", with("text", "a bug")).at("notes").as_string() == "a bug");
+    BOOST_TEST(server.ok("ticket.close", with("answer", "Done.")).at("state").as_string() == "answered");
+    BOOST_TEST(server.ok("ticket.list").at("tickets").as_array().empty());
+    BOOST_TEST(server.ok("ticket.list", {{"all", true}}).at("tickets").as_array().size() == 1U);
+    BOOST_TEST(s.relay->ask(query)->ticket.answer == "Done.");
+    BOOST_TEST(server.ok("ticket.close", its).at("state").as_string() == "closed");
+    BOOST_TEST(server.refused("ticket.close", its).starts_with("conflict"));
+    BOOST_TEST(!s.relay->ask(query)->found);
+
+    using Change = msg::TicketChange;
+    BOOST_REQUIRE(eventually([&] { return s.heard(s.relayed).size() == 4 && s.heard(s.tickets).size() == 5; }));
+    std::vector<Change> changes;
+    for (auto const& one : s.heard(s.relayed))
+    {
+        BOOST_TEST(one.author == maria);
+        BOOST_TEST(int{one.realm} == 3);
+        changes.push_back(one.change);
+    }
+    BOOST_TEST((changes == std::vector{Change::taken, Change::taken, Change::answered, Change::closed}));
+}
 
 // Friends and ignored: written, read, and told when somebody is gone, whoever did it: an administrator, or a player.
 BOOST_AUTO_TEST_CASE(the_social_service_and_the_lists_of_friends)

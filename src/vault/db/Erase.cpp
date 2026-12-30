@@ -46,6 +46,7 @@ void add_to(Echo& to, Echo&& from)
     add_all(to.news.contacts, std::move(from.news.contacts));
     add_all(to.news.groups, std::move(from.news.groups));
     add_all(to.news.guilds, std::move(from.news.guilds));
+    add_all(to.news.tickets, std::move(from.news.tickets));
     add_all(to.told, std::move(from.told));
 }
 

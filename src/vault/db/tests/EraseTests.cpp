@@ -57,6 +57,7 @@ std::map<std::string, std::string> const names_a_character{
     {"character_spell", "character_id"},
     {"character_spell_cooldown", "character_id"},
     {"character_talent", "character_id"},
+    {"gm_ticket", "character_id"},
     {"guild", "leader_id"},
     {"guild_event", "actor_id target_id"},
     {"guild_member", "character_id"},
@@ -94,6 +95,7 @@ std::map<std::string, std::string> const names_none{
     {"character_spell", "spell_id active disabled"},
     {"character_spell_cooldown", "spell_id item_entry category_id remaining_ms category_remaining_ms saved_at"},
     {"character_talent", "spec talent_id talent_rank"},
+    {"gm_ticket", "ticket_id realm_id category state map_id created_at updated_at seen_at closed_at assignee_account_id"},
     {"guild", "guild_id realm_id created_at row_version"},
     {"guild_event", "guild_id event_id event_kind new_rank happened_at"},
     {"guild_member", "guild_id rank_index joined_at"},
@@ -245,6 +247,9 @@ struct Everything : Bags
         other_guild = create_guild(*db, news, 3, "Another", cid, now).value().guild;
         must("INSERT INTO guild_event (guild_id, event_id, event_kind, actor_id, target_id, new_rank, happened_at) VALUES (?, 900, 0, ?, ?, 0, ?)", other_guild,
             vera, vera, now);
+        must("INSERT INTO gm_ticket (ticket_id, realm_id, character_id, category, state, map_id, pos_x, pos_y, pos_z, body_text, created_at, updated_at, answer, "
+             "notes) VALUES (?, 3, ?, 0, 1, 0, 0, 0, 0, 'help', ?, ?, '', '')",
+            ++next_id, vera, now, now);
         auction_of(vera, {}, 0);
         auction_of(cid, vera, 300);
         letter({.from = bob, .to = vera});

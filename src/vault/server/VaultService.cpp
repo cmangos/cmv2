@@ -244,7 +244,7 @@ void VaultService::Impl::add_commands()
 {
     dispatcher = std::make_unique<admin::Dispatcher>(admin::to_string(admin::Service::store), api::store_commands());
     for (auto const& command : api::store_commands())
-        if (auto const domain = admin::domain_of(command.name); domain == "char" || domain == "guild")
+        if (auto const domain = admin::domain_of(command.name); domain == "char" || domain == "guild" || domain == "ticket")
             dispatcher->add_async(command.name, [this, &command](admin::Args const& args, admin::Caller const&, admin::Dispatcher::Done done) {
                 run_command(command, args, std::move(done));
             });
@@ -424,6 +424,7 @@ void VaultService::Impl::tell_all_counts(std::uint8_t realm)
 void VaultService::Impl::tell_echo(std::int64_t realm, Echo const& echo)
 {
     social->tell(echo.news);
+    screens->tell(echo.news);
     for (auto const& one : echo.told)
         maps->tell(realm, one);
 }

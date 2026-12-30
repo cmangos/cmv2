@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: MIT
-// GM tickets: the store keeps them, the maps ask (0x1640-0x1642, map →
-// the store: the map knows where the player stands, and the game masters' commands run there), and the store tells
-// the social service of every change it committed (0x1850), which alerts the game masters in the world of the realm.
+// The tickets to the game masters: what a player writes to them from the help window of its client. The store keeps them. The relay asks
+// (0x1640-0x1642), for the character in play of an open session; the game masters read and answer them by the commands of the store. The store
+// tells of every change it committed (0x1850): to the social service, which says it to the game masters in the world, and to the relay, which
+// says it to the player it is about.
 //
-//   create   one open ticket per character (as the original servers): a second gets `already_open`, and the map
-//            offers an edit instead. The ticket id comes from the store, unique on the install, never reused.
-//   edit     the author's verbs: `text` (a new text: the ticket is new again for the game masters), `abandon`; a game
-//            master's: `seen`, `assign` (to the account given), `unassign`, `note` (a line added to the notes),
-//            `close` (with its conclusion). A closed or abandoned ticket takes no verb (`closed`). Whether the sender
-//            may use a game master's verb is the map's to check (it holds the account's security).
-//   query    one character's open ticket, or every open ticket of the realm (a game master's list), oldest first.
-//
-// Texts are the players' and game masters' own, stored as sent (≤ the bounds below), never read by the centre.
+//   create   one open ticket for each character: a second is `already_open`, but the same one again (its answer was lost), which is `ok`
+//   edit     the character's open ticket: a new text (it is new again for the game masters), abandoned, or its answer was read
+//   query    the open ticket of a character, or the one that was answered and not read yet
 #pragma once
 
 #include <cm/link/Limits.h>
@@ -19,7 +14,6 @@
 
 #include <cstdint>
 #include <string>
-#include <vector>
 
 namespace cm::link
 {
@@ -27,77 +21,57 @@ namespace cm::link
 namespace msg
 {
 
-inline constexpr std::size_t max_ticket_text_bytes = 4000;   // the client's box (500 characters, up to 8 bytes each)
-inline constexpr std::size_t max_ticket_notes_bytes = 16000; // a ticket's notes, every line added
-inline constexpr std::size_t max_ticket_list = 1000;         // the open tickets of a list (the oldest first)
-inline constexpr std::size_t max_ticket_locale_bytes = 8;
+inline constexpr std::size_t max_ticket_text = 4000;   // the client's box: 500 characters, 1999 bytes in 1.12.1
+inline constexpr std::size_t max_ticket_answer = 2000; // bytes; the client reads 3999
 
-enum class TicketState : std::uint8_t
+enum class TicketState : std::uint8_t // in the database: a number never changes
 {
     open,
     closed,
-    abandoned,
+    abandoned, // by its author
+    answered,  // and its author has not read it yet
 };
 
-// A ticket as the store keeps it.
-struct TicketView
+// As its author's client shows it.
+struct TicketShown
 {
     std::uint32_t ticket = 1;
-    std::uint32_t author = limits::min_character;
-    std::string author_name;
-    std::uint8_t category = 0; // the client family's category
-    TicketState state = TicketState::open;
-    std::string locale;
-    std::uint32_t map = 0;
-    float x = 0, y = 0, z = 0, orientation = 0;
+    std::uint8_t category = 0; // of 1.12.1's client
+    TicketState state = TicketState::open; // or answered
     std::string text;
-    std::int64_t created_at = 0; // Unix seconds
-    std::int64_t updated_at = 0; // the author's last text
-    std::int64_t seen_at = 0;    // 0: never opened by a game master since (or ever)
-    std::uint32_t assignee = 0;  // a game master's account; 0: nobody
-    std::string conclusion;
-    std::string notes;
+    std::uint32_t age_s = 0;        // since it was opened
+    std::uint32_t oldest_age_s = 0; // of the oldest open one of the realm: how long the wait is
+    bool seen = false;              // by a game master
+    bool assigned = false;          // to one
+    std::string answer;
 
     static void fields(auto& self, auto& io)
     {
         io.u32(self.ticket, 1, 0xFFFFFFFF);
-        io.u32(self.author, limits::min_character, limits::max_character);
-        io.string(self.author_name, limits::name);
         io.u8(self.category);
-        io.enumeration(self.state, TicketState::abandoned);
-        io.string(self.locale, max_ticket_locale_bytes);
-        io.u32(self.map);
-        io.f32(self.x);
-        io.f32(self.y);
-        io.f32(self.z);
-        io.f32(self.orientation);
-        io.string(self.text, max_ticket_text_bytes);
-        io.i64(self.created_at);
-        io.i64(self.updated_at);
-        io.i64(self.seen_at);
-        io.u32(self.assignee);
-        io.string(self.conclusion, max_ticket_text_bytes);
-        io.string(self.notes, max_ticket_notes_bytes);
+        io.enumeration(self.state, TicketState::answered);
+        io.string(self.text, max_ticket_text);
+        io.u32(self.age_s);
+        io.u32(self.oldest_age_s);
+        io.boolean(self.seen);
+        io.boolean(self.assigned);
+        io.string(self.answer, max_ticket_answer);
     }
-    friend bool operator==(TicketView const&, TicketView const&) = default;
+    friend bool operator==(TicketShown const&, TicketShown const&) = default;
 };
 
 enum class TicketResult : std::uint8_t
 {
     ok,
     already_open, // create: the character has an open ticket
-    not_found,    // no such living character on the realm; no such open ticket
-    wrong_realm,  // the character or the ticket is another realm's
-    not_author,   // an author's verb (text, abandon) for another character's ticket
-    closed,       // the ticket is closed or abandoned
-    too_long,     // a note beyond the notes' bound
-    unavailable,  // try later, with the same key
+    not_found,    // edit: no such ticket; or not a living character of this account on its realm
+    unavailable,  // later, with the same key
 };
 
 struct TicketDone
 {
     TicketResult result = TicketResult::unavailable;
-    std::uint32_t ticket = 0; // ok: the ticket's id
+    std::uint32_t ticket = 0; // its number; already_open: that of the other
 
     static void fields(auto& self, auto& io)
     {
@@ -107,7 +81,7 @@ struct TicketDone
     friend bool operator==(TicketDone const&, TicketDone const&) = default;
 };
 
-// map → the store (keyed durable write): a player opens a ticket where it stands. Answered after the commit.
+// Relay → the store (keyed durable write): a player opens a ticket where it stands. One that was answered is read, then.
 struct TicketCreate
 {
     static constexpr Opcode opcode{0x1640};
@@ -115,41 +89,38 @@ struct TicketCreate
     using Reply = TicketDone;
 
     std::uint64_t key = 0; // idempotency key: non-zero, unique per sender
+    std::uint64_t session = 0;
+    std::uint32_t account = 0;
     std::uint32_t character = limits::min_character;
     std::uint8_t category = 0;
-    std::string locale;
     std::uint32_t map = 0;
-    float x = 0, y = 0, z = 0, orientation = 0;
+    float x = 0, y = 0, z = 0;
     std::string text;
 
     static void fields(auto& self, auto& io)
     {
         io.u64(self.key, limits::min_key, limits::max_key);
+        io.u64(self.session);
+        io.u32(self.account);
         io.u32(self.character, limits::min_character, limits::max_character);
         io.u8(self.category);
-        io.string(self.locale, max_ticket_locale_bytes);
         io.u32(self.map);
         io.f32(self.x);
         io.f32(self.y);
         io.f32(self.z);
-        io.f32(self.orientation);
-        io.string(self.text, max_ticket_text_bytes);
+        io.string(self.text, max_ticket_text);
     }
     friend bool operator==(TicketCreate const&, TicketCreate const&) = default;
 };
 
 enum class TicketVerb : std::uint8_t
 {
-    text,     // the author: a new text
-    abandon,  // the author
-    seen,     // a game master opened it
-    assign,   // to `account`
-    unassign,
-    note,     // a line added to the notes
-    close,    // with its conclusion (`text`)
+    text,    // a new one
+    abandon,
+    read,    // the answer was: it is closed
 };
 
-// map → the store (keyed durable write): a change of a ticket. Answered after the commit.
+// Relay → the store (keyed durable write): the ticket of a character changes.
 struct TicketEdit
 {
     static constexpr Opcode opcode{0x1641};
@@ -157,66 +128,70 @@ struct TicketEdit
     using Reply = TicketDone;
 
     std::uint64_t key = 0; // idempotency key: non-zero, unique per sender
-    std::uint32_t ticket = 0;    // 0: the open ticket of `character` (the author's verbs)
-    std::uint32_t character = 0; // the author (text, abandon); else the game master's character, or 0 (a console)
-    std::uint32_t account = 0;   // assign: the game master's account
+    std::uint64_t session = 0;
+    std::uint32_t account = 0;
+    std::uint32_t character = limits::min_character;
     TicketVerb verb = TicketVerb::text;
-    std::string text;            // text, note, close
+    std::uint8_t category = 0; // text
+    std::string text;
 
     static void fields(auto& self, auto& io)
     {
         io.u64(self.key, limits::min_key, limits::max_key);
-        io.u32(self.ticket);
-        io.u32(self.character, 0, limits::max_character);
+        io.u64(self.session);
         io.u32(self.account);
-        io.enumeration(self.verb, TicketVerb::close);
-        io.string(self.text, max_ticket_text_bytes);
+        io.u32(self.character, limits::min_character, limits::max_character);
+        io.enumeration(self.verb, TicketVerb::read);
+        io.u8(self.category);
+        io.string(self.text, max_ticket_text);
     }
     friend bool operator==(TicketEdit const&, TicketEdit const&) = default;
 };
 
-struct TicketList
+struct TicketFound
 {
-    std::vector<TicketView> tickets;
-    std::uint32_t total = 0; // the open tickets that matched (the list stops at max_ticket_list)
+    bool found = false;
+    TicketShown ticket;
 
     static void fields(auto& self, auto& io)
     {
-        io.list(self.tickets, max_ticket_list);
-        io.u32(self.total);
+        io.boolean(self.found);
+        io.object(self.ticket);
     }
-    friend bool operator==(TicketList const&, TicketList const&) = default;
+    friend bool operator==(TicketFound const&, TicketFound const&) = default;
 };
 
-// map → the store (read): the open ticket of `character`, or of the realm (character 0), oldest first.
+// Relay → the store (read).
 struct TicketQuery
 {
     static constexpr Opcode opcode{0x1642};
     static constexpr MessageClass message_class = MessageClass::read;
-    using Reply = TicketList;
+    using Reply = TicketFound;
 
-    std::uint32_t character = 0; // 0: every open ticket of the realm
-    std::uint32_t ticket = 0;    // not 0: this one, open or not
+    std::uint64_t session = 0;
+    std::uint32_t account = 0;
+    std::uint32_t character = limits::min_character;
 
     static void fields(auto& self, auto& io)
     {
-        io.u32(self.character, 0, limits::max_character);
-        io.u32(self.ticket);
+        io.u64(self.session);
+        io.u32(self.account);
+        io.u32(self.character, limits::min_character, limits::max_character);
     }
     friend bool operator==(TicketQuery const&, TicketQuery const&) = default;
 };
 
 enum class TicketChange : std::uint8_t
 {
-    created,
-    updated,   // a new text from its author
+    created, // by its author
+    updated,
     abandoned,
-    assigned,
+    taken,    // by a game master: seen, or assigned
+    answered, // to be read
     closed,
 };
 
-// the store → the social service (stream): a ticket's change, after its commit. The social service alerts the game masters in the world of
-// the realm (AnnounceEvent of kind `ticket`). Lost with a cut: an alert, never state (the list is the store's).
+// The store → the social service, and → the relay (stream): a ticket's change, after its commit. Lost with a cut: it is news, never state.
 struct TicketAlert
 {
     static constexpr Opcode opcode{0x1850};
@@ -227,7 +202,6 @@ struct TicketAlert
     TicketChange change = TicketChange::created;
     std::uint32_t author = limits::min_character;
     std::string author_name;
-    std::uint8_t category = 0;
 
     static void fields(auto& self, auto& io)
     {
@@ -236,13 +210,12 @@ struct TicketAlert
         io.enumeration(self.change, TicketChange::closed);
         io.u32(self.author, limits::min_character, limits::max_character);
         io.string(self.author_name, limits::name);
-        io.u8(self.category);
     }
     friend bool operator==(TicketAlert const&, TicketAlert const&) = default;
 };
 
 // The families, for Registry.h.
-using StoreTicketFamily = TypeList<TicketView, TicketDone, TicketCreate, TicketEdit, TicketList, TicketQuery>;
+using StoreTicketFamily = TypeList<TicketShown, TicketDone, TicketCreate, TicketEdit, TicketFound, TicketQuery>;
 using StoreTicketAlertFamily = TypeList<TicketAlert>;
 
 } // namespace msg

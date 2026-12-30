@@ -2,6 +2,7 @@
 #include "vault/server/Screens.h"
 
 #include "vault/server/Kept.h"
+#include "vault/server/Tickets.h"
 
 #include <algorithm>
 #include <format>
@@ -22,6 +23,7 @@ struct Screens::Impl : std::enable_shared_from_this<Impl>
     std::shared_ptr<link::Connection> relay;
     std::map<std::uint64_t, KeptOwner> sessions;
     std::shared_ptr<Kept> kept = std::make_shared<Kept>(bases, log);
+    std::shared_ptr<Tickets> tickets = std::make_shared<Tickets>(bases, log, handlers.now, handlers.on_news);
     std::uint64_t version = 0;
     bool stopped = false;
 
@@ -83,13 +85,15 @@ struct Screens::Impl : std::enable_shared_from_this<Impl>
     void listen_to(link::Connection& from)
     {
         auto const weak = weak_from_this();
-        kept->listen_to(from, [weak](std::uint64_t session, std::uint32_t account) -> std::optional<KeptOwner> {
+        auto const who = [weak](std::uint64_t session, std::uint32_t account) -> std::optional<KeptOwner> {
             auto const self = weak.lock();
             auto const known = self ? self->sessions.find(session) : decltype(sessions)::iterator{};
             if (!self || known == self->sessions.end() || known->second.account != account)
                 return std::nullopt;
             return known->second;
-        });
+        };
+        kept->listen_to(from, who);
+        tickets->listen_to(from, who);
         from.on<msg::CharacterList>([weak](msg::CharacterList const& asked, link::Responder<msg::CharacterList> const& answer) {
             auto const self = weak.lock();
             if (!self || !self->may_ask(asked, answer))
@@ -179,6 +183,13 @@ void Screens::accept(std::shared_ptr<link::Connection> connection)
     });
 }
 
+void Screens::tell(News const& news)
+{
+    for (auto const& one : news.tickets)
+        if (m_impl->relay && !m_impl->stopped)
+            (void)m_impl->relay->notify(one); // lost, its player hears of it the next time that it asks
+}
+
 bool Screens::connected() const noexcept
 {
     return m_impl->relay != nullptr;
@@ -194,6 +205,7 @@ void Screens::stop()
     if (std::exchange(m_impl->stopped, true))
         return;
     m_impl->kept->stop();
+    m_impl->tickets->stop();
     if (m_impl->relay)
         m_impl->relay->goodbye(link::GoodbyeReason::shutdown, "the store stops");
 }

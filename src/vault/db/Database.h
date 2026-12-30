@@ -39,6 +39,7 @@
 //   auction              what is for sale: by whom, for how much, who offers the most, until when (Auctions.h); it holds its item
 //   account_client_data, character_client_data, account_tutorial   the settings, keys and macros that a client keeps here, and the
 //                        tutorials seen (ClientData.h). Those of an account are in the common database, whatever the realm
+//   gm_ticket            what the players write to the game masters, and what these answer (Tickets.h)
 //   high_mark            the next number of what has one: items, mails, texts (Ids.h)
 //   id_reserve           the numbers given to a map for the items it will make
 //

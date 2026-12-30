@@ -20,6 +20,7 @@ std::int64_t last_of(IdKind kind)
     case IdKind::guild:
     case IdKind::group:
     case IdKind::pet:
+    case IdKind::ticket:
     case IdKind::text:
     case IdKind::corpse: break;
     }

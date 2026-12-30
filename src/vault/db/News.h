@@ -6,6 +6,7 @@
 
 #include <cm/link/msg/SocialContacts.h>
 #include <cm/link/msg/SocialStore.h>
+#include <cm/link/msg/StoreTicket.h>
 
 #include <vector>
 
@@ -17,6 +18,7 @@ struct News
     std::vector<link::msg::ContactGone> contacts;
     std::vector<link::msg::GroupChanged> groups; // each group's in the order of its versions
     std::vector<link::msg::GuildChanged> guilds; // likewise
+    std::vector<link::msg::TicketAlert> tickets; // for the relay too
 };
 
 } // namespace cm::vault

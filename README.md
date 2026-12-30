@@ -84,6 +84,8 @@ cm player list                      who plays now, and where; kick <name>: disco
 cm char ask_name <name>             its player gives it another name before it enters the world again
 cm char resume <name>               it was set aside, its map having written what it cannot hold: it can be played again
 cm guild create <guild> <leader>    a guild, without a charter; list, show, disband
+cm ticket list                      what the players wrote to the game masters; show, assign and note
+cm ticket close <number> "<answer>" answered: its player reads it at once, or when he comes back
 cm web account add <name>           who may open the administration page (not the accounts of the players)
 cm stop                             stops everything in order
 cm help                             the rest

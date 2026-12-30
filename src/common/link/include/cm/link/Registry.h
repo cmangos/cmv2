@@ -64,9 +64,9 @@ using Families = TypeList<msg::ControlFamily,     // 0x00xx: link control and ac
                           msg::StoreOrderFamily,  // 0x14xx: orders, apply to the character (map <-> the store)
                           msg::StoreScreenFamily, // 0x17xx: the character screen (relay -> the store)
                           msg::StoreClientFamily, // 0x1705-0x1706, 0x170A-0x170B: client data, tutorials (relay -> the store)
-                          msg::StoreTicketFamily, // 0x1640-0x1642: GM tickets (map -> the store)
+                          msg::StoreTicketFamily, // 0x1640-0x1642: GM tickets (relay -> the store)
                           msg::StoreNameFamily,   // 0x1650: the name of any character (map -> the store)
-                          msg::StoreTicketAlertFamily, // 0x1850: the store -> the social service: a ticket's alert
+                          msg::StoreTicketAlertFamily, // 0x1850: the store -> the social service, the relay: a ticket changed
                           msg::SocialStoreFamily, // 0x18xx: the social service <-> the store: the mirrors of groups and guilds
                           msg::StoreLoginFamily,  // 0x19xx: the login service <-> the store: leases, character counts
                           msg::SocialRelayFamily, // 0x20xx: relay <-> the social service: chat (whispers for now)

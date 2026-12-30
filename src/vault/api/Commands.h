@@ -24,7 +24,7 @@ namespace cm::vault::api
 // A command ready to run where the realm's data are. It holds all it needs, and may run more than once: each time with an empty echo.
 using Work = std::function<admin::Result(store::Database&, Echo&)>;
 
-// What `command` (one of char.*, guild.*) does on `realm`; an error when its arguments make no sense. `kept`: for how many seconds a deleted
+// What `command` (one of char.*, guild.*, ticket.*) does on `realm`; an error when its arguments make no sense. `kept`: for how many seconds a deleted
 // character can be given back.
 [[nodiscard]] cm::expected<Work, admin::ApiError> prepare(
     admin::CommandSpec const& command, admin::Args const& args, std::int64_t realm, CreationRules const& rules, std::int64_t now, std::int64_t kept);

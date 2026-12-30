@@ -118,7 +118,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
     void tell_all(News const& news) const
     {
         if (social && !stopped)
-            (void)(tell(news.contacts) && tell(news.groups) && tell(news.guilds));
+            (void)(tell(news.contacts) && tell(news.groups) && tell(news.guilds) && tell(news.tickets));
     }
 
     template <class T>
