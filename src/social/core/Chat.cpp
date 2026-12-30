@@ -435,7 +435,7 @@ void Chat::say_to_group(Player const& sender, msg::ChatSend const& message, Cloc
         return;
     }
     bool const guild = of_a_guild(message.type);
-    auto const to = guild ? hearers_in_guild(sender, message.type == msg::ChatType::officer) : hearers_in_group(sender, message.type);
+    auto const to = guild ? hearers_in_guild(sender, message.type) : hearers_in_group(sender, message.type);
     if (to.empty())
         return;
     // As it was spoken. A group or a guild of both factions speaks the language that all understand, and so does a game master.
@@ -455,8 +455,7 @@ void Chat::say_to_group(Player const& sender, msg::ChatSend const& message, Cloc
 
 void Chat::addon_to_group(Player const& sender, msg::AddonSend const& message)
 {
-    auto const to =
-        of_a_guild(message.type) ? hearers_in_guild(sender, message.type == msg::ChatType::officer) : hearers_in_group(sender, message.type);
+    auto const to = of_a_guild(message.type) ? hearers_in_guild(sender, message.type) : hearers_in_group(sender, message.type);
     if (to.empty())
         return;
     m_distributor.deliver(Level::addon,
@@ -465,17 +464,23 @@ void Chat::addon_to_group(Player const& sender, msg::AddonSend const& message)
     m_counters.group_deliveries += to.size();
 }
 
-std::vector<msg::Route> Chat::hearers_in_guild(Player const& sender, bool officers)
+std::vector<msg::Route> Chat::hearers_in_guild(Player const& sender, msg::ChatType type)
 {
+    bool const officers = type == msg::ChatType::officer;
     auto const* const guild = m_mirrors.guild_of(sender.guid);
+    auto const not_heard = [&](std::string its_name) {
+        m_distributor.deliver(Level::system, msg::SystemEvent{{}, msg::SystemKind::not_in_group, std::move(its_name), 0, type}, sender.route);
+    };
     if (guild == nullptr)
     {
         ++m_counters.no_group;
+        not_heard({});
         return {};
     }
     if ((guild->rights(sender.guid) & (officers ? msg::guild_right::officer_speak : msg::guild_right::chat_speak)) == 0)
     {
         ++m_counters.refused;
+        not_heard(guild->name);
         return {};
     }
     std::vector<msg::Route> out;

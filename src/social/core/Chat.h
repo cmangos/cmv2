@@ -9,8 +9,9 @@
 //   whisper     to the receiver, back to its author, then what the receiver says when it is away. An add-on's likewise, but neither
 //               mute nor language counts, and nothing comes back
 //   groups      party, raid, guild, officers: who is in it, and what each may hear or say, come from the store (Mirrors.h). Not in one,
-//               or without the right: nothing, for its client knows it too; but 3.3.5a's is told that it is in none. A raid warning is not heard in a battle. In the
-//               language it is spoken in; in a channel, the one all understand
+//               or without the right: nothing, for its client knows it too; but 3.3.5a's is told that it is in no group, and all are told
+//               why their guild does not hear them. A raid warning is not heard in a battle. In the language it is spoken in; in a
+//               channel, the one all understand
 //   ignored     who ignores the author hears nothing of it (People.h). Of a whisper, its author has its own line back, then is told so
 //
 // What it asks of its channels goes on in Channels.h, of its friends and of /who in People.h, of its group in Groups.h, of its guild in
@@ -134,7 +135,7 @@ private:
     void addon_to_group(Player const& sender, link::msg::AddonSend const& message);
     // Who hears it, its author too; nobody when it may not say it.
     [[nodiscard]] std::vector<link::msg::Route> hearers_in_group(Player const& sender, link::msg::ChatType type);
-    [[nodiscard]] std::vector<link::msg::Route> hearers_in_guild(Player const& sender, bool officers);
+    [[nodiscard]] std::vector<link::msg::Route> hearers_in_guild(Player const& sender, link::msg::ChatType type);
     // Whether the message may go on now: what is about friends, a group or a guild waits for them to be known.
     [[nodiscard]] std::chrono::milliseconds wait_of(Message const& message) const;
     [[nodiscard]] bool ready(Player const& sender, Message const& message) const;

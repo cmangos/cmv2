@@ -288,7 +288,9 @@ enum class SystemKind : std::uint8_t
     muted,              // the account is muted: `remaining_ms` left
     language_not_known, // the character does not speak the language it used
     chat_unavailable,   // the social service could not take the message (its session not known in time): try again
-    not_in_group,       // what it said to `chat`, a party or a raid, was heard by nobody: it is in none (3.3.5a)
+    // What it said to `chat` was heard by nobody. A party or a raid: it is in none (3.3.5a). A guild or its officers: it has no guild;
+    // with a `name`, its guild's, where its rank may not speak so.
+    not_in_group,
 };
 
 // the social service → relay (stream): a notice for `sessions`.
@@ -299,7 +301,7 @@ struct SystemEvent
 
     std::vector<std::uint64_t> sessions;
     SystemKind kind = SystemKind::player_not_found;
-    std::string name;               // player_not_found: the name asked
+    std::string name;               // player_not_found: the name asked; not_in_group: the guild's
     std::uint32_t remaining_ms = 0; // muted: how long (a duration)
     ChatType chat = ChatType::party; // not_in_group
 

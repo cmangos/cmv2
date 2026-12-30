@@ -133,6 +133,7 @@ enum class GuildOperation : std::uint32_t
     create = 0,
     invite = 1,
     quit = 3,
+    speak = 13, // in the guild, or among its officers
 };
 // The numbers are the same in the three versions.
 enum class GuildResult : std::uint32_t

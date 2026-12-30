@@ -269,6 +269,25 @@ BOOST_AUTO_TEST_CASE(who_is_in_no_group_is_told_so_in_3_3_5a)
     BOOST_TEST((client::read_chat_not_in_party(told(msg::ChatType::raid)->body).value() == ChatType::CHAT_MSG_RAID));
 }
 
+// As the official servers of 3.x answer who speaks to a guild and is not heard; the older clients have the same words.
+BOOST_AUTO_TEST_CASE(who_is_not_heard_by_a_guild_is_told_why)
+{
+    using Bytes = std::vector<std::uint8_t>;
+    for (auto const version : {Expansion::classic, Expansion::tbc, Expansion::wotlk})
+    {
+        VersionOf const scope{version};
+        for (auto const type : {msg::ChatType::guild, msg::ChatType::officer})
+        {
+            auto const none = render(msg::SystemEvent{{1}, msg::SystemKind::not_in_group, {}, 0, type}).value();
+            BOOST_TEST((none.opcode == Opcode::SMSG_GUILD_COMMAND_RESULT));
+            BOOST_TEST((none.body == Bytes{13, 0, 0, 0, 0, 9, 0, 0, 0}));
+            auto const mute = render(msg::SystemEvent{{1}, msg::SystemKind::not_in_group, "Tea", 0, type}).value();
+            BOOST_TEST((mute.opcode == Opcode::SMSG_GUILD_COMMAND_RESULT));
+            BOOST_TEST((mute.body == Bytes{13, 0, 0, 0, 'T', 'e', 'a', 0, 8, 0, 0, 0}));
+        }
+    }
+}
+
 // 1.12.1 says one thing for every refusal: what it is, it is told in words.
 BOOST_AUTO_TEST_CASE(what_each_client_is_told_of_a_refusal)
 {

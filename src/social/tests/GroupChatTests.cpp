@@ -25,15 +25,17 @@ msg::GroupMirror group(std::uint32_t id, std::uint64_t version, bool raid, Guid 
 msg::GuildMirror guild(std::uint32_t id, std::uint64_t version, Guid leader, std::vector<msg::GuildMember> members)
 {
     // Master and officer: everything; member: the guild's chat; listener: hears it; nobody.
-    return msg::GuildMirror{id,
-                            version,
-                            leader,
-                            {{0, right::all},
-                             {1, right::all},
-                             {2, right::chat_listen | right::chat_speak},
-                             {3, right::chat_listen},
-                             {4, 0}},
-                            std::move(members)};
+    msg::GuildMirror out{id,
+                         version,
+                         leader,
+                         {{0, right::all},
+                          {1, right::all},
+                          {2, right::chat_listen | right::chat_speak},
+                          {3, right::chat_listen},
+                          {4, 0}},
+                         std::move(members)};
+    out.name = "Les Veilleurs";
+    return out;
 }
 
 msg::SocialProfile profile(Guid guid, std::uint32_t group_id = 0, std::uint64_t group_version = 0,
@@ -474,7 +476,8 @@ BOOST_FIXTURE_TEST_CASE(in_a_party_raid_chat_is_refused_and_raid_warnings_follow
     BOOST_TEST(chat().counters().refused == 2u); // the raid chat, then this one
 }
 
-// 3.3.5a's client may think that it is in a group still; its add-ons do. The others are told nothing.
+// 3.3.5a's client may think that it is in a group still; its add-ons do. The others are told nothing: they have no words for it. That it
+// is in no guild, all three can say.
 BOOST_FIXTURE_TEST_CASE(who_speaks_to_a_group_it_is_not_in, Fixture)
 {
     come(5007, "Alone", relay_a, 7);
@@ -498,11 +501,12 @@ BOOST_FIXTURE_TEST_CASE(who_speaks_to_a_group_it_is_not_in, Fixture)
     {
         realm->rules.expansion = version;
         speak();
-        BOOST_TEST(told().empty());
+        BOOST_TEST((told() == std::vector{msg::ChatType::guild}));
+        a->sent.clear();
     }
     realm->rules.expansion = link::Expansion::wotlk;
     speak();
-    BOOST_TEST((told() == std::vector{msg::ChatType::party, msg::ChatType::raid, msg::ChatType::raid_leader, msg::ChatType::raid}));
+    BOOST_TEST((told() == std::vector{msg::ChatType::party, msg::ChatType::raid, msg::ChatType::raid_leader, msg::ChatType::guild, msg::ChatType::raid}));
     // In a party, there is no raid either; what a raid's member may not say is refused in silence.
     a->sent.clear();
     say(bob, msg::ChatType::raid_leader, "no");
@@ -535,6 +539,51 @@ BOOST_FIXTURE_TEST_CASE(guild_and_officer_chat_follow_the_ranks_rights, Fixture)
     BOOST_TEST(chat().counters().no_group == 1u);
     BOOST_TEST(chat().counters().refused == 2u);
     BOOST_TEST(chat().counters().guild_messages == 2u);
+}
+
+// Who is not heard is told why: it has no guild, or its rank there may not speak. An add-on too, in every version.
+BOOST_FIXTURE_TEST_CASE(who_is_not_heard_by_a_guild_is_told_why, Fixture)
+{
+    struct Told
+    {
+        std::uint64_t session;
+        msg::ChatType chat;
+        std::string guild;
+        bool operator==(Told const&) const = default;
+    };
+    auto const told = [&] {
+        std::vector<Told> out;
+        auto const take = [&out](RecordingPort& port) {
+            for (auto const& one : port.all<msg::SystemEvent>())
+            {
+                BOOST_TEST((one.kind == msg::SystemKind::not_in_group));
+                BOOST_REQUIRE(one.sessions.size() == 1u);
+                out.push_back({one.sessions[0], one.chat, one.name});
+            }
+            port.sent.clear();
+        };
+        take(*a);
+        take(*b);
+        return out;
+    };
+    for (auto const version : {link::Expansion::classic, link::Expansion::tbc, link::Expansion::wotlk})
+    {
+        realm->rules.expansion = version;
+        say(bob, msg::ChatType::guild, "heard");
+        BOOST_TEST(told().empty());
+        say(bob, msg::ChatType::officer, "no officer");
+        BOOST_TEST((told() == std::vector{Told{3, msg::ChatType::officer, "Les Veilleurs"}}));
+        say(cid, msg::ChatType::guild, "who only listens");
+        BOOST_TEST((told() == std::vector{Told{4, msg::ChatType::guild, "Les Veilleurs"}}));
+        say(eva, msg::ChatType::guild, "no guild");
+        say(eva, msg::ChatType::officer, "no guild");
+        auto const without = told();
+        BOOST_REQUIRE(without.size() == 2u);
+        BOOST_TEST(without[0].guild.empty());
+        BOOST_TEST((without[1].chat == msg::ChatType::officer));
+        chat().on_addon(relay_a, msg::AddonSend{3, 100 + bob, bob, msg::ChatType::officer, {}, raw("LGP\tx")}, now);
+        BOOST_TEST((told() == std::vector{Told{3, msg::ChatType::officer, "Les Veilleurs"}}));
+    }
 }
 
 BOOST_FIXTURE_TEST_CASE(the_language_of_a_group_message, Fixture)

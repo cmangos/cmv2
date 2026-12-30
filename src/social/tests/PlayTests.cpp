@@ -676,6 +676,10 @@ BOOST_AUTO_TEST_CASE(a_guild_and_its_life)
             VersionOf const scope{version};
             SocialBench::join_guild(anna, bella, "Bella");
             BOOST_TEST(SocialBench::news(anna, GuildNews::joined).strings.at(0) == "Bella");
+            SocialBench::talk(bella, ChatType::CHAT_MSG_OFFICER, "Me too"); // an initiate
+            auto const refused = bella.wait_for(Opcode::SMSG_GUILD_COMMAND_RESULT);
+            BOOST_REQUIRE(refused.has_value());
+            BOOST_TEST((*refused == std::vector<std::uint8_t>{13, 0, 0, 0, 'T', 'e', 'a', ' ', 'D', 'r', 'i', 'n', 'k', 'e', 'r', 's', 0, 8, 0, 0, 0}));
             // What it is, to one who only sees them.
             bytes::Writer number{4};
             number.u32(id);

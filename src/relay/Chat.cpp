@@ -3,6 +3,8 @@
 
 #include "game/client/Languages.h"
 #include "game/client/Version.h"
+#include "game/client/packets/Guild.h"
+
 #include <cm/link/Text.h>
 
 #include <algorithm>
@@ -231,6 +233,9 @@ std::optional<ChatPacket> render(lm::SystemEvent const& event)
     case lm::SystemKind::chat_unavailable:
         return chat_unavailable();
     case lm::SystemKind::not_in_group:
+        if (event.chat == lm::ChatType::guild || event.chat == lm::ChatType::officer)
+            return ChatPacket{Opcode::SMSG_GUILD_COMMAND_RESULT, client::write_guild_result(client::GuildOperation::speak, event.name,
+                                                                    event.name.empty() ? client::GuildResult::not_in_guild : client::GuildResult::no_rights)};
         if (auto const type = client_type(event.chat); type && client::present(Opcode::SMSG_CHAT_NOT_IN_PARTY))
             return ChatPacket{Opcode::SMSG_CHAT_NOT_IN_PARTY, client::write_chat_not_in_party(*type)};
         return std::nullopt;
