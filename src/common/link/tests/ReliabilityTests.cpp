@@ -608,6 +608,38 @@ BOOST_AUTO_TEST_CASE(a_write_answered_in_time_goes_once)
     check_state(db, map.values);
 }
 
+// It waits for the hour when it would send a write again: not once there is no link any more. A process that stops ends with its last work.
+BOOST_AUTO_TEST_CASE(nothing_is_waited_for_without_a_link)
+{
+    boost::asio::io_context io;
+    boost::asio::io_context own; // the map's
+    Dir dir;
+    auto const db = dir.path() / "vault.db";
+    TestVault::create(db, 1);
+    TestVault vault{db, io};
+    TestServer server{io};
+    server.on_accept = [&](std::shared_ptr<Connection> connection) { vault.serve(connection); };
+    server.listen();
+    auto const key = new_key();
+    TestMap map{own, key, server.client_options(key), {.resend_after = 60s, .resend_most = 60s}, 21};
+    auto const both = [&](std::function<bool()> const& done) {
+        auto const until = std::chrono::steady_clock::now() + 20s;
+        while (!done() && std::chrono::steady_clock::now() < until)
+        {
+            run_for(io, 5ms);
+            own.restart();
+            own.run_for(5ms);
+        }
+        return done();
+    };
+    BOOST_REQUIRE(both([&] { return map.link->connection() != nullptr; }));
+    map.write(1);
+    BOOST_REQUIRE(both([&] { return map.outbox->empty(); }));
+    map.outbox->detach();
+    map.link->stop();
+    BOOST_TEST(both([&] { return own.stopped(); }), "something still waits");
+}
+
 // Contract §3: a keyed action in a character's sequence (an economy action). Its reply is lost once: re-sent with the
 // same key, executed once; the character's later difference leaves only after the reply, another character's at once.
 BOOST_AUTO_TEST_CASE(a_keyed_action_holds_its_character_and_is_executed_once)

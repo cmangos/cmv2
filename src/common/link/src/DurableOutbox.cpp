@@ -127,6 +127,12 @@ void DurableOutbox::detach()
         state.resend_at.reset();
         state.resend_delay = m_options.resend_after;
     }
+    // Nothing to send again until the next link: whoever stops does not wait for it.
+    m_retry_at.reset();
+    asio::post(m_strand, [weak = weak_from_this()] {
+        if (auto const self = weak.lock())
+            self->m_retry.cancel();
+    });
 }
 
 void DurableOutbox::writable(Priority priority)
