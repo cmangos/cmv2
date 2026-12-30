@@ -56,7 +56,7 @@ void answer_name(Shared& shared, client::NameAnswer const& who)
 
 void names(Subjects& to)
 {
-    to.packet(Opcode::CMSG_NAME_QUERY, &on_name);
+    to.packet(Opcode::CMSG_NAME_QUERY, &on_name, On::the_road_too); // it goes on reading its chat
 }
 
 } // namespace cm::map::world

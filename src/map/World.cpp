@@ -4,6 +4,7 @@
 #include "map/world/Afar.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
+#include "map/world/Travel.h"
 
 #include <utility>
 
@@ -103,10 +104,7 @@ bool World::enter(std::uint64_t session, Character character, link::msg::Account
     remove(guid);
     auto const& at = character.place;
     MapKey const key{.map = static_cast<std::uint32_t>(at.map_id), .copy = 0};
-    auto& map = m_maps[key];
-    if (!map)
-        map = std::make_unique<MapCopy>(shared, key);
-    auto& m = *map;
+    auto& m = world::map_of(shared, key);
     auto const entity = m.add(guid,
         {static_cast<float>(at.pos_x), static_cast<float>(at.pos_y), static_cast<float>(at.pos_z), static_cast<float>(at.orientation)},
         make_fields(character, *race, shared.tables->stats().of(shared.version, who.race, who.class_id)));
@@ -117,16 +115,12 @@ bool World::enter(std::uint64_t session, Character character, link::msg::Account
     r.emplace<world::Sight>(entity);
     shared.names.known[guid] = who;
     shared.players[guid] = &m;
-    auto const& rows = r.emplace<Character>(entity, std::move(character));
+    r.emplace<Character>(entity, std::move(character));
     for (auto const hook : shared.subjects.entering())
         hook(m, entity);
-
-    Tell const tell = [&](client::Opcode opcode, Bytes const& body) { m.send(entity, opcode, body); };
-    tell_before(rows, std::chrono::system_clock::now(), tell);
-    create_self(m, entity);
-    tell_after(rows, tell);
-    for (auto const hook : shared.subjects.arriving())
+    for (auto const hook : shared.subjects.landing())
         hook(m, entity);
+    world::appear(m, entity, world::Entry::login);
     return true;
 }
 
@@ -137,8 +131,8 @@ void World::remove(Guid guid)
         return;
     at.map->remove(at.entity);
     m_shared->players.erase(guid);
-    if (at.map->size() == 0)
-        m_maps.erase(at.map->key());
+    if (m_shared->road.erase(guid) == 0 && at.map->size() == 0)
+        m_shared->maps.erase(at.map->key());
 }
 
 void World::set_account(Guid guid, link::msg::AccountFact const& account, Clock::time_point now)
@@ -158,7 +152,8 @@ void World::packet(Guid guid, std::uint16_t number, std::span<const std::uint8_t
         return;
     VersionOf const scope{m_shared->version};
     m_shared->now = now;
-    if (auto const handler = m_shared->subjects.find(number))
+    auto const where = world::is_on_the_road(*at.map, at.entity) ? world::On::the_road_too : world::On::a_map;
+    if (auto const handler = m_shared->subjects.find(number, where))
         handler(*at.map, at.entity, {.number = number, .body = body});
 }
 
@@ -174,15 +169,19 @@ void World::turn(Clock::time_point now)
             system(m);
     };
     shared.holds = true;
-    for (auto const& [key, m] : m_maps)
+    for (auto const& [key, m] : shared.maps)
     {
         m->run_deadlines();
         run(*m, Step::act);
         run(*m, Step::sight);
     }
     shared.release();
-    for (auto const& [key, m] : m_maps)
+    world::depart_all(shared);
+    for (auto const& [key, m] : shared.maps)
         run(*m, Step::send);
+    if (shared.handlers.lost)
+        for (auto const guid : world::lost_on_the_road(shared))
+            shared.handlers.lost(guid); // it is removed there
     for (auto const guid : std::exchange(shared.leaving, {}))
         shared.handlers.logged_out(guid); // it is removed there
 }

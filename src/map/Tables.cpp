@@ -60,6 +60,8 @@ Tables::Tables(gamedata::StartStats stats) : m_stats(std::move(stats))
     for (auto const& known : known_races)
         for (auto& game : m_games)
             game.races[known.id] = known.race;
+    for (auto const version : {Expansion::classic, Expansion::tbc, Expansion::wotlk})
+        game(version).places.emplace(version);
 }
 
 std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_data, std::filesystem::path const& start_stats)
@@ -90,6 +92,10 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
             game.channels = std::move(*channels);
         else
             say(channels.error());
+        if (auto places = gamedata::Places::read(client_data, version))
+            game.places = std::move(*places);
+        else
+            say(places.error());
         for (auto const& row : races->rows())
             if ((row.flags & gamedata::ChrRace::not_a_players) == 0)
                 game.races[row.id] = {{row.male_display, row.female_display}, row.faction,
@@ -136,6 +142,11 @@ std::optional<gamedata::GameChannels> const& Tables::channels(Expansion version)
 void Tables::set_channels(Expansion version, gamedata::GameChannels channels)
 {
     game(version).channels = std::move(channels);
+}
+
+void Tables::set_places(Expansion version, gamedata::Places places)
+{
+    game(version).places = std::move(places);
 }
 
 std::string const& Tables::why_not(Expansion version) const noexcept

@@ -69,7 +69,7 @@ std::optional<std::uint32_t> measured_delta(MapCopy const& m, entt::entity who)
 void clocks(Subjects& to)
 {
     to.packet(Opcode::CMSG_TIME_SYNC_RESP, &on_answer);
-    to.enters([](MapCopy& m, entt::entity who) { m.registry().emplace<ClockSync>(who); });
+    to.lands([](MapCopy& m, entt::entity who) { m.registry().emplace<ClockSync>(who); });
     if (client::present(Opcode::SMSG_TIME_SYNC_REQ))
         to.arrived(&ask);
 }

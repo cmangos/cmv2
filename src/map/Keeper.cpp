@@ -316,6 +316,12 @@ void Keeper::leave(Guid guid, WorldLeftReason why)
     write(guid, at->second, true, false);
 }
 
+void Keeper::soon(Guid guid)
+{
+    if (auto const at = m_held.find(guid); at != m_held.end())
+        at->second.next = {};
+}
+
 void Keeper::turn(std::chrono::steady_clock::time_point now)
 {
     for (auto& [guid, held] : m_held)

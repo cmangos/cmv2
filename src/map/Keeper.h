@@ -76,6 +76,8 @@ public:
     void load(Guid guid, Epoch epoch, Loaded done);
     // Its last write, with what it is now: take it out of the world after this. `left` says when it is on the disk, and `why`.
     void leave(Guid guid, link::msg::WorldLeftReason why);
+    // It is written at the next turn, without waiting for its hour.
+    void soon(Guid guid);
     // Who has this number? The answer comes by `named`, however long the store is away: one that did not answer never says `unknown`.
     void who_is(Guid guid) { m_unnamed.insert(guid); }
     void turn(std::chrono::steady_clock::time_point now); // the saves that are due, the names asked

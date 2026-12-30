@@ -9,6 +9,8 @@ namespace cm::map::world
 {
 
 void order_root(MapCopy& m, entt::entity who, bool root);
+// The number of its next order, whatever its kind: from 0 on each map.
+std::uint32_t next_order(MapCopy& m, entt::entity who);
 // Its client said it stands: it does not walk any more.
 [[nodiscard]] bool stands_rooted(MapCopy const& m, entt::entity who);
 

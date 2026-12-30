@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
-// What the worlds know of the game: for each version, the races and the emotes from the client's data, and the start table of ours
-// (StartStats.h). Without the client's data, the races of the game are known all the same, and the emotes have no animation.
+// What the worlds know of the game: for each version, the races, the emotes and the places from the client's data, and the start table of
+// ours (StartStats.h). Without the client's data, the races of the game and its continents are known all the same; the emotes have no
+// animation, the places no name.
 #pragma once
 
 #include "gamedata/GameChannels.h"
+#include "gamedata/Places.h"
 #include "gamedata/StartStats.h"
 
 #include <cm/link/Expansion.h>
@@ -48,6 +50,9 @@ public:
     // For the social service; nothing: the client's data are not there.
     [[nodiscard]] std::optional<gamedata::GameChannels> const& channels(link::Expansion version) const;
     void set_channels(link::Expansion version, gamedata::GameChannels channels);
+    // Its maps; without the client's data, the continents alone.
+    [[nodiscard]] gamedata::Places const& places(link::Expansion version) const { return *m_games.at(static_cast<std::size_t>(version)).places; }
+    void set_places(link::Expansion version, gamedata::Places places);
     [[nodiscard]] gamedata::StartStats const& stats() const noexcept { return m_stats; }
     // What is missing, and what to type; empty: nothing.
     [[nodiscard]] std::string const& why_not(link::Expansion version) const noexcept;
@@ -58,6 +63,7 @@ private:
         std::map<std::uint32_t, Race> races;
         std::optional<gamedata::GameChannels> channels;
         std::map<std::uint32_t, TextEmote> emotes;
+        std::optional<gamedata::Places> places; // always
         std::string why_not;
     };
     [[nodiscard]] Game& game(link::Expansion version) { return m_games.at(static_cast<std::size_t>(version)); }

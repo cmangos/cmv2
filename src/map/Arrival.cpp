@@ -242,27 +242,73 @@ void tell_zone(std::uint32_t map, std::uint32_t zone, Tell const& tell)
     tell(Opcode::SMSG_WEATHER, client::write_weather_fine());
 }
 
+namespace
+{
+
+// What cannot be written is a mistake in here: said once by the tests, not to the player.
+void tell_if(Tell const& tell, Opcode opcode, cm::expected<Bytes, std::string> const& body)
+{
+    if (body)
+        tell(opcode, *body);
+}
+
+void tell_talents(Tell const& tell)
+{
+    tell_if(tell, Opcode::SMSG_TALENT_UPDATE, client::write_talents(0, 0, std::array<client::TalentSpec, 1>{}));
+}
+
+void tell_home(Character const& character, Tell const& tell) // no inn keeps one yet
+{
+    auto const& at = character.place;
+    tell(Opcode::SMSG_BINDPOINTUPDATE, client::write_bind_point(static_cast<float>(at.pos_x), static_cast<float>(at.pos_y), static_cast<float>(at.pos_z),
+                                           static_cast<std::uint32_t>(at.map_id), static_cast<std::uint32_t>(at.zone_id)));
+}
+
+void tell_difficulty(Tell const& tell)
+{
+    tell(Opcode::SMSG_INSTANCE_DIFFICULTY, client::write_instance_difficulty(0));
+}
+
+// What it can do, and the world it is in: the end of all arrivals, in this order.
+void tell_spells_and_world(
+    Character const& character, std::uint32_t map, std::uint32_t zone, bool login, std::chrono::system_clock::time_point now, Tell const& tell)
+{
+    std::vector<std::uint32_t> spells;
+    each_language(character.identity.race, [&](Speaks const& one) { spells.push_back(one.spell); });
+    tell_if(tell, Opcode::SMSG_INITIAL_SPELLS, client::write_initial_spells(spells));
+    if (client::since(Expansion::tbc))
+        tell(Opcode::SMSG_SEND_UNLEARN_SPELLS, client::write_send_unlearn_spells());
+    tell_if(tell, Opcode::SMSG_ACTION_BUTTONS, client::write_empty_action_buttons());
+    tell(Opcode::SMSG_INITIALIZE_FACTIONS, client::write_initialize_factions({}));
+    auto const achievements = [&] {
+        if (client::since(Expansion::wotlk))
+            tell_if(tell, Opcode::SMSG_ALL_ACHIEVEMENT_DATA, client::write_no_achievements());
+    };
+    if (login)
+        achievements();
+    tell(Opcode::SMSG_INIT_WORLD_STATES, client::write_init_world_states(map, zone, zone));
+    if (!login)
+        achievements();
+    tell(Opcode::SMSG_LOGIN_SETTIMESPEED, client::write_login_set_time_speed(client::packed_time(now), 1.0F / 60.0F)); // as the time here
+}
+
+} // namespace
+
 void tell_before(Character const& character, std::chrono::system_clock::time_point now, Tell const& tell)
 {
     auto const& at = character.place;
     client::WorldPosition const place{static_cast<std::uint32_t>(at.map_id), static_cast<float>(at.pos_x), static_cast<float>(at.pos_y),
         static_cast<float>(at.pos_z), static_cast<float>(at.orientation)};
-    auto const zone = static_cast<std::uint32_t>(at.zone_id);
-    // What cannot be written is a mistake in here: said once by the tests, not to the player.
-    auto const tell_if = [&tell](Opcode opcode, cm::expected<Bytes, std::string> const& body) {
-        if (body)
-            tell(opcode, *body);
-    };
     bool const tbc = client::since(Expansion::tbc);
     bool const wotlk = client::since(Expansion::wotlk);
     if (wotlk) // the account's settings, then its own, below
-        tell_if(Opcode::SMSG_ACCOUNT_DATA_TIMES,
+        tell_if(tell, Opcode::SMSG_ACCOUNT_DATA_TIMES,
             client::write_account_data_times(client::AccountDataTimes{
                 .now = static_cast<std::uint32_t>(std::chrono::system_clock::to_time_t(now)), .slots = client::account_slots_mask}));
     if (tbc)
         tell(Opcode::MSG_SET_DUNGEON_DIFFICULTY, client::write_set_dungeon_difficulty(0, false));
     tell(Opcode::SMSG_LOGIN_VERIFY_WORLD, client::write_login_verify_world(place));
-    tell_if(Opcode::SMSG_ACCOUNT_DATA_TIMES, client::write_account_data_times());
+    tell_if(tell, Opcode::SMSG_ACCOUNT_DATA_TIMES, client::write_account_data_times());
     if (tbc)
     {
         tell(Opcode::SMSG_FEATURE_SYSTEM_STATUS, client::write_feature_system_status());
@@ -274,22 +320,27 @@ void tell_before(Character const& character, std::chrono::system_clock::time_poi
         tell(Opcode::SMSG_IGNORE_LIST, client::write_ignore_list({}));
     }
     if (wotlk)
-        tell_if(Opcode::SMSG_TALENT_UPDATE, client::write_talents(0, 0, std::array<client::TalentSpec, 1>{}));
+        tell_talents(tell);
     tell(Opcode::SMSG_SET_REST_START, client::write_set_rest_start());
-    tell(Opcode::SMSG_BINDPOINTUPDATE, client::write_bind_point(place.x, place.y, place.z, place.map, zone)); // no inn keeps one yet
+    tell_home(character, tell);
     if (tbc)
-        tell(Opcode::SMSG_INSTANCE_DIFFICULTY, client::write_instance_difficulty(0));
-    std::vector<std::uint32_t> spells;
-    each_language(character.identity.race, [&](Speaks const& one) { spells.push_back(one.spell); });
-    tell_if(Opcode::SMSG_INITIAL_SPELLS, client::write_initial_spells(spells));
-    if (tbc)
-        tell(Opcode::SMSG_SEND_UNLEARN_SPELLS, client::write_send_unlearn_spells());
-    tell_if(Opcode::SMSG_ACTION_BUTTONS, client::write_empty_action_buttons());
-    tell(Opcode::SMSG_INITIALIZE_FACTIONS, client::write_initialize_factions({}));
-    if (wotlk)
-        tell_if(Opcode::SMSG_ALL_ACHIEVEMENT_DATA, client::write_no_achievements());
-    tell(Opcode::SMSG_INIT_WORLD_STATES, client::write_init_world_states(place.map, zone, zone));
-    tell(Opcode::SMSG_LOGIN_SETTIMESPEED, client::write_login_set_time_speed(client::packed_time(now), 1.0F / 60.0F)); // as the time here
+        tell_difficulty(tell);
+    tell_spells_and_world(character, place.map, static_cast<std::uint32_t>(at.zone_id), true, now, tell);
+}
+
+// In the order of the official servers, each version's own. They tell the tutorials again before 3.3.5a: the client kept them.
+void tell_before_again(
+    Character const& character, client::WorldPosition const& at, std::uint32_t zone, std::chrono::system_clock::time_point now, Tell const& tell)
+{
+    if (client::before(Expansion::wotlk))
+        tell(Opcode::SMSG_SET_REST_START, client::write_set_rest_start());
+    tell_home(character, tell);
+    if (client::since(Expansion::wotlk))
+    {
+        tell_talents(tell);
+        tell_difficulty(tell);
+    }
+    tell_spells_and_world(character, at.map, zone, false, now, tell);
 }
 
 void tell_after(Character const& /*character*/, Tell const& tell)

@@ -5,6 +5,7 @@
 #include "map/world/Emotes.h"
 #include "map/world/Moves.h"
 #include "map/world/Shared.h"
+#include "map/world/Travel.h"
 
 #include <algorithm>
 
@@ -54,7 +55,7 @@ void on_ack(MapCopy& m, entt::entity who, Packet const& packet)
         return;
     pending.erase(pending.begin(), order + 1); // those before it too
     auto const& said = ack->movement;
-    if (!said)
+    if (!said || is_landing(m, who)) // where it was before it was sent elsewhere
         return root ? halt(m, who) : void();
     auto info = *said;
     info.flags = root ? (info.flags & ~(f::in_motion | f::falling_far)) | f::root : info.flags & ~f::root;
@@ -73,8 +74,14 @@ void order_root(MapCopy& m, entt::entity who, bool root)
     if (orders.pending.size() >= orders_kept)
         orders.pending.erase(orders.pending.begin()); // a client that obeys none
     orders.pending.push_back({orders.given, root});
+    auto const counter = next_order(m, who);
     m.send(who, root ? Opcode::SMSG_FORCE_MOVE_ROOT : Opcode::SMSG_FORCE_MOVE_UNROOT,
-        client::write_move_order({.guid = m.ref(who).guid, .counter = orders.given++}));
+        client::write_move_order({.guid = m.ref(who).guid, .counter = counter}));
+}
+
+std::uint32_t next_order(MapCopy& m, entt::entity who)
+{
+    return m.registry().get<Orders>(who).given++;
 }
 
 bool stands_rooted(MapCopy const& m, entt::entity who)
@@ -87,7 +94,7 @@ void orders(Subjects& to)
 {
     to.packet(Opcode::CMSG_FORCE_MOVE_ROOT_ACK, &on_ack<true>);
     to.packet(Opcode::CMSG_FORCE_MOVE_UNROOT_ACK, &on_ack<false>);
-    to.enters([](MapCopy& m, entt::entity who) { m.registry().emplace<Orders>(who); });
+    to.lands([](MapCopy& m, entt::entity who) { m.registry().emplace<Orders>(who); });
 }
 
 } // namespace cm::map::world

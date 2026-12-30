@@ -366,6 +366,12 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
                         });
                     },
                 .changed = [this, id](Guid guid) { changed(id, guid); },
+                .moved = [keeper = realm.keeper.get()](Guid guid) { keeper->soon(guid); }, // nothing waits for it
+                .lost =
+                    [this, id](Guid guid) {
+                        log.warning("character {} is put out: its client did not come to its new map", guid);
+                        cut(id, guid);
+                    },
                 .who_is = [keeper = realm.keeper.get()](Guid guid) { keeper->who_is(guid); }},
             options.rules);
         log.info("a world for {} ({})", about.name, link::to_string(about.expansion));
@@ -584,6 +590,20 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
         went_out(id, at->second, guid, why);
     }
 
+    // Its client at once: its character is written and given back after, as that of a client that is gone.
+    void cut(RealmId id, Guid guid)
+    {
+        auto& realm = realms.at(id);
+        if (auto const its = realm.sessions.find(guid); its != realm.sessions.end())
+        {
+            auto const session = its->second;
+            sessions.erase(session);
+            if (relay && !relay->notify(msg::WorldLeft{.session = session, .reason = WorldLeftReason::kicked}))
+                relay->close();
+        }
+        out(id, guid, WorldLeftReason::kicked);
+    }
+
     void has_left(RealmId id, Guid guid, WorldLeftReason why)
     {
         auto const at = realms.find(id);
@@ -706,7 +726,6 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
         return json::object{{"players", std::move(rows)}, {"total", static_cast<std::int64_t>(realm.world->size())}};
     }
 
-    // Cut at once: its character is written and given back after, as that of a client that is gone.
     [[nodiscard]] admin::Result kick(admin::Args const& args)
     {
         auto const id = realm_of(args);
@@ -723,15 +742,7 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
         });
         if (out.empty())
             return cm::unexpected(admin::make_error(admin::code::not_found, "no such player in the world of this realm (cm player list)"));
-        auto const guid = static_cast<Guid>(out.at("id").as_int64());
-        if (auto const its = realm.sessions.find(guid); its != realm.sessions.end())
-        {
-            auto const session = its->second;
-            sessions.erase(session);
-            if (relay && !relay->notify(msg::WorldLeft{.session = session, .reason = WorldLeftReason::kicked}))
-                relay->close();
-        }
-        this->out(*id, guid, WorldLeftReason::kicked);
+        cut(*id, static_cast<Guid>(out.at("id").as_int64()));
         return out;
     }
 

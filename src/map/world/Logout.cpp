@@ -60,16 +60,24 @@ void on_logout(MapCopy& m, entt::entity who, Packet const& /*empty*/)
         mark(m, who, Field::PLAYER_FIELD_BYTES, logging_out, true);
 }
 
+// False: it did not.
+bool stay(MapCopy& m, entt::entity who)
+{
+    if (m.registry().remove<Leaving>(who) == 0)
+        return false;
+    stand(m, who, 0);
+    mark(m, who, Field::UNIT_FIELD_FLAGS, frozen, false);
+    if (client::since(link::Expansion::tbc))
+        mark(m, who, Field::PLAYER_FIELD_BYTES, logging_out, false);
+    return true;
+}
+
 void on_cancel(MapCopy& m, entt::entity who, Packet const& /*empty*/)
 {
-    if (m.registry().remove<Leaving>(who) != 0)
+    if (stay(m, who))
     {
         order_root(m, who, false);
-        stand(m, who, 0);
         m.send(who, Opcode::SMSG_STANDSTATE_UPDATE, client::write_stand_state_update(0));
-        mark(m, who, Field::UNIT_FIELD_FLAGS, frozen, false);
-        if (client::since(link::Expansion::tbc))
-            mark(m, who, Field::PLAYER_FIELD_BYTES, logging_out, false);
     }
     m.send(who, Opcode::SMSG_LOGOUT_CANCEL_ACK, {});
 }
@@ -85,6 +93,7 @@ void logout(Subjects& to)
 {
     to.packet(Opcode::CMSG_LOGOUT_REQUEST, &on_logout);
     to.packet(Opcode::CMSG_LOGOUT_CANCEL, &on_cancel);
+    to.departs([](MapCopy& m, entt::entity who) { stay(m, who); }); // its client gives it up too, and forgets it was rooted
 }
 
 } // namespace cm::map::world

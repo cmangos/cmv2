@@ -18,7 +18,6 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -35,7 +34,6 @@ using Guid = std::uint32_t; // of a player: its character's number
 namespace world
 {
 class MapCopy;
-struct MapKey;
 struct Shared;
 } // namespace world
 
@@ -48,6 +46,7 @@ struct WorldRules
     float yell = 300;
     std::chrono::milliseconds logout{20'000};
     std::chrono::milliseconds order{3'000}; // a client that does not say it obeyed
+    std::chrono::milliseconds loading{120'000}; // one that does not say it is ready, on its way to another map
 };
 
 // How a player is, for those of its group who do not see it (link::msg::member_status), from what the others would see. In its version.
@@ -62,6 +61,8 @@ public:
         std::function<void(Guid)> logged_out;               // its time is over: remove() it
         std::function<void(Guid, std::string_view)> flooded; // the same, its client cut
         std::function<void(Guid)> changed{}; // its facts()
+        std::function<void(Guid)> moved{};   // to another map: to be saved soon
+        std::function<void(Guid)> lost{};    // on its way there, its client says nothing: cut it, and remove() it
         std::function<void(Guid)> who_is{};  // a client asks for the name of one that never came in: named(), when it is known
     };
 
@@ -118,7 +119,6 @@ public:
 
 private:
     std::unique_ptr<world::Shared> m_shared;
-    std::map<world::MapKey, std::unique_ptr<world::MapCopy>> m_maps; // those where somebody is
 };
 
 } // namespace cm::map

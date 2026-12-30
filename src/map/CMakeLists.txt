@@ -23,6 +23,8 @@ cm_add_test(cm_map_sent_tests DOMAINS map SOURCES tests/SentTests.cpp LIBS cm::m
 if(TARGET cm_map_sent_tests)
     target_compile_definitions(cm_map_sent_tests PRIVATE CM_SENT="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
 endif()
+# From place to place on a map, and from one map to another.
+cm_add_test(cm_map_travel_tests DOMAINS map SOURCES tests/TravelTests.cpp LIBS cm::map EnTT::EnTT)
 # How long a turn takes when 500 players stand in one place.
 cm_add_test(cm_map_crowd_tests DOMAINS map SOURCES tests/CrowdTests.cpp LIBS cm::map)
 cm_add_test(cm_map_keeper_tests DOMAINS map SOURCES tests/KeeperTests.cpp LIBS cm::map cm::link)

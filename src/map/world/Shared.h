@@ -26,6 +26,9 @@ struct Shared
     std::uint32_t generations = 0; // given to the entities, never twice
     std::map<Guid, MapCopy*> players{}; // where each is
     Names names{};
+    std::map<MapKey, std::unique_ptr<MapCopy>> maps{}; // those where somebody is
+    std::map<Guid, std::unique_ptr<MapCopy>> road{};   // those who go from one to another, each alone on where it goes: Travel.h
+    std::vector<Guid> going{};   // those who are to leave for another map, at the end of the turn
     std::vector<Guid> leaving{}; // their time is over: told at the end of the turn
 
     struct Packet

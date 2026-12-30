@@ -18,20 +18,20 @@ Subjects::Subjects()
 #undef SUBJECT
 }
 
-void Subjects::packet(client::Opcode opcode, OnPacket handler)
+void Subjects::packet(client::Opcode opcode, OnPacket handler, On where)
 {
     auto const number = client::wire(opcode);
     if (!number)
         return; // this version has none
     if (m_packets.find(*number) != nullptr)
         throw std::logic_error("two subjects of the world take " + std::string{client::to_string(opcode)});
-    (void)m_packets.on(opcode, handler);
+    (void)m_packets.on(opcode, Handler{handler, where});
 }
 
-Subjects::OnPacket Subjects::find(std::uint16_t number) const noexcept
+Subjects::OnPacket Subjects::find(std::uint16_t number, On where) const noexcept
 {
     auto const* const handler = m_packets.find(number);
-    return handler == nullptr ? nullptr : *handler;
+    return handler == nullptr || (where == On::the_road_too && handler->where == On::a_map) ? nullptr : handler->run;
 }
 
 } // namespace cm::map::world

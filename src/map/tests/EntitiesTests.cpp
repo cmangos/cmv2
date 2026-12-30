@@ -70,11 +70,17 @@ struct Realm // without players: its maps are made here
         out.told();
         return out;
     }
+    static void made(MapCopy& m, entt::entity entity)
+    {
+        for (auto const hook : m.shared().subjects.entering())
+            hook(m, entity);
+        for (auto const hook : m.shared().subjects.landing())
+            hook(m, entity);
+    }
     entt::entity thing(MapCopy& m, std::uint64_t guid, float x = 0)
     {
         auto const entity = m.add(guid, {x, 0, 0, 0}, fields(guid));
-        for (auto const hook : shared.subjects.entering())
-            hook(m, entity);
+        made(m, entity);
         return entity;
     }
     entt::entity looker(MapCopy& m, std::uint64_t guid, float x = 0)
@@ -299,8 +305,7 @@ BOOST_AUTO_TEST_CASE(several_come_and_go_in_one_turn)
         for (std::uint64_t guid = 20; guid < 23; ++guid)
         {
             auto const entity = map.add(guid, {1, 1, 0, 0}, Realm::fields(guid));
-            for (auto const hook : map.shared().subjects.entering())
-                hook(map, entity);
+            Realm::made(map, entity);
         }
         map.remove(map.find(21)); // before anyone knew
     });

@@ -121,6 +121,7 @@ void chat(Subjects& to)
 {
     to.packet(Opcode::CMSG_MESSAGECHAT, &on_chat);
     to.enters([](MapCopy& m, entt::entity who) { m.registry().emplace<Away>(who); });
+    to.carries<Away>();
 }
 
 } // namespace cm::map::world

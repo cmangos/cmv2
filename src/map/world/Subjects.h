@@ -15,9 +15,30 @@
 //
 //   2. One line in Subjects.inc: SUBJECT(duels). That is all.
 //
-// What it keeps of an entity: a component of its own (struct Duel), added in to.enters() or when it is needed, gone with the entity.
+// What it keeps of an entity: a component of its own (struct Duel), added in to.enters(), in to.lands() or when it is needed, gone with the
+// entity.
 //      m.registry().emplace<Duel>(who); m.registry().try_get<Duel>(who)
 // What it keeps of a map: m.registry().ctx().emplace<Duels>(). What it keeps of the realm: a member of Shared (Shared.h).
+//
+// A player goes from map to map (Travel.h), and is another entity on each. What becomes of a component of it is said in one line:
+//      to.carries<Auras>();     it goes with it, as it is: what it is, whatever the map. Made in to.enters(), once, from its rows
+//      to.lands(&start_clock);  it is new on each map: what it does there. Made in to.lands(), after to.enters() at its login
+//      to.departs(&stop_cast);  something is to end first, that is told or that shows in its fields: it is still on the map it leaves
+//      and nothing at all       it stays behind: right for what lasts a moment only
+// Its fields go with it, all of them; its deadlines do not, nor what names an entity of the map it leaves. So what ends in time keeps the hour
+// when it does, is carried, and calls m.later() in to.lands():
+//
+//          void land(MapCopy& m, entt::entity who)
+//          {
+//              for (auto& aura : m.registry().get<Auras>(who).all)
+//              {
+//                  if (!is_on_the_road(m, who))
+//                      aura.until += time_on_the_road(m, who); // no time went by for it; a cooldown is left as it is: it went on
+//                  m.later(aura.until, who, &expire);
+//              }
+//          }
+//
+// The road between two maps is one of them, where no turn is run: to.lands() goes there too, to.saves() and the facts of a player as well.
 //
 // The rules that hold for all:
 //   - a value the clients see is changed by m.set(who, field, value, m.by(asker)) and in no other way; a place, by m.put()
@@ -37,6 +58,7 @@
 
 #include <array>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace cm::map::world
@@ -55,6 +77,12 @@ enum class Step : std::uint8_t // of a turn, in this order; in each, the subject
     send,  // what changed: nothing changes any more
 };
 
+enum class On : std::uint8_t
+{
+    a_map,
+    the_road_too, // between two maps, where its client knows nothing of the world: Travel.h
+};
+
 class Subjects
 {
 public:
@@ -62,27 +90,50 @@ public:
     using OnStep = void (*)(MapCopy&);
     using OnEntity = void (*)(MapCopy&, entt::entity);
     using OnSave = void (*)(MapCopy const&, entt::entity, Character&);
+    using Carry = void (*)(entt::registry& from, entt::entity, entt::registry& to, entt::entity);
 
     Subjects(); // all those of Subjects.inc, for the version of who asks
 
-    void packet(client::Opcode opcode, OnPacket handler); // throws std::logic_error when it is taken
+    void packet(client::Opcode opcode, OnPacket handler, On where = On::a_map); // throws std::logic_error when it is taken
     void step(Step step, OnStep system) { m_steps.at(static_cast<std::size_t>(step)).push_back(system); }
-    void enters(OnEntity hook) { m_enters.push_back(hook); }    // a player is made, its client was told nothing yet
-    void arrived(OnEntity hook) { m_arrived.push_back(hook); }  // its client has its player
+    void enters(OnEntity hook) { m_enters.push_back(hook); }    // a player is made from its rows, its client was told nothing yet
+    void lands(OnEntity hook) { m_lands.push_back(hook); }      // it is on a map, the first or another, its client was told nothing of it yet
+    void arrived(OnEntity hook) { m_arrived.push_back(hook); }  // its client has its player, on each map
+    void departs(OnEntity hook) { m_departs.push_back(hook); }  // it is about to leave for another map
+    template <class Component>
+    void carries()
+    {
+        m_carried.push_back([](entt::registry& from, entt::entity before, entt::registry& to, entt::entity after) {
+            if (auto* const its = from.try_get<Component>(before))
+                to.emplace_or_replace<Component>(after, std::move(*its));
+        });
+    }
     void saves(OnSave hook) { m_saves.push_back(hook); }        // its rows, as they are now
     void command(Command command) { m_commands.add(command); }
 
-    [[nodiscard]] OnPacket find(std::uint16_t number) const noexcept;
+    [[nodiscard]] OnPacket find(std::uint16_t number, On where = On::a_map) const noexcept;
     [[nodiscard]] std::vector<OnStep> const& steps(Step step) const { return m_steps.at(static_cast<std::size_t>(step)); }
     [[nodiscard]] std::vector<OnEntity> const& entering() const noexcept { return m_enters; }
+    [[nodiscard]] std::vector<OnEntity> const& landing() const noexcept { return m_lands; }
+    [[nodiscard]] std::vector<OnEntity> const& departing() const noexcept { return m_departs; }
+    [[nodiscard]] std::vector<Carry> const& carrying() const noexcept { return m_carried; }
     [[nodiscard]] std::vector<OnEntity> const& arriving() const noexcept { return m_arrived; }
     [[nodiscard]] std::vector<OnSave> const& saving() const noexcept { return m_saves; }
     [[nodiscard]] Commands const& commands() const noexcept { return m_commands; }
 
 private:
-    client::HandlerTable<OnPacket> m_packets;
+    struct Handler
+    {
+        OnPacket run = nullptr;
+        On where = On::a_map;
+        explicit operator bool() const noexcept { return run != nullptr; }
+    };
+    client::HandlerTable<Handler> m_packets;
     std::array<std::vector<OnStep>, 3> m_steps;
     std::vector<OnEntity> m_enters;
+    std::vector<OnEntity> m_lands;
+    std::vector<OnEntity> m_departs;
+    std::vector<Carry> m_carried;
     std::vector<OnEntity> m_arrived;
     std::vector<OnSave> m_saves;
     Commands m_commands;

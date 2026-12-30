@@ -8,6 +8,7 @@
 #include "map/world/Orders.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
+#include "map/world/Travel.h"
 
 #include <algorithm>
 #include <utility>
@@ -90,7 +91,7 @@ void on_time_skipped(MapCopy& m, entt::entity who, Packet const& packet)
     m.send(std::move(to), Opcode::MSG_MOVE_TIME_SKIPPED, std::move(told));
 }
 
-void enter(MapCopy& m, entt::entity who)
+void land(MapCopy& m, entt::entity who)
 {
     auto const& place = m.place(who);
     Motion motion;
@@ -129,6 +130,8 @@ MovementInfo motion_now(MapCopy const& m, entt::entity who)
 
 void move(MapCopy& m, entt::entity who, MovementInfo info, Opcode told, bool relayed)
 {
+    if (is_landing(m, who))
+        return; // still where it was before it was sent elsewhere
     auto& motion = m.registry().get<Motion>(who);
     if (motion.moved && static_cast<std::int32_t>(info.time - motion.last.time) < 0)
         return; // older than the last one
@@ -179,12 +182,34 @@ void halt(MapCopy& m, entt::entity who)
     tell_moved(m, who, info, Opcode::MSG_MOVE_ROOT);
 }
 
+MovementInfo set_down(MapCopy& m, entt::entity who, Place const& place)
+{
+    auto const before = motion_now(m, who);
+    MovementInfo info;
+    info.flags = before.flags & f::root;
+    info.time = before.time;
+    info.x = place.x;
+    info.y = place.y;
+    info.z = place.z;
+    info.orientation = place.orientation;
+    auto& motion = m.registry().get<Motion>(who);
+    auto const its_time = motion.last.time;
+    motion.last = info;
+    motion.last.time = its_time;
+    motion.told_ms = info.time;
+    motion.still = true;
+    motion.ground = place;
+    m.put(who, place);
+    tell_moved(m, who, info, Opcode::MSG_MOVE_TELEPORT);
+    return info;
+}
+
 void moves(Subjects& to)
 {
     for (auto const& one : client::move_opcodes())
         to.packet(one.opcode, one.relayed ? &on_move<true> : &on_move<false>);
     to.packet(Opcode::CMSG_MOVE_TIME_SKIPPED, &on_time_skipped);
-    to.enters(&enter);
+    to.lands(&land);
     to.saves(&save);
 }
 
