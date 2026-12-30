@@ -8,6 +8,7 @@
 #include <cm/bytes/Writer.h>
 
 #include <algorithm>
+#include <functional>
 #include <utility>
 
 namespace cm::client
