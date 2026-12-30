@@ -1342,6 +1342,8 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                         continue;
                     }
                     self->send(c, packet.number, packet.body);
+                    if (packet.number == client::wire(Opcode::SMSG_NEW_WORLD))
+                        c->heard = Clock::now(); // it loads another map: its silence counts from there, as for who enters
                     if (!c->created && self->social && packet.number == client::wire(Opcode::SMSG_UPDATE_OBJECT))
                     {
                         c->created = true;
