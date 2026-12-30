@@ -11,6 +11,7 @@
   import RealmActs from './RealmActs.svelte';
   import RealmDialog from './RealmDialog.svelte';
   import RealmPage from './RealmPage.svelte';
+  import Rules from './Rules.svelte';
 
   let { map, live, making = $bindable() }: { map: ServerMap; live: boolean; making: boolean } = $props();
 
@@ -26,6 +27,10 @@
   <div class="panel empty"><p>{t('world.no_realm')}</p><a class="chip" href="#realms">{t('nav.realms')}</a></div>
 {:else if chosen}
   {#key `${chosen.realm} ${chosen.expansion}`}<RealmPage realm={chosen} {map} {live} {can} />{/key}
+{:else if place.view === 'rules'}
+  <a class="back" href="#realms"><Icon of="back" size={18} />{t('nav.realms')}</a>
+  <header class="every items"><span class="tile"><Icon of="rules" size={28} /></span><div><h2>{t('rules.every')}</h2><span>{t('rules.every.help')}</span></div></header>
+  <Rules realms={map.realms} realm={0} {can} />
 {:else if map.realms.length === 0}
   <div class="panel empty">
     <span class="tile supervisor"><Icon of="realms" size={30} /></span>
@@ -33,6 +38,7 @@
     <button class="primary" disabled={!can} onclick={() => (making = true)}><Icon of="add" size={18} />{t('realm.new')}</button>
   </div>
 {:else}
+  <a class="chip rules" href={href({ realm: 0, view: 'rules' })}><Icon of="rules" size={18} />{t('rules.every')}</a>
   <div class={["realms", { stale: !live }]}>
     {#each map.realms as realm (realm.realm)}
       {const how = $derived(howIs(realm))}
@@ -86,6 +92,12 @@
   dd small { display: block; font: 500 13px var(--sans); color: var(--muted); }
   .why { margin: 0 0 14px; font-size: 13.5px; color: var(--text-2); overflow-wrap: anywhere; }
   .do { position: relative; z-index: 1; align-self: flex-start; margin-top: auto; }
+  .rules { justify-self: start; display: inline-flex; align-items: center; gap: 8px; }
+  .back { justify-self: start; display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 600; text-decoration: none; }
+  .back:hover { color: var(--text); }
+  .every { padding: 0; background: none; }
+  .every .tile { width: 54px; height: 54px; }
+  .every h2 { font-size: 26px; }
   .empty { display: grid; justify-items: center; gap: 14px; padding: 60px 24px; text-align: center; }
   .empty p { margin: 0; max-width: 46ch; }
 </style>

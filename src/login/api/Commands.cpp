@@ -217,7 +217,8 @@ constexpr std::array realm_ref_only{realm_ref};
 constexpr ArgSpec rule_name{.name = "name", .type = ArgType::text, .help = "its name (cm rule list)", .required = true, .positional = true, .max_length = 64};
 constexpr ArgSpec for_realm{.name = "realm", .type = ArgType::text, .help = "for this realm alone, by its name or its id (otherwise for all of them)",
     .max_length = link::limits::name};
-constexpr std::array rule_list_args{ArgSpec{.name = "begins", .type = ArgType::text, .help = "the beginning of the name", .positional = true, .max_length = 64}, for_realm};
+constexpr std::array rule_list_args{ArgSpec{.name = "begins", .type = ArgType::text, .help = "the beginning of the name", .positional = true, .max_length = 64}, for_realm,
+    ArgSpec{.name = "details", .type = ArgType::boolean, .help = "their bounds too, and who changed each, for which realm: for a program"}};
 constexpr std::array rule_args{rule_name, for_realm};
 constexpr std::array rule_set_args{rule_name,
     ArgSpec{.name = "value", .type = ArgType::text, .help = "a number", .required = true, .positional = true, .max_length = 32}, for_realm};

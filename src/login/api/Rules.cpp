@@ -69,11 +69,9 @@ json::object line_of(rules::RuleDef const& def, double value)
     return {{"name", def.name}, {"value", plain(value)}, {"original", plain(def.original)}, {"unit", def.unit}, {"description", def.description}};
 }
 
-json::object shown(rules::RuleDef const& def, std::vector<rules::Change> const& changed, std::int64_t realm)
+// Who wants it otherwise, for all the realms and for each: in the order they are applied.
+json::array changes_of(rules::RuleDef const& def, std::vector<rules::Change> const& changed)
 {
-    auto out = line_of(def, rules::final_values(changed, realm).of(def.rule));
-    out["min"] = plain(def.min);
-    out["max"] = plain(def.max);
     json::array by;
     for (auto const& one : changed)
         if (one.cell == rules::cell_of(def.rule))
@@ -83,7 +81,16 @@ json::object shown(rules::RuleDef const& def, std::vector<rules::Change> const& 
                 line["realm"] = one.realm;
             by.push_back(std::move(line));
         }
-    out["changes"] = std::move(by);
+    return by;
+}
+
+// With its bounds, and who changed it.
+json::object shown(rules::RuleDef const& def, std::vector<rules::Change> const& changed, double value)
+{
+    auto out = line_of(def, value);
+    out["min"] = plain(def.min);
+    out["max"] = plain(def.max);
+    out["changes"] = changes_of(def, changed);
     return out;
 }
 
@@ -97,17 +104,18 @@ cm::expected<std::function<Result(store::Database&)>, admin::ApiError> prepare_r
         return name.empty() ? cm::expected<std::int64_t, admin::ApiError>{rules::every_realm} : realm_of(db, name);
     };
     if (command.name == "rule.list")
-        return [realm, begins = std::string{args.text("begins").value_or("")}](store::Database& db) -> Result {
+        return [realm, begins = std::string{args.text("begins").value_or("")}, details = args.boolean("details").value_or(false)](store::Database& db) -> Result {
             auto const of = realm(db);
             if (!of)
                 return cm::unexpected(of.error());
-            auto const read = rules::read_rules(db, *of);
-            if (!read)
-                return cm::unexpected(admin::from_store(read.error()));
+            auto const changed = rules::changes(db);
+            if (!changed)
+                return cm::unexpected(admin::from_store(changed.error()));
+            auto const values = rules::final_values(*changed, *of);
             json::array rows;
             for (auto const& def : rules::all)
                 if (def.name.starts_with(begins))
-                    rows.push_back(line_of(def, read->of(def.rule)));
+                    rows.push_back(details ? shown(def, *changed, values.of(def.rule)) : line_of(def, values.of(def.rule)));
             return json::object{{"rules", std::move(rows)}};
         };
     auto const* const def = rules::find_rule(args.required_text("name"));
@@ -117,7 +125,7 @@ cm::expected<std::function<Result(store::Database&)>, admin::ApiError> prepare_r
         auto const changed = rules::changes(db);
         if (!changed)
             return cm::unexpected(admin::from_store(changed.error()));
-        return shown(*def, *changed, of);
+        return shown(*def, *changed, rules::final_values(*changed, of).of(def->rule));
     };
     if (command.name == "rule.show")
         return [realm, show](store::Database& db) -> Result {

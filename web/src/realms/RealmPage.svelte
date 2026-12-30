@@ -13,6 +13,7 @@
   import { href, place, views } from './place.svelte.ts';
   import Players from './Players.svelte';
   import RealmActs from './RealmActs.svelte';
+  import Rules from './Rules.svelte';
 
   // Another realm is another page: made anew ({#key}).
   let { realm, map, live, can }: { realm: RealmInfo; map: ServerMap; live: boolean; can: boolean } = $props();
@@ -26,7 +27,7 @@
   const how = $derived(howIs(realm));
   const engine = $derived(engineOf(map, realm));
   const playing = $derived(people.players ? people.total : realm.players);
-  const icons = { live: 'zones', players: 'accounts' };
+  const icons = { live: 'zones', players: 'accounts', rules: 'rules' };
 </script>
 
 <a class="back" href="#realms"><Icon of="back" size={18} />{t('nav.realms')}</a>
@@ -51,10 +52,10 @@
   {/each}
 </nav>
 
-{#if people.error}<div class="banner warn" role="status"><p>{people.error} {people.at ? t('world.last', { time: clock(people.at) }) : ''}</p></div>{/if}
-{#if people.players && people.total > people.players.length}<div class="banner" role="status"><p>{t('world.too_many', { count: count(people.players.length), total: count(people.total) })}</p></div>{/if}
-<div class={{ stale: !live || !!people.error }}>
-  {#if place.view === 'live'}<Live {people} {names} realm={realm.realm} {live} />{:else}<Players {people} {names} realm={realm.realm} />{/if}
+{#if people.error && place.view !== 'rules'}<div class="banner warn" role="status"><p>{people.error} {people.at ? t('world.last', { time: clock(people.at) }) : ''}</p></div>{/if}
+{#if place.view !== 'rules' && people.players && people.total > people.players.length}<div class="banner" role="status"><p>{t('world.too_many', { count: count(people.players.length), total: count(people.total) })}</p></div>{/if}
+<div class={{ stale: !live || (!!people.error && place.view !== 'rules') }}>
+  {#if place.view === 'rules'}<Rules realms={map.realms ?? []} realm={realm.realm} {can} />{:else if place.view === 'live'}<Live {people} {names} realm={realm.realm} {live} />{:else}<Players {people} {names} realm={realm.realm} />{/if}
 </div>
 
 <style>

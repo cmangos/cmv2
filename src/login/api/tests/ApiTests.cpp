@@ -950,6 +950,13 @@ BOOST_AUTO_TEST_CASE(the_rules_of_the_game)
     auto const shown = api.ok("rule.show", distance);
     BOOST_TEST(shown.at("original").as_int64() == 50);
     BOOST_TEST(shown.at("changes").as_array().size() == 2U);
+    // As a program asks for them.
+    auto const detailed = api.ok("rule.list", {{"realm", "1"}, {"details", true}, {"begins", "duel.leave"}}).at("rules").as_array().at(0).as_object();
+    BOOST_TEST(detailed.at("value").as_string() == "72.5");
+    BOOST_TEST((detailed.at("min").as_int64() == 5 && detailed.at("max").as_int64() == 500));
+    BOOST_TEST(detailed.at("changes").as_array().size() == 2U);
+    BOOST_TEST(detailed.at("changes").as_array().at(1).as_object().at("realm").as_int64() == 1);
+    BOOST_TEST(!api.ok("rule.list").at("rules").as_array().at(0).as_object().contains("changes"));
     BOOST_TEST(api.ok("rule.reset", with("realm", "1")).at("value").as_int64() == 100);
     // A realm goes with what was changed for it: its number may be another's.
     for_one["realm"] = "3";
