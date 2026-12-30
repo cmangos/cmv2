@@ -365,19 +365,28 @@ void tell_book(Character const& character, Tell const& tell)
 
 // What it can do, and the world it is in: the end of all arrivals, in this order.
 void tell_spells_and_world(
-    Character const& character, std::uint32_t map, std::uint32_t zone, std::chrono::system_clock::time_point now, Tell const& tell)
+    Character const& character, std::uint32_t map, std::uint32_t zone, std::uint32_t film, std::chrono::system_clock::time_point now, Tell const& tell)
 {
     tell_book(character, tell);
     tell(Opcode::SMSG_INITIALIZE_FACTIONS, client::write_initialize_factions(character.factions));
+    bool const wotlk = client::since(Expansion::wotlk);
+    auto const tell_film = [&] {
+        if (film != 0)
+            tell(Opcode::SMSG_TRIGGER_CINEMATIC, client::write_trigger_cinematic(film));
+    };
+    if (wotlk)
+        tell_film();
     tell(Opcode::SMSG_INIT_WORLD_STATES, client::write_init_world_states(map, zone, zone));
-    if (client::since(Expansion::wotlk))
+    if (!wotlk)
+        tell_film();
+    if (wotlk)
         tell_if(tell, Opcode::SMSG_ALL_ACHIEVEMENT_DATA, client::write_no_achievements());
     tell(Opcode::SMSG_LOGIN_SETTIMESPEED, client::write_login_set_time_speed(client::packed_time(now), 1.0F / 60.0F)); // as the time here
 }
 
 } // namespace
 
-void tell_before(Character const& character, std::chrono::system_clock::time_point now, Tell const& tell)
+void tell_before(Character const& character, std::uint32_t film, std::chrono::system_clock::time_point now, Tell const& tell)
 {
     auto const& at = character.place;
     client::WorldPosition const place{static_cast<std::uint32_t>(at.map_id), static_cast<float>(at.pos_x), static_cast<float>(at.pos_y),
@@ -408,7 +417,7 @@ void tell_before(Character const& character, std::chrono::system_clock::time_poi
     tell_home(character, tell);
     if (wotlk) // never in 2.4.3
         tell_difficulty(tell);
-    tell_spells_and_world(character, place.map, static_cast<std::uint32_t>(at.zone_id), now, tell);
+    tell_spells_and_world(character, place.map, static_cast<std::uint32_t>(at.zone_id), film, now, tell);
 }
 
 // In the order of the official servers, each version's own. They tell the tutorials again before 3.3.5a: the client kept them.
@@ -423,7 +432,7 @@ void tell_before_again(
         tell_talents(character, tell);
         tell_difficulty(tell);
     }
-    tell_spells_and_world(character, at.map, zone, now, tell);
+    tell_spells_and_world(character, at.map, zone, 0, now, tell);
 }
 
 } // namespace cm::map

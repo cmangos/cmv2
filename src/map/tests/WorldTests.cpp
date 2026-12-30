@@ -317,6 +317,72 @@ BOOST_DATA_TEST_CASE(its_client_is_told_what_it_waits_for_in_order, boost::unit_
     BOOST_TEST(known.value(7, Field::PLAYER_SKILL_INFO_1_1) == 98U); // Common: it reads what the others say
 }
 
+// The first time alone. It is rooted until its client says that the film is over: with the root of a logout, it is that one's to free it.
+BOOST_DATA_TEST_CASE(the_first_time_it_sees_the_film_of_its_race, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    auto tables = std::make_shared<Tables>();
+    tables->set_film(version, 1, 81);
+    tables->set_class_film(version, 1, 0); // it has none of its own
+    tables->set_class_film(version, 6, 165);
+    play.world->set_tables(tables);
+    auto who = Play::character(7);
+    who.progress.played_total = 0;
+    play.enter(who);
+    BOOST_REQUIRE(play.heard(7, Opcode::SMSG_TRIGGER_CINEMATIC).size() == 1U);
+    BOOST_TEST((play.heard(7, Opcode::SMSG_TRIGGER_CINEMATIC).at(0) == client::write_trigger_cinematic(81)));
+    auto const film = at(play.told, Opcode::SMSG_TRIGGER_CINEMATIC);
+    auto const states = at(play.told, Opcode::SMSG_INIT_WORLD_STATES);
+    BOOST_TEST(film == (version == Expansion::wotlk ? states - 1 : states + 1));
+    auto const root = at(play.told, Opcode::SMSG_FORCE_MOVE_ROOT);
+    BOOST_TEST(at(play.told, Opcode::SMSG_UPDATE_OBJECT) < root);
+    MovementInfo here;
+    here.flags = f::root;
+    here.time = 5000;
+    here.x = home_x;
+    here.y = home_y;
+    here.z = home_z;
+    auto const order = client::read_move_order(play.told[root].body).value();
+    play.say(7, Opcode::CMSG_FORCE_MOVE_ROOT_ACK, client::write_move_order_ack({7, order.counter, here}));
+    play.say(7, Opcode::CMSG_NEXT_CINEMATIC_CAMERA);
+    play.wait(60s);
+    BOOST_TEST(play.heard(7, Opcode::SMSG_FORCE_MOVE_UNROOT).empty());
+    play.move(7, Opcode::MSG_MOVE_HEARTBEAT, home_x + 5, 9000, f::forward);
+    BOOST_TEST(play.state(7)->place.pos_x == home_x);
+    play.say(7, Opcode::CMSG_COMPLETE_CINEMATIC);
+    BOOST_TEST(play.heard(7, Opcode::SMSG_FORCE_MOVE_UNROOT).size() == 1U);
+    play.say(7, Opcode::CMSG_COMPLETE_CINEMATIC);
+    BOOST_TEST(play.heard(7, Opcode::SMSG_FORCE_MOVE_UNROOT).size() == 1U);
+    play.move(7, Opcode::MSG_MOVE_HEARTBEAT, home_x + 5, 10'000, f::forward);
+    BOOST_TEST(play.state(7)->place.pos_x == home_x + 5);
+
+    // As it was saved, it comes back: no film any more.
+    auto const saved = play.state(7).value();
+    play.remove(7);
+    play.told.clear();
+    play.enter(saved);
+    BOOST_TEST(play.heard(7, Opcode::SMSG_TRIGGER_CINEMATIC).empty());
+    BOOST_TEST(play.heard(7, Opcode::SMSG_FORCE_MOVE_ROOT).empty());
+
+    auto other = Play::character(8, home_x, home_y, 1, 6);
+    other.progress.played_total = 0;
+    play.enter(other);
+    BOOST_TEST((play.heard(8, Opcode::SMSG_TRIGGER_CINEMATIC).at(0) == client::write_trigger_cinematic(165)));
+    play.say(8, Opcode::CMSG_LOGOUT_REQUEST);
+    play.say(8, Opcode::CMSG_COMPLETE_CINEMATIC);
+    BOOST_TEST(play.heard(8, Opcode::SMSG_FORCE_MOVE_UNROOT).empty());
+}
+
+BOOST_DATA_TEST_CASE(without_the_data_of_the_client_there_is_no_film, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    auto who = Play::character(7);
+    who.progress.played_total = 0;
+    play.enter(who);
+    BOOST_TEST(play.heard(7, Opcode::SMSG_TRIGGER_CINEMATIC).empty());
+    BOOST_TEST(play.heard(7, Opcode::SMSG_FORCE_MOVE_ROOT).empty()); // nobody would free it
+}
+
 // In the order of the official servers, each version's own; what is missing beside theirs is what nobody has here yet.
 BOOST_DATA_TEST_CASE(a_login_in_the_order_of_the_official_servers, boost::unit_test::data::make(versions), version)
 {
@@ -376,6 +442,7 @@ BOOST_AUTO_TEST_CASE(the_tables_with_and_without_the_clients_data)
     {
         BOOST_TEST(without->why_not(version).contains("cm_extract"), without->why_not(version));
         BOOST_TEST(without->emote(version, 101).emote == 0U);
+        BOOST_TEST(without->film(version, 3, 1) == 0U);
         for (std::uint8_t race = 1; race <= 11; ++race)
         {
             auto const one = without->race(version, race);
@@ -392,6 +459,9 @@ BOOST_AUTO_TEST_CASE(the_tables_with_and_without_the_clients_data)
             BOOST_TEST(with->why_not(version) == "");
             BOOST_TEST(with->emote(version, 101).emote == 3U); // /wave
             BOOST_TEST(with->emote(version, 34).lasts);        // /dance
+            BOOST_TEST(with->film(version, 3, 1) == 41U);
+            BOOST_TEST(with->film(version, 7, 1) == 101U);
+            BOOST_TEST(with->film(version, 7, 6) == (version == Expansion::wotlk ? 165U : 101U)); // a death knight
         }
     }
     // Every character a player may make has its line.

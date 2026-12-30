@@ -53,6 +53,7 @@ struct Race
     std::array<std::uint32_t, 2> display{}; // male, female
     std::uint32_t faction = 0;              // of FactionTemplate
     link::Faction side = link::Faction::alliance;
+    std::uint32_t film = 0; // of CinematicSequences: told the first time it plays; 0: the client's data are not there
 };
 
 struct TextEmote
@@ -95,6 +96,10 @@ public:
     explicit Tables(gamedata::StartStats stats = {});
 
     [[nodiscard]] std::optional<Race> race(link::Expansion version, std::uint8_t race) const;
+    // Its class's when that one has its own, else its race's; 0: none.
+    [[nodiscard]] std::uint32_t film(link::Expansion version, std::uint8_t race, std::uint8_t class_id) const;
+    void set_film(link::Expansion version, std::uint8_t race, std::uint32_t film);
+    void set_class_film(link::Expansion version, std::uint8_t class_id, std::uint32_t film) { game(version).class_films[class_id] = film; }
     [[nodiscard]] TextEmote emote(link::Expansion version, std::uint32_t text_emote) const;
     // False only when the client's are known, and it is none of them: the others' clients are not told of it.
     [[nodiscard]] bool may_be_an_emote(link::Expansion version, std::uint32_t text_emote) const;
@@ -141,6 +146,7 @@ private:
     struct Game
     {
         std::map<std::uint32_t, Race> races;
+        std::map<std::uint32_t, std::uint32_t> class_films;
         std::optional<gamedata::GameChannels> channels;
         std::map<std::uint32_t, TextEmote> emotes;
         std::optional<gamedata::Places> places; // always

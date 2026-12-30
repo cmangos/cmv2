@@ -177,7 +177,12 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
         for (auto const& row : races->rows())
             if ((row.flags & gamedata::ChrRace::not_a_players) == 0)
                 game.races[row.id] = {{row.male_display, row.female_display}, row.faction,
-                    row.base_language == horde_language ? Faction::horde : Faction::alliance};
+                    row.base_language == horde_language ? Faction::horde : Faction::alliance, row.cinematic};
+        if (auto const classes = client->read<gamedata::ChrClass>())
+            for (auto const& row : classes->rows())
+                game.class_films[row.id] = row.cinematic;
+        else
+            say(classes.error());
         for (auto const& row : texts->rows())
         {
             auto const* const kind = emotes->find(row.emote);
@@ -203,6 +208,20 @@ std::optional<Race> Tables::race(Expansion version, std::uint8_t race) const
     auto const& races = m_games.at(static_cast<std::size_t>(version)).races;
     auto const at = races.find(race);
     return at == races.end() ? std::nullopt : std::optional{at->second};
+}
+
+std::uint32_t Tables::film(Expansion version, std::uint8_t race, std::uint8_t class_id) const
+{
+    auto const& films = m_games.at(static_cast<std::size_t>(version)).class_films;
+    if (auto const at = films.find(class_id); at != films.end() && at->second != 0)
+        return at->second;
+    auto const its = this->race(version, race);
+    return its ? its->film : 0;
+}
+
+void Tables::set_film(Expansion version, std::uint8_t race, std::uint32_t film)
+{
+    game(version).races[race].film = film;
 }
 
 TextEmote Tables::emote(Expansion version, std::uint32_t text_emote) const

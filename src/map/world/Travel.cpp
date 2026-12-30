@@ -6,6 +6,7 @@
 #include "map/world/Afar.h"
 #include "map/world/Bodies.h"
 #include "map/world/Chat.h"
+#include "map/world/Film.h"
 #include "map/world/Moves.h"
 #include "map/world/Orders.h"
 #include "map/world/Shared.h"
@@ -232,7 +233,7 @@ void appear(MapCopy& m, entt::entity who, Entry entry)
     Tell const tell = [&](Opcode opcode, Bytes const& body) { m.send(who, opcode, body); };
     auto const now = std::chrono::system_clock::now();
     if (entry == Entry::login)
-        tell_before(rows, now, tell);
+        tell_before(rows, film_of(m, who), now, tell);
     else
         tell_before_again(rows, {m.key().map, place.x, place.y, place.z, place.orientation}, m.registry().get<Player>(who).zone, now, tell);
     create_self(m, who);

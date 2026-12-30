@@ -90,7 +90,8 @@ void each_shown_skill(link::msg::gen::CharacterRows const& rows, F const& f)
 [[nodiscard]] Fields make_fields(Character const& character, Race const& race, std::optional<gamedata::StartStat> const& stats);
 
 using Tell = std::function<void(client::Opcode, Bytes const&)>;
-void tell_before(Character const& character, std::chrono::system_clock::time_point now, Tell const& tell);
+// `film`: its client plays it in place of the end of its loading screen; 0: none.
+void tell_before(Character const& character, std::uint32_t film, std::chrono::system_clock::time_point now, Tell const& tell);
 // When it comes from another map: its client kept what is not of the world. Its place in its rows is an older one. The spells and the bar again
 // all the same, before the player: else its book and its bar are made again from those it was told first.
 void tell_before_again(
