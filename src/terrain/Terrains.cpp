@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <charconv>
 #include <format>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string_view>
@@ -41,15 +42,35 @@ Terrains Terrains::open(std::filesystem::path const& root, link::Expansion versi
         out.m_said.push_back(std::format("no terrain, {}: {}", without, manifest.error()));
         return out;
     }
+    auto const folder = root / std::string{link::to_string(version)};
+    constexpr std::string_view blind = "one sees through the walls and the floors are not known";
+    std::optional<std::shared_ptr<Models const>> models;
+    if (auto read = Models::open(folder / std::string{part.place} / std::string{models_file}, version))
+    {
+        models = std::make_shared<Models const>(std::move(*read));
+        out.m_models = (*models)->size();
+    }
+    else
+        out.m_said.push_back(std::format("no buildings, {}: {}. To make them again: {}", blind, read.error(), extract::command_for(root, version, part)));
     std::set<std::uint32_t> wanted{maps.begin(), maps.end()};
     for (auto const& [file, mark] : manifest->files)
     {
         auto const id = map_of(file);
         if (!id || (!maps.empty() && wanted.erase(*id) == 0))
             continue;
-        auto terrain = Terrain::open(root / std::string{link::to_string(version)} / cm::paths::from_utf8(file), version, *id);
+        auto terrain = Terrain::open(folder / cm::paths::from_utf8(file), version, *id);
         if (terrain)
+        {
+            if (models)
+            {
+                if (auto scenery = Scenery::open(folder / std::string{part.place} / scenery_name(*id), version, *id, *models))
+                    terrain->set_scenery(std::move(*scenery));
+                else
+                    out.m_said.push_back(std::format("no buildings for the map {}, there {}: {}. To make them again: {}", *id, blind, scenery.error(),
+                                                     extract::command_for(root, version, part)));
+            }
             out.m_maps.emplace(*id, std::move(*terrain));
+        }
         else
             out.m_said.push_back(std::format("no terrain for the map {}, there {}: {}. To make it again: {}", *id, without, terrain.error(),
                                              extract::command_for(root, version, part)));
@@ -72,11 +93,17 @@ Place Terrains::at(std::uint32_t map, float x, float y, float z) const noexcept
     return terrain != nullptr ? terrain->at(x, y, z) : Place{};
 }
 
+bool Terrains::sees(std::uint32_t map, Vec const& from, Vec const& to) const noexcept
+{
+    auto const* const terrain = this->map(map);
+    return terrain == nullptr || terrain->sees(from, to);
+}
+
 std::size_t Terrains::size() const noexcept
 {
-    std::size_t out = 0;
+    std::size_t out = m_models;
     for (auto const& [id, terrain] : m_maps)
-        out += terrain.size();
+        out += terrain.size() + (terrain.scenery() != nullptr ? terrain.scenery()->size() : 0);
     return out;
 }
 

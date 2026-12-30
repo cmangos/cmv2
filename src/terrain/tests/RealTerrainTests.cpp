@@ -42,8 +42,23 @@ BOOST_AUTO_TEST_CASE(places_everybody_knows)
             auto const farley = terrains.at(0, -9462.66F, 16.19F, 57.0F);
             BOOST_TEST(farley.area == 87U);
             BOOST_TEST(farley.zone == 12U);
-            BOOST_TEST((farley.ground == Ground::hole));
+            BOOST_TEST((farley.ground == Ground::known));
+            BOOST_TEST(std::abs(farley.height - 56.96F) < 0.1F);
             BOOST_TEST(farley.building);
+            // One does not see the lake from behind the bar.
+            BOOST_TEST(!terrains.sees(0, {-9462.66, 16.19, 59}, {-9450, -100, 62}));
+            BOOST_TEST(terrains.sees(0, {-9462.66, 16.19, 59}, {-9461, 14, 59}));
+            // The bank of Ironforge, that the terrain says of Dun Morogh; and its lava.
+            auto const bank = terrains.at(0, -4891.9F, -991.6F, 504);
+            BOOST_TEST(bank.zone == 1537U);
+            BOOST_TEST((bank.ground == Ground::known));
+            auto const forge = terrains.at(0, -4800, -1108, 499);
+            BOOST_TEST(forge.zone == 1537U);
+            // A canal of Stormwind.
+            auto const canal = terrains.at(0, -8740, 720, 97);
+            BOOST_TEST(std::abs(canal.height - 85.89F) < 0.01F);
+            BOOST_TEST_REQUIRE(canal.water.has_value());
+            BOOST_TEST(std::abs(canal.water->level - 95.47F) < 0.01F);
             // Crystal Lake, beside it.
             auto const lake = terrains.at(0, -9450, -200, 57);
             BOOST_TEST((lake.ground == Ground::known));

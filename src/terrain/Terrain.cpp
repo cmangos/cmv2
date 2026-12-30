@@ -6,6 +6,7 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <format>
@@ -48,12 +49,10 @@ View section_of(View tile, Section kind) noexcept
     return {};
 }
 
-// The ground of a chunk at a spot of it; none without the section.
-std::optional<double> ground_at(View ground, Spot const& spot) noexcept
+// The ground of a chunk on one of its squares, `down` and `right` from its first corner, from 0 to 1.
+double ground_on(View ground, std::uint32_t chunk_of_tile, std::size_t row, std::size_t column, double down, double right) noexcept
 {
-    if (ground.empty())
-        return std::nullopt;
-    auto const chunk = std::size_t{chunk_in_tile(spot.chunk)} * 8;
+    auto const chunk = std::size_t{chunk_of_tile} * 8;
     auto const lowest = static_cast<double>(f32_at(ground, chunk));
     auto const where = u32_at(ground, chunk + 4);
     if (where == 0)
@@ -65,10 +64,6 @@ std::optional<double> ground_at(View ground, Spot const& spot) noexcept
         auto const value = size == 1 ? u8_at(ground, values + i) : u16_at(ground, values + i * 2);
         return step * value;
     };
-    auto const row = static_cast<std::size_t>(spot.row);
-    auto const column = static_cast<std::size_t>(spot.column);
-    auto const down = spot.row - static_cast<double>(row);
-    auto const right = spot.column - static_cast<double>(column);
     auto const corner = row * heights_row + column;
     auto const centre = height(corner + 9);
     // On the triangle of the centre and of the nearest side: along it, then towards the centre.
@@ -82,11 +77,24 @@ std::optional<double> ground_at(View ground, Spot const& spot) noexcept
     return down <= 1 - right ? on(corner, corner + heights_row, down, right)
                              : on(corner + heights_row, corner + heights_row + 1, right, 1 - down);
 }
+// None without the section.
+std::optional<double> ground_at(View ground, Spot const& spot) noexcept
+{
+    if (ground.empty())
+        return std::nullopt;
+    auto const row = static_cast<std::size_t>(spot.row);
+    auto const column = static_cast<std::size_t>(spot.column);
+    return ground_on(ground, chunk_in_tile(spot.chunk), row, column, spot.row - static_cast<double>(row), spot.column - static_cast<double>(column));
+}
 
+bool hole_in(View holes, std::uint32_t chunk_of_tile, std::size_t row, std::size_t column) noexcept
+{
+    auto const bits = u16_at(holes, std::size_t{chunk_of_tile} * 2);
+    return (bits >> (row / 2 * 4 + column / 2) & 1) != 0;
+}
 bool hole_at(View holes, Spot const& spot) noexcept
 {
-    auto const bits = u16_at(holes, std::size_t{chunk_in_tile(spot.chunk)} * 2);
-    return (bits >> (static_cast<unsigned>(spot.row) / 2 * 4 + static_cast<unsigned>(spot.column) / 2) & 1) != 0;
+    return hole_in(holes, chunk_in_tile(spot.chunk), static_cast<std::size_t>(spot.row), static_cast<std::size_t>(spot.column));
 }
 
 struct Piece
@@ -130,6 +138,9 @@ std::optional<double> level_at(View water, Piece const& piece, Spot const& spot)
     auto const below = level(corner + side) + (level(corner + side + 1) - level(corner + side)) * right;
     return above + (below - above) * down;
 }
+
+// A foot is this near what it stands on, over or under it.
+constexpr double near_enough = 0.1;
 
 } // namespace
 
@@ -331,13 +342,11 @@ Place Terrain::at(float x, float y, float z) const noexcept
 {
     Place out;
     out.zone = out.area = u32_at(m_bytes, 32);
-    out.building = one_building();
+    out.building = one_building() && !m_scenery;
     auto const spot = spot_of(x, y);
     if (!spot || !std::isfinite(z))
         return out;
-    auto const tile = tile_of(spot->chunk);
-    if (tile.empty())
-        return out;
+    auto const tile = tile_of(spot->chunk); // empty: none, or the map is one building
     if (auto const area = this->area(spot->chunk); area != 0)
     {
         out.area = area;
@@ -353,23 +362,43 @@ Place Terrain::at(float x, float y, float z) const noexcept
         out.ground = hole ? Ground::hole : Ground::known;
         out.height = hole ? 0 : static_cast<float>(*ground);
     }
-    // So near over the ground, a floor between them would be as near.
-    constexpr double near_enough = 0.1;
-    bool const on_it = ground && !hole && point >= *ground - near_enough && point <= *ground + near_enough;
-    auto const buildings = section_of(tile, Section::buildings);
-    for (std::size_t at = 0; at + building_size <= buildings.size(); at += building_size)
+    // What the point stands on, in its double: the ground of the terrain or a floor.
+    auto floor = ground && !hole ? ground : std::nullopt;
+    if (m_scenery)
+        under(Vec{static_cast<double>(x), static_cast<double>(y), point}, floor, out);
+    else
     {
-        auto const edge = [&](std::size_t i) { return f32_at(buildings, at + i * 4); };
-        if (x < edge(0) || y < edge(1) || x > edge(3) || y > edge(4) || z < edge(2))
-            continue; // not over it
-        out.building = out.building || z <= edge(5);
-        // All of it under the ground, for who is above: not between them.
-        if (out.ground == Ground::known && !on_it && (point < *ground || static_cast<double>(edge(5)) > *ground))
-            out.ground = Ground::building;
+        // So near over the ground, a floor between them would be as near.
+        bool const on_it = floor && point >= *floor - near_enough && point <= *floor + near_enough;
+        auto const buildings = section_of(tile, Section::buildings);
+        for (std::size_t at = 0; at + building_size <= buildings.size(); at += building_size)
+        {
+            auto const edge = [&](std::size_t i) { return f32_at(buildings, at + i * 4); };
+            if (x < edge(0) || y < edge(1) || x > edge(3) || y > edge(4) || z < edge(2))
+                continue; // not over it
+            out.building = out.building || z <= edge(5);
+            // All of it under the ground, for who is above: not between them.
+            if (out.ground == Ground::known && !on_it && (point < *ground || static_cast<double>(edge(5)) > *ground))
+                out.ground = Ground::building;
+        }
     }
 
-    // The water: as the client has it, not under the ground, and in it up to a hundredth of a yard above.
+    // The water: that of a building first. As the client has it, not under the ground, and in it up to a hundredth of a yard above.
     constexpr double margin = 0.01;
+    auto const water_of = [&](Liquid kind, std::uint16_t type, double level) {
+        return Water{.kind = kind,
+            .type = type,
+            .level = static_cast<float>(level),
+            .above = static_cast<float>(level - point),
+            .depth = floor ? std::optional{static_cast<float>(level - *floor)} : std::nullopt};
+    };
+    if (m_scenery)
+        if (auto const pool = m_scenery->pool(Vec{static_cast<double>(x), static_cast<double>(y), point}); pool && (!floor || pool->level > *floor))
+        {
+            out.water = water_of(pool->kind, pool->type, pool->level);
+            if (point < pool->level + margin)
+                return out;
+        }
     if (ground && !hole && point < *ground - margin)
         return out;
     auto const water = section_of(tile, Section::water);
@@ -391,20 +420,146 @@ Place Terrain::at(float x, float y, float z) const noexcept
         if (piece.chunk != chunk)
             break;
         auto const level = level_at(water, piece, *spot);
-        if (!level || (ground && !hole && *level <= *ground))
+        if (!level || (floor && *level <= *floor))
             continue;
         bool const in_it = point < *level + margin;
         if (!in_it && out.water && static_cast<double>(out.water->level) >= *level)
             continue;
-        out.water = Water{.kind = static_cast<Liquid>(piece.kind),
-                          .type = piece.type,
-                          .level = static_cast<float>(*level),
-                          .above = static_cast<float>(*level - point),
-                          .depth = ground && !hole ? std::optional{static_cast<float>(*level - *ground)} : std::nullopt};
+        out.water = water_of(static_cast<Liquid>(piece.kind), piece.type, *level);
         if (in_it)
             break;
     }
     return out;
+}
+
+// The first floor under a point, if it is over the ground of the terrain (`floor`), and the room it is in.
+void Terrain::under(Vec const& point, std::optional<double>& floor, Place& out) const noexcept
+{
+    auto const below = m_scenery->below(point + Vec{0, 0, near_enough});
+    // Over the ground, or under all of it: the ground of the terrain is not what one stands on.
+    auto const first = [&](double height) { return !floor || height > *floor || *floor > point.z + near_enough; };
+    if (below.room && first(below.room->height))
+    {
+        out.building = true;
+        if (below.room->area != 0)
+        {
+            out.area = below.room->area;
+            out.zone = below.room->zone;
+        }
+    }
+    if (below.unsure && !(floor && std::abs(point.z - *floor) <= near_enough))
+    {
+        out.building = true;
+        if (out.ground == Ground::known)
+            out.ground = Ground::building;
+        return;
+    }
+    if (!below.height || !first(*below.height))
+        return;
+    floor = below.height;
+    out.ground = Ground::known;
+    out.height = static_cast<float>(*below.height);
+}
+
+bool Terrain::sees(Vec const& from, Vec const& to) const noexcept
+{
+    constexpr double far = 1e6;
+    auto const somewhere = [](Vec const& at) { return std::abs(at.x) < far && std::abs(at.y) < far && std::abs(at.z) < far; }; // a NaN is not
+    if (!somewhere(from) || !somewhere(to))
+        return true;
+    return !(m_scenery && m_scenery->hides(from, to)) && !ground_hides(from, to);
+}
+
+// A segment goes from square to square; on each of the four triangles of one, its height over the ground is a straight line: it is enough to
+// look where it comes in, where it goes from one to another, and where it goes out. It passes through the ground where it was over it and is
+// under it, or the other way round; a hole lets it through.
+bool Terrain::ground_hides(Vec const& from, Vec const& to) const noexcept
+{
+    constexpr double square = 1600.0 / 3.0 / chunks_side / squares_side;
+    constexpr double corner = 32 * 1600.0 / 3.0;
+    constexpr auto side = static_cast<double>(world_chunks * squares_side);
+    std::array const start{(corner - from.x) / square, (corner - from.y) / square}; // down the rows, along the columns
+    std::array const way{(from.x - to.x) / square, (from.y - to.y) / square};
+    // What of it is on the grid.
+    double t = 0;
+    double last = 1;
+    for (std::size_t i = 0; i < 2; ++i)
+    {
+        if (way[i] == 0)
+        {
+            if (!(start[i] >= 0 && start[i] < side))
+                return false;
+            continue;
+        }
+        auto const a = -start[i] / way[i];
+        auto const b = (side - start[i]) / way[i];
+        t = std::max(t, std::min(a, b));
+        last = std::min(last, std::max(a, b));
+    }
+    if (!(t <= last))
+        return false;
+    std::array<std::uint32_t, 2> at{};
+    for (std::size_t i = 0; i < 2; ++i)
+        at[i] = static_cast<std::uint32_t>(std::clamp(std::floor(start[i] + way[i] * t), 0.0, side - 1));
+    Chunk chunk = 0;
+    bool first = true;
+    View ground;
+    View holes;
+    int over = 0; // 1: it was over the ground; -1: under it; 0: there was none
+    for (;;)
+    {
+        auto const here = at[0] / squares_side * world_chunks + at[1] / squares_side;
+        if (first || here != chunk)
+        {
+            if (first || tile_row(here) != tile_row(chunk) || tile_column(here) != tile_column(chunk))
+            {
+                auto const tile = tile_of(here);
+                ground = section_of(tile, Section::ground);
+                holes = section_of(tile, Section::holes);
+            }
+            chunk = here;
+            first = false;
+        }
+        // Where it leaves this square, and by which side.
+        double out = last;
+        std::size_t by = 2;
+        for (std::size_t i = 0; i < 2; ++i)
+            if (way[i] != 0)
+                if (auto const side_at = (static_cast<double>(at[i]) + (way[i] > 0 ? 1 : 0) - start[i]) / way[i]; side_at < out)
+                {
+                    out = side_at;
+                    by = i;
+                }
+        auto const row = at[0] % squares_side;
+        auto const column = at[1] % squares_side;
+        if (ground.empty() || (!holes.empty() && hole_in(holes, chunk_in_tile(chunk), row, column)))
+            over = 0;
+        else
+        {
+            std::array<double, 4> when{t, out, out, out};
+            // Its diagonals.
+            auto const down = start[0] - static_cast<double>(at[0]);
+            auto const right = start[1] - static_cast<double>(at[1]);
+            if (way[0] != way[1])
+                when[1] = std::clamp((right - down) / (way[0] - way[1]), t, std::max(t, out));
+            if (way[0] != -way[1])
+                when[2] = std::clamp((1 - right - down) / (way[0] + way[1]), t, std::max(t, out));
+            for (auto const one : when)
+            {
+                auto const height = ground_on(ground, chunk_in_tile(chunk), row, column, std::clamp(down + way[0] * one, 0.0, 1.0),
+                    std::clamp(right + way[1] * one, 0.0, 1.0));
+                auto const now = from.z + (to.z - from.z) * one >= height ? 1 : -1;
+                if (over != 0 && now != over)
+                    return true;
+                over = now;
+            }
+        }
+        if (by == 2)
+            return false;
+        t = std::max(t, out);
+        if (way[by] > 0 ? ++at[by] >= world_chunks * squares_side : at[by]-- == 0)
+            return false;
+    }
 }
 
 } // namespace cm::terrain

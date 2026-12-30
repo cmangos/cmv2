@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "extract/manifest/Manifest.h"
+#include "terrain/SceneryFile.h"
 #include "terrain/TerrainFile.h"
 #include "terrain/Terrains.h"
 
@@ -84,19 +85,53 @@ BOOST_AUTO_TEST_CASE(what_is_good_is_used_and_the_rest_said)
     BOOST_TEST(all.at(0, -1, -1, 5).height == 10.0F);
     BOOST_TEST(all.at(30, -1, -1, 5).height == 30.0F);
     BOOST_TEST(nothing(all.at(1, -1, -1, 5)));
-    BOOST_TEST_REQUIRE(all.said().size() == 2U);
+    BOOST_TEST_REQUIRE(all.said().size() == 3U);
     BOOST_TEST_MESSAGE(all.said()[0]);
-    BOOST_TEST(all.said()[0].contains("no terrain for the map 1,"));
-    BOOST_TEST(all.said()[0].contains("1.cmt: "));
-    BOOST_TEST(all.said()[0].contains("--only terrain"));
-    BOOST_TEST(all.said()[1].contains("no terrain for the map 369,"));
+    BOOST_TEST(all.said()[0].contains("no buildings, one sees through the walls")); // said once, whatever the maps
+    BOOST_TEST(all.said()[0].contains("models.cmm: "));
+    BOOST_TEST(all.said()[1].contains("no terrain for the map 1,"));
+    BOOST_TEST(all.said()[1].contains("1.cmt: "));
+    BOOST_TEST(all.said()[1].contains("--only terrain"));
+    BOOST_TEST(all.said()[2].contains("no terrain for the map 369,"));
+    BOOST_TEST(all.sees(0, {-1, -1, 15}, {-9, -9, 15}));
+    BOOST_TEST(!all.sees(0, {-1, -1, 15}, {-9, -9, 5}));
+    BOOST_TEST(all.sees(1, {-1, -1, 15}, {-9, -9, 5}));
 
     // Only those asked for.
     auto const some = root.open({30, 571});
     BOOST_TEST(some.maps() == 1U);
     BOOST_TEST(some.map(0) == nullptr);
-    BOOST_TEST_REQUIRE(some.said().size() == 1U);
-    BOOST_TEST(some.said()[0].contains("no terrain for the map 571,"));
+    BOOST_TEST_REQUIRE(some.said().size() == 2U);
+    BOOST_TEST(some.said()[1].contains("no terrain for the map 571,"));
+}
+
+BOOST_AUTO_TEST_CASE(with_the_buildings_of_some_maps)
+{
+    Root const root;
+    ModelSource roof{.building = true, .groups = {{.flags = 0, .box = {}, .vertices = {{0, 0, 0}, {9, 0, 0}, {0, 9, 0}}, .triangles = {{{0, 1, 2}, false}}}}};
+    auto const models = models_bytes(Expansion::classic, {encode(roof)});
+    Placement one{.where = {-20, -20, 40}, .box = {}, .model = 0};
+    one.box = box_of(one, roof.box().value());
+    auto const put = [&](std::string const& name, std::vector<std::uint8_t> const& bytes) {
+        std::ofstream{root.dir / "classic/terrain" / name, std::ios::binary}.write(reinterpret_cast<char const*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    };
+    for (std::uint32_t const map : {0U, 1U, 30U})
+        root.write(map, 10);
+    put(std::string{models_file}, models);
+    put(scenery_name(0), scenery_bytes(Expansion::classic, 0, print_of(models), {&one, 1}, {}));
+    put(scenery_name(1), scenery_bytes(Expansion::classic, 1, print_of(models) + 1, {&one, 1}, {})); // of another run
+    root.manifest({0, 1, 30});
+    auto const all = root.open();
+    BOOST_TEST(all.maps() == 3U);
+    BOOST_TEST(all.at(0, -18, -18, 50).height == 40.0F);
+    BOOST_TEST(!all.sees(0, {-18, -18, 50}, {-18, -18, 30}));
+    BOOST_TEST(all.at(1, -18, -18, 50).height == 10.0F);
+    BOOST_TEST(all.sees(1, {-18, -18, 50}, {-18, -18, 30}));
+    BOOST_TEST_REQUIRE(all.said().size() == 2U);
+    BOOST_TEST(all.said()[0].contains("no buildings for the map 1,"));
+    BOOST_TEST(all.said()[0].contains("other models"));
+    BOOST_TEST(all.said()[1].contains("no buildings for the map 30,"));
+    BOOST_TEST(all.said()[1].contains("--only terrain"));
 }
 
 BOOST_AUTO_TEST_CASE(of_another_cm_extract)
