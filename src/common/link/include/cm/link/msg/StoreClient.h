@@ -3,10 +3,11 @@
 // a client family asks the server to keep for it, kept for the relay that speaks that client. The relay talks to
 // the store directly (never through a map, so a character's handover between maps never holds a request), and only
 // about the account of one of its own open sessions (the session table the login service pushes to the store; any other request
-// gets the error reply `refused`). Everything is in the relay's realm and tagged with the session's client family: a
+// gets the error reply `refused`). Its realm is the one the relay named when it asked for its characters (`unavailable` for a
+// character until then). What is of an account is tagged with the session's client family: a
 // relay of another family never sees it.
 //
-//   account data  numbered slots (0 to 31), each kept per account (on the realm) or per character, as the client sent
+//   account data  numbered slots (0 to 31), each kept per account (for all the realms) or per character, as the client sent
 //                 it (compressed, never read by the centre), with its decompressed size, the time and
 //                 a digest the relay computed (the current families: the MD5 of the decompressed text, which their
 //                 clients compare at login; wotlk compares the times). Which slot is per account or per character is
@@ -14,7 +15,7 @@
 //                 says it in every request. A write is the slot's new content, whole (or its erasure): no lock, no
 //                 state between two requests, so a request lost (a cut, a handover, a relay's restart) blocks nothing;
 //                 the relay sends one slot's writes one at a time.
-//   tutorials     a bit field per account (on the realm): bit n = the client family's tutorial n (byte n / 8, bit
+//   tutorials     a bit field per account (for all the realms): bit n = the client family's tutorial n (byte n / 8, bit
 //                 n mod 8, least significant first), trailing zero bytes trimmed. The relay holds it for its session
 //                 and writes it whole after a change (seen, all seen, reset).
 #pragma once
@@ -152,7 +153,7 @@ struct TutorialsReply
     friend bool operator==(TutorialsReply const&, TutorialsReply const&) = default;
 };
 
-// relay → the store (read): the account's tutorials on the realm, for the session's client family.
+// relay → the store (read): the account's tutorials, for the session's client family.
 struct TutorialsGet
 {
     static constexpr Opcode opcode{0x170A};

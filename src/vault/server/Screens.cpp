@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "vault/server/Screens.h"
 
+#include "vault/server/Kept.h"
+
 #include <algorithm>
 #include <format>
 #include <optional>
@@ -18,20 +20,23 @@ struct Screens::Impl : std::enable_shared_from_this<Impl>
     cm::log::Log& log;
     Handlers handlers;
     std::shared_ptr<link::Connection> relay;
-    std::map<std::uint64_t, std::uint32_t> accounts; // by session
+    std::map<std::uint64_t, KeptOwner> sessions;
+    std::shared_ptr<Kept> kept = std::make_shared<Kept>(bases, log);
     std::uint64_t version = 0;
     bool stopped = false;
 
     // Theirs, and the realm's data are here.
     template <class T>
-    bool may_ask(T const& asked, link::Responder<T> const& answer) const
+    bool may_ask(T const& asked, link::Responder<T> const& answer)
     {
         if (stopped)
             return answer.fail(link::Errc::unavailable, "the store stops"), false;
-        if (auto const known = accounts.find(asked.session); known == accounts.end() || known->second != asked.account)
+        auto const known = sessions.find(asked.session);
+        if (known == sessions.end() || known->second.account != asked.account)
             return answer.fail(link::Errc::refused, "not the account of an open session"), false;
         if (!bases.knows(asked.realm))
             return answer.fail(link::Errc::unavailable, "no such realm here"), false;
+        known->second.realm = asked.realm;
         return true;
     }
 
@@ -78,6 +83,13 @@ struct Screens::Impl : std::enable_shared_from_this<Impl>
     void listen_to(link::Connection& from)
     {
         auto const weak = weak_from_this();
+        kept->listen_to(from, [weak](std::uint64_t session, std::uint32_t account) -> std::optional<KeptOwner> {
+            auto const self = weak.lock();
+            auto const known = self ? self->sessions.find(session) : decltype(sessions)::iterator{};
+            if (!self || known == self->sessions.end() || known->second.account != account)
+                return std::nullopt;
+            return known->second;
+        });
         from.on<msg::CharacterList>([weak](msg::CharacterList const& asked, link::Responder<msg::CharacterList> const& answer) {
             auto const self = weak.lock();
             if (!self || !self->may_ask(asked, answer))
@@ -127,20 +139,24 @@ Screens::~Screens()
 
 msg::SessionTableApplied Screens::apply(msg::SessionTable const& table)
 {
-    auto& accounts = m_impl->accounts;
-    if (table.full)
-        accounts.clear();
+    auto& sessions = m_impl->sessions;
+    // All of them again: which realm those that go on are on is not said there.
+    auto const before = table.full ? std::exchange(sessions, {}) : decltype(m_impl->sessions){};
     for (auto const& one : table.closed)
-        accounts.erase(one.session);
+        sessions.erase(one.session);
     for (auto const& one : table.opened)
-        accounts.insert_or_assign(one.session, one.account);
+    {
+        auto const known = before.find(one.session);
+        bool const goes_on = known != before.end() && known->second.account == one.account;
+        sessions.insert_or_assign(one.session, KeptOwner{.account = one.account, .family = one.client_family, .realm = goes_on ? known->second.realm : 0});
+    }
     m_impl->version = table.version;
     return {.version = table.version};
 }
 
 bool Screens::plays(std::uint32_t account) const noexcept
 {
-    return std::ranges::any_of(m_impl->accounts, [account](auto const& one) { return one.second == account; });
+    return std::ranges::any_of(m_impl->sessions, [account](auto const& one) { return one.second.account == account; });
 }
 
 void Screens::accept(std::shared_ptr<link::Connection> connection)
@@ -170,13 +186,14 @@ bool Screens::connected() const noexcept
 
 std::size_t Screens::sessions() const noexcept
 {
-    return m_impl->accounts.size();
+    return m_impl->sessions.size();
 }
 
 void Screens::stop()
 {
     if (std::exchange(m_impl->stopped, true))
         return;
+    m_impl->kept->stop();
     if (m_impl->relay)
         m_impl->relay->goodbye(link::GoodbyeReason::shutdown, "the store stops");
 }

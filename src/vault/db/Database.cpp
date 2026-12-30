@@ -9,6 +9,7 @@
 #include <cm/link/msg/SocialGroup.h>
 #include <cm/link/msg/SocialPeople.h>
 #include <cm/link/msg/StoreAuction.h>
+#include <cm/link/msg/StoreClient.h>
 #include <cm/link/msg/StoreData.h>
 #include <cm/link/msg/StoreMail.h>
 #include <cm/store/Tables.h>
@@ -331,6 +332,33 @@ std::vector<Operation> own_rows()
     return out;
 }
 
+// What its client asks to be kept (ClientData.h).
+std::vector<Operation> client_data()
+{
+    using namespace link::msg;
+    auto const slot = [](std::string name, std::vector<Column> whose, std::initializer_list<std::string_view> key) {
+        whose.push_back(integer("slot").between(0, max_client_data_slot));
+        whose.push_back(integer("changed_at"));
+        whose.push_back(integer("text_size").between(1, max_client_data_size));
+        whose.push_back(blob("digest", max_client_data_digest));
+        whose.push_back(blob("content"));
+        auto one = table(std::move(name), std::move(whose));
+        one.primary_key(key);
+        return create_table(std::move(one));
+    };
+    auto const account = [] { return integer("account_id").at_least(1); };
+    auto const family = [] { return text("client_family", limits::name).not_empty(); };
+    auto owner = integer("character_id");
+    owner.references("character_identity", "character_id", OnDelete::cascade);
+    std::vector<Operation> out;
+    out.push_back(slot("account_client_data", {account(), family()}, {"account_id", "client_family", "slot"}));
+    out.push_back(slot("character_client_data", {owner}, {"character_id", "slot"}));
+    auto seen = table("account_tutorial", {account(), family(), blob("seen", max_tutorial_bytes)});
+    seen.primary_key({"account_id", "client_family"});
+    out.push_back(create_table(std::move(seen)));
+    return out;
+}
+
 std::vector<Migration> migrations()
 {
     std::vector<Operation> first;
@@ -379,7 +407,8 @@ std::vector<Migration> migrations()
     second.push_back(add_column("character_identity", integer("must_rename").between(0, 1).default_value(0)));
     return {{1, "realms, characters, names", std::move(first)}, {2, "who holds a character", std::move(second)}, {3, "items", items()}, {4, "mail", mail()},
         {5, "friends and ignored", contacts()}, {6, "groups", groups()}, {7, "guilds", guilds()}, {8, "auctions", auctions()}, {9, "to erase characters", erasing()},
-        {10, "the sheet of a character", sheet()}, {11, "spells, talents, skills, what a character is", own_rows()}};
+        {10, "the sheet of a character", sheet()}, {11, "spells, talents, skills, what a character is", own_rows()},
+        {12, "what the clients keep here", client_data()}};
 }
 
 } // namespace

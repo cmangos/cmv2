@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "vault/server/Eraser.h"
 
+#include "vault/db/ClientData.h"
+
 #include <cm/link/Limits.h>
 #include <cm/link/Text.h>
 
@@ -63,12 +65,13 @@ void Eraser::account(std::uint32_t account, std::function<void(link::msg::Accoun
 
 void Eraser::next(std::shared_ptr<Work> const& work)
 {
-    if (work->at == work->realms.size() || m_stopped)
+    if (m_stopped)
     {
-        if (work->at != work->realms.size())
-            work->answer = {.done = false, .characters = work->answer.characters, .why_not = "the store stops"};
+        work->answer = {.done = false, .characters = work->answer.characters, .why_not = "the store stops"};
         return end(work);
     }
+    if (work->at == work->realms.size())
+        return forget_client(work);
     struct Result
     {
         Echo echo;
@@ -118,6 +121,20 @@ void Eraser::next(std::shared_ptr<Work> const& work)
             if (!result->some.more)
                 ++work->at;
             next(work);
+        });
+}
+
+void Eraser::forget_client(std::shared_ptr<Work> const& work)
+{
+    m_bases.change_common([account = std::int64_t{work->account}](store::Database& db) { return erase_client_data(db, account); },
+        [this, work](Bases::Status const& status) {
+            if (!status)
+            {
+                work->answer.done = false;
+                if (work->answer.why_not.empty())
+                    work->answer.why_not = store::describe(status.error());
+            }
+            end(work);
         });
 }
 

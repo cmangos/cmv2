@@ -38,6 +38,7 @@ std::map<std::string, std::string> const names_a_character{
     {"character_aura", "character_id"},
     {"character_aura_effect", "character_id"},
     {"character_bits", "character_id"},
+    {"character_client_data", "character_id"},
     {"character_contact", "character_id contact_id"},
     {"character_corpse", "character_id"},
     {"character_equipment_set", "character_id"},
@@ -66,10 +67,13 @@ std::map<std::string, std::string> const names_a_character{
     {"party_member", "character_id"},
 };
 std::map<std::string, std::string> const names_none{
+    {"account_client_data", "account_id slot changed_at text_size"},
+    {"account_tutorial", "account_id"},
     {"auction", "auction_id holder_kind realm_id house start_bid buyout current_bid deposit cut_permille expire_at money_delay mail_stays row_version"},
     {"character_action", "spec button action_id action_type"},
     {"character_aura", "aura_index spell_id caster_guid item_id stack_count charges max_duration_ms remaining_ms"},
     {"character_aura_effect", "aura_index effect_index base_points periodic_time_ms"},
+    {"character_client_data", "slot changed_at text_size"},
     {"character_contact", "is_friend is_ignored"},
     {"character_corpse", "corpse_id map_id instance_id corpse_type phase_mask created_at"},
     {"character_equipment_set", "set_index set_id ignore_mask"},
@@ -221,6 +225,8 @@ struct Everything : Bags
         played.difference.state = {};
         BOOST_REQUIRE((one(played).verdict == Verdict::applied));
         must("INSERT INTO character_skill_forgotten (character_id, skill_id, skill_value) VALUES (?, 1, 2)", vera);
+        must("INSERT INTO character_client_data (character_id, slot, changed_at, text_size, digest, content) VALUES (?, 5, 1, 1, ?, ?)", vera,
+            std::vector<std::uint8_t>{1}, std::vector<std::uint8_t>{2});
         must("UPDATE character_lease SET process_id = NULL WHERE character_id = ?", vera);
         for (auto const& [who, whom] : {std::pair{vera, bob}, {bob, vera}, {cid, vera}})
             must("INSERT INTO character_contact (character_id, contact_id, is_friend) VALUES (?, ?, 1)", who, whom);

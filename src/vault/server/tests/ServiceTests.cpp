@@ -13,6 +13,7 @@
 #include <cm/link/msg/SocialContacts.h>
 #include <cm/link/msg/SocialGroup.h>
 #include <cm/link/msg/StoreCentre.h>
+#include <cm/link/msg/StoreClient.h>
 #include <cm/link/msg/StoreScreen.h>
 #include <cm/link/test/Ports.h>
 #include <cm/log/Log.h>
@@ -235,7 +236,7 @@ BOOST_AUTO_TEST_CASE(a_new_one_is_empty_and_says_so)
     auto const status = server.ok("status");
     BOOST_TEST(status.at("realms").as_array().empty());
     BOOST_TEST(status.at("databases").as_array().size() == 1U);
-    BOOST_TEST(status.at("database").at("schema").as_int64() == 11);
+    BOOST_TEST(status.at("database").at("schema").as_int64() == 12);
     BOOST_TEST(status.at("service").as_string() == "store");
     auto const brief = server.ok("status", {{"brief", true}});
     BOOST_TEST(brief.at("databases").as_array().size() == 1U);
@@ -487,6 +488,110 @@ BOOST_AUTO_TEST_CASE(the_relay_asks_for_the_accounts_of_its_sessions_only)
     // Closed: no more.
     BOOST_REQUIRE(from_login.ask(msg::SessionTable{.version = 3, .full = false, .opened = {}, .closed = {{.relay = 1, .session = 60}}}).has_value());
     BOOST_TEST(refused(list(60, 7)));
+}
+
+// What the clients keep here: the relay asks, for the sessions that are open, on the realm where it listed the characters.
+BOOST_AUTO_TEST_CASE(the_store_keeps_what_the_clients_ask_it_to)
+{
+    namespace msg = link::msg;
+    auto const centre = link::KeyPair::generate().value();
+    auto const login_key = link::KeyPair::generate().value();
+    auto const relay_key = link::KeyPair::generate().value();
+    auto const port = link::test::pick_port();
+    Server server{[&](VaultServiceOptions& options) {
+        options.door = DoorOptions{.listen = {boost::asio::ip::address_v4::loopback(), port}, .key = centre, .login = login_key.fingerprint(),
+            .relay = relay_key.fingerprint(), .software = "test", .transport = link::Transport::network};
+    }};
+    server.make(3, 7, {"Maria"});
+    server.make(3, 8, {"Bea"});
+    server.start();
+    // A realm that has its own database, where the first character has the same number as Maria.
+    BOOST_REQUIRE(server.place(5, "own.db").empty());
+    server.stop();
+    server.make(5, 7, {"Five"}, "own.db");
+    server.start();
+    BOOST_REQUIRE(eventually([&] { return server.command("char.show", {{"character", "Five"}, {"realm", 5}}).has_value(); })); // it opens by itself
+    auto const number = [&](char const* name, int realm) {
+        return static_cast<std::uint32_t>(server.ok("char.show", {{"character", name}, {"realm", realm}}).at("id").as_int64());
+    };
+    auto const maria = number("Maria", 3);
+    BOOST_REQUIRE(number("Five", 5) == maria);
+    Peer const from_login{login_key, centre.fingerprint(), link::PeerRole::login, port};
+    Peer const from_relay{relay_key, centre.fingerprint(), link::PeerRole::relay, port};
+
+    msg::SessionTable table{.version = 1, .full = true, .opened = {}, .closed = {}};
+    for (auto const& [session, account] : {std::pair{50U, 7U}, {51U, 8U}})
+        table.opened.push_back({.relay = 1, .session = session, .account = account, .security = 0, .expansion = link::last_expansion, .client_family = "wotlk-3.3.5"});
+    auto const get = [&](std::uint64_t session, std::uint32_t account, std::uint32_t character, bool with_data = true) {
+        return from_relay.ask(msg::ClientDataGet{.session = session, .account = account, .character = character, .account_slots = 0x15,
+            .character_slots = 0xEA, .with_data = with_data});
+    };
+    std::uint64_t key = 100;
+    auto const set = [&](std::uint64_t session, std::uint32_t account, std::uint32_t character, std::uint8_t slot, std::vector<std::uint8_t> data) {
+        auto const size = static_cast<std::uint32_t>(data.size());
+        return from_relay.ask(msg::ClientDataSet{.key = key++, .session = session, .account = account, .character = character, .slot = slot, .time = 5,
+            .size = size, .digest = {1}, .data = std::move(data)});
+    };
+    auto const failed = [](auto const& answer, link::Errc code) { return !answer && answer.error().code == code; };
+    auto const said = [](auto const& answer, msg::ClientDataResult result) { return answer && answer->result == result; };
+
+    // The login service said nothing yet; then of the account only, until its characters were listed.
+    BOOST_TEST(failed(get(50, 7, 0), link::Errc::refused));
+    BOOST_TEST(failed(set(50, 7, 0, 2, {1}), link::Errc::refused));
+    BOOST_REQUIRE(from_login.ask(table).has_value());
+    BOOST_TEST(said(set(50, 7, 0, 2, {1, 2}), msg::ClientDataResult::ok));
+    BOOST_TEST(get(50, 7, 0).value().entries.size() == 1U);
+    BOOST_TEST(failed(get(50, 7, maria), link::Errc::unavailable));
+    BOOST_TEST(failed(set(50, 7, maria, 5, {5}), link::Errc::unavailable));
+    BOOST_REQUIRE(from_relay.ask(msg::CharacterList{.session = 50, .realm = 3, .account = 7}).has_value());
+    BOOST_TEST(said(set(50, 7, maria, 5, {5}), msg::ClientDataResult::ok));
+    auto const both = get(50, 7, maria).value().entries;
+    BOOST_REQUIRE(both.size() == 2U);
+    BOOST_TEST((both[0].data == std::vector<std::uint8_t>{1, 2}));
+    BOOST_TEST(both[1].per_character);
+    BOOST_TEST((both[1].data == std::vector<std::uint8_t>{5}));
+    BOOST_TEST(get(50, 7, maria, false).value().entries[1].data.empty());
+    // Another's.
+    BOOST_TEST(failed(get(50, 8, 0), link::Errc::refused));
+    BOOST_TEST(said(set(50, 7, number("Bea", 3), 5, {5}), msg::ClientDataResult::not_yours));
+
+    // The same key again: the same answer, and nothing is done.
+    msg::ClientDataSet once{.key = 7000, .session = 50, .account = 7, .character = 0, .slot = 4, .time = 5, .size = 1, .digest = {1}, .data = {1}};
+    BOOST_TEST(said(from_relay.ask(once), msg::ClientDataResult::ok));
+    once.data = {2};
+    BOOST_TEST(said(from_relay.ask(once), msg::ClientDataResult::ok));
+    BOOST_TEST((get(50, 7, 0).value().entries.at(1).data == std::vector<std::uint8_t>{1}));
+
+    BOOST_TEST(from_relay.ask(msg::TutorialsGet{.session = 50, .account = 7}).value().bits.empty());
+    BOOST_TEST(said(from_relay.ask(msg::TutorialsSet{.key = 1, .session = 50, .account = 7, .bits = {4, 0}}), msg::ClientDataResult::ok));
+    BOOST_TEST((from_relay.ask(msg::TutorialsGet{.session = 50, .account = 7}).value().bits == std::vector<std::uint8_t>{4}));
+    BOOST_TEST(failed(from_relay.ask(msg::TutorialsGet{.session = 50, .account = 8}), link::Errc::refused));
+
+    // The login service comes back and tells of all the sessions again: this one is still on its realm.
+    table.version = 2;
+    BOOST_REQUIRE(from_login.ask(table).has_value());
+    BOOST_TEST(get(50, 7, maria).value().entries.size() == 3U);
+    // The same number, on the realm that has its own database: the character of there, and the same account.
+    table.opened.front().session = 60;
+    table.version = 3;
+    BOOST_REQUIRE(from_login.ask(table).has_value());
+    BOOST_TEST(failed(get(50, 7, 0), link::Errc::refused));
+    BOOST_REQUIRE(from_relay.ask(msg::CharacterList{.session = 60, .realm = 5, .account = 7}).has_value());
+    BOOST_TEST(get(60, 7, maria).value().entries.size() == 2U);
+    BOOST_TEST(said(set(60, 7, maria, 7, {7}), msg::ClientDataResult::ok));
+
+    // The account is erased: nothing is left, in either database.
+    BOOST_REQUIRE(from_login.ask(msg::SessionTable{.version = 4, .full = false, .opened = {}, .closed = {{.relay = 1, .session = 60}}}).has_value());
+    BOOST_TEST(eventually([&] { return from_login.ask(msg::AccountErase{.account = 7}).value().done; }));
+    BOOST_TEST(said(set(51, 8, 0, 2, {1}), msg::ClientDataResult::ok));
+    for (auto const* const file : {"store.db", "own.db"})
+    {
+        auto db = store::Database::open(server.dir / file, {.create = false});
+        BOOST_REQUIRE(db.has_value());
+        BOOST_TEST(db->scalar_int64("SELECT count(*) FROM character_client_data").value().value_or(-1) == 0);
+        BOOST_TEST(db->scalar_int64("SELECT count(*) FROM account_client_data WHERE account_id = 7").value().value_or(-1) == 0);
+        BOOST_TEST(db->scalar_int64("SELECT count(*) FROM account_tutorial").value().value_or(-1) == 0);
+    }
 }
 
 namespace

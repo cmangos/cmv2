@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // The character screens of the players, as the relay asks for them. It is answered about the accounts of the sessions the login
-// service told of, on their own realm's base, and about no other. On the control thread of the store service; the work is done by
-// the threads of the base (Bases.h), and nothing is confirmed before it is on the disk.
+// service told of, on their own realm's base, and about no other. What their clients keep here goes by the same link (Kept.h). On the
+// control thread of the store service; the work is done by the threads of the base (Bases.h), and nothing is confirmed before it is on the disk.
+//
+// Which realm a session is on is known from what its relay asks first, its characters: what a client keeps does not name it.
 #pragma once
 
 #include "vault/db/Screen.h"

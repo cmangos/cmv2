@@ -2,7 +2,7 @@
 // What is erased for good (Erase.h), a few characters at a time so that nobody who plays waits for it:
 //
 //   the characters deleted long ago   looked for every now and then, on every realm
-//   those of an account               when the login service asks, on every realm. It is answered `done` once nothing of it is left
+//   those of an account               when the login service asks, on every realm, then what its client kept here (ClientData.h). It is answered `done` once nothing of it is left
 //                                     on any disk; until then it asks again, and what is done already is not done twice
 //
 // A realm whose database does not answer waits: its characters go when it is back, and the account until then. On the control thread.
@@ -61,6 +61,7 @@ private:
         std::function<void(link::msg::AccountErased)> done;
     };
     void next(std::shared_ptr<Work> const& work);
+    void forget_client(std::shared_ptr<Work> const& work);
     void end(std::shared_ptr<Work> const& work);
     // Those deleted long ago, of a realm.
     struct Pass
