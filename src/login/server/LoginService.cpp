@@ -11,6 +11,8 @@
 #include "login/db/Settings.h"
 #include "login/protocol/MemorySources.h"
 #include "login/server/LoginServer.h"
+#include "rules/Game.h"
+#include "rules/Wire.h"
 
 #include <cm/admin/ApiServer.h>
 #include <cm/admin/Generic.h>
@@ -85,6 +87,13 @@ struct LoginService::Impl
 
     AccountMemory accounts;
     RealmMemory realms;
+    RuleMemory rules;
+    struct // control thread: the rules of each realm, made again when they or the realms are others
+    {
+        std::shared_ptr<RuleMemory::Changes const> of;
+        std::vector<std::uint8_t> realms;
+        RealmRules made;
+    } realm_rules;
     MemorySessionKeys session_keys;
     // The network thread's own copies.
     LoginSettings net_login;
@@ -136,6 +145,7 @@ struct LoginService::Impl
     [[nodiscard]] cm::expected<void, std::string> open_relay_door();
     [[nodiscard]] link::msg::RelayRealms realms_for_the_relay() const;
     [[nodiscard]] link::msg::WorldRealms realms_for_the_map() const;
+    [[nodiscard]] RealmRules rules_to_tell();
     void tell_realms();
     void make_first_realms();
     void place_realm(api::RealmPlacing const& wanted, std::function<void(cm::expected<void, std::string>)> done);
@@ -170,6 +180,8 @@ cm::expected<void, std::string> LoginService::Impl::open()
     if (auto const& done = opened->migration; done.from != done.to)
         log.info("the database is at version {}{}", done.to, done.from == 0 ? ", new" : std::format(" (it was at {})", done.from));
 
+    if (auto const written = rules::write_originals(*db, rules::the_originals()); !written)
+        return failed("the rules of the game", written.error());
     auto loaded = db::load_settings(*db);
     if (!loaded)
         return failed("a setting (correct or delete its row in the table `setting`)", loaded.error());
@@ -187,7 +199,7 @@ cm::expected<void, std::string> LoginService::Impl::open()
 
     if (auto const read = read_memory(); !read)
         return read;
-    auto on_disk = Disk::open(options.database, accounts, realms, clock, log, std::move(options.disk));
+    auto on_disk = Disk::open(options.database, accounts, realms, rules, clock, log, std::move(options.disk));
     if (!on_disk)
         return failed("the database", on_disk.error());
     disk = std::move(*on_disk);
@@ -294,6 +306,12 @@ cm::expected<void, std::string> LoginService::Impl::read_memory()
     warn_of_realms(log, stored->realms);
     accounts.load(std::move(images), std::move(*ip_bans));
     realms.set(std::move(stored->realms));
+    auto changed = rules::changes(*db);
+    if (!changed)
+        return failed("rules of the game", changed.error());
+    if (!changed->empty())
+        log.info("the rules of the game: {} changes of the original", changed->size());
+    rules.set(std::move(*changed));
     return {};
 }
 
@@ -347,6 +365,7 @@ cm::expected<void, std::string> LoginService::Impl::open_relay_door()
     auto const& listens = options.relay->listen.address();
     worlds = std::make_unique<Worlds>(log, listens.is_unspecified() ? "127.0.0.1" : listens.to_string(),
         Worlds::Handlers{.realms = [this] { return realms_for_the_map(); },
+            .rules = [this] { return rules_to_tell(); },
             .store = [this] { return store_link ? store_link->connection() : nullptr; },
             .tell_relay =
                 [this](link::msg::ProcessDirectory const& directory) {
@@ -355,6 +374,7 @@ cm::expected<void, std::string> LoginService::Impl::open_relay_door()
                 }});
     auto opened = RelayDoor::open(io_control, log, *options.relay, *sessions,
         {.realms = [this] { return realms_for_the_relay(); },
+            .rules = [this] { return rules_to_tell(); },
             .on_doors = [this](std::set<std::uint8_t> doors) { realms.set_doors(std::move(doors)); },
             .tell_store =
                 [this](link::msg::SessionTable const& table, std::function<void(bool)> done) {
@@ -372,6 +392,21 @@ cm::expected<void, std::string> LoginService::Impl::open_relay_door()
         return cm::unexpected("the door of the relay: " + opened.error());
     relay_door = std::move(*opened);
     return {};
+}
+
+RealmRules LoginService::Impl::rules_to_tell()
+{
+    std::vector<std::uint8_t> there;
+    for (auto const& realm : realms.realms())
+        there.push_back(static_cast<std::uint8_t>(realm.id));
+    auto const now = rules.changes();
+    if (realm_rules.made && realm_rules.of == now && realm_rules.realms == there)
+        return realm_rules.made;
+    std::vector<link::msg::RealmRules> made;
+    for (auto const id : there)
+        made.push_back(rules::to_wire(*now, id));
+    realm_rules = {.of = now, .realms = std::move(there), .made = std::make_shared<std::vector<link::msg::RealmRules> const>(std::move(made))};
+    return realm_rules.made;
 }
 
 link::msg::WorldRealms LoginService::Impl::realms_for_the_map() const

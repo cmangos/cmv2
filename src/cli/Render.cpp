@@ -240,12 +240,6 @@ std::string render(admin::CommandSpec const& command, json::value const& data)
             out += "Address bans:\n" + table(*rows, {}, "  ");
         return out;
     }
-    if (name == "realm.setting.list")
-        if (auto const* rows = list_in(*object, "settings"))
-        {
-            constexpr std::array<std::string_view, 3> columns{"key", "value", "updated_at"};
-            return table(*rows, columns, "");
-        }
     if (name == "setting.list")
         if (auto const* rows = list_in(*object, "settings"))
         {

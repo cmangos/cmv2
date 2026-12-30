@@ -93,10 +93,10 @@ public:
                 std::ranges::copy(std::array{38, 25, 117}, outfit.items.begin());
                 tables->set_outfits(version, gamedata::Table{std::vector{outfit}});
             }
+        ok("rule.set", {{"name", "logout.time"}, {"value", std::format("{}", static_cast<double>(m_rules.logout.count()) / 1000)}});
         auto opened = Map::open(*m_io, its_log(), std::move(tables), std::move(options));
         BOOST_REQUIRE_MESSAGE(opened, (opened ? "" : opened.error()));
         m_map = std::move(*opened);
-        m_map->set_rules({{.cell = rules::cell_of(rules::Rule::logout_time), .value = static_cast<double>(m_rules.logout.count()) / 1000, .by = {}}});
         m_thread = std::thread{[this] { m_io->run(); }};
     }
     void stop_map()

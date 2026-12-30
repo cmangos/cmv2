@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "relay/RelayService.h"
 
-#include "rules/Watch.h"
 
 #include <cm/admin/ApiServer.h>
 #include <cm/admin/Commands.h>
@@ -70,9 +69,7 @@ struct RelayService::Impl
     using Seen = std::array<std::optional<std::filesystem::file_time_type>, 1>;
     std::optional<Seen> read_at; // the files as they were when they were read
     std::atomic<bool> stopping{false};
-    std::vector<rules::Change> changes; // of the rules of the game
     std::shared_ptr<Creation> creations;
-    std::unique_ptr<rules::Watch> rules_watch;
 
     [[nodiscard]] cm::expected<void, std::string> open()
     {
@@ -80,15 +77,6 @@ struct RelayService::Impl
         if (!opened)
             return cm::unexpected(opened.error());
         relay = std::move(*opened);
-        rules_watch = std::make_unique<rules::Watch>(options.data_dir / rules::file_name, 1s,
-            rules::Watch::Handlers{.on_changes = [this](std::vector<rules::Change> read) {
-                                       asio::post(io, [this, read = std::move(read)]() mutable {
-                                           changes = std::move(read);
-                                           if (creations)
-                                               creations->set_rules(changes);
-                                       });
-                                   },
-                .on_trouble = [this](std::string const& why) { log.warning("the rules of the game cannot be read, those known hold: {}", why); }});
         dispatcher = std::make_unique<admin::Dispatcher>(admin::to_string(admin::Service::relay), table);
         admin::add_status_command(*dispatcher,
             {.db = nullptr, .schema = {}, .service_part = [this]() -> cm::expected<json::object, admin::ApiError> {
@@ -187,7 +175,6 @@ struct RelayService::Impl
         if (stopping)
             return;
         creations = creation;
-        creations->set_rules(changes);
         relay->set_creation(creation);
         relay->set_channels(names);
         relay->set_zones(zones);
@@ -197,7 +184,6 @@ struct RelayService::Impl
     {
         if (stopping.exchange(true))
             return;
-        rules_watch.reset();
         relay->stop();
         api->stop();
         beat_timer.cancel();

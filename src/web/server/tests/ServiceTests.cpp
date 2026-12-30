@@ -822,7 +822,7 @@ BOOST_AUTO_TEST_CASE(nothing_else_sent_by_the_page_reaches_a_service)
     server.start();
     auto browser = server.logged_in();
     // Whatever way one may think of, for each command there is.
-    std::vector<std::string> commands{"service.database", "service.storage", "realm.delete", "realm.setting.set",
+    std::vector<std::string> commands{"service.database", "service.storage", "realm.delete", "rule.set",
         "char.delete", "char.rename", "char.resume", "guild.delete", "log.level", "log.follow", "setting.set", "status", "service", "", "service.restart ", "SERVICE.RESTART"};
     for (auto const& command : web_commands())
         commands.emplace_back(command.name);

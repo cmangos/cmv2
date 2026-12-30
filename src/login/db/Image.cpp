@@ -66,6 +66,7 @@ struct Tracking
     std::set<std::uint32_t> accounts;
     std::set<std::string> ips;
     bool realms = false;
+    bool rules = false;
 };
 
 thread_local Tracking t_tracking;
@@ -185,6 +186,12 @@ void note_ip(std::string const& ip)
         t_tracking.ips.insert(ip);
 }
 
+void note_rules()
+{
+    if (t_tracking.on)
+        t_tracking.rules = true;
+}
+
 void note_realms()
 {
     if (t_tracking.on)
@@ -215,6 +222,13 @@ cm::expected<ImageChanges, store::Error> end_tracking(store::Database& db, std::
         if (!read)
             return cm::unexpected(read.error());
         changes.realms = std::move(*read);
+    }
+    if (noted.rules)
+    {
+        auto read = rules::changes(db);
+        if (!read)
+            return cm::unexpected(read.error());
+        changes.rules = std::move(*read);
     }
     return changes;
 }

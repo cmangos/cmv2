@@ -91,19 +91,7 @@ constexpr std::array ticket_assign_args{ticket,
 constexpr std::array ticket_note_args{ticket,
     ArgSpec{.name = "text", .type = ArgType::text, .help = "a line, for the game masters alone", .required = true, .positional = true, .max_length = 1000}, realm};
 
-constexpr ArgSpec rule_name{.name = "name", .type = ArgType::text, .help = "its name (cm rule list)", .required = true, .positional = true, .max_length = 64};
-constexpr ArgSpec for_realm{.name = "realm", .type = ArgType::integer, .help = "for this realm alone (otherwise for all of them)",
-    .min = link::limits::min_realm_id, .max = link::limits::max_realm_id};
-constexpr std::array rule_list_args{ArgSpec{.name = "begins", .type = ArgType::text, .help = "the beginning of the name", .positional = true, .max_length = 64}, for_realm};
-constexpr std::array rule_args{rule_name, for_realm};
-constexpr std::array rule_set_args{rule_name,
-    ArgSpec{.name = "value", .type = ArgType::text, .help = "a number", .required = true, .positional = true, .max_length = 32}, for_realm};
-
-constexpr std::array<CommandSpec, 25> own{{
-    {"rule.list", "list the rules of the game that can be changed, with what they are worth", rule_list_args, false},
-    {"rule.show", "show a rule, and who changed it", rule_args, false},
-    {"rule.set", "change a rule; the original is kept", rule_set_args, true},
-    {"rule.reset", "take back what was changed of a rule by hand", rule_args, true},
+constexpr std::array<CommandSpec, 21> own{{
     {"char.list", "list the characters of a realm", list_args, false},
     {"char.count", "how many characters a realm has", realm_args, false},
     {"char.show", "show a character", who_args, false},

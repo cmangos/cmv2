@@ -53,7 +53,7 @@ public:
 
     // Over a database already migrated. What is given must outlive this.
     [[nodiscard]] static cm::expected<std::unique_ptr<Disk>, store::Error> open(store::Place const& place, AccountMemory& accounts,
-        RealmMemory& realms, Clock const& clock, cm::log::Log& log, DiskOptions options = {});
+        RealmMemory& realms, RuleMemory& rules, Clock const& clock, cm::log::Log& log, DiskOptions options = {});
     Disk(Disk const&) = delete;
     Disk& operator=(Disk const&) = delete;
     ~Disk(); // stop()
@@ -75,14 +75,15 @@ public:
     void stop();
 
 private:
-    Disk(AccountMemory& accounts, RealmMemory& realms, Clock const& clock, cm::log::Log& log)
-        : m_accounts(accounts), m_realms(realms), m_clock(clock), m_log(log)
+    Disk(AccountMemory& accounts, RealmMemory& realms, RuleMemory& rules, Clock const& clock, cm::log::Log& log)
+        : m_accounts(accounts), m_realms(realms), m_rules(rules), m_clock(clock), m_log(log)
     {
     }
     bool refuse(Done& done, store::Executor const& executor);
 
     AccountMemory& m_accounts;
     RealmMemory& m_realms;
+    RuleMemory& m_rules;
     Clock const& m_clock;
     cm::log::Log& m_log;
     std::unique_ptr<store::Writer> m_writer;

@@ -1,25 +1,20 @@
 // SPDX-License-Identifier: MIT
-// The rules: the original, what is changed of it and by whom, on SQLite or on the server of CM_TEST_ENGINE ("mysql", "postgresql").
+// The rules: the original, what is changed of it and by whom, what is told of it, on SQLite or on the server of CM_TEST_ENGINE ("mysql", "postgresql").
 #define BOOST_TEST_MODULE cm_rules
 #include <boost/test/included/unit_test.hpp>
 
 #include "rules/Game.h"
-#include "rules/Watch.h"
+#include "rules/Wire.h"
 
 #include <cm/test/Server.h>
 #include <cm/test/TempDir.h>
 
 #include <algorithm>
-#include <atomic>
-#include <chrono>
-#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
-#include <mutex>
 #include <string>
-#include <thread>
 #include <vector>
 
 using namespace cm;
@@ -67,13 +62,17 @@ struct Base
     void open()
     {
         db.reset();
-        auto opened = open_database(place, whole, "test", 100);
+        auto const* const file = std::get_if<std::filesystem::path>(&place);
+        auto opened = file != nullptr ? store::Database::open(*file) : store::Database::connect(std::get<store::ServerOptions>(place));
         BOOST_REQUIRE_MESSAGE(opened, (opened ? std::string{} : store::describe(opened.error())));
         db = std::make_unique<store::Database>(std::move(*opened));
+        auto const made = store::migrate(*db, {0x54455354, {{1, "the rules", make_tables()}}}, {.binary_version = "test", .now = 100, .backup = false});
+        BOOST_REQUIRE_MESSAGE(made, (made ? std::string{} : store::describe(made.error())));
+        auto const written = write_originals(*db, whole);
+        BOOST_REQUIRE_MESSAGE(written, (written ? std::string{} : store::describe(written.error())));
     }
     [[nodiscard]] Rules rules(std::int64_t of = realm) const { return read_rules(*db, of).value(); }
     [[nodiscard]] double distance(std::int64_t of = realm) const { return rules(of).of(Rule::duel_leave_distance); }
-    [[nodiscard]] std::int64_t now() const { return revision(*db).value(); }
     void set(double value, Author const& by, std::int64_t of = every_realm, Rule rule = Rule::duel_leave_distance)
     {
         BOOST_REQUIRE(change(*db, cell_of(rule), of, How::sets, value, by, 200).has_value());
@@ -84,7 +83,7 @@ struct Base
     }
     void by_hand(std::string const& rule, std::string const& value)
     {
-        BOOST_REQUIRE(db->exec("INSERT INTO changed (realm_id, table_name, row_key, column_name, multiplies, new_value, author_kind, author, changed_at) VALUES "
+        BOOST_REQUIRE(db->exec("INSERT INTO rule_change (realm_id, table_name, row_key, column_name, multiplies, new_value, author_kind, author, changed_at) VALUES "
                                "(0, 'rule', ?1, 'value', 0, ?2, 1, ?2, 0)", rule, value).has_value());
     }
 };
@@ -98,18 +97,14 @@ BOOST_AUTO_TEST_CASE(the_original_until_somebody_changes_it)
     BOOST_TEST((rules() == Rules{}));
     BOOST_TEST(distance() == 50);
     BOOST_TEST(db->scalar_int64("SELECT COUNT(*) FROM rule").value().value() == static_cast<std::int64_t>(all.size()));
-    auto const before = now();
     set(100.5, admin);
     BOOST_TEST(distance() == 100.5);
-    BOOST_TEST(now() > before);
     BOOST_TEST(rules().of(Rule::duel_return_distance) == 40); // nothing else
     // The original is still there, and comes back.
     BOOST_TEST(db->scalar_int64("SELECT COUNT(*) FROM rule WHERE rule_name = 'duel.leave_distance' AND original = 50").value().value() == 1);
     BOOST_TEST(take_back(*db, cell_of(Rule::duel_leave_distance), every_realm, Who::administrator).value() == 1);
     BOOST_TEST(distance() == 50);
-    auto const after = now();
     BOOST_TEST(take_back(*db, cell_of(Rule::duel_leave_distance), every_realm, Who::administrator).value() == 0);
-    BOOST_TEST(now() == after); // nothing changed: nobody has to read again
 }
 
 BOOST_AUTO_TEST_CASE(a_mod_then_an_administrator_then_an_event)
@@ -190,15 +185,10 @@ BOOST_AUTO_TEST_CASE(an_update_brings_the_originals_and_leaves_the_changes)
     // As an older version had it: another original, a rule that is no more.
     BOOST_REQUIRE(db->exec("UPDATE rule SET original = 45 WHERE rule_name = 'duel.leave_distance'").has_value());
     BOOST_REQUIRE(db->exec("INSERT INTO rule (rule_name, original, min_value, max_value, unit, description) VALUES ('old', 1, 0, 2, '', '')").has_value());
-    auto const before = now();
     open();
-    BOOST_TEST(now() > before);
     BOOST_TEST(db->scalar_int64("SELECT COUNT(*) FROM rule WHERE original = 45").value().value() == 0);
     BOOST_TEST(db->scalar_int64("SELECT COUNT(*) FROM rule").value().value() == static_cast<std::int64_t>(all.size()));
     BOOST_TEST(distance() == 100);
-    auto const again = now();
-    open();
-    BOOST_TEST(now() == again); // the same version: nothing is written
 }
 
 BOOST_AUTO_TEST_CASE(what_is_written_by_hand_and_makes_no_sense_changes_nothing)
@@ -288,51 +278,41 @@ BOOST_AUTO_TEST_CASE(a_table_is_changed_one_value_at_a_time)
     BOOST_TEST(makes_sense({"start_place", "2/1/1", "x"}, How::sets, 1.5));
 }
 
-// Who plays by them hears of each change, and of nothing else; before the database is there, of nothing.
-BOOST_AUTO_TEST_CASE(they_are_read_again_when_they_change)
+// What a realm is told makes there what it makes here, to the last bit; and nothing of the others.
+BOOST_AUTO_TEST_CASE(what_a_realm_is_told)
 {
-    using namespace std::chrono_literals;
-    std::mutex mutex;
-    std::condition_variable heard;
-    std::vector<double> told;
-    std::vector<std::string> troubles;
-    auto const wait_for = [&](std::size_t count) {
-        std::unique_lock lock{mutex};
-        return heard.wait_for(lock, 20s, [&] { return told.size() >= count; });
-    };
-    Watch const watch{place, 5ms,
-        {.on_changes =
-                [&](std::vector<Change> const& changed) {
-                    std::lock_guard const lock{mutex};
-                    told.push_back(final_values(changed, realm).of(Rule::duel_leave_distance));
-                    heard.notify_all();
-                },
-            .on_trouble =
-                [&](std::string const& why) {
-                    std::lock_guard const lock{mutex};
-                    troubles.push_back(why);
-                }}};
-    BOOST_TEST_REQUIRE(wait_for(1));
-    set(70, admin);
-    BOOST_TEST_REQUIRE(wait_for(2));
-    times(2, event);
-    BOOST_TEST_REQUIRE(wait_for(3));
-    std::this_thread::sleep_for(50ms); // ten looks more
-    std::lock_guard const lock{mutex};
-    BOOST_TEST(told == (std::vector<double>{50, 70, 140}), boost::test_tools::per_element());
-    BOOST_TEST(troubles.empty());
+    set(60, mod);
+    set(70.1, admin);
+    set(80.7, admin, 2);
+    times(1.1, event);
+    set(5, mod, 3, Rule::duel_countdown);
+    BOOST_REQUIRE(change(*db, {"experience", "2/10", "experience"}, 2, How::sets, 1234, admin, 200).has_value());
+    auto const changed = changes(*db).value();
+    for (std::uint8_t of = 1; of <= 3; ++of)
+    {
+        auto const told = to_wire(changed, of);
+        BOOST_TEST(told.realm == of);
+        auto const heard = from_wire(told);
+        BOOST_TEST(heard.size() == told.changes.size());
+        BOOST_TEST((final_values(heard, every_realm) == final_values(changed, of)), "realm " << int{of});
+        for (auto const& def : tables)
+            BOOST_TEST((final_rows(def.table, whole, heard, every_realm) == final_rows(def.table, whole, changed, of)));
+    }
+    BOOST_TEST(to_wire(changed, 1).changes.size() == 3U);
+    BOOST_TEST(to_wire({}, 1).changes.empty());
+    // What this program does not know is as if it were not there.
+    link::msg::RealmRules strange{.realm = 1, .changes = {{.table = "rule", .row = "no.such", .column = "value", .multiplies = false, .value = 0},
+        {.table = "rule", .row = "duel.leave_distance", .column = "value", .multiplies = false, .value = ~std::uint64_t{0}}}}; // not a number
+    BOOST_TEST(from_wire(strange).empty());
 }
 
-BOOST_AUTO_TEST_CASE(nobody_made_them_yet)
+BOOST_AUTO_TEST_CASE(a_realm_that_is_deleted)
 {
-    using namespace std::chrono_literals;
-    std::atomic<int> said = 0;
-    {
-        Watch const watch{store::Place{dir / "nowhere.db"}, 5ms, {.on_changes = [&](auto const&) { ++said; }, .on_trouble = [&](auto const&) { ++said; }}};
-        std::this_thread::sleep_for(50ms);
-    }
-    BOOST_TEST(said == 0);
-    BOOST_TEST(!std::filesystem::exists(dir / "nowhere.db"));
+    set(60, admin);
+    set(70, admin, 2);
+    set(80, event, 2);
+    BOOST_TEST(take_back(*db, std::int64_t{2}).value() == 2);
+    BOOST_TEST(distance(2) == 60);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

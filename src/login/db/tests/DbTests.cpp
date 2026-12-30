@@ -63,7 +63,7 @@ BOOST_AUTO_TEST_CASE(a_new_database_gets_the_latest_schema)
         BOOST_TEST(opened->migration.to == latest);
         BOOST_TEST(!opened->migration.backup.has_value());
         for (auto const* table : {"setting", "secret", "account", "account_ban", "ip_ban", "account_logon", "realm",
-                 "realm_build", "realm_setting"})
+                 "realm_build", "rule", "rule_change", "experience", "start_place"})
             BOOST_TEST(opened->db.table_exists(table).value_or(false), table);
     }
     // Reopened: nothing to do.
@@ -206,19 +206,8 @@ BOOST_AUTO_TEST_CASE(realm_constraints)
     BOOST_TEST(refused(db.exec("INSERT INTO realm_build (realm_id, build) VALUES (1, 8606)")));
     BOOST_TEST(refused(db.exec("INSERT INTO realm_build (realm_id, build) VALUES (1, 0)")));
 
-    // Game settings: keys in lower case (the program folds them).
-    auto const set = [&](int realm, std::string_view key) {
-        return db.exec("INSERT INTO realm_setting (realm_id, setting_key, value, updated_at) VALUES (?, ?, '2', 0)", realm, key);
-    };
-    BOOST_TEST(set(1, "rate.xp.kill").has_value());
-    BOOST_TEST(refused(set(1, "Rate.XP.Quest")));
-    BOOST_TEST(refused(set(1, "rate.xp.kill")));
-    BOOST_TEST(set(255, "rate.xp.kill").has_value());
-    BOOST_TEST(refused(set(9, "x"))); // no such realm
-
     // They go with their realm.
     BOOST_REQUIRE(db.exec("DELETE FROM realm WHERE realm_id = 1").has_value());
-    BOOST_TEST(db.scalar_int64("SELECT count(*) FROM realm_setting")->value_or(-1) == 1);
     BOOST_TEST(db.scalar_int64("SELECT count(*) FROM realm_build")->value_or(-1) == 0);
 }
 

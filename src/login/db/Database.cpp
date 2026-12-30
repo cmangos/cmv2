@@ -2,6 +2,7 @@
 #include "login/db/Database.h"
 
 #include "login/db/Settings.h"
+#include "rules/Database.h"
 
 #include <cm/crypto/Srp6.h>
 #include <cm/link/Limits.h>
@@ -118,8 +119,11 @@ std::vector<store::Migration> migrations()
     std::vector<Operation> fifth;
     fifth.push_back(add_column("account_logon", integer("client_build").between(0, 65535).default_value(0)));
     fifth.push_back(create_index(index("ix_account_logon_ip", "account_logon", {"ip", "account_id"})));
+    // A setting of a realm was one that nobody read. The rules of the game are here now: the original, and what is changed of it.
+    auto sixth = rules::make_tables();
+    sixth.push_back(drop_table("realm_setting"));
     return {{1, "accounts, bans, logons, realms", std::move(first)}, {2, "the clients an account may use", std::move(second)},
-        {3, "the state of a realm, its most players", std::move(third)}, {4, "the trash of the accounts", std::move(fourth)}, {5, "the client of a logon, the accounts of an address", std::move(fifth)}};
+        {3, "the state of a realm, its most players", std::move(third)}, {4, "the trash of the accounts", std::move(fourth)}, {5, "the client of a logon, the accounts of an address", std::move(fifth)}, {6, "the rules of the game", std::move(sixth)}};
 }
 
 } // namespace

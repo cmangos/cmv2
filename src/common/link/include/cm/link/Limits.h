@@ -28,12 +28,10 @@ inline constexpr std::size_t password = 16;     // a password in clear (the link
 inline constexpr std::size_t address = 64;         // an IP address as text (IPv6: 45), or a pattern of one
 inline constexpr std::size_t email = 255;          // an email address, or a pattern of one
 inline constexpr std::size_t reason = 255;         // the reason of a ban, a note or a kick
-inline constexpr std::size_t setting_key = 128;    // a game setting's key (the keys of mangosd.conf)
-inline constexpr std::size_t setting_value = 4096; // a game setting's value, as text
-inline constexpr std::size_t settings = 4096;      // game settings of a realm
-// The encoded size of a realm's game settings, all together (RealmSettings.game): the login service refuses to store more, so
-// the realm's settings stay a reasonable message.
-inline constexpr std::size_t settings_bytes = std::size_t{512} * 1024;
+inline constexpr std::size_t rule_word = 64;      // the name of a table of the rules, of a column
+inline constexpr std::size_t rule_row = 128;      // a rule, or the keys of a row
+inline constexpr std::size_t rule_changes = 50'000; // of the rules, for one realm
+inline constexpr std::size_t setting_key = 128;    // a setting's key
 
 // Values with a range, the same everywhere (the login service's database and API, the link, the game side).
 inline constexpr std::uint8_t max_security = 3; // account security: 0 player, 1 moderator, 2 game master, 3 admin

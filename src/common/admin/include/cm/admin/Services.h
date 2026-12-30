@@ -93,7 +93,7 @@ inline constexpr std::array<Domain, 22> domains{{
     {"char", Reach::one, Service::store, "characters"},
     {"guild", Reach::one, Service::store, "guilds"},
     {"ticket", Reach::one, Service::store, "what the players write to the game masters"},
-    {"rule", Reach::one, Service::store, "the rules of the game: the original, and what is changed of it"},
+    {"rule", Reach::one, Service::login, "the rules of the game: the original, and what is changed of it"},
     {"store", Reach::one, Service::store, "the vault: its database, its leases"},
     {"player", Reach::one, Service::map, "players in the world: list, disconnect"},
     {"channel", Reach::one, Service::social, "chat channels"},

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "relay/Relay.h"
 
+#include "rules/Wire.h"
+
 #include "relay/ClientData.h"
 #include "relay/Tickets.h"
 #include "relay/Translate.h"
@@ -234,6 +236,12 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
     std::map<std::string, std::string, std::less<>> last_error; // by service: said once
 
     msg::RelayRealms realms;
+    std::map<std::uint8_t, std::vector<rules::Change>> rules; // what is changed of them, of each realm
+    [[nodiscard]] std::vector<rules::Change> rules_of(std::uint8_t realm) const
+    {
+        auto const its = rules.find(realm);
+        return its != rules.end() ? its->second : std::vector<rules::Change>{};
+    }
     login::AdmissionSettings limits;
     PacketLog packets{options.packets};
     std::map<std::uint16_t, Port> ports;
@@ -386,6 +394,10 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         connection->on<msg::RelayRealms>([weak](msg::RelayRealms now) {
             if (auto const self = weak.lock(); self && !self->stopped)
                 self->take_realms(std::move(now));
+        });
+        connection->on<msg::RealmRules>([weak](msg::RealmRules const& now) {
+            if (auto const self = weak.lock(); self && !self->stopped)
+                self->rules[now.realm] = rules::from_wire(now);
         });
         connection->on<msg::Kick>([weak, to = std::weak_ptr{connection}](msg::Kick const& kick) {
             auto const self = weak.lock();
@@ -1200,7 +1212,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             return answer(c, Opcode::SMSG_CHAR_CREATE, ResponseCode::CHAR_CREATE_ERROR);
         if (c->write)
             return answer(c, Opcode::SMSG_CHAR_CREATE, ResponseCode::CHAR_CREATE_ERROR);
-        auto const start = creation ? creation->check(*c->version, *wanted, c->account.fact.expansion, c->realm.realm) : cm::unexpected(ResponseCode::CHAR_CREATE_DISABLED);
+        auto const start = creation ? creation->check(*c->version, *wanted, c->account.fact.expansion, rules_of(c->realm.realm)) : cm::unexpected(ResponseCode::CHAR_CREATE_DISABLED);
         if (!start)
             return answer(c, Opcode::SMSG_CHAR_CREATE, start.error());
         auto request = to_create(*wanted);

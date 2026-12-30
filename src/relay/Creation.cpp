@@ -95,7 +95,7 @@ bool Creation::complete() const noexcept
 }
 
 cm::expected<Creation::Start, ResponseCode> Creation::check(
-    link::Expansion version, client::CharCreate const& wanted, link::Expansion expansion, std::int64_t realm) const
+    link::Expansion version, client::CharCreate const& wanted, link::Expansion expansion, std::vector<rules::Change> const& changed) const
 {
     auto const& game = m_games.at(static_cast<std::size_t>(version));
     if (!game.why_not.empty())
@@ -109,7 +109,7 @@ cm::expected<Creation::Start, ResponseCode> Creation::check(
     if (!gamedata::looks_allowed(data, wanted.race, wanted.class_id, wanted.gender, looks))
         return cm::unexpected(ResponseCode::CHAR_CREATE_FAILED);
     auto const place = m_places ? m_places->of(version, wanted.race, wanted.class_id)
-                                : rules::start_place_of(m_changes, realm, version, wanted.race, wanted.class_id);
+                                : rules::start_place_of(changed, rules::every_realm, version, wanted.race, wanted.class_id);
     if (!place)
         return cm::unexpected(ResponseCode::CHAR_CREATE_DISABLED);
     return Start{.level = place->level, .place = {.map = place->map, .instance = 0, .zone = place->zone, .x = place->x, .y = place->y, .z = place->z,

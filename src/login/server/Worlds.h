@@ -9,6 +9,7 @@
 //   the store falls   the map is told by the store itself; it hears of the worlds again when it is back
 #pragma once
 
+#include "login/server/RulesTold.h"
 #include "login/server/Sessions.h"
 
 #include <cm/link/Connection.h>
@@ -32,6 +33,7 @@ public:
     struct Handlers
     {
         std::function<link::msg::WorldRealms()> realms; // as they are now
+        std::function<RealmRules()> rules;
         std::function<std::shared_ptr<link::Connection>()> store; // nothing while it is not there
         std::function<void(link::msg::ProcessDirectory const&)> tell_relay;
     };

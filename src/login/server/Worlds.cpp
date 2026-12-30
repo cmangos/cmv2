@@ -48,6 +48,7 @@ struct Worlds::Impl : std::enable_shared_from_this<Impl>
     Handlers handlers;
     std::shared_ptr<link::Connection> map;
     std::optional<msg::WorldRealms> told;
+    RulesTold rules_told;
     std::optional<msg::WorldsHosted> hosted; // the last it said, even gone: the store must not cut a map that only lost its link to us
     // Versions grow from one login service to the next: the store takes no older one.
     std::uint64_t version = static_cast<std::uint64_t>(
@@ -60,6 +61,7 @@ struct Worlds::Impl : std::enable_shared_from_this<Impl>
             map->close(); // it came again before the end of its old link was seen
         map = std::move(connection);
         told.reset();
+        rules_told.forget();
         log.info("the map is connected ({})", map->local() ? "same machine" : "network");
         std::weak_ptr<Impl> const weak = weak_from_this();
         map->on<msg::WorldsHosted>([weak](msg::WorldsHosted now) {
@@ -87,6 +89,11 @@ struct Worlds::Impl : std::enable_shared_from_this<Impl>
     {
         if (!map)
             return;
+        if (!rules_told.tell(*map, handlers.rules())) // first: a world has them when it opens
+        {
+            log.warning("the map was not told the rules of the game; its link starts again");
+            return map->close();
+        }
         auto now = handlers.realms();
         if (told == now)
             return;

@@ -93,6 +93,42 @@ std::vector<std::string> things_in(std::filesystem::path const& file)
 
 BOOST_AUTO_TEST_SUITE(entering)
 
+// Written in the database of the realms; told to the map when it comes, and while they play. One realm may have its own.
+BOOST_AUTO_TEST_CASE(the_rules_of_a_realm)
+{
+    PlayBench bench;
+    bench.ok("rule.set", {{"name", "xp.rate"}, {"value", "2"}});
+    auto& tbc = bench.master_in_world(Expansion::tbc, "Maria");
+    auto& wotlk = bench.master_in_world(Expansion::wotlk, "Clara");
+    // What 100 of experience make there; a change is told within a second.
+    auto const becomes = [&](Player& player, std::string const& wanted) {
+        VersionOf const scope{player.version()};
+        std::string last;
+        bool const done = eventually([&] {
+            PlayBench::type(player, ".addxp 100");
+            auto const body = player.wait_for(Opcode::SMSG_MESSAGECHAT);
+            last = body ? client::read_chat_line(Opcode::SMSG_MESSAGECHAT, *body).value().text : "nothing";
+            return last.starts_with(wanted + " of experience");
+        });
+        BOOST_TEST(done, "not " << wanted << ": " << last);
+    };
+    becomes(tbc, "200");
+    becomes(wotlk, "200");
+    bench.ok("rule.set", {{"name", "xp.rate"}, {"value", "3"}, {"realm", std::to_string(realm_of(Expansion::tbc))}});
+    becomes(tbc, "300");
+    becomes(wotlk, "200");
+    // Another map, or the same one that comes again, is told them too.
+    PlayBench::log_out(tbc);
+    PlayBench::log_out(wotlk);
+    bench.stop_map();
+    bench.start_map();
+    bench.wait_for_worlds();
+    bench.enter(tbc);
+    becomes(tbc, "300");
+    bench.ok("rule.reset", {{"name", "xp.rate"}, {"realm", std::to_string(realm_of(Expansion::tbc))}});
+    becomes(tbc, "200");
+}
+
 BOOST_AUTO_TEST_CASE(a_player_comes_in_leaves_and_comes_back_to_the_same_place)
 {
     PlayBench bench;

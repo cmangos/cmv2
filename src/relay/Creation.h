@@ -37,16 +37,14 @@ public:
 
     // Of data that are in memory already, each of a version.
     [[nodiscard]] static std::shared_ptr<Creation const> of(std::vector<gamedata::CharacterData> data, gamedata::StartPlaces places);
-    // What is changed of the original rules: where they begin is among them.
-    void set_rules(std::vector<rules::Change> changes) { m_changes = std::move(changes); }
 
     // Empty: characters of this version can be created. Else why not, and what to type.
     [[nodiscard]] std::string const& why_not(link::Expansion version) const noexcept;
     [[nodiscard]] bool complete() const noexcept;
 
-    // Where it begins, or what its client is told. `expansion`: what the account may play.
+    // Where it begins, or what its client is told. `expansion`: what the account may play. `changed`: of the rules, for its realm.
     [[nodiscard]] cm::expected<Start, client::ResponseCode> check(
-        link::Expansion version, client::CharCreate const& wanted, link::Expansion expansion, std::int64_t realm = 0) const;
+        link::Expansion version, client::CharCreate const& wanted, link::Expansion expansion, std::vector<rules::Change> const& changed = {}) const;
     // What it wears at first, by slot, for the list.
     [[nodiscard]] std::vector<link::msg::OutfitSlot> outfit(
         link::Expansion version, std::uint8_t race, std::uint8_t class_id, std::uint8_t gender) const;
@@ -59,7 +57,6 @@ private:
     };
     std::array<Game, link::expansion_count> m_games;
     std::optional<gamedata::StartPlaces> m_places; // a test's; else those of the rules
-    std::vector<rules::Change> m_changes;
 };
 
 } // namespace cm::relay

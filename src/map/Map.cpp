@@ -2,6 +2,7 @@
 #include "map/Map.h"
 
 #include "map/Players.h"
+#include "rules/Wire.h"
 
 #include <cm/link/PeerAuthority.h>
 #include <cm/link/Text.h>
@@ -81,10 +82,12 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
     std::shared_ptr<link::Listener> listener;
     std::shared_ptr<link::Connection> relay; // the last one that came
     std::map<RealmId, Realm> realms;
-    std::vector<rules::Change> changes; // of the rules of the game
+    std::map<RealmId, std::vector<rules::Change>> changes; // of the rules of the game, of each realm: told by the login service, kept when it is gone
     [[nodiscard]] std::shared_ptr<rules::Game const> game_of(RealmId realm, link::Expansion version) const
     {
-        return std::make_shared<rules::Game const>(rules::game_of(rules::the_originals(), changes, realm, version));
+        auto const its = changes.find(realm);
+        return std::make_shared<rules::Game const>(
+            rules::game_of(rules::the_originals(), its != changes.end() ? its->second : std::vector<rules::Change>{}, rules::every_realm, version));
     }
     std::map<std::uint64_t, Session> sessions; // of the relay
     std::optional<msg::WorldsHosted> told;
@@ -141,6 +144,10 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
             connection->on<msg::WorldRealms>([weak](msg::WorldRealms const& now) {
                 if (auto const there = weak.lock(); there && !there->stopped)
                     there->take_realms(now);
+            });
+            connection->on<msg::RealmRules>([weak](msg::RealmRules const& now) {
+                if (auto const there = weak.lock(); there && !there->stopped)
+                    there->take_rules(now);
             });
             self->told.reset();
             self->tell_worlds();
@@ -305,6 +312,17 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
 
     // --- The worlds ---
 
+    // Before its world, or while one plays in it.
+    void take_rules(msg::RealmRules const& now)
+    {
+        changes[now.realm] = rules::from_wire(now);
+        auto const at = realms.find(now.realm);
+        if (at == realms.end())
+            return;
+        log.info("{}: {} changes of the original rules of the game", at->second.about.name, now.changes.size());
+        at->second.world->set_game(game_of(now.realm, at->second.about.expansion));
+    }
+
     void take_realms(msg::WorldRealms const& now)
     {
         for (auto const& one : now.realms)
@@ -324,7 +342,10 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
             if (std::ranges::find(now.realms, id, &msg::WorldRealm::realm) == now.realms.end())
                 gone.push_back(id);
         for (auto const id : gone)
+        {
             close_world(id);
+            changes.erase(id);
+        }
         tell_worlds();
         if (options.on_worlds)
             options.on_worlds();
@@ -869,13 +890,6 @@ void Map::set_tables(std::shared_ptr<Tables const> tables)
         if (social)
             m_impl->tell_channels(social, id, realm);
     }
-}
-
-void Map::set_rules(std::vector<rules::Change> changes)
-{
-    m_impl->changes = std::move(changes);
-    for (auto& [id, realm] : m_impl->realms)
-        realm.world->set_game(m_impl->game_of(id, realm.about.expansion));
 }
 
 json::object Map::status() const

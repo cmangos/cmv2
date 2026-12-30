@@ -28,9 +28,9 @@ void warn_of_realms(cm::log::Log& log, std::vector<RealmEntry> const& realms)
 }
 
 cm::expected<std::unique_ptr<Disk>, store::Error> Disk::open(store::Place const& place, AccountMemory& accounts,
-    RealmMemory& realms, Clock const& clock, cm::log::Log& log, DiskOptions options)
+    RealmMemory& realms, RuleMemory& rules, Clock const& clock, cm::log::Log& log, DiskOptions options)
 {
-    std::unique_ptr<Disk> disk{new Disk(accounts, realms, clock, log)};
+    std::unique_ptr<Disk> disk{new Disk(accounts, realms, rules, clock, log)};
     options.writer.on_state = [&log, given = std::move(options.writer.on_state)](store::WriterState const& state) {
         if (state.health == store::WriterHealth::degraded)
             log.error("the database takes nothing now ({}: {}): logins go on from memory, their writes wait, the administration is refused",
@@ -109,6 +109,8 @@ void Disk::change(Body body, Done done, store::Executor executor)
                 warn_of_realms(m_log, (*changes)->realms->realms);
                 m_realms.set((*changes)->realms->realms);
             }
+            if ((*changes)->rules)
+                m_rules.set(*(*changes)->rules);
         }
         executor([done = std::move(done), status = std::move(result.status)]() mutable { done(std::move(status)); });
     };

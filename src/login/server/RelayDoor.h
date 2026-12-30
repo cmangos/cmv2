@@ -8,6 +8,7 @@
 //   we fall            the relay keeps its clients, and brings them back
 #pragma once
 
+#include "login/server/RulesTold.h"
 #include "login/server/Sessions.h"
 
 #include <cm/bytes/Expected.h>
@@ -47,6 +48,7 @@ public:
     struct Handlers
     {
         std::function<link::msg::RelayRealms()> realms; // as they are now
+        std::function<RealmRules()> rules;
         std::function<void(std::set<std::uint8_t>)> on_doors; // the realms that can be reached; none once the relay is gone
         // Tells the store which sessions there are; done(true) once it knows.
         std::function<void(link::msg::SessionTable const&, std::function<void(bool)>)> tell_store;

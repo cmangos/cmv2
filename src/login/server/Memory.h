@@ -21,6 +21,7 @@
 #include "login/db/Image.h"
 #include "login/db/Accounts.h"
 #include "login/protocol/Sources.h"
+#include "rules/Database.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -147,6 +148,29 @@ private:
     bool m_counted = false;
     std::unordered_map<std::uint64_t, std::uint8_t> m_counts; // by account and realm; none is 0
     std::shared_ptr<const std::vector<RealmEntry>> m_realms = std::make_shared<const std::vector<RealmEntry>>();
+};
+
+// What is changed of the rules of the game, as stored: at start, and after a write that changed any. From any thread.
+class RuleMemory
+{
+public:
+    using Changes = std::vector<rules::Change>;
+    void set(Changes changes)
+    {
+        auto now = std::make_shared<Changes const>(std::move(changes));
+        std::lock_guard const lock{m_mutex};
+        m_changes = std::move(now);
+    }
+    // Another one each time they change.
+    [[nodiscard]] std::shared_ptr<Changes const> changes() const
+    {
+        std::lock_guard const lock{m_mutex};
+        return m_changes;
+    }
+
+private:
+    mutable std::mutex m_mutex;
+    std::shared_ptr<Changes const> m_changes = std::make_shared<Changes const>();
 };
 
 } // namespace cm::login

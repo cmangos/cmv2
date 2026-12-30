@@ -2,6 +2,7 @@
 #include "login/api/Admin.h"
 
 #include "login/api/Commands.h"
+#include "login/api/Rules.h"
 #include "login/db/Accounts.h"
 #include "login/db/Database.h"
 #include "login/db/Image.h"
@@ -44,8 +45,6 @@ using admin::make_error;
 constexpr std::size_t totp_secret_bytes = 20; // 160 bits, as RFC 4226 recommends
 constexpr std::int64_t default_list_limit = 100;
 constexpr std::int64_t default_ban_list_limit = 1000;
-// Each program of the realm applies live what it can of its game settings, the rest at its next start.
-constexpr std::string_view applies_live_or_next_start = "live_or_next_start";
 
 // --- Errors and database helpers ------------------------------------------------------------------------------
 
@@ -389,7 +388,7 @@ cm::expected<json::object, ApiError> realm_json(store::Database& db, std::int64_
     json::object out;
     auto const read = for_rows(
         db.query("SELECT realm_id, name, expansion, realm_type, timezone, flags, allowed_security, address, port, is_online, "
-                 "(SELECT count(*) FROM realm_setting s WHERE s.realm_id = realm.realm_id), state, max_players FROM realm WHERE realm_id = ?",
+                 "(SELECT count(*) FROM rule_change c WHERE c.realm_id = realm.realm_id), state, max_players FROM realm WHERE realm_id = ?",
             id),
         [&](store::Statement const& row) {
             out["id"] = row.int64(0);
@@ -410,7 +409,7 @@ cm::expected<json::object, ApiError> realm_json(store::Database& db, std::int64_
                 builds.push_back(std::int64_t{build});
             out["served_builds"] = std::move(builds);
             out["online"] = row.int64(9) != 0;
-            out["settings"] = row.int64(10);
+            out["own_rules"] = row.int64(10); // changed for it alone
             out["state"] = row.text_view(11);
             out["max_players"] = row.int64(12);
         });
@@ -504,18 +503,6 @@ cm::expected<int, ApiError> write_realm_fields(store::Database& db, std::int64_t
     return changed;
 }
 
-cm::expected<std::string, ApiError> realm_setting_key(std::string_view key)
-{
-    bool const valid = !key.empty() && std::ranges::all_of(key, [](char c) {
-        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' ||
-               c == '-';
-    });
-    if (!valid)
-        return fail(code::invalid_argument, "key: letters, digits, '.', '_' and '-'");
-    // Keys are stored in lower case.
-    return db::ascii_lower(key);
-}
-
 // --- The commands ---------------------------------------------------------------------------------------------
 //
 // Each has two halves. The first runs on the service's thread, with the arguments: what can be refused without the database, and
@@ -599,10 +586,19 @@ public:
             [admin](Args const& args, Caller const&, admin::Dispatcher::Done done) { set_realm(admin, args, std::move(done)); });
         add("realm.list", &Admin::realm_list);
         add("realm.delete", &Admin::realm_delete);
-        add("realm.setting.set", &Admin::realm_setting_set);
-        add("realm.setting.get", &Admin::realm_setting_get);
-        add("realm.setting.list", &Admin::realm_setting_list);
-        add("realm.setting.reset", &Admin::realm_setting_reset);
+        for (auto const* const name : {"rule.list", "rule.show", "rule.set", "rule.reset"})
+            if (auto const* const spec = admin::find_command(login_commands(), name); spec != nullptr)
+                dispatcher.add_async(name, [admin, spec](Args const& args, Caller const& caller, admin::Dispatcher::Done done) {
+                    auto handler = prepare_rule(*spec, args, caller.name.substr(0, 64),
+                        [](store::Database& db, std::string_view given) -> cm::expected<std::int64_t, ApiError> {
+                            auto const found = find_realm(db, given);
+                            return found ? cm::expected<std::int64_t, ApiError>{found->id} : cm::unexpected(found.error());
+                        },
+                        admin->now());
+                    if (!handler)
+                        return done(cm::unexpected(std::move(handler).error()));
+                    admin->run(*spec, std::move(*handler), std::move(done));
+                });
         dispatcher.add_async("status", [admin, service = std::string{dispatcher.service()}](Args const& args, Caller const&, admin::Dispatcher::Done done) {
             status(admin, service, args.boolean("brief").value_or(false), std::move(done));
         });
@@ -1446,108 +1442,12 @@ private:
                     return cm::unexpected(realm.error());
                 if (auto const done = exec(db, "DELETE FROM realm WHERE realm_id = ?", realm->id); !done)
                     return cm::unexpected(done.error());
+                // Its number may be given to another one.
+                if (auto const gone = rules::take_back(db, realm->id); !gone)
+                    return fail(gone.error());
                 db::note_realms();
+                db::note_rules();
                 return json::object{{"id", realm->id}, {"name", realm->name}};
-            });
-        };
-    }
-
-    Prepared realm_setting_set(Args const& args, Caller const& /*caller*/) const
-    {
-        auto const key = realm_setting_key(args.required_text("key"));
-        if (!key)
-            return cm::unexpected(key.error());
-        return [key = *key, args, now = now()](store::Database& db) {
-            return in_transaction(db, [&]() -> Result {
-                auto const value = args.required_text("value");
-                auto const realm = find_realm(db, args.required_text("realm"));
-                if (!realm)
-                    return cm::unexpected(realm.error());
-                // The realm's settings travel together, in one message: they must fit in it.
-                std::size_t count = 1;
-                auto bytes = 2 + 4 + key.size() + value.size();
-                auto const read = for_rows(
-                    db.query("SELECT setting_key, value FROM realm_setting WHERE realm_id = ? AND setting_key <> ?", realm->id,
-                        key),
-                    [&](store::Statement const& row) {
-                        ++count;
-                        bytes += 4 + row.text_view(0).size() + row.text_view(1).size();
-                    });
-                if (!read)
-                    return cm::unexpected(read.error());
-                if (count > link::limits::settings || bytes > link::limits::settings_bytes)
-                    return fail(code::invalid_argument,
-                        std::format("realm {} would have {} settings taking {} bytes: at most {} settings and {} bytes "
-                                    "(what its programs receive at once); reset some first",
-                            realm->name, count, bytes, link::limits::settings, link::limits::settings_bytes));
-                if (auto const done = db.upsert("realm_setting", "realm_id, setting_key", "value, updated_at", realm->id, key,
-                        value, now);
-                    !done)
-                    return fail(done.error());
-                return json::object{{"realm", realm->name}, {"key", key}, {"value", value}, {"updated_at", now},
-                    {"applies", applies_live_or_next_start}};
-            });
-        };
-    }
-
-    Prepared realm_setting_get(Args const& args, Caller const& /*caller*/) const
-    {
-        return [args](store::Database& db) -> Result {
-            auto const realm = find_realm(db, args.required_text("realm"));
-            if (!realm)
-                return cm::unexpected(realm.error());
-            json::object out;
-            auto const read = for_rows(db.query("SELECT setting_key, value, updated_at FROM realm_setting "
-                                                "WHERE realm_id = ? AND setting_key = ?",
-                                           realm->id, db::ascii_lower(args.required_text("key"))),
-                [&](store::Statement const& row) {
-                    out = json::object{{"realm", realm->name}, {"key", row.text_view(0)}, {"value", row.text_view(1)},
-                        {"updated_at", row.int64(2)}, {"applies", applies_live_or_next_start}};
-                });
-            if (!read)
-                return cm::unexpected(read.error());
-            if (out.empty())
-                return fail(code::not_found, std::format("realm {} has no setting {} (the game's default applies)",
-                                                 realm->name, args.required_text("key")));
-            return out;
-        };
-    }
-
-    Prepared realm_setting_list(Args const& args, Caller const& /*caller*/) const
-    {
-        return [args](store::Database& db) -> Result {
-            auto const realm = find_realm(db, args.required_text("realm"));
-            if (!realm)
-                return cm::unexpected(realm.error());
-            json::array settings;
-            auto const read = for_rows(db.query("SELECT setting_key, value, updated_at FROM realm_setting "
-                                                "WHERE realm_id = ? ORDER BY setting_key",
-                                           realm->id),
-                [&](store::Statement const& row) {
-                    settings.push_back(json::object{
-                        {"key", row.text_view(0)}, {"value", row.text_view(1)}, {"updated_at", row.int64(2)}});
-                });
-            if (!read)
-                return cm::unexpected(read.error());
-            return json::object{{"realm", realm->name}, {"settings", std::move(settings)}};
-        };
-    }
-
-    Prepared realm_setting_reset(Args const& args, Caller const& /*caller*/) const
-    {
-        return [args](store::Database& db) {
-            return in_transaction(db, [&]() -> Result {
-                auto const realm = find_realm(db, args.required_text("realm"));
-                if (!realm)
-                    return cm::unexpected(realm.error());
-                auto const key = args.required_text("key");
-                auto const done = exec(db, "DELETE FROM realm_setting WHERE realm_id = ? AND setting_key = ?", realm->id,
-                    db::ascii_lower(key));
-                if (!done)
-                    return cm::unexpected(done.error());
-                if (*done == 0)
-                    return fail(code::not_found, std::format("realm {} has no setting {}", realm->name, key));
-                return json::object{{"realm", realm->name}, {"key", key}, {"applies", applies_live_or_next_start}};
             });
         };
     }

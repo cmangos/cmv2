@@ -5,7 +5,6 @@
 #include "vault/db/Database.h"
 #include "vault/server/Eraser.h"
 #include "vault/server/Maps.h"
-#include "vault/server/RuleKeeper.h"
 #include "vault/server/Screens.h"
 #include "vault/server/Social.h"
 
@@ -99,7 +98,6 @@ struct VaultService::Impl
     std::unique_ptr<store::Settings> settings;
     std::unique_ptr<admin::Dispatcher> dispatcher;
     std::unique_ptr<admin::ApiServer> api_server;
-    std::unique_ptr<RuleKeeper> rule_keeper;
     std::unique_ptr<Bases> bases;
     std::unique_ptr<Holders> holders;
     std::unique_ptr<Maps> maps;
@@ -155,10 +153,6 @@ cm::expected<void, std::string> VaultService::Impl::open()
         log.warning("setting {} is unknown to this version: ignored", key);
     apply_log_level();
 
-    auto kept_rules = RuleKeeper::open(io, options.data_dir, options.software, unix_now);
-    if (!kept_rules)
-        return cm::unexpected("the database of the rules: " + kept_rules.error());
-    rule_keeper = std::move(*kept_rules);
 
     BasesOptions wanted;
     wanted.data_dir = options.data_dir;
@@ -254,11 +248,6 @@ void VaultService::Impl::add_commands()
         if (auto const domain = admin::domain_of(command.name); domain == "char" || domain == "guild" || domain == "ticket")
             dispatcher->add_async(command.name, [this, &command](admin::Args const& args, admin::Caller const&, admin::Dispatcher::Done done) {
                 run_command(command, args, std::move(done));
-            });
-        else if (domain == "rule")
-            dispatcher->add_async(command.name, [this, &command](admin::Args const& args, admin::Caller const& caller, admin::Dispatcher::Done done) {
-                ++commands;
-                rule_keeper->run(command, args, caller, std::move(done));
             });
     dispatcher->add_async("status", [this](admin::Args const& args, admin::Caller const&, admin::Dispatcher::Done done) {
         status(args.boolean("brief").value_or(false), std::move(done));

@@ -32,8 +32,7 @@ namespace msg
 {
 
 // The limits of a friends list (checked by the social service), by the realm's game version: the clients' own (1.12.1 and 2.4.3:
-// 50 friends and 25 ignores; 3.3.5a: 100 and 50; the three cmangos cores agree). A realm's game settings may change them
-// (RealmSettings::game, keys `Contacts.MaxFriends` and `Contacts.MaxIgnores`; the social service reads these two).
+// 50 friends and 25 ignores; 3.3.5a: 100 and 50; the three cmangos cores agree).
 struct ContactCaps
 {
     std::uint16_t friends = 50;

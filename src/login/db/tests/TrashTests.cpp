@@ -81,7 +81,8 @@ BOOST_FIXTURE_TEST_CASE(nothing_of_it_is_left, Filled)
     auto const model = store::model_of(db::schema());
     BOOST_REQUIRE(model.has_value());
     std::vector<std::string> tables;
-    std::set<std::string> const known{"setting", "secret", "account", "account_ban", "ip_ban", "account_logon", "realm", "realm_build", "realm_setting"};
+    std::set<std::string> const known{"setting", "secret", "account", "account_ban", "ip_ban", "account_logon", "realm", "realm_build", "rule", "rule_change",
+        "experience", "class_level", "race_bonus", "start_place", "start_stat", "start_button"};
     for (auto const& table : model->tables)
     {
         BOOST_TEST(known.contains(table.name), table.name << ": does it say something of an account? Then it goes with it");

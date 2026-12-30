@@ -214,21 +214,13 @@ constexpr std::array realm_set_args{realm_ref,
     realm_type, realm_timezone, realm_flags, realm_state, realm_max_players, realm_security, realm_address, realm_port, realm_builds, realm_online};
 constexpr std::array realm_ref_only{realm_ref};
 
-constexpr ArgSpec realm_setting_key{.name = "key",
-    .type = ArgType::text,
-    .help = "a game setting, e.g. Rate.XP.Kill (case does not matter)",
-    .required = true,
-    .positional = true,
-    .max_length = link::limits::setting_key};
-constexpr std::array realm_setting_set_args{realm_ref, realm_setting_key,
-    ArgSpec{.name = "value",
-        .type = ArgType::text,
-        .help = "the value",
-        .required = true,
-        .positional = true,
-        .rest = true,
-        .max_length = link::limits::setting_value}};
-constexpr std::array realm_setting_key_args{realm_ref, realm_setting_key};
+constexpr ArgSpec rule_name{.name = "name", .type = ArgType::text, .help = "its name (cm rule list)", .required = true, .positional = true, .max_length = 64};
+constexpr ArgSpec for_realm{.name = "realm", .type = ArgType::text, .help = "for this realm alone, by its name or its id (otherwise for all of them)",
+    .max_length = link::limits::name};
+constexpr std::array rule_list_args{ArgSpec{.name = "begins", .type = ArgType::text, .help = "the beginning of the name", .positional = true, .max_length = 64}, for_realm};
+constexpr std::array rule_args{rule_name, for_realm};
+constexpr std::array rule_set_args{rule_name,
+    ArgSpec{.name = "value", .type = ArgType::text, .help = "a number", .required = true, .positional = true, .max_length = 32}, for_realm};
 
 constexpr std::array<CommandSpec, 23> own_commands{{
     {"account.create", "create an account", account_create_args, true},
@@ -250,12 +242,11 @@ constexpr std::array<CommandSpec, 23> own_commands{{
     {"realm.create", "create a realm", realm_create_args, true},
     {"realm.set", "change a realm", realm_set_args, true},
     {"realm.list", "list the realms", {}, false},
-    {"realm.delete", "delete a realm (and its game settings)", realm_ref_only, true},
-    {"realm.setting.set", "set a game setting of a realm", realm_setting_set_args, true},
-    {"realm.setting.get", "show a game setting of a realm", realm_setting_key_args, false},
-    {"realm.setting.list", "list the game settings of a realm", realm_ref_only, false},
-    {"realm.setting.reset", "remove a game setting of a realm (back to the game's default)", realm_setting_key_args,
-        true},
+    {"realm.delete", "delete a realm (and what is changed of the rules for it)", realm_ref_only, true},
+    {"rule.list", "list the rules of the game that can be changed, with what they are worth", rule_list_args, false},
+    {"rule.show", "show a rule, and who changed it", rule_args, false},
+    {"rule.set", "change a rule; the original is kept", rule_set_args, true},
+    {"rule.reset", "take back what was changed of a rule by hand", rule_args, true},
 }};
 
 // The generic commands (setting.*, status, api.*) after its own.

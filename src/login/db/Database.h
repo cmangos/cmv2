@@ -12,7 +12,7 @@
 //   account_logon   one row per full login. client_build: 0, not known (it was not kept)
 //   realm           the realms; the id travels in one byte of the realm list
 //   realm_build     the client builds a realm accepts, when they are not the usual ones of its expansion
-//   realm_setting   the game settings of a realm, keys in lower case
+//   rule...         the rules of the game: the original, and what is changed of it, for all the realms or for one (rules/Database.h)
 //
 // Dates are Unix seconds (UTC), yes or no is 1 or 0. The ids of the accounts, bans and logons are given by the database and never
 // given twice, so that what refers to a deleted account elsewhere (its characters) never becomes another one's. An import that

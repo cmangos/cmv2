@@ -1,1 +1,0 @@
-{"op":"cmd","id":21,"name":"realm.setting.set","args":{"realm":"Fuzz","key":"Rate.XP.Kill","value":"2"}}

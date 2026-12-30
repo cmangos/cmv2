@@ -39,6 +39,7 @@ struct RelayDoor::Impl : std::enable_shared_from_this<Impl>
     std::shared_ptr<link::Listener> listener;
     std::shared_ptr<link::Connection> relay; // the last one that came
     std::optional<msg::RelayRealms> told;
+    RulesTold rules_told;
     std::map<std::uint8_t, std::string> why_not;
     std::map<std::uint64_t, Sessions::Id> kicks; // asked, not done yet
     std::uint64_t next_command = 1;
@@ -55,6 +56,7 @@ struct RelayDoor::Impl : std::enable_shared_from_this<Impl>
             relay->close(); // it came again before the end of its old link was seen
         relay = std::move(connection);
         told.reset();
+        rules_told.forget();
         kicks.clear();
         log.info("the relay is connected ({})", relay->local() ? "same machine" : "network");
         std::weak_ptr<Impl> const weak = weak_from_this();
@@ -117,6 +119,11 @@ struct RelayDoor::Impl : std::enable_shared_from_this<Impl>
     {
         if (!relay)
             return;
+        if (!rules_told.tell(*relay, handlers.rules()))
+        {
+            log.warning("the relay was not told the rules of the game; its link starts again");
+            return relay->close();
+        }
         auto now = handlers.realms();
         if (told == now)
             return;

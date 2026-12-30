@@ -8,7 +8,7 @@ target_link_libraries(cm_login_admission PUBLIC cm::login_db cm::store PRIVATE c
 add_library(cm_login_server STATIC Disk.cpp LoginServer.cpp LoginService.cpp Memory.cpp RelayDoor.cpp Sessions.cpp StoreLink.cpp Trash.cpp Worlds.cpp)
 add_library(cm::login_server ALIAS cm_login_server)
 target_include_directories(cm_login_server PUBLIC "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(cm_login_server PUBLIC cm::admin cm::centre cm::link cm::log cm::login_admission cm::login_api cm::login_db cm::login_protocol cm::store
+target_link_libraries(cm_login_server PUBLIC cm::admin cm::centre cm::link cm::log cm::login_admission cm::login_api cm::login_db cm::login_protocol cm::rules_game cm::store
     cm::supervise PRIVATE cm::crypto cm::paths cm_warnings)
 
 cm_add_test(cm_login_admission_tests DOMAINS login SOURCES tests/AdmissionTests.cpp LIBS cm::login_server cm::login_testing)

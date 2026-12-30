@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Family 0x0Bxx (the login service's): realms, placement, map leases, routes, instances. For now
-// only RealmSettings, which the login service pushes to the store (creation and naming rules) and the social service (the factions'
-// rules); the rest of the family comes with the login service's link to the game side (L6-L10).
+// Family 0x0Bxx (the login service's): realms, placement, map leases, routes, instances. Here:
+// RealmSettings (the naming and the creation of characters, the factions' rules) and RealmRules (what is changed of the rules of the game).
 #pragma once
 
 #include <cm/link/Limits.h>
@@ -9,11 +8,8 @@
 #include <cm/link/Messages.h> // Expansion
 #include <cm/link/msg/StoreData.h> // min_realm, max_realm
 
-#include <algorithm>
 #include <array>
 #include <cstdint>
-#include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -134,37 +130,9 @@ struct CreationRules
     friend bool operator==(CreationRules const&, CreationRules const&) = default;
 };
 
-// A game setting of a realm, given to its maps as it is (the login service keeps them; the centre reads none, but the social service's
-// two limits of the friends lists, msg/SocialPeople.h).
-struct GameSetting
-{
-    std::string key;
-    std::string value;
-
-    static void fields(auto& self, auto& io)
-    {
-        io.string(self.key, limits::setting_key);
-        io.string(self.value, limits::setting_value);
-    }
-    friend bool operator==(GameSetting const&, GameSetting const&) = default;
-};
-
-// The value of the game setting `key` among `settings`, its key compared without case (mangosd.conf's keys, whose case
-// does not matter: the login service stores them in lower case); the last one given wins; none: absent. What every reader of
-// the game settings uses (the maps, the relays).
-[[nodiscard]] inline std::optional<std::string_view> find_game_setting(std::span<const GameSetting> settings,
-                                                                      std::string_view key) noexcept
-{
-    auto const lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
-    for (auto it = settings.rbegin(); it != settings.rend(); ++it)
-        if (std::ranges::equal(it->key, key, [&](char a, char b) { return lower(a) == lower(b); }))
-            return std::string_view{it->value};
-    return std::nullopt;
-}
-
 inline constexpr std::size_t max_client_families = 8;
 
-// the login service → maps, relays, the store, the social service (state): one realm's settings, sent in full at every connection and
+// the login service → the store, the social service (state): one realm's settings, sent in full at every connection and
 // at every change; the highest `version` wins. The store serves every realm: it receives one per realm.
 struct RealmSettings
 {
@@ -181,7 +149,6 @@ struct RealmSettings
     std::uint8_t time_zone = 1;               // the realm list's category (a number of the game data)
     NamingRules naming;
     CreationRules creation;
-    std::vector<GameSetting> game;
     std::uint64_t version = 0;
 
     static void fields(auto& self, auto& io)
@@ -196,14 +163,52 @@ struct RealmSettings
         io.u8(self.time_zone);
         io.object(self.naming);
         io.object(self.creation);
-        io.list(self.game, limits::settings);
         io.u64(self.version);
     }
     friend bool operator==(RealmSettings const&, RealmSettings const&) = default;
 };
 
 // The family, for Registry.h.
-using RealmFamily = TypeList<NamingRules, CreationRules, GameSetting, RealmSettings>;
+// What somebody wants otherwise of the rules of the game (rules/Database.h): a value of a row of a table, set or multiplied, in the order they are
+// applied. The receiver has the originals.
+struct RuleChange
+{
+    std::string table;
+    std::string row;
+    std::string column;
+    bool multiplies = false;
+    std::uint64_t value = 0; // the bits of a double
+
+    static void fields(auto& self, auto& io)
+    {
+        io.string(self.table, limits::rule_word);
+        io.string(self.row, limits::rule_row);
+        io.string(self.column, limits::rule_word);
+        io.boolean(self.multiplies);
+        io.u64(self.value);
+    }
+    friend bool operator==(RuleChange const&, RuleChange const&) = default;
+};
+
+// the login service → maps, relays (state): what is changed of the rules for one realm, all of it, at every connection before the realms
+// are told, and at every change.
+struct RealmRules
+{
+    static constexpr Opcode opcode{0x0B0B};
+    static constexpr MessageClass message_class = MessageClass::state;
+
+    std::uint8_t realm = 1;
+    std::vector<RuleChange> changes;
+
+    static void fields(auto& self, auto& io)
+    {
+        io.u8(self.realm, limits::min_realm_id, limits::max_realm_id);
+        io.list(self.changes, limits::rule_changes);
+    }
+    friend bool operator==(RealmRules const&, RealmRules const&) = default;
+};
+
+using RealmFamily = TypeList<NamingRules, CreationRules, RealmSettings, RuleChange, RealmRules>;
 
 } // namespace msg
 

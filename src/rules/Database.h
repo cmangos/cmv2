@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: MIT
-// The database of the rules of the game: how it works, not what is in the world.
+// The rules of the game in a database: how it works, not what is in the world. They are among the tables of the realms (login/db): this makes them,
+// reads and writes them there.
 //
-//   rule      the original game, a row for each rule that is a number (Rules.h); then a table for each of Tables.h. Written by the program alone,
-//             whole, at each version that has them otherwise: never change them by hand, it would be lost
-//   changed   what somebody wants otherwise: which value of which row ("2/5/12": its keys) of which table, and who (an administrator, a mod, an
-//             event). A row that is not in the original is there once all its values are given; the column "*" at 0 takes a row out. To take a mod
-//             away, or to end an event, is to take its rows away: the original comes back by itself. An update never touches them.
-//             For one realm, or for all of them (0)
-//   state     a number that grows with every change: whoever plays by the rules sees that it must read them again
+//   rule         the original game, a row for each rule that is a number (Rules.h); then a table for each of Tables.h. Written by the program
+//                alone, whole, at each version that has them otherwise: never change them by hand, it would be lost
+//   rule_change  what somebody wants otherwise: which value of which row ("2/5/12": its keys) of which table, and who (an administrator, a mod, an
+//                event). A row that is not in the original is there once all its values are given; the column "*" at 0 takes a row out. To take a mod
+//                away, or to end an event, is to take its rows away: the original comes back by itself. An update never touches them.
+//                For one realm, and gone with it, or for all of them (0)
 //
 // The final value is made from the original, in this order: the mods, the administrators, the events. In each, what is set, then what multiplies:
 // an administrator sets 1.5, an event multiplies by 2, it is 3; the event ends, it is 1.5 again. Of two of a kind that set it, the last has it; all
 // those that multiply do. Of the same author, what is for that realm takes the place of what is for all. At the end, the bounds of the rule.
-// Only one service writes (the store); the maps read.
+//
+// Who plays by them has the originals in the program, and is told what is changed of them for its realm (Wire.h): it opens no database.
 #pragma once
 
 #include "rules/Rules.h"
@@ -32,13 +33,11 @@
 namespace cm::rules
 {
 
-inline constexpr std::uint32_t application_id = 0x434D5255; // "CMRU"
-inline constexpr std::string_view file_name = "rules.db";   // in the folder of the data
+inline constexpr std::string_view change_table = "rule_change";
 
-[[nodiscard]] store::Schema schema();
-// Made, or brought to this version; its originals are those of the program.
-[[nodiscard]] cm::expected<store::Database, store::Error> open_database(
-    store::Place const& place, AllRows const& originals, std::string_view software, std::int64_t now);
+[[nodiscard]] std::vector<store::Operation> make_tables(); // of a migration of the database they are in
+// Its originals are those of the program, from now on: nothing is written when they were.
+[[nodiscard]] cm::expected<void, store::Error> write_originals(store::Database& db, AllRows const& originals);
 
 enum class Who : std::uint8_t // in the order they are applied
 {
@@ -86,9 +85,10 @@ struct Change
 
 [[nodiscard]] Rows final_rows(Table table, AllRows const& originals, std::vector<Change> const& changed, std::int64_t realm);
 [[nodiscard]] Rules final_values(std::vector<Change> const& changed, std::int64_t realm); // in the order of changes()
+// What counts for a realm, as if it were for all: who is given it knows of no other realm.
+[[nodiscard]] std::vector<Change> changes_for(std::vector<Change> const& changed, std::int64_t realm);
 [[nodiscard]] cm::expected<Rules, store::Error> read_rules(store::Database& db, std::int64_t realm);
 [[nodiscard]] bool makes_sense(Cell const& cell, How how, double value);
-[[nodiscard]] cm::expected<std::int64_t, store::Error> revision(store::Database& db);
 [[nodiscard]] cm::expected<std::vector<Change>, store::Error> changes(store::Database& db); // by cell, in the order they are applied
 [[nodiscard]] cm::expected<AllRows, store::Error> original_rows(store::Database& db);
 
@@ -98,5 +98,6 @@ cm::expected<void, store::Error> change(store::Database& db, Cell const& cell, s
 // How many it took away.
 cm::expected<int, store::Error> take_back(store::Database& db, Cell const& cell, std::int64_t realm, Who who); // whatever their names, for that realm or for all
 cm::expected<int, store::Error> take_back(store::Database& db, Author const& by);              // all it changed, everywhere
+cm::expected<int, store::Error> take_back(store::Database& db, std::int64_t realm);             // all that is for that realm alone
 
 } // namespace cm::rules

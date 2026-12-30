@@ -10,6 +10,7 @@
 #pragma once
 
 #include "login/protocol/Sources.h"
+#include "rules/Database.h"
 
 #include <cm/bytes/Expected.h>
 #include <cm/store/Database.h>
@@ -65,8 +66,9 @@ struct ImageChanges
     std::vector<std::pair<std::uint32_t, std::optional<AccountImage>>> accounts; // nothing: deleted
     std::vector<std::pair<std::string, std::optional<IpBanImage>>> ip_bans;      // nothing: no ban in force
     std::optional<RealmsImage> realms;                                           // when a realm changed
+    std::optional<std::vector<rules::Change>> rules;                             // when a rule of the game did
 
-    [[nodiscard]] bool empty() const noexcept { return accounts.empty() && ip_bans.empty() && !realms; }
+    [[nodiscard]] bool empty() const noexcept { return accounts.empty() && ip_bans.empty() && !realms && !rules; }
 };
 
 // Change tracking on the writer's thread (the same on every engine: the writers note what they touch, no trigger): on,
@@ -79,5 +81,6 @@ void begin_tracking() noexcept;
 void note_account(std::uint32_t id);
 void note_ip(std::string const& ip);
 void note_realms();
+void note_rules();
 
 } // namespace cm::login::db

@@ -61,12 +61,6 @@ std::optional<double> number_of(std::string_view text)
     return used == text.size() ? std::optional{value} : std::nullopt;
 }
 
-cm::expected<void, store::Error> count_a_change(store::Database& db)
-{
-    auto const done = db.exec("UPDATE state SET revision = revision + 1 WHERE id = 1");
-    return done ? cm::expected<void, store::Error>{} : cm::unexpected(done.error());
-}
-
 std::string columns_of(TableDef const& def)
 {
     std::string out;
@@ -143,13 +137,11 @@ cm::expected<void, store::Error> write_tables(store::Database& db, AllRows const
     for (auto const table : others)
         if (auto const done = write_rows(db, def_of(table), originals.at(static_cast<std::size_t>(table))); !done)
             return done;
-    if (auto const counted = count_a_change(db); !counted)
-        return counted;
     return whole->commit();
 }
 
 // What is in the table is what the program says; written again only when it is not.
-cm::expected<void, store::Error> write_originals(store::Database& db)
+cm::expected<void, store::Error> write_numbers(store::Database& db)
 {
     std::size_t same = 0;
     std::size_t there = 0;
@@ -175,24 +167,21 @@ cm::expected<void, store::Error> write_originals(store::Database& db)
                 def.original, def.min, def.max, def.unit, def.description);
             !done)
             return cm::unexpected(done.error());
-    if (auto const counted = count_a_change(db); !counted)
-        return counted;
     return whole->commit();
 }
 
-// Inside one transaction: what is done, and the count of it.
+// Inside one transaction: that of the caller when there is one.
 template <class Work>
 cm::expected<int, store::Error> written(store::Database& db, Work const& work)
 {
+    if (db.in_transaction())
+        return work();
     auto whole = db.begin();
     if (!whole)
         return cm::unexpected(whole.error());
     auto const done = work();
     if (!done)
         return cm::unexpected(done.error());
-    if (*done != 0)
-        if (auto const counted = count_a_change(db); !counted)
-            return cm::unexpected(counted.error());
     if (auto const kept = whole->commit(); !kept)
         return cm::unexpected(kept.error());
     return *done;
@@ -200,13 +189,17 @@ cm::expected<int, store::Error> written(store::Database& db, Work const& work)
 
 } // namespace
 
-store::Schema schema()
+std::vector<store::Operation> make_tables()
 {
     using namespace store;
-    auto changed = table("changed",
+    std::vector<Operation> out;
+    out.push_back(create_table(
+        table("rule", {text("rule_name", 64).primary_key(), real("original"), real("min_value"), real("max_value"), text("unit", 32), text("description")})));
+    out.push_back(create_table(table(std::string{change_table},
         {integer("change_id").auto_increment(), integer("realm_id").at_least(0), text("table_name", 64).not_empty(), text("row_key", 128), text("column_name", 64).not_empty(),
-            integer("multiplies").between(0, 1), text("new_value"), integer("author_kind").between(0, last_kind), text("author", 64), integer("changed_at")});
-    std::vector<Operation> second;
+            integer("multiplies").between(0, 1), text("new_value"), integer("author_kind").between(0, last_kind), text("author", 64), integer("changed_at")})));
+    out.push_back(create_index(unique_index(
+        "changed_once_by_each", std::string{change_table}, {"realm_id", "table_name", "row_key", "column_name", "author_kind", "author"})));
     for (auto const& def : tables)
     {
         std::vector<Column> columns;
@@ -217,35 +210,16 @@ store::Schema schema()
         auto one = table(std::string{def.name}, std::move(columns));
         for (auto const key : def.keys)
             one.key.push_back(std::format("{}_id", key));
-        second.push_back(create_table(std::move(one)));
+        out.push_back(create_table(std::move(one)));
     }
-    return Schema{application_id,
-        {{1, "the rules of the game, and what is changed of them",
-            {create_table(table("rule", {text("rule_name", 64).primary_key(), real("original"), real("min_value"), real("max_value"), text("unit", 32), text("description")})),
-                create_table(std::move(changed)),
-                create_index(unique_index("changed_once_by_each", "changed", {"realm_id", "table_name", "row_key", "column_name", "author_kind", "author"})),
-                create_table(table("state", {integer("id").primary_key().between(1, 1), integer("revision")})),
-                Operation{Step{[](Database& db) -> cm::expected<void, Error> {
-                    auto const done = db.exec("INSERT INTO state (id, revision) VALUES (1, 1)");
-                    return done ? cm::expected<void, Error>{} : cm::unexpected(done.error());
-                }}}}},
-            {2, "what a level takes, and what a new character begins with", std::move(second)}}};
+    return out;
 }
 
-cm::expected<store::Database, store::Error> open_database(
-    store::Place const& place, AllRows const& originals, std::string_view software, std::int64_t now)
+cm::expected<void, store::Error> write_originals(store::Database& db, AllRows const& originals)
 {
-    auto const* const file = std::get_if<std::filesystem::path>(&place);
-    auto db = file != nullptr ? store::Database::open(*file) : store::Database::connect(std::get<store::ServerOptions>(place));
-    if (!db)
-        return cm::unexpected(std::move(db).error());
-    if (auto migrated = store::migrate(*db, schema(), {.binary_version = software, .now = now, .backup = true}); !migrated)
-        return cm::unexpected(std::move(migrated).error());
-    if (auto const done = write_originals(*db); !done)
-        return cm::unexpected(done.error());
-    if (auto const done = write_tables(*db, originals); !done)
-        return cm::unexpected(done.error());
-    return std::move(*db);
+    if (auto const done = write_numbers(db); !done)
+        return done;
+    return write_tables(db, originals);
 }
 
 bool makes_sense(RuleDef const& rule, How how, double value) noexcept
@@ -277,7 +251,7 @@ bool makes_sense(Cell const& cell, How how, double value)
 cm::expected<std::vector<Change>, store::Error> changes(store::Database& db)
 {
     std::vector<Change> out;
-    auto const read = each(db.query("SELECT table_name, row_key, column_name, realm_id, multiplies, new_value, author_kind, author, changed_at FROM changed "
+    auto const read = each(db.query("SELECT table_name, row_key, column_name, realm_id, multiplies, new_value, author_kind, author, changed_at FROM rule_change "
                                     "ORDER BY table_name, row_key, column_name, author_kind, multiplies, change_id"),
         [&](store::Statement& row) {
             Change one{.cell = {row.text(0), row.text(1), row.text(2)}, .realm = row.int64(3), .how = row.int64(4) != 0 ? How::multiplies : How::sets,
@@ -384,6 +358,14 @@ Rows final_rows(Table table, AllRows const& originals, std::vector<Change> const
     return out;
 }
 
+std::vector<Change> changes_for(std::vector<Change> const& changed, std::int64_t realm)
+{
+    std::vector<Change> out;
+    for (auto const* const one : of_realm(changed, realm))
+        out.emplace_back(*one).realm = every_realm;
+    return out;
+}
+
 cm::expected<Rules, store::Error> read_rules(store::Database& db, std::int64_t realm)
 {
     auto const changed = changes(db);
@@ -392,23 +374,15 @@ cm::expected<Rules, store::Error> read_rules(store::Database& db, std::int64_t r
     return final_values(*changed, realm);
 }
 
-cm::expected<std::int64_t, store::Error> revision(store::Database& db)
-{
-    auto const found = db.scalar_int64("SELECT revision FROM state WHERE id = 1");
-    if (!found)
-        return cm::unexpected(found.error());
-    return found->value_or(0);
-}
-
 cm::expected<void, store::Error> change(store::Database& db, Cell const& cell, std::int64_t realm, How how, double value, Author const& by, std::int64_t now)
 {
     // Taken away then written: the last one to speak is the last by its number.
     auto const done = written(db, [&]() -> cm::expected<int, store::Error> {
-        if (auto const gone = db.exec("DELETE FROM changed WHERE realm_id = ?1 AND table_name = ?2 AND row_key = ?3 AND column_name = ?4 AND author_kind = ?5 AND author = ?6",
+        if (auto const gone = db.exec("DELETE FROM rule_change WHERE realm_id = ?1 AND table_name = ?2 AND row_key = ?3 AND column_name = ?4 AND author_kind = ?5 AND author = ?6",
                 realm, cell.table, cell.row, cell.column, by.who, by.name);
             !gone)
             return gone;
-        return db.exec("INSERT INTO changed (realm_id, table_name, row_key, column_name, multiplies, new_value, author_kind, author, changed_at) "
+        return db.exec("INSERT INTO rule_change (realm_id, table_name, row_key, column_name, multiplies, new_value, author_kind, author, changed_at) "
                        "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             realm, cell.table, cell.row, cell.column, how == How::multiplies, text_of(value), by.who, by.name, now);
     });
@@ -418,14 +392,19 @@ cm::expected<void, store::Error> change(store::Database& db, Cell const& cell, s
 cm::expected<int, store::Error> take_back(store::Database& db, Cell const& cell, std::int64_t realm, Who who)
 {
     return written(db, [&] {
-        return db.exec("DELETE FROM changed WHERE realm_id = ?1 AND table_name = ?2 AND row_key = ?3 AND column_name = ?4 AND author_kind = ?5", realm, cell.table,
+        return db.exec("DELETE FROM rule_change WHERE realm_id = ?1 AND table_name = ?2 AND row_key = ?3 AND column_name = ?4 AND author_kind = ?5", realm, cell.table,
             cell.row, cell.column, who);
     });
 }
 
 cm::expected<int, store::Error> take_back(store::Database& db, Author const& by)
 {
-    return written(db, [&] { return db.exec("DELETE FROM changed WHERE author_kind = ?1 AND author = ?2", by.who, by.name); });
+    return written(db, [&] { return db.exec("DELETE FROM rule_change WHERE author_kind = ?1 AND author = ?2", by.who, by.name); });
+}
+
+cm::expected<int, store::Error> take_back(store::Database& db, std::int64_t realm)
+{
+    return db.exec("DELETE FROM rule_change WHERE realm_id = ?1", realm);
 }
 
 } // namespace cm::rules

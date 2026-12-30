@@ -302,7 +302,7 @@ BOOST_AUTO_TEST_CASE(realms_come_from_the_table)
 
 BOOST_AUTO_TEST_CASE(store_error_gives_no_realm)
 {
-    BOOST_REQUIRE(db.execute_script("DROP TABLE realm_setting; DROP TABLE realm_build; DROP TABLE realm").has_value());
+    BOOST_REQUIRE(db.execute_script("DROP TABLE realm_build; DROP TABLE realm").has_value());
     BOOST_TEST(realms.realms().empty());
     BOOST_TEST(realms.character_count(player_id, orchard_id) == 0);
     BOOST_TEST(errors.size() == 1u);

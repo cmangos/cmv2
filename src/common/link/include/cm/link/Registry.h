@@ -51,7 +51,7 @@ namespace cm::link
 using Families = TypeList<msg::ControlFamily,     // 0x00xx: link control and acknowledgements
                           msg::SupervisionFamily, // 0x01xx: supervision and processes
                           msg::SessionFamily,     // 0x0Axx: relay <-> the login service: sessions, account lock, queue, facts
-                          msg::RealmFamily,       // 0x0Bxx: realms (RealmSettings for now)
+                          msg::RealmFamily,       // 0x0Bxx: realms
                           msg::PlacementFamily,   // 0x0Bxx: placement, map leases, directory, transfers (L10, L11)
                           msg::CentrePeersFamily, // 0x0Cxx: the login service -> the store: peer registry, sessions, deaths
                           msg::WorldFamily,       // 0x0Dxx: playing: relay <-> map, the worlds a map has

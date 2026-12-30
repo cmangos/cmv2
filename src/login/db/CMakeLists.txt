@@ -4,7 +4,7 @@ add_library(cm_login_db STATIC Accounts.cpp Database.cpp Image.cpp Settings.cpp 
 add_library(cm::login_db ALIAS cm_login_db)
 target_include_directories(cm_login_db PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_compile_features(cm_login_db PUBLIC cxx_std_23)
-target_link_libraries(cm_login_db PUBLIC cm::bytes cm::crypto cm::login_protocol cm::store PRIVATE cm::link cm_warnings)
+target_link_libraries(cm_login_db PUBLIC cm::bytes cm::crypto cm::login_protocol cm::rules cm::store PRIVATE cm::link cm_warnings)
 
 if(CM_TESTS)
     # A database filled for the tests: accounts of every kind, realms of every expansion.

@@ -6,6 +6,7 @@
 
 #include "login/api/Admin.h"
 #include "login/api/Commands.h"
+#include "rules/Rules.h"
 #include "login/db/Accounts.h"
 #include "login/db/Database.h"
 #include "login/db/Settings.h"
@@ -889,10 +890,8 @@ BOOST_AUTO_TEST_CASE(create_set_list_delete)
     auto const list = api.ok("realm.list");
     BOOST_TEST(list.at("realms").as_array().size() == 7u);
 
-    api.ok("realm.setting.set", {{"realm", "renamed"}, {"key", "Rate.XP.Kill"}, {"value", "2"}});
     auto const deleted = api.ok("realm.delete", {{"realm", "Renamed"}});
     BOOST_TEST(deleted.at("id").as_int64() == 5);
-    BOOST_TEST(api.value("SELECT count(*) FROM realm_setting WHERE realm_id = 5") == 0);
     BOOST_TEST(realms.realms().size() == 6u);
     BOOST_TEST(api.error("realm.delete", {{"realm", "Renamed"}}) == "not_found");
     BOOST_TEST(api.ok("realm.delete", {{"realm", "orchard"}}).at("id").as_int64() == orchard_id);
@@ -929,54 +928,42 @@ BOOST_AUTO_TEST_CASE(a_name_the_clients_keep)
     BOOST_TEST(api.error("realm.create", {{"name", "ST. JOHN'S (PVP) #1"}}) == "conflict");
 }
 
-BOOST_AUTO_TEST_CASE(game_settings_of_a_realm)
+// For all the realms or for one, by its name or its number; the original stays beside.
+BOOST_AUTO_TEST_CASE(the_rules_of_the_game)
 {
     Api api;
-    auto const set = api.ok("realm.setting.set", {{"realm", "orchard"}, {"key", "Rate.XP.Kill"}, {"value", "2.5"}});
-    BOOST_TEST(field(set, "applies") == "live_or_next_start");
-    api.ok("realm.setting.set", {{"realm", "1"}, {"key", "GameType"}, {"value", "1"}});
-    // Keys ignore case: this replaces the first one.
-    api.ok("realm.setting.set", {{"realm", "orchard"}, {"key", "rate.xp.kill"}, {"value", "3"}});
-    BOOST_TEST(api.value("SELECT count(*) FROM realm_setting WHERE realm_id = 1") == 2);
-
-    auto const got = api.ok("realm.setting.get", {{"realm", "orchard"}, {"key", "RATE.XP.KILL"}});
-    BOOST_TEST(field(got, "value") == "3");
-    auto const list = api.ok("realm.setting.list", {{"realm", "orchard"}});
-    BOOST_REQUIRE(list.at("settings").as_array().size() == 2u);
-    BOOST_TEST(list.at("settings").as_array()[0].at("key").as_string() == "gametype"); // stored in lower case
-
-    api.ok("realm.setting.reset", {{"realm", "orchard"}, {"key", "gametype"}});
-    BOOST_TEST(api.error("realm.setting.get", {{"realm", "orchard"}, {"key", "GameType"}}) == "not_found");
-    BOOST_TEST(api.error("realm.setting.reset", {{"realm", "orchard"}, {"key", "GameType"}}) == "not_found");
-    BOOST_TEST(api.error("realm.setting.set", {{"realm", "orchard"}, {"key", "bad key"}, {"value", "1"}}) ==
-               "invalid_argument");
-    BOOST_TEST(api.error("realm.setting.set", {{"realm", "nowhere"}, {"key", "A"}, {"value", "1"}}) == "not_found");
-    BOOST_TEST(api.error("realm.setting.list", {{"realm", "nowhere"}}) == "not_found");
-}
-
-// A realm's settings travel together, in one message: their total is bounded
-// (link::limits::settings_bytes), and a write past it is refused rather than cut.
-BOOST_AUTO_TEST_CASE(game_settings_fit_in_a_message)
-{
-    Api api;
-    auto const value = std::string(4000, 'v');
-    int stored = 0;
-    for (; stored < 200; ++stored)
-    {
-        auto const result = api.run("realm.setting.set",
-            json::object{{"realm", "orchard"}, {"key", std::format("Key.{}", stored)}, {"value", value}});
-        if (!result)
-        {
-            BOOST_TEST(result.error().code == "invalid_argument");
-            BOOST_TEST(result.error().message.find("reset some") != std::string::npos);
-            break;
-        }
-    }
-    BOOST_TEST(stored == 130); // 130 values of 4 kB fit in 512 KiB, not 131
-    // Replacing a value does not count it twice; a shorter one still fits.
-    api.ok("realm.setting.set", {{"realm", "orchard"}, {"key", "Key.0"}, {"value", value}});
-    api.ok("realm.setting.set", {{"realm", "orchard"}, {"key", "Key.0"}, {"value", "1"}});
-    api.ok("realm.setting.set", {{"realm", "orchard"}, {"key", "Small"}, {"value", "1"}});
+    json::object const distance{{"name", "duel.leave_distance"}};
+    auto const with = [&](std::string_view key, std::string_view value) {
+        auto out = distance;
+        out[key] = value;
+        return out;
+    };
+    auto const value_for = [&](std::string_view realm) { return api.ok("rule.show", with("realm", realm)).at("value").as_int64(); };
+    BOOST_TEST(api.ok("rule.list").at("rules").as_array().size() == rules::all.size());
+    BOOST_TEST(api.ok("rule.list", {{"begins", "duel.r"}}).at("rules").as_array().size() == 2U);
+    BOOST_TEST(api.ok("rule.set", with("value", "100")).at("value").as_int64() == 100);
+    auto for_one = with("value", "72.5");
+    for_one["realm"] = "ORCHARD";
+    BOOST_TEST(api.ok("rule.set", for_one).at("value").as_string() == "72.5");
+    BOOST_TEST(api.ok("rule.show", with("realm", "1")).at("value").as_string() == "72.5");
+    BOOST_TEST(value_for("3") == 100);
+    auto const shown = api.ok("rule.show", distance);
+    BOOST_TEST(shown.at("original").as_int64() == 50);
+    BOOST_TEST(shown.at("changes").as_array().size() == 2U);
+    BOOST_TEST(api.ok("rule.reset", with("realm", "1")).at("value").as_int64() == 100);
+    // A realm goes with what was changed for it: its number may be another's.
+    for_one["realm"] = "3";
+    api.ok("rule.set", for_one);
+    api.ok("realm.delete", {{"realm", "3"}});
+    BOOST_TEST(api.error("rule.show", with("realm", "3")) == "not_found");
+    api.ok("realm.create", {{"name", "Another"}, {"id", 3}});
+    BOOST_TEST(value_for("3") == 100);
+    BOOST_TEST(api.ok("rule.reset", distance).at("value").as_int64() == 50);
+    BOOST_TEST(api.ok("rule.show", distance).at("changes").as_array().empty());
+    for (std::string const wrong : {"4", "501", "far", "", " 60", "1e999", "nan"})
+        BOOST_TEST(api.error("rule.set", with("value", wrong)) == "invalid_argument", wrong);
+    BOOST_TEST(api.error("rule.show", {{"name", "no.such"}}) == "not_found");
+    BOOST_TEST(api.error("rule.set", {{"name", "duel.leave_distance"}, {"value", "60"}, {"realm", "nowhere"}}) == "not_found");
 }
 
 BOOST_AUTO_TEST_SUITE_END()
