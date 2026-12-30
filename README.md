@@ -23,6 +23,7 @@ The plan:
 | Characters: kept, and saved while they are played: nothing lost, nothing twice, whatever falls | done |
 | Items, banks and mail: a thing is in one place only, whatever falls | done |
 | Whispers, friends, `/who`, channels, groups and raids, guilds (no bank yet), whatever falls | done |
+| What one carries and wears: moved, split, destroyed, the bank, what one begins with. The numbers of the items come from a file you make (`src/gamedata/ItemCards.h`) | done, no merchant yet |
 | Entering the world, still empty: walking, seeing each other, talking around, and coming back where one was, whatever falls | done |
 | A new core for the maps, what lives in them, mods in Lua | **next** |
 
