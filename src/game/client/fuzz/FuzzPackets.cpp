@@ -23,6 +23,7 @@
 #include "game/client/packets/Speeds.h"
 #include "game/client/packets/Spells.h"
 #include "game/client/packets/Units.h"
+#include "game/client/packets/Trade.h"
 #include "game/client/packets/Update.h"
 #include "game/client/packets/Vendor.h"
 #include "game/client/packets/World.h"
@@ -158,6 +159,11 @@ constexpr std::array<Reader, 118> readers{
     &only<read_split_item>,
     &only<read_destroy_item>,
     &only<read_set_ammo>,
+    &only<read_trade_offer>,
+    &only<read_set_trade_item>,
+    &only<read_clear_trade_item>,
+    &only<read_set_trade_gold>,
+    &only<read_accept_trade>,
     &only<read_npc_guid>,
     [](Body b) { return again(b, read_gossip_menu, [](GossipMenu const& m) { return write_gossip_menu(m).value(); }); },
     [](Body b) { return again(b, read_gossip_choice, write_gossip_choice); },

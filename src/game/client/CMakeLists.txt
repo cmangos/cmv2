@@ -35,6 +35,7 @@ add_library(cm_game_client STATIC
     packets/Speeds.cpp
     packets/Spells.cpp
     packets/Texts.cpp
+    packets/Trade.cpp
     packets/Transfer.cpp
     packets/Units.cpp
     packets/Update.cpp
@@ -69,6 +70,7 @@ cm_add_test(cm_game_client_tests DOMAINS game
         tests/SpellsTests.cpp
         tests/TablesTests.cpp
         tests/TextsTests.cpp
+        tests/TradeTests.cpp
         tests/TransferTests.cpp
         tests/UpdateTests.cpp
         tests/VendorTests.cpp
