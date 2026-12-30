@@ -49,7 +49,8 @@
 //   - to tell: m.send(who, ...) its own client; m.send(watchers(m, who, true), ...) all who see it (Sight.h); hearers() around it (Chat.h)
 //   - no opcode of the client is taken twice, no command either: the world does not start
 //   - an opcode or a field that a version lacks is left out by packet() and set(): no test of the version for that
-//   - of its rows: what they gave at the entry is m.registry().get<Character>(who); to.saves() writes them as they are now
+//   - of its rows: what they gave at the entry is m.registry().get<Character>(who); to.saves() writes them as they are now. Those of its
+//     spells, its skills, its bar and its home are changed in there at once (Book.h, Actions.cpp): there is nothing to write
 //   - a file above 600 lines is two subjects
 #pragma once
 
@@ -90,6 +91,7 @@ public:
     using OnPacket = void (*)(MapCopy&, entt::entity, Packet const&);
     using OnStep = void (*)(MapCopy&);
     using OnEntity = void (*)(MapCopy&, entt::entity);
+    using OnSeen = void (*)(MapCopy const&, entt::entity viewer, entt::entity what);
     using OnSave = void (*)(MapCopy const&, entt::entity, Character&);
     using Carry = void (*)(entt::registry& from, entt::entity, entt::registry& to, entt::entity);
 
@@ -100,6 +102,7 @@ public:
     void enters(OnEntity hook) { m_enters.push_back(hook); }    // a player is made from its rows, its client was told nothing yet
     void lands(OnEntity hook) { m_lands.push_back(hook); }      // it is on a map, the first or another, its client was told nothing of it yet
     void arrived(OnEntity hook) { m_arrived.push_back(hook); }  // its client has its player, on each map
+    void seen(OnSeen hook) { m_seen.push_back(hook); }          // a client was just told that another is there: in Step::send
     void departs(OnEntity hook) { m_departs.push_back(hook); }  // it is about to leave for another map
     template <class Component>
     void carries()
@@ -116,6 +119,7 @@ public:
     [[nodiscard]] std::vector<OnStep> const& steps(Step step) const { return m_steps.at(static_cast<std::size_t>(step)); }
     [[nodiscard]] std::vector<OnEntity> const& entering() const noexcept { return m_enters; }
     [[nodiscard]] std::vector<OnEntity> const& landing() const noexcept { return m_lands; }
+    [[nodiscard]] std::vector<OnSeen> const& seeing() const noexcept { return m_seen; }
     [[nodiscard]] std::vector<OnEntity> const& departing() const noexcept { return m_departs; }
     [[nodiscard]] std::vector<Carry> const& carrying() const noexcept { return m_carried; }
     [[nodiscard]] std::vector<OnEntity> const& arriving() const noexcept { return m_arrived; }
@@ -133,6 +137,7 @@ private:
     std::array<std::vector<OnStep>, 3> m_steps;
     std::vector<OnEntity> m_enters;
     std::vector<OnEntity> m_lands;
+    std::vector<OnSeen> m_seen;
     std::vector<OnEntity> m_departs;
     std::vector<Carry> m_carried;
     std::vector<OnEntity> m_arrived;

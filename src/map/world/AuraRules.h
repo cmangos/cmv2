@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: MIT
+// What the kinds of auras are, which take the place of which, what goes with a form: rules alone, no world.
+#pragma once
+
+#include "gamedata/Spells.h"
+
+#include <cm/link/Expansion.h>
+
+#include <array>
+#include <cstdint>
+#include <optional>
+
+namespace cm::map::world
+{
+
+// Spell::effect_aura, the clients' numbers: those that are more than a characteristic (game/stats/Sources.h knows these).
+namespace aura_kind
+{
+inline constexpr std::uint16_t heals = 8;
+inline constexpr std::uint16_t heals_a_part = 20;
+inline constexpr std::uint16_t gives_a_part_of_mana = 21;
+inline constexpr std::uint16_t gives_power = 24;
+inline constexpr std::uint16_t faster = 31;
+inline constexpr std::uint16_t slower = 33;
+inline constexpr std::uint16_t form = 36;
+inline constexpr std::uint16_t swims_faster = 58;
+inline constexpr std::uint16_t modifies = 107;         // more or less of a value of its spells
+inline constexpr std::uint16_t modifies_a_part = 108;  // a part of it
+inline constexpr std::uint16_t always_faster = 129;
+inline constexpr std::uint16_t also_faster = 171;
+} // namespace aura_kind
+
+inline constexpr std::int32_t last_form = 64;
+
+[[nodiscard]] bool puts_an_aura(std::uint8_t effect) noexcept;
+// A cast of a spell with this aura does all it says. Not: a passive's, that is left out.
+[[nodiscard]] bool is_handled(link::Expansion version, std::uint16_t aura) noexcept;
+// For who has it. By what it changes, for the auras handled here; the client's own rule is not in its data.
+[[nodiscard]] bool is_helpful(gamedata::Spell const& spell) noexcept;
+
+// Ranks of one spell, or its form for a group: one family, one bit of it at least, and the same effect.
+[[nodiscard]] bool same_line(gamedata::Spell const& a, gamedata::Spell const& b) noexcept;
+// Put on who has `there`, `comes` takes its place.
+[[nodiscard]] bool takes_the_place(gamedata::Spell const& comes, gamedata::Spell const& there, bool same_caster) noexcept;
+
+// The spells whose passives a form has while it lasts; 0: no more.
+[[nodiscard]] std::array<std::uint32_t, 2> passives_of_form(std::uint8_t form) noexcept;
+[[nodiscard]] std::uint32_t looks_of_form(std::uint8_t form, std::uint8_t race) noexcept; // the model; 0: its own
+[[nodiscard]] std::optional<std::uint8_t> power_of_form(std::uint8_t form) noexcept;       // nothing: its class's
+[[nodiscard]] std::uint8_t power_of_class(std::uint8_t class_id) noexcept;
+
+} // namespace cm::map::world

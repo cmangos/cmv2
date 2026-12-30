@@ -72,6 +72,7 @@ struct Realm // without players: its maps are made here
     }
     static void made(MapCopy& m, entt::entity entity)
     {
+        m.registry().emplace<Character>(entity); // the subjects make it from its rows
         for (auto const hook : m.shared().subjects.entering())
             hook(m, entity);
         for (auto const hook : m.shared().subjects.landing())

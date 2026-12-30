@@ -1,0 +1,442 @@
+// SPDX-License-Identifier: MIT
+// A world where the players know spells: a few of them, as the clients have them but for what does not matter here; and tables of ours.
+#pragma once
+
+#include "map/World.h"
+#include "map/world/Auras.h"
+#include "map/world/Book.h"
+#include "map/world/Effects.h"
+#include "map/world/Shared.h"
+#include "map/world/Spells.h"
+#include "map/world/Stats.h"
+
+#include "game/client/packets/Chat.h"
+#include "game/client/packets/Spells.h"
+#include "game/spells/Attributes.h"
+#include "game/client/packets/Update.h"
+#include "game/client/packets/World.h"
+
+#include <boost/test/data/monomorphic.hpp>
+#include <boost/test/data/test_case.hpp>
+#include <boost/test/unit_test.hpp>
+
+#include <algorithm>
+#include <format>
+#include <string>
+#include <vector>
+
+namespace cm::link
+{
+
+inline std::ostream& boost_test_print_type(std::ostream& to, Expansion version)
+{
+    return to << to_string(version);
+}
+
+} // namespace cm::link
+
+namespace cm::map::test
+{
+
+using namespace std::chrono_literals;
+using client::Field;
+using client::Opcode;
+using link::Expansion;
+
+inline auto const each_version = boost::unit_test::data::make(std::array{Expansion::classic, Expansion::tbc, Expansion::wotlk});
+
+inline constexpr std::uint8_t warrior = 1;
+inline constexpr std::uint8_t priest = 5;
+inline constexpr float home_x = -8949.95F;
+inline constexpr float home_y = -132.493F;
+inline constexpr float home_z = 83.5312F;
+
+namespace id
+{
+inline constexpr std::uint32_t lesser_heal = 2050;
+inline constexpr std::uint32_t fortitude = 1243;
+inline constexpr std::uint32_t fortitude_2 = 1244;
+inline constexpr std::uint32_t prayer_of_fortitude = 21562;
+inline constexpr std::uint32_t renew = 139;
+inline constexpr std::uint32_t battle_stance = 2457;
+inline constexpr std::uint32_t defensive_stance = 71;
+inline constexpr std::uint32_t of_battle_stance = 21156;
+inline constexpr std::uint32_t of_defensive_stance = 7376;
+inline constexpr std::uint32_t sprint = 2983;
+inline constexpr std::uint32_t hearthstone = 8690;
+inline constexpr std::uint32_t evocation = 12051;
+inline constexpr std::uint32_t fireball = 133;
+inline constexpr std::uint32_t quick_heals = 14908;   // a passive: half a second less for the heals
+inline constexpr std::uint32_t great_strength = 20262; // a passive: 10 % more stamina
+inline constexpr std::uint32_t in_battle = 60001;      // a passive that acts in battle stance alone
+inline constexpr std::uint32_t with_a_sword = 60002;   // with a sword in hand
+inline constexpr std::uint32_t teaches = 60003;        // renew
+inline constexpr std::uint32_t gives_mana = 60004;
+inline constexpr std::uint32_t hides = 60005;          // recovers from its end on
+inline constexpr std::uint32_t drink = 60006;
+inline constexpr std::uint32_t curse = 60007;          // on a friend, for the tests: slower
+inline constexpr std::uint32_t stacking = 60008;
+inline constexpr std::uint32_t plate = 750;            // lets one wear it
+inline constexpr std::uint32_t strike = 78;
+inline constexpr std::uint32_t strike_2 = 284; // takes its place
+inline constexpr std::uint32_t once_only = 60009; // makes the next spell quicker
+} // namespace id
+
+inline gamedata::Spell spell(std::uint32_t number, std::string_view name)
+{
+    gamedata::Spell out;
+    out.id = number;
+    out.name = name;
+    out.equipped_item_class = -1;
+    out.range_index = 1;
+    out.spell_level = 1;
+    out.start_recovery_category = 133;
+    out.start_recovery_time = 1500;
+    out.school_mask = 2;
+    return out;
+}
+
+struct Effect
+{
+    std::uint8_t effect = 0;
+    std::uint8_t target = 0;
+    std::int32_t amount = 0;
+    std::uint16_t aura = 0;
+    std::int32_t misc = 0;
+    std::uint32_t period = 0;
+    std::int32_t trigger = 0;
+};
+inline void add(gamedata::Spell& to, Effect const& effect)
+{
+    auto const i = static_cast<std::size_t>(std::ranges::find(to.effect, 0) - to.effect.begin());
+    to.effect.at(i) = effect.effect;
+    to.implicit_target_a.at(i) = effect.target;
+    to.effect_base_points.at(i) = effect.amount - 1;
+    to.effect_die_sides.at(i) = 1;
+    to.effect_aura.at(i) = effect.aura;
+    to.effect_misc_value.at(i) = effect.misc;
+    to.effect_aura_period.at(i) = effect.period;
+    to.effect_trigger_spell.at(i) = effect.trigger;
+}
+
+inline Magic small_magic(Expansion version)
+{
+    constexpr std::uint8_t itself = 1;
+    constexpr std::uint8_t a_friend = 21;
+    constexpr std::uint8_t an_enemy = 6;
+    std::vector<gamedata::Spell> all;
+    auto const make = [&](std::uint32_t number, std::string_view name, std::initializer_list<Effect> effects) -> gamedata::Spell& {
+        auto& out = all.emplace_back(spell(number, name));
+        for (auto const& one : effects)
+            add(out, one);
+        return out;
+    };
+    all.reserve(64);
+
+    auto& heal = make(id::lesser_heal, "Lesser Heal", {{.effect = 10, .target = a_friend, .amount = 50}});
+    heal.casting_time_index = 16;
+    heal.interrupt_flags = 0x0F;
+    heal.mana_cost = 30;
+    heal.range_index = 5;
+    heal.spell_class_set = 6;
+    heal.spell_class_mask = {0x400, 0, 0};
+    for (auto const& [number, level, amount] : {std::tuple{id::fortitude, 1, 3}, std::tuple{id::fortitude_2, 12, 8}, std::tuple{id::prayer_of_fortitude, 48, 54}})
+    {
+        auto& one = make(number, "Power Word: Fortitude", {{.effect = 6, .target = a_friend, .amount = amount, .aura = 29, .misc = 2}});
+        one.duration_index = 30;
+        one.mana_cost = 60;
+        one.range_index = 5;
+        one.spell_level = static_cast<std::uint16_t>(level);
+        one.spell_class_set = 6;
+        one.spell_class_mask = {8, 0, 0};
+    }
+    auto& renew = make(id::renew, "Renew", {{.effect = 6, .target = a_friend, .amount = 9, .aura = 8, .period = 3000}});
+    renew.duration_index = 8;
+    renew.mana_cost = 30;
+    renew.range_index = 5;
+    renew.spell_class_set = 6;
+    renew.spell_class_mask = {0x40, 0, 0};
+    for (auto const& [number, form] : {std::pair{id::battle_stance, 17}, std::pair{id::defensive_stance, 18}})
+    {
+        auto& stance = make(number, form == 17 ? "Battle Stance" : "Defensive Stance", {{.effect = 6, .target = itself, .aura = 36, .misc = form}});
+        stance.attributes = 0x10;
+        stance.duration_index = 21;
+        stance.start_recovery_time = 0;
+        stance.start_recovery_category = 0;
+        stance.category = 47;
+        stance.category_recovery_time = 1000;
+        stance.spell_class_set = 4;
+    }
+    make(id::of_battle_stance, "Battle Stance Passive", {{.effect = 6, .target = itself, .amount = 0, .aura = 10, .misc = 127}}).attributes = 0x1C0;
+    make(id::of_defensive_stance, "Defensive Stance Passive", {{.effect = 6, .target = itself, .amount = 10, .aura = 101, .misc = 1}}).attributes = 0x1C0;
+    auto& sprint = make(id::sprint, "Sprint", {{.effect = 6, .target = itself, .amount = 50, .aura = 31}});
+    sprint.attributes = 0x10;
+    sprint.duration_index = 8;
+    sprint.recovery_time = 300'000;
+    sprint.start_recovery_time = 0;
+    auto& stone = make(id::hearthstone, "Hearthstone", {{.effect = 5, .target = itself}, {.effect = 77}});
+    stone.implicit_target_b[0] = world::home;
+    stone.casting_time_index = 7;
+    stone.interrupt_flags = 31;
+    stone.recovery_time = 0;
+    stone.category = 89;
+    stone.category_recovery_time = 3'600'000;
+    auto& channel = make(id::evocation, "Evocation", {{.effect = 6, .target = itself, .amount = 100, .aura = 24, .misc = 0, .period = 2000}});
+    channel.attributes_ex = 4;
+    channel.channel_interrupt_flags = 0x4000 | 8;
+    channel.duration_index = 31;
+    auto& ball = make(id::fireball, "Fireball", {{.effect = 2, .target = an_enemy, .amount = 20}});
+    ball.casting_time_index = 16;
+    ball.range_index = 5;
+    auto& quick = make(id::quick_heals, "Divine Fury", {{.effect = 6, .target = itself, .amount = -500, .aura = 107, .misc = 10}});
+    quick.attributes = 0x40;
+    quick.spell_class_set = 6;
+    quick.effect_item_type[0] = 0x400;
+    quick.effect_spell_class_mask_a = {0x400, 0, 0};
+    make(id::great_strength, "Lasting", {{.effect = 6, .target = itself, .amount = 10, .aura = 137, .misc = 2}}).attributes = 0x40;
+    auto& battle = make(id::in_battle, "In Battle", {{.effect = 6, .target = itself, .amount = 20, .aura = 29, .misc = 0}});
+    battle.attributes = 0x40;
+    battle.shapeshift_mask = {1U << 16, 0};
+    auto& sword = make(id::with_a_sword, "With A Sword", {{.effect = 6, .target = itself, .amount = 7, .aura = 29, .misc = 0}});
+    sword.attributes = 0x40;
+    sword.equipped_item_class = 2;
+    sword.equipped_item_subclass = 1 << 7;
+    make(id::teaches, "Teaches", {{.effect = 36, .target = a_friend, .trigger = id::renew}}).range_index = 5;
+    make(id::gives_mana, "Gives Mana", {{.effect = 30, .target = itself, .amount = 25, .misc = 0}}).start_recovery_time = 0;
+    auto& hides = make(id::hides, "Hides", {{.effect = 6, .target = itself, .amount = 5, .aura = 29, .misc = 1}});
+    hides.attributes = 0x02000000;
+    hides.duration_index = 8;
+    hides.recovery_time = 10'000;
+    hides.start_recovery_time = 0;
+    auto& drink = make(id::drink, "Drink", {{.effect = 6, .target = itself, .amount = 40, .aura = 24, .misc = 0, .period = 2000}});
+    drink.attributes = 0x08000000;
+    drink.aura_interrupt_flags = 0x40000;
+    drink.duration_index = 8;
+    auto& curse = make(id::curse, "Mud", {{.effect = 6, .target = a_friend, .amount = -40, .aura = 33}});
+    curse.attributes = 0x04000000;
+    curse.duration_index = 8;
+    curse.range_index = 5;
+    curse.start_recovery_time = 0;
+    auto& stacking = make(id::stacking, "Stacks", {{.effect = 6, .target = itself, .amount = 2, .aura = 29, .misc = 0}});
+    stacking.cumulative_aura = 3;
+    stacking.duration_index = 8;
+    stacking.start_recovery_time = 0;
+    auto& plate = make(id::plate, "Plate Mail", {{.effect = 60}});
+    plate.attributes = 0x40;
+    plate.equipped_item_class = 4;
+    plate.equipped_item_subclass = 0x10;
+    make(id::strike, "Heroic Strike", {{.effect = 58, .target = itself}}).attributes = 0x400;
+    make(id::strike_2, "Heroic Strike", {{.effect = 58, .target = itself}}).attributes = 0x400;
+    auto& once = make(id::once_only, "Presence", {{.effect = 6, .target = itself, .amount = -100, .aura = 108, .misc = 10}});
+    once.proc_charges = 1;
+
+    for (auto& one : all)
+        if (one.start_recovery_time == 0) // in the client's data, both or neither
+            one.start_recovery_category = 0;
+    if (version == Expansion::classic)
+        for (auto& one : all)
+        {
+            one.school = 1;
+            one.school_mask = 0;
+        }
+    gamedata::SpellData data;
+    data.version = version;
+    data.client = gamedata::Table<gamedata::Spell>{std::move(all)};
+    data.cast_times = gamedata::Table<gamedata::SpellCastTime>{{{.id = 7, .base = 10'000}, {.id = 16, .base = 1500}}};
+    data.durations = gamedata::Table<gamedata::SpellDuration>{{{.id = 8, .base = 15'000, .most = 15'000}, {.id = 21, .base = -1, .most = -1},
+        {.id = 30, .base = 1'800'000, .most = 1'800'000}, {.id = 31, .base = 8000, .most = 8000}}};
+    data.ranges = gamedata::Table<gamedata::SpellRange>{{{.id = 1}, {.id = 5, .most = 40, .most_friend = 40}}};
+    data.abilities = gamedata::Table<gamedata::SkillLineAbility>{{{.id = 1, .skill = 26, .spell = id::strike, .next_rank = id::strike_2, .acquired = 2},
+        {.id = 2, .skill = 26, .spell = id::battle_stance, .acquired = 2}, {.id = 3, .skill = 56, .spell = id::lesser_heal, .acquired = 2},
+        {.id = 4, .skill = 613, .spell = id::fortitude}}};
+    data.index();
+
+    gamedata::SkillData skills;
+    skills.version = version;
+    skills.lines = gamedata::Table<gamedata::SkillLine>{{{.id = 26, .category = 7, .name = {}}, {.id = 56, .category = 7, .name = {}},
+        {.id = 95, .category = 6, .name = {}}, {.id = 162, .category = 6, .name = {}}, {.id = 186, .category = 11, .name = {}}, {.id = 613, .category = 7, .name = {}}}};
+    skills.rules = gamedata::Table<gamedata::SkillRaceClassInfo>{{{.id = 1, .skill = 26, .class_mask = 1, .flags = 0x410},
+        {.id = 2, .skill = 56, .class_mask = 16, .flags = 0x410}, {.id = 3, .skill = 613, .class_mask = 16, .flags = 0x410}}};
+    return {std::move(skills), std::move(data)};
+}
+
+struct Told
+{
+    std::uint64_t session = 0;
+    Opcode opcode{};
+    Bytes body;
+};
+
+// The characters 1, 2... with the sessions 101, 102..., all game masters.
+class Play
+{
+public:
+    enum class With : std::uint8_t
+    {
+        everything,
+        no_client_data,
+    };
+    explicit Play(Expansion given, With with = With::everything) : version(given), scope(given), shared_tables(std::make_shared<Tables>())
+    {
+        auto base = gamedata::BaseStats::read(CM_TABLES, version);
+        BOOST_REQUIRE(base.has_value());
+        shared_tables->set_growth(version, {std::move(*base), gamedata::StatTables::without_client(version)});
+        shared_tables->set_start_places(gamedata::StartPlaces::parse("* * * 1 0 12 -8900 -100 80 0").value());
+        if (with == With::everything)
+            shared_tables->set_magic(version, small_magic(version));
+        open();
+    }
+    void open()
+    {
+        world = std::make_unique<World>(version, shared_tables, log,
+            World::Handlers{.send =
+                                [this](std::span<const std::uint64_t> to, Opcode opcode, Bytes const& body) {
+                                    if (client::present(opcode))
+                                        for (auto const session : to)
+                                            told.push_back({session, opcode, body});
+                                },
+                .logged_out = [this](Guid guid) { world->remove(guid); }, .flooded = [](Guid, std::string_view) {}, .changed = [this](Guid guid) { changed.push_back(guid); }});
+    }
+
+    static Character character(Guid guid, std::uint8_t class_id, std::vector<std::uint32_t> const& spells = {}, std::uint8_t level = 10, float x = home_x)
+    {
+        Character who;
+        who.identity.guid = guid;
+        who.identity.name = "Player" + std::string(1, static_cast<char>('a' + guid % 26));
+        who.identity.race = 1;
+        who.identity.class_id = class_id;
+        who.place.zone_id = 12;
+        who.place.pos_x = x;
+        who.place.pos_y = home_y;
+        who.place.pos_z = home_z;
+        who.progress.level = level;
+        who.rows.character_sheet.emplace();
+        who.rows.character_sheet->spells_given = true;
+        for (auto const one : spells)
+            who.rows.character_spell.push_back({.spell_id = static_cast<std::int32_t>(one), .active = true, .disabled = false});
+        return who;
+    }
+    void enter(Character who)
+    {
+        auto const guid = who.identity.guid;
+        BOOST_REQUIRE(world->enter(100 + guid, std::move(who), {.account = 40 + guid, .security = 2, .expansion = version, .mute_remaining_s = 0, .flags = 0}, now));
+        // No chance in what is done here.
+        if (auto& context = map(guid).registry().ctx(); context.find<world::Dice>() == nullptr)
+            context.emplace<world::Dice>().roll = [] { return 0.999F; };
+    }
+    void enter(Guid guid, std::uint8_t class_id, std::vector<std::uint32_t> const& spells = {}, std::uint8_t level = 10, float x = home_x)
+    {
+        enter(character(guid, class_id, spells, level, x));
+    }
+
+    void say(Guid guid, Opcode opcode, Bytes const& body = {})
+    {
+        if (auto const number = client::wire(opcode))
+            world->packet(guid, *number, body, now);
+    }
+    void type(Guid guid, std::string const& line)
+    {
+        say(guid, Opcode::CMSG_MESSAGECHAT, client::write_chat_request({.type = client::ChatType::CHAT_MSG_SAY, .language = 7, .target = {}, .text = line}).value());
+    }
+    // `on` 0: nobody is named.
+    void cast(Guid guid, std::uint32_t what, Guid on = 0, std::uint8_t count = 1)
+    {
+        client::CastRequest request;
+        request.spell = what;
+        request.count = version == Expansion::classic ? std::uint8_t{0} : count;
+        if (on != 0)
+        {
+            request.targets.mask = client::target_flag::unit;
+            request.targets.object = on;
+        }
+        say(guid, Opcode::CMSG_CAST_SPELL, client::write_cast_spell(request));
+    }
+    void cancel(Guid guid, Opcode opcode, std::uint32_t what)
+    {
+        Bytes body;
+        for (int shift = 0; shift < 32; shift += 8)
+            body.push_back(static_cast<std::uint8_t>(what >> shift));
+        say(guid, opcode, body);
+    }
+    void move(Guid guid, float x, std::uint32_t flags = client::move_flag::forward, Opcode opcode = Opcode::MSG_MOVE_HEARTBEAT)
+    {
+        client::MovementInfo info;
+        info.flags = flags;
+        info.time = static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count());
+        info.x = x;
+        info.y = home_y;
+        info.z = home_z;
+        say(guid, opcode, client::write_movement(info, guid));
+    }
+    void turn(int count = 1)
+    {
+        for (; count > 0; --count)
+            world->turn(now += 100ms);
+    }
+    void wait(std::chrono::milliseconds time) { turn(static_cast<int>(time / 100ms)); }
+
+    [[nodiscard]] world::MapCopy& map(Guid guid) { return *world::shared_of(*world).players.at(guid); }
+    [[nodiscard]] entt::entity entity(Guid guid) { return map(guid).find(guid); }
+    [[nodiscard]] std::uint32_t field(Guid guid, Field field) { return map(guid).get(entity(guid), field); }
+    [[nodiscard]] std::uint32_t channel(Guid guid) { return field(guid, version == Expansion::wotlk ? Field::UNIT_FIELD_CHANNEL_SPELL : Field::UNIT_CHANNEL_SPELL); }
+    // The word of a field of several.
+    [[nodiscard]] std::uint32_t word(Guid guid, Field field, std::uint16_t offset)
+    {
+        auto const slot = client::slot(field);
+        if (!slot)
+            return 0;
+        for (auto const& one : map(guid).fields(entity(guid)).all(true))
+            if (one.index == slot->position + offset)
+                return one.value;
+        return 0;
+    }
+    [[nodiscard]] Character state(Guid guid) { return world->state(guid, now).value(); }
+
+    [[nodiscard]] std::vector<Bytes> heard(Guid guid, Opcode opcode) const
+    {
+        std::vector<Bytes> out;
+        for (auto const& one : told)
+            if (one.session == 100 + guid && one.opcode == opcode)
+                out.push_back(one.body);
+        return out;
+    }
+    // What this one was told, but the updates of the fields and what the clocks say.
+    [[nodiscard]] std::string names(Guid guid) const
+    {
+        std::string out;
+        for (auto const& one : told)
+            if (one.session == 100 + guid && one.opcode != Opcode::SMSG_UPDATE_OBJECT && one.opcode != Opcode::SMSG_TIME_SYNC_REQ && one.opcode != Opcode::SMSG_POWER_UPDATE)
+                out += (out.empty() ? "" : " ") + std::string{client::to_string(one.opcode)};
+        return out;
+    }
+    // The refusal of a cast, by its number; -1: none, 1.12.1's "done" is none.
+    [[nodiscard]] int refused(Guid guid) const
+    {
+        auto const all = heard(guid, Opcode::SMSG_CAST_RESULT);
+        if (all.empty())
+            return -1;
+        auto const& body = all.back();
+        if (version == Expansion::classic)
+            return body.at(4) == 0 ? -1 : body.at(5);
+        return body.at(version == Expansion::tbc ? 4 : 5);
+    }
+    [[nodiscard]] int number(spells::CastResult result) const { return spells::told_as(result, version); }
+    [[nodiscard]] std::vector<std::string> lines(Guid guid) const
+    {
+        std::vector<std::string> out;
+        for (auto const& body : heard(guid, Opcode::SMSG_MESSAGECHAT))
+            out.emplace_back(client::read_chat_line(Opcode::SMSG_MESSAGECHAT, body).value().text);
+        return out;
+    }
+
+    Expansion version;
+    client::VersionOf scope;
+    std::shared_ptr<Tables> shared_tables;
+    cm::log::Log log;
+    std::unique_ptr<World> world;
+    Clock::time_point now{1000h};
+    std::vector<Told> told{};
+    std::vector<Guid> changed{};
+};
+
+} // namespace cm::map::test

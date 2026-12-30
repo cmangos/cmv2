@@ -5,6 +5,7 @@
 #include "map/Version.h"
 #include "map/world/Moves.h"
 #include "map/world/Shared.h"
+#include "map/world/Speeds.h"
 
 #include <algorithm>
 #include <utility>
@@ -78,7 +79,7 @@ void look_around(MapCopy& m)
 template <Expansion E>
 void write_creation(MapCopy const& m, Link const& what, Bytes& body)
 {
-    client::write_create_player_block<E>(body, what.guid, motion_now(m, what.entity), client::Movement{}.speeds);
+    client::write_create_player_block<E>(body, what.guid, motion_now(m, what.entity), speeds_of(m, what.entity));
     client::write_values(body, m.fields(what.entity).all(false));
 }
 
@@ -99,6 +100,9 @@ void tell_sight(MapCopy const& m, entt::entity who, std::vector<Link> const& app
         told += now;
         m.send(who, Opcode::SMSG_UPDATE_OBJECT, std::move(body));
     } while (told < appeared.size());
+    for (auto const& one : appeared)
+        for (auto const hook : m.shared().subjects.seeing())
+            hook(m, who, one.entity);
 }
 
 void tell_sights(MapCopy& m)
@@ -167,6 +171,7 @@ void create_self(MapCopy& m, entt::entity entity)
     at.y = place.y;
     at.z = place.z;
     at.orientation = place.orientation;
+    at.speeds = speeds_of(m, entity);
     Bytes body;
     in_version(m.shared().version, [&]<Expansion E>() { client::write_create_self_head<E>(body, m.ref(entity).guid, at); });
     client::write_values(body, m.fields(entity).all(true));

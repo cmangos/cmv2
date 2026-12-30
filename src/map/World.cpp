@@ -48,6 +48,11 @@ std::optional<std::uint64_t> world::Shared::session_of(Guid guid) const
     return m.registry().get<Client>(m.find(guid)).session;
 }
 
+world::Shared& world::shared_of(World& world)
+{
+    return *world.m_shared;
+}
+
 namespace
 {
 

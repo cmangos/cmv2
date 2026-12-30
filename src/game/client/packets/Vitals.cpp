@@ -18,7 +18,65 @@ void append_u32(std::vector<std::uint8_t>& out, std::uint32_t value)
         out.push_back(static_cast<std::uint8_t>(value >> shift));
 }
 
+std::vector<std::uint8_t> head(Gain const& gain)
+{
+    std::vector<std::uint8_t> out;
+    write_packed_guid(out, gain.target);
+    write_packed_guid(out, gain.caster);
+    append_u32(out, gain.spell);
+    return out;
+}
+
+void append_heal(std::vector<std::uint8_t>& out, Gain const& heal)
+{
+    append_u32(out, heal.amount);
+    if (since(Expansion::wotlk))
+    {
+        append_u32(out, heal.too_much);
+        append_u32(out, 0);
+    }
+}
+
 } // namespace
+
+std::vector<std::uint8_t> write_heal_log(Gain const& heal, bool critical)
+{
+    auto out = head(heal);
+    append_heal(out, heal);
+    out.push_back(critical ? 1 : 0);
+    if (since(Expansion::tbc))
+        out.push_back(0);
+    return out;
+}
+
+std::vector<std::uint8_t> write_energize_log(Gain const& gain, std::uint8_t power)
+{
+    auto out = head(gain);
+    append_u32(out, power);
+    append_u32(out, gain.amount);
+    return out;
+}
+
+std::vector<std::uint8_t> write_periodic_heal_log(Gain const& heal, std::uint32_t aura)
+{
+    auto out = head(heal);
+    append_u32(out, 1);
+    append_u32(out, aura);
+    append_heal(out, heal);
+    if (since(Expansion::wotlk))
+        out.push_back(0);
+    return out;
+}
+
+std::vector<std::uint8_t> write_periodic_energize_log(Gain const& gain, std::uint32_t aura, std::uint8_t power)
+{
+    auto out = head(gain);
+    append_u32(out, 1);
+    append_u32(out, aura);
+    append_u32(out, power);
+    append_u32(out, gain.amount);
+    return out;
+}
 
 std::vector<std::uint8_t> write_level_up(LevelUp const& won)
 {

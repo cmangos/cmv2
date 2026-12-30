@@ -31,10 +31,12 @@ namespace cm::map
 using Clock = std::chrono::steady_clock;
 using Guid = std::uint32_t; // of a player: its character's number
 
+class World;
 namespace world
 {
 class MapCopy;
 struct Shared;
+[[nodiscard]] Shared& shared_of(World& world); // for the tests: nobody else looks inside
 } // namespace world
 
 struct WorldRules
@@ -118,6 +120,7 @@ public:
     void set_tables(std::shared_ptr<Tables const> tables);
 
 private:
+    friend world::Shared& world::shared_of(World& world);
     std::unique_ptr<world::Shared> m_shared;
 };
 

@@ -67,4 +67,22 @@ BOOST_AUTO_TEST_CASE(a_level_won)
     BOOST_TEST((write_power_update(0x0105, 1, 300) == Bytes{0x03, 0x05, 0x01, 1, 0x2C, 0x01, 0, 0}));
 }
 
+BOOST_AUTO_TEST_CASE(what_a_spell_gives)
+{
+    Gain const gain{.target = 5, .caster = 6, .spell = 139, .amount = 50, .too_much = 8};
+    Bytes const v{1, 5, 1, 6, 139, 0, 0, 0, 50, 0, 0, 0, 1};
+    Bytes const t{1, 5, 1, 6, 139, 0, 0, 0, 50, 0, 0, 0, 1, 0};
+    Bytes const w{1, 5, 1, 6, 139, 0, 0, 0, 50, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 1, 0};
+    Bytes const before_w{1, 5, 1, 6, 139, 0, 0, 0, 1, 0, 0, 0, 8, 0, 0, 0, 50, 0, 0, 0};
+    Bytes const in_w{1, 5, 1, 6, 139, 0, 0, 0, 1, 0, 0, 0, 8, 0, 0, 0, 50, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0};
+    for (auto const version : {Expansion::classic, Expansion::tbc, Expansion::wotlk})
+    {
+        VersionOf const scope{version};
+        BOOST_TEST((write_heal_log(gain, true) == (version == Expansion::classic ? v : version == Expansion::tbc ? t : w)));
+        BOOST_TEST((write_periodic_heal_log(gain, 8) == (version == Expansion::wotlk ? in_w : before_w)));
+        BOOST_TEST((write_energize_log(gain, 1) == Bytes{1, 5, 1, 6, 139, 0, 0, 0, 1, 0, 0, 0, 50, 0, 0, 0}));
+        BOOST_TEST((write_periodic_energize_log(gain, 24, 0) == Bytes{1, 5, 1, 6, 139, 0, 0, 0, 1, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 0, 50, 0, 0, 0}));
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
