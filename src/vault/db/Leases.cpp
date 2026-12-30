@@ -53,6 +53,12 @@ cm::expected<std::optional<Epoch>, store::Error> take(
         return cm::unexpected(lease.error());
     if (!there->has_value() || lease->set_aside)
         return std::optional<Epoch>{};
+    // It played, and nobody saw it leave: when that was is not known.
+    if (lease->last_seq > 0)
+        if (auto const forgotten = done(db.exec("UPDATE character_progress SET logout_at = NULL WHERE character_id = ? AND logout_at < "
+                                                "(SELECT granted_at FROM character_lease WHERE character_id = ?)", character, character));
+            !forgotten)
+            return cm::unexpected(forgotten.error());
     auto const epoch = lease->epoch + 1;
     auto const written = db.upsert("character_lease", "character_id", "epoch, last_seq, needs_full, process_id, granted_at", character,
         to_db(epoch), 0, 0, to_db(process), now);
@@ -86,6 +92,11 @@ cm::expected<std::size_t, store::Error> begin_era(store::Database& db)
                 "{}IN (SELECT character_id FROM character_lease WHERE process_id IS NOT NULL)", to_where_it_comes_back));
             !moved)
             return cm::unexpected(moved.error());
+        // Nor when they left, for those that played (take() looks at the others).
+        if (auto const forgotten = db.exec("UPDATE character_progress SET logout_at = NULL WHERE character_id IN "
+                                           "(SELECT character_id FROM character_lease WHERE process_id IS NOT NULL AND last_seq > 0)");
+            !forgotten)
+            return cm::unexpected(forgotten.error());
         auto const freed = db.exec(
             "UPDATE character_lease SET process_id = NULL, epoch = epoch + 1, last_seq = 0, needs_full = 0 WHERE process_id IS NOT NULL");
         if (!freed)

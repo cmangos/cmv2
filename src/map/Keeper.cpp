@@ -255,7 +255,10 @@ void Keeper::ask(Guid guid, Epoch epoch)
             held.rows.character_sheet.emplace();
         held.in_world = true;
         held.next = std::chrono::steady_clock::now() + self->m_options.every;
-        done(Character{loaded->image.identity, *held.rows.character_place, *held.rows.character_progress, held.rows});
+        Character character{loaded->image.identity, *held.rows.character_place, *held.rows.character_progress, held.rows};
+        if (loaded->image.absence_known)
+            character.absent = std::chrono::seconds{loaded->image.absent_s};
+        done(std::move(character));
     };
     if (to)
         to->request(msg::LoadCharacter{guid, epoch}, answer);

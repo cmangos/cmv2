@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <format>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -397,6 +398,14 @@ cm::expected<msg::CharacterImageReply, Error> load(store::Database& db, MapOf co
         return answer(msg::LoadResult::not_holder);
     if (auto const rows = read_all(db, {HolderKind::character, character, map.realm}, out.image.rows); !rows)
         return cm::unexpected(rows.error());
+    auto const left_at = db.scalar_int64("SELECT logout_at FROM character_progress WHERE character_id = ?", character);
+    if (!left_at)
+        return cm::unexpected(left_at.error());
+    if (*left_at)
+    {
+        out.image.absence_known = true;
+        out.image.absent_s = static_cast<std::uint32_t>(std::clamp<std::int64_t>(now - **left_at, 0, std::numeric_limits<std::uint32_t>::max()));
+    }
     auto const letters = mail_summary(db, character, now);
     if (!letters)
         return cm::unexpected(letters.error());

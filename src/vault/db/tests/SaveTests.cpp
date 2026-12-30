@@ -7,6 +7,9 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
+#include <tuple>
+#include <utility>
 
 using namespace cm;
 using namespace cm::vault;
@@ -202,6 +205,51 @@ BOOST_AUTO_TEST_CASE(what_is_written_is_what_is_read)
     // A write that changes nothing still takes its number.
     BOOST_REQUIRE((one({maria, epoch, 3, {}}).verdict == Verdict::applied));
     BOOST_TEST(loaded(maria, epoch).image.next_seq == 4U);
+}
+
+// By the clock of the store. Nobody saw it go: that is said, and an older absence is not told in its place.
+BOOST_AUTO_TEST_CASE(how_long_it_was_away)
+{
+    auto const at = [this](std::uint32_t character, MapOf const& map, std::int64_t when) {
+        auto const epoch = take(*db, map.realm, character, map.process, when).value().value();
+        auto const image = load(*db, map, character, epoch, when).value().image;
+        return std::pair{epoch, image.absence_known ? std::optional{image.absent_s} : std::nullopt};
+    };
+    auto const leaves = [this](std::uint32_t character, Epoch epoch, Seq seq, MapOf const& map = here) {
+        auto last = write(character, epoch, seq, 1);
+        last.difference.logout = last.difference.release = true;
+        BOOST_REQUIRE((one(last, map).verdict == Verdict::applied)); // at now + 60
+    };
+    auto [epoch, away] = at(maria, here, now);
+    BOOST_TEST(!away.has_value()); // it never played
+    BOOST_REQUIRE((one(whole(maria, epoch, 1, 5)).verdict == Verdict::applied));
+    leaves(maria, epoch, 2);
+    std::tie(epoch, away) = at(maria, here, now + 60 + 7200);
+    BOOST_TEST(away.value_or(0) == 7200U);
+
+    // Given, and it never played: it was away since the same time.
+    std::array const held{HeldBy{maria, here.process, epoch}};
+    BOOST_REQUIRE(free_leases(*db, held, Left::where_it_is).has_value());
+    std::tie(epoch, away) = at(maria, here, now + 60 + 7300);
+    BOOST_TEST(away.value_or(0) == 7300U);
+
+    // It played, and its map fell.
+    BOOST_REQUIRE((one(write(maria, epoch, 1, 6)).verdict == Verdict::applied));
+    std::array const fallen{HeldBy{maria, here.process, epoch}};
+    BOOST_REQUIRE(free_leases(*db, fallen, Left::where_it_comes_back).has_value());
+    std::tie(epoch, away) = at(maria, there, now + 30);
+    BOOST_TEST(!away.has_value());
+
+    // The next time it leaves, it is known again; a clock that was set back since makes it no longer than nothing.
+    leaves(maria, epoch, 1, there);
+    std::tie(epoch, away) = at(maria, here, now);
+    BOOST_TEST(away.value_or(1) == 0U);
+
+    // It played, and the store fell.
+    BOOST_REQUIRE((one(write(maria, epoch, 1, 7)).verdict == Verdict::applied));
+    BOOST_REQUIRE(begin_era(*db).has_value());
+    std::tie(epoch, away) = at(maria, here, now + 100);
+    BOOST_TEST(!away.has_value());
 }
 
 BOOST_AUTO_TEST_CASE(only_who_holds_it_reads_it)

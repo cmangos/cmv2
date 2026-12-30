@@ -288,6 +288,27 @@ BOOST_AUTO_TEST_CASE(it_is_written_as_it_plays_and_given_back)
     BOOST_TEST(!stage.keeper->holds(7));
 }
 
+// How long it was away is the store's to say; unknown is not "just now".
+BOOST_AUTO_TEST_CASE(it_comes_with_how_long_it_was_away)
+{
+    Stage stage;
+    stage.enter();
+    BOOST_TEST(!stage.here->absent.has_value());
+    stage.keeper->leave(7, WorldLeftReason::logout);
+    stage.run([&] { return stage.left.size() == 1; });
+    for (std::uint32_t const away : {0U, 3601U, 0xFFFFFFFFU})
+    {
+        stage.image.absence_known = true;
+        stage.image.absent_s = away;
+        stage.left.clear();
+        stage.enter(stage.epoch + 1);
+        BOOST_REQUIRE(stage.here->absent.has_value());
+        BOOST_TEST(stage.here->absent->count() == away);
+        stage.keeper->leave(7, WorldLeftReason::logout);
+        stage.run([&] { return stage.left.size() == 1; });
+    }
+}
+
 // Not before its hour, but when it is said to be worth it.
 BOOST_AUTO_TEST_CASE(it_is_written_soon_when_it_is_asked)
 {

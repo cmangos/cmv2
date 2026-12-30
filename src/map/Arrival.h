@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -66,6 +67,8 @@ struct Character
     // is missing here when it is saved is gone from the disk. Its place and its progress are the ones above, not those in here.
     // While it plays, its spells, its skills, its bar and its home are in here as they are now; the rest is as it was given (to.saves()).
     link::msg::gen::CharacterRows rows{};
+    // How long it was out of the world, as it came in. Nothing: it never played, or nobody knows (its map fell).
+    std::optional<std::chrono::seconds> absent{};
     // The weapons and the armours its spells let it use, a bit for each kind: for its client, no row.
     std::uint32_t weapons = 0;
     std::uint32_t armours = 0;

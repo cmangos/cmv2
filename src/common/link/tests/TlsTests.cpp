@@ -471,20 +471,20 @@ BOOST_FIXTURE_TEST_CASE(a_client_of_another_version_is_refused_with_both_version
         std::string software;
         std::string expected;
     };
-    BOOST_REQUIRE(protocol_version == 23); // the texts below name it
+    BOOST_REQUIRE(protocol_version == 24); // the texts below name it
     std::vector<Case> const cases{
-        {24, "cm_node 24.0 (future)",
-         "protocol 23 expected, 24 received from cm_node 24.0 (future): update cm_auth test (cm_auth test and "
-         "cm_node 24.0 (future) must come from the same release)"},
+        {25, "cm_node 25.0 (future)",
+         "protocol 24 expected, 25 received from cm_node 25.0 (future): update cm_auth test (cm_auth test and "
+         "cm_node 25.0 (future) must come from the same release)"},
         // Protocol 9, the one before the levels basic and detail.
         {9, "cm_node 0.9 (protocol 9)",
-         "protocol 23 expected, 9 received from cm_node 0.9 (protocol 9): update cm_node 0.9 (protocol 9) (cm_auth "
+         "protocol 24 expected, 9 received from cm_node 0.9 (protocol 9): update cm_node 0.9 (protocol 9) (cm_auth "
          "test and cm_node 0.9 (protocol 9) must come from the same release)"},
         {3, "cm_node 0.3 (protocol 3)",
-         "protocol 23 expected, 3 received from cm_node 0.3 (protocol 3): update cm_node 0.3 (protocol 3) (cm_auth "
+         "protocol 24 expected, 3 received from cm_node 0.3 (protocol 3): update cm_node 0.3 (protocol 3) (cm_auth "
          "test and cm_node 0.3 (protocol 3) must come from the same release)"},
         {1, "cm_node 0.1 (old)",
-         "protocol 23 expected, 1 received from cm_node 0.1 (old): update cm_node 0.1 (old) (cm_auth test and "
+         "protocol 24 expected, 1 received from cm_node 0.1 (old): update cm_node 0.1 (old) (cm_auth test and "
          "cm_node 0.1 (old) must come from the same release)"},
     };
     for (auto const& c : cases)
@@ -526,7 +526,7 @@ BOOST_FIXTURE_TEST_CASE(a_client_of_another_version_is_refused_with_both_version
     auto const error = decode<msg::Error>(frames[0].payload);
     BOOST_REQUIRE(error.has_value());
     BOOST_TEST((error->code == Errc::version_mismatch));
-    BOOST_TEST(error->message.starts_with("protocol 23 expected, 1 received from the peer: update the peer"));
+    BOOST_TEST(error->message.starts_with("protocol 24 expected, 1 received from the peer: update the peer"));
 
     BOOST_TEST(run_until([&] { return refused(Refusal::version_mismatch); }));
     BOOST_TEST(accepted.empty());
@@ -541,9 +541,9 @@ BOOST_FIXTURE_TEST_CASE(a_client_of_another_version_is_refused_with_both_version
 BOOST_FIXTURE_TEST_CASE(a_server_of_another_version_is_refused_with_both_versions, Link)
 {
     listen(); // only for client_options(): the clients go to raw servers
-    BOOST_REQUIRE(protocol_version == 23); // the texts below name it
+    BOOST_REQUIRE(protocol_version == 24); // the texts below name it
     {
-        msg::Greeting future{24, "cm_auth 24.0"};
+        msg::Greeting future{25, "cm_auth 25.0"};
         auto welcome = make_frame(raw(Opcode::hello), frame_flags::reply, 1, future); // the rest of it is unknown
         BOOST_REQUIRE(welcome.has_value());
         RawServer server{io, server_tls};
@@ -553,8 +553,8 @@ BOOST_FIXTURE_TEST_CASE(a_server_of_another_version_is_refused_with_both_version
         auto const client = connect(options, client_tls);
         BOOST_REQUIRE(!client.has_value());
         BOOST_TEST((client.error().code == Errc::version_mismatch));
-        BOOST_TEST(client.error().message == "cm_auth 24.0 at 127.0.0.1:" + std::to_string(options.port) +
-                                                 " speaks protocol 24, this program (cm_node test) speaks 23: update "
+        BOOST_TEST(client.error().message == "cm_auth 25.0 at 127.0.0.1:" + std::to_string(options.port) +
+                                                 " speaks protocol 25, this program (cm_node test) speaks 24: update "
                                                  "cm_node test");
         // What the client sent: a Hello whose frozen start names it.
         FrameDecoder decoder;
@@ -580,14 +580,14 @@ BOOST_FIXTURE_TEST_CASE(a_server_of_another_version_is_refused_with_both_version
         BOOST_REQUIRE(!client.has_value());
         BOOST_TEST((client.error().code == Errc::version_mismatch));
         BOOST_TEST(client.error().message == "cm_auth 0.8 at 127.0.0.1:" + std::to_string(options.port) +
-                                                 " speaks protocol 8, this program (cm_node test) speaks 23: update "
+                                                 " speaks protocol 8, this program (cm_node test) speaks 24: update "
                                                  "cm_auth 0.8");
         BOOST_REQUIRE(run_until([&] { return server.closed; }));
     }
     {
         auto refusal =
             make_frame(raw(Opcode::hello), frame_flags::reply | frame_flags::error, 1,
-                       msg::Error{Errc::version_mismatch, "protocol 23 expected, 9 received from cm_node test"});
+                       msg::Error{Errc::version_mismatch, "protocol 24 expected, 9 received from cm_node test"});
         BOOST_REQUIRE(refusal.has_value());
         RawServer server{io, server_tls};
         server.start(*refusal);
@@ -597,7 +597,7 @@ BOOST_FIXTURE_TEST_CASE(a_server_of_another_version_is_refused_with_both_version
         BOOST_REQUIRE(!client.has_value());
         BOOST_TEST((client.error().code == Errc::version_mismatch));
         BOOST_TEST(client.error().message == "127.0.0.1:" + std::to_string(options.port) +
-                                                 " refused us: protocol 23 expected, 9 received from cm_node test");
+                                                 " refused us: protocol 24 expected, 9 received from cm_node test");
         BOOST_REQUIRE(run_until([&] { return server.closed; }));
     }
 }

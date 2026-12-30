@@ -265,6 +265,8 @@ struct CharacterImage
     std::vector<PendingOrder> orders;
     MailSummary mail;
     SocialIds social;
+    bool absence_known = false;     // else it never played, or its map fell under it: nobody saw it go
+    std::uint32_t absent_s = 0;     // since it left the world, by the clock of the store
     std::uint64_t epoch = 0;
     std::uint32_t next_seq = 1;     // always 1 after a grant
 
@@ -277,6 +279,8 @@ struct CharacterImage
         io.list(self.orders, max_orders);
         io.object(self.mail);
         io.object(self.social);
+        io.boolean(self.absence_known);
+        io.u32(self.absent_s);
         io.u64(self.epoch);
         io.u32(self.next_seq);
     }
