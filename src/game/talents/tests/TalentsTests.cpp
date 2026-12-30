@@ -50,6 +50,17 @@ Refusal ask(std::vector<Rank> const& learned, std::uint32_t points, Rank const& 
 
 BOOST_TEST_DONT_PRINT_LOG_VALUE(Refusal)
 
+BOOST_AUTO_TEST_CASE(what_another_player_is_told)
+{
+    auto data = small();
+    data.trees = Table<Tree>{{{.id = 1, .classes = 1U << (priest - 1), .order = 1}, {.id = 2, .classes = 1U << (priest - 1), .order = 0}, {.id = 3, .classes = 1U << (mage - 1)}}};
+    // The second tree is the first: 5 ranks; then 5, 2, 1, 5, 1.
+    std::vector<Rank> const learned{{15, 4}, {10, 0}, {11, 1}, {14, 0}, {16, 0}, {13, 7}}; // of another class, and no such rank: not told
+    std::vector<std::uint8_t> const bits{1U << 4 | 1U << 5, 1U << (11 - 7), 1U << (18 - 14)};
+    BOOST_TEST(data.told_to_who_inspects(priest, learned) == bits, boost::test_tools::per_element());
+    BOOST_TEST(data.told_to_who_inspects(mage, {}).size() == 1U);
+}
+
 BOOST_AUTO_TEST_CASE(what_the_client_has)
 {
     auto const data = small();

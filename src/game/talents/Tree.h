@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -112,6 +113,9 @@ struct Data
     [[nodiscard]] std::optional<Rank> rank_of(std::uint32_t spell, std::uint8_t class_id) const noexcept;
     // 0: there is no such rank.
     [[nodiscard]] std::uint32_t spell_of(Rank const& rank) const noexcept;
+    // As 2.4.3's client is told them of another player: a bit for each rank there is of its class, by tree, tier and column, seven in a byte;
+    // set for the rank it has of each talent, not for those before it.
+    [[nodiscard]] std::vector<std::uint8_t> told_to_who_inspects(std::uint8_t class_id, std::span<const Rank> learned) const;
     [[nodiscard]] Socket const* socket(std::size_t place) const noexcept; // from 0
 
     // To be called once the tables changed.

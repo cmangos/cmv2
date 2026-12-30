@@ -2,6 +2,7 @@
 #include "game/talents/Tree.h"
 
 #include <algorithm>
+#include <tuple>
 #include <utility>
 
 namespace cm::talents
@@ -65,6 +66,28 @@ std::uint32_t Data::spell_of(Rank const& rank) const noexcept
 {
     auto const* const talent = talents.find(rank.talent);
     return talent == nullptr || rank.rank >= talent->ranks() ? 0 : talent->spells[rank.rank];
+}
+
+std::vector<std::uint8_t> Data::told_to_who_inspects(std::uint8_t class_id, std::span<const Rank> learned) const
+{
+    std::vector<Talent const*> all;
+    for (auto const& talent : talents.rows())
+        if (is_for(talent, class_id))
+            all.push_back(&talent);
+    std::ranges::sort(all, {}, [&](Talent const* one) { return std::tuple{trees.find(one->tree)->order, one->tree, one->tier, one->column, one->id}; });
+    constexpr std::size_t in_a_byte = 7;
+    std::vector<std::uint8_t> out;
+    std::size_t bit = 0;
+    for (auto const* const talent : all)
+    {
+        auto const ranks = talent->ranks();
+        out.resize((bit + ranks + in_a_byte - 1) / in_a_byte);
+        for (auto const& one : learned)
+            if (one.talent == talent->id && one.rank < ranks)
+                out[(bit + one.rank) / in_a_byte] |= static_cast<std::uint8_t>(1U << ((bit + one.rank) % in_a_byte));
+        bit += ranks;
+    }
+    return out;
 }
 
 Socket const* Data::socket(std::size_t place) const noexcept

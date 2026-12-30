@@ -3,12 +3,14 @@
 // client wants the gems and the suffixes besides, and again each time they change while it looks. Whoever is too far, or not seen, is not
 // answered.
 //
-// Its talents are those of its rows. 2.4.3's client wants a bit for each of its ranks, in the order of its trees: none is told yet.
+// Its talents are those of its rows. 2.4.3's client is told a bit for each rank (talents::Data).
 // Nobody has any honour, any team of an arena, any achievement yet.
 #include "game/client/packets/Inspect.h"
+#include "map/world/Book.h"
 #include "map/world/Death.h"
 #include "map/world/Inventory.h"
 #include "map/world/Shared.h"
+#include "map/world/Talents.h"
 
 #include <algorithm>
 #include <array>
@@ -96,12 +98,22 @@ void on_inspect(MapCopy& m, entt::entity who, Packet const& packet)
         return;
     if (client::before(link::Expansion::wotlk))
     {
-        constexpr std::array<std::uint8_t, 61> none{}; // as many as the longest of its classes
-        m.send(who, Opcode::SMSG_INSPECT_TALENT, client::write_inspect_talents(*guid, none));
+        constexpr std::size_t enough = 61; // for each of its classes
+        std::vector<std::uint8_t> bits;
+        if (auto const* const known = magic(m))
+        {
+            auto const& character = m.registry().get<Character>(other);
+            std::vector<talents::Rank> learned;
+            for (auto const& row : character.rows.character_talent)
+                learned.push_back({static_cast<std::uint32_t>(row.talent_id), static_cast<std::uint8_t>(row.talent_rank)});
+            bits = known->talents.told_to_who_inspects(character.identity.class_id, learned);
+        }
+        bits.resize(enough);
+        m.send(who, Opcode::SMSG_INSPECT_TALENT, client::write_inspect_talents(*guid, bits));
         return;
     }
     auto const talents = talents_of(m, other);
-    if (auto body = client::write_inspect_results(*guid, 0, talents.active, talents.specs, worn_by(m, other)))
+    if (auto body = client::write_inspect_results(*guid, points_left(m, other), talents.active, talents.specs, worn_by(m, other)))
         m.send(who, Opcode::SMSG_INSPECT_RESULTS, std::move(*body));
     m.registry().emplace_or_replace<Inspecting>(who, Inspecting{m.ref(other)});
 }
