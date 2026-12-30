@@ -43,9 +43,10 @@ BOOST_AUTO_TEST_CASE(what_it_makes)
             auto const done = b.good();
             BOOST_TEST((done.version == e));
             BOOST_TEST(!done.up_to_date);
-            BOOST_TEST(done.files == 3U);
-            BOOST_TEST_REQUIRE(done.notes.size() == 1U);
+            BOOST_TEST(done.files == 7U); // the ground and what stands on it of three maps, the models
+            BOOST_TEST_REQUIRE(done.notes.size() == 2U);
             says(done.notes[0], "25 ScottTest");
+            says(done.notes[1], "1 buildings could not be read, where they stand nothing is known: \"world\\\\wmo\\\\jail.wmo\"");
             BOOST_TEST(b.area(e, chunk_at(49, 32, 5, 3)) == 87U);
             BOOST_TEST(b.area(e, chunk_at(49, 32, 3, 5)) == 12U);
             BOOST_TEST(b.area(e, chunk_at(49, 32, 6, 3)) == 0U); // one AreaTable has not
@@ -156,7 +157,7 @@ BOOST_AUTO_TEST_CASE(what_lacks_is_said)
 {
     TerrainBench b;
     auto const whole = world_client(Expansion::wotlk);
-    for (auto const* const table : {"AreaTable", "Map", "LiquidType"})
+    for (auto const* const table : {"AreaTable", "Map", "LiquidType", "WMOAreaTable"})
     {
         auto client = whole;
         client.archives[client.tables].erase(std::string{"DBFilesClient\\"} + table + ".dbc");
@@ -211,7 +212,7 @@ BOOST_AUTO_TEST_CASE(cut_then_taken_up_again)
     TerrainBench once;
     once.write(world_client(e));
     static_cast<void>(once.good());
-    for (auto const* const map : {"terrain/0.cmt", "terrain/1.cmt", "terrain/34.cmt"})
+    for (auto const* const map : {"terrain/0.cmt", "terrain/1.cmt", "terrain/34.cmt", "terrain/models.cmm", "terrain/0.cmp", "terrain/34.cmp"})
         BOOST_TEST((text_of(once.made(e) / map) == text_of(b.made(e) / map)));
 
     // A cut one of another client is not taken up.

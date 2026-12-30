@@ -3,15 +3,18 @@
 
 #include "extract/images/Making.h"
 #include "extract/manifest/Manifest.h"
+#include "extract/terrain/Scenery.h"
 #include "extract/terrain/WorldFiles.h"
 #include "terrain/Terrain.h"
 #include "terrain/TerrainFile.h"
 
 #include <cm/paths/Paths.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <set>
 #include <system_error>
@@ -114,7 +117,8 @@ cm::expected<World, std::string> read_world(ClientFiles const& client)
     return out;
 }
 
-Done make_map(PartContext const& context, World const& world, World::Map const& map, MapTiles const& tiles, std::string const& file)
+// Reads its tiles; writes its file, unless `file` is empty; what stands on it goes to `placed`.
+Done make_map(PartContext const& context, World const& world, World::Map const& map, MapTiles const& tiles, std::string const& file, std::vector<Placed>& placed)
 {
     std::vector<std::uint32_t> there;
     for (std::uint32_t t = 0; t < terrain::tile_count; ++t)
@@ -123,7 +127,7 @@ Done make_map(PartContext const& context, World const& world, World::Map const& 
     struct Made
     {
         terrain::Encoded tile;
-        std::vector<terrain::Box> buildings;
+        std::vector<Placed> placed;
     };
     std::vector<Made> made(there.size());
     std::atomic<std::size_t> unknown{0}; // chunks of an area AreaTable has not
@@ -143,19 +147,30 @@ Done make_map(PartContext const& context, World const& world, World::Map const& 
             else if (area != 0)
                 ++unknown;
         }
-        made[i] = {encode(adt->tile), std::move(adt->buildings)};
+        made[i].placed = std::move(adt->placed);
+        if (!file.empty())
+            made[i].tile = encode(adt->tile);
         return {};
     };
     if (auto done = share(context, there.size(), read); !done)
         return done;
 
+    // What is on several tiles is in the file of each of them.
+    placed = tiles.placed;
+    for (auto& tile : made)
+        std::ranges::move(tile.placed, std::back_inserter(placed));
+    std::ranges::sort(placed);
+    auto const same = std::ranges::unique(placed);
+    placed.erase(same.begin(), same.end());
+    if (file.empty())
+        return {};
     terrain::TerrainFile out{context.client.expansion(), map.id, map.zone, tiles.one_building};
     std::vector<terrain::Box> buildings;
     for (std::size_t i = 0; i < there.size(); ++i)
-    {
         out.tile(there[i] / terrain::tiles_side, there[i] % terrain::tiles_side, std::move(made[i].tile));
-        buildings.insert(buildings.end(), made[i].buildings.begin(), made[i].buildings.end());
-    }
+    for (auto const& one : placed)
+        if (one.building)
+            buildings.push_back(one.box);
     out.buildings(buildings);
     auto const path = context.dir / cm::paths::from_utf8(file);
     if (auto written = write_file(path, out.bytes(world.zones)); !written)
@@ -183,6 +198,13 @@ PartResult make_terrain(PartContext const& context)
     if (error)
         return fail(cm::paths::to_utf8(context.dir) + ": " + error.message());
 
+    auto const in_place = [](std::string_view name) { return std::format("{}/{}", parts::terrain.place, name); };
+    auto const made = [&](std::string const& file) { return context.made && context.made(file); };
+    // The scenery is made at once, the models then where they stand: a run that was cut makes all of it again.
+    bool scenery = !made(in_place(terrain::models_file));
+    for (auto const& map : world->maps)
+        scenery = scenery || (!map.name.empty() && client.has(map.path() + ".wdt") && !made(in_place(terrain::scenery_name(map.id))));
+    std::vector<MapScenery> sceneries;
     std::vector<std::string> files;
     std::vector<std::string> without;
     std::set<std::uint32_t> with_ground;
@@ -208,21 +230,28 @@ PartResult make_terrain(PartContext const& context)
         if (lacking != 0 && context.note)
             context.note(std::format("terrain: map {} ({}): {} tiles of {} are not in the client", map.id, printable(map.name), lacking,
                                      tiles->tiles.count()));
-        auto file = std::string{parts::terrain.place} + "/" + terrain::file_name(map.id);
-        if (!context.made || !context.made(file))
+        auto file = in_place(terrain::file_name(map.id));
+        bool const again = !made(file);
+        if (again || scenery)
         {
-            if (auto const done = make_map(context, *world, map, *tiles, file); !done)
+            auto& its = sceneries.emplace_back(map.id);
+            if (auto const done = make_map(context, *world, map, *tiles, again ? file : std::string{}, its.placed); !done)
                 return fail(done.error());
-            if (context.done)
+            if (again && context.done)
                 context.done(file);
         }
         files.push_back(std::move(file));
+        files.push_back(in_place(terrain::scenery_name(map.id)));
     }
     if (!without.empty() && context.note)
         context.note(std::format("terrain: {} maps the client names without having their files: {}", without.size(), some_of(without)));
     for (std::uint32_t const continent : {0U, 1U})
         if (!with_ground.contains(continent))
             return fail(std::format("the client has none for the map {}: it is incomplete", continent));
+    files.push_back(in_place(terrain::models_file));
+    if (scenery)
+        if (auto const done = make_scenery(context, world->liquids, world->zones, std::move(sceneries)); !done)
+            return fail(done.error());
     return files;
 }
 

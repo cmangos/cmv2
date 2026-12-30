@@ -36,10 +36,59 @@ struct TilePlace
     std::uint32_t column = 0;
 };
 
-inline Bytes make_wdt(std::vector<TilePlace> const& tiles, bool one_building = false)
+// What stands on a tile, as the file has it: x, height and z.
+struct BuildingAt
+{
+    std::array<float, 6> box{}; // twice them
+    std::string model = "World\\wmo\\nowhere.wmo";
+    std::array<float, 3> where{};
+    std::array<float, 3> degrees{};
+    std::uint16_t set = 0;
+    std::uint16_t name_set = 0;
+};
+
+inline void put_text(bytes::Writer& w, std::string_view text)
+{
+    for (char const c : text)
+        w.u8(static_cast<std::uint8_t>(c));
+    w.u8(0);
+}
+
+// Their names, then where they stand; `listed`: with the list of where the names begin, as on a tile.
+inline void put_buildings(bytes::Writer& w, std::vector<BuildingAt> const& buildings, bool listed)
+{
+    if (buildings.empty())
+        return;
+    bytes::Writer names{256};
+    bytes::Writer starts{64};
+    bytes::Writer all{256};
+    for (std::uint32_t i = 0; auto const& one : buildings)
+    {
+        starts.u32(static_cast<std::uint32_t>(names.size()));
+        put_text(names, one.model);
+        all.u32(i++);
+        all.u32(7);
+        for (auto const value : one.where)
+            all.f32(value);
+        for (auto const value : one.degrees)
+            all.f32(value);
+        for (float const edge : one.box)
+            all.f32(edge);
+        all.u16(0);
+        all.u16(one.set);
+        all.u16(one.name_set);
+        all.u16(0);
+    }
+    part(w, "MWMO", std::move(names).take());
+    if (listed)
+        part(w, "MWID", std::move(starts).take());
+    part(w, "MODF", std::move(all).take());
+}
+
+inline Bytes make_wdt(std::vector<TilePlace> const& tiles, std::vector<BuildingAt> const& one_building = {})
 {
     Bytes head(32);
-    head[0] = one_building ? 1 : 0;
+    head[0] = one_building.empty() ? 0 : 1;
     Bytes main(terrain::tile_count * 8);
     for (auto const& t : tiles)
         main[(t.row * 64 + t.column) * 8] = 1;
@@ -47,6 +96,7 @@ inline Bytes make_wdt(std::vector<TilePlace> const& tiles, bool one_building = f
     part(w, "MVER", Bytes{18, 0, 0, 0});
     part(w, "MPHD", head);
     part(w, "MAIN", main);
+    put_buildings(w, one_building, false);
     return std::move(w).take();
 }
 
@@ -72,6 +122,15 @@ struct NewWater
     std::vector<float> levels = {};            // none: no data
 };
 
+// Likewise.
+struct ObjectAt
+{
+    std::string model;
+    std::array<float, 3> where{};
+    std::array<float, 3> degrees{};
+    std::uint16_t scale = 1024;
+};
+
 struct AdtSource
 {
     std::array<std::uint32_t, 256> areas{};
@@ -80,7 +139,8 @@ struct AdtSource
     std::array<std::uint16_t, 256> holes{};
     std::map<std::uint32_t, std::map<std::uint32_t, OldWater>> old_water; // by chunk, then 0 river, 1 ocean, 2 magma, 3 slime
     std::vector<NewWater> new_water;                                      // by chunk
-    std::vector<std::array<float, 6>> buildings;                          // as the file has them: x, height, z twice
+    std::vector<BuildingAt> buildings;
+    std::vector<ObjectAt> objects;
 };
 
 inline AdtSource all_of(std::uint32_t area)
@@ -144,19 +204,28 @@ inline Bytes make_adt(AdtSource const& source)
 {
     bytes::Writer w{256 * 800};
     part(w, "MVER", Bytes{18, 0, 0, 0});
-    if (!source.buildings.empty())
+    put_buildings(w, source.buildings, true);
+    if (!source.objects.empty())
     {
+        bytes::Writer names{256};
+        bytes::Writer starts{64};
         bytes::Writer all{256};
-        for (auto const& box : source.buildings)
+        for (std::uint32_t i = 0; auto const& one : source.objects)
         {
-            for (int i = 0; i < 8; ++i)
-                all.u32(7);
-            for (float const edge : box)
-                all.f32(edge);
-            all.u32(0);
-            all.u32(0);
+            starts.u32(static_cast<std::uint32_t>(names.size()));
+            put_text(names, one.model);
+            all.u32(i++);
+            all.u32(77);
+            for (auto const value : one.where)
+                all.f32(value);
+            for (auto const value : one.degrees)
+                all.f32(value);
+            all.u16(one.scale);
+            all.u16(0);
         }
-        part(w, "MODF", std::move(all).take());
+        part(w, "MMDX", std::move(names).take());
+        part(w, "MMID", std::move(starts).take());
+        part(w, "MDDF", std::move(all).take());
     }
     if (!source.new_water.empty())
         part(w, "MH2O", make_new_water(source.new_water));
@@ -285,8 +354,8 @@ inline Client world_client(link::Expansion e)
     areas.add({{0, 12}});
     areas.add({{0, 87}, {2, 12}});
     areas.add({{0, 9}, {2, 87}}); // a part of the part
-    areas.add({{0, 14}});
-    areas.add({{0, 717}});
+    areas.add({{0, 14}, {1, 1}});
+    areas.add({{0, 717}, {1, 34}});
     client.table("AreaTable", areas.bytes());
     if (e == link::Expansion::wotlk)
     {
@@ -295,9 +364,11 @@ inline Client world_client(link::Expansion e)
         liquids.add({{0, 2}, {3, 1}});
         liquids.add({{0, 3}, {3, 2}});
         liquids.add({{0, 5}, {3, 0}}); // Slow Water
+        liquids.add({{0, 13}, {3, 0}}); // of the buildings
         liquids.add({{0, 21}, {3, 3}});
         client.table("LiquidType", liquids.bytes());
     }
+    client.table("WMOAreaTable", TableSource{e == link::Expansion::classic ? 80U : 112U}.bytes());
     client.put(client.world, "World\\Maps\\Azeroth\\Azeroth.wdt", make_wdt({{49, 31}, {49, 32}}));
     client.put(client.world, std::string{west_tile}, make_adt(all_of(12)));
     auto goldshire = all_of(12);
@@ -307,7 +378,7 @@ inline Client world_client(link::Expansion e)
     client.put(client.world, std::string{east_tile}, make_adt(goldshire));
     client.put(client.world, "World\\Maps\\Kalimdor\\Kalimdor.wdt", make_wdt({{10, 20}}));
     client.put(client.world, "World\\Maps\\Kalimdor\\Kalimdor_20_10.adt", make_adt(all_of(14)));
-    client.put(client.world, "World\\Maps\\StormwindJail\\StormwindJail.wdt", make_wdt({}, true));
+    client.put(client.world, "World\\Maps\\StormwindJail\\StormwindJail.wdt", make_wdt({}, {{.model = "World\\wmo\\Jail.wmo"}}));
     return client;
 }
 

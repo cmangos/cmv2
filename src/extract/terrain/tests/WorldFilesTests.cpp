@@ -176,14 +176,57 @@ BOOST_AUTO_TEST_CASE(where_the_buildings_are)
     AdtSource source;
     source.buildings = {{17000, -5, 26000, 17100, 40, 26500}};
     auto const read = good(source);
-    BOOST_TEST_REQUIRE(read.buildings.size() == 1U);
-    auto const& box = read.buildings[0];
+    BOOST_TEST_REQUIRE(read.placed.size() == 1U);
+    auto const& box = read.placed[0].box;
     BOOST_TEST(std::abs(box.min[0] - (17066.667F - 26500)) < 0.01F);
     BOOST_TEST(std::abs(box.max[0] - (17066.667F - 26000)) < 0.01F);
     BOOST_TEST(std::abs(box.min[1] - (17066.667F - 17100)) < 0.01F);
     BOOST_TEST(std::abs(box.max[1] - (17066.667F - 17000)) < 0.01F);
     BOOST_TEST(box.min[2] == -5.0F);
     BOOST_TEST(box.max[2] == 40.0F);
+}
+
+BOOST_AUTO_TEST_CASE(what_stands_there)
+{
+    auto source = all_of(12);
+    source.buildings = {{.box = {1, 2, 3, 4, 5, 6}, .model = "World\\Inn.wmo", .where = {17000, 60, 26000}, .degrees = {1, 2, 3}, .set = 4, .name_set = 5},
+        {.model = "World\\Mill.wmo"}};
+    source.objects = {{.model = "World\\Crate.mdx", .where = {17100, 70, 26100}, .degrees = {0, 90, 0}, .scale = 512}};
+    for (auto const e : {Expansion::classic, Expansion::tbc, Expansion::wotlk})
+    {
+        auto const all = good(source, e).placed;
+        BOOST_TEST_REQUIRE(all.size() == 3U);
+        BOOST_TEST(all[0].building);
+        BOOST_TEST(all[0].model == "World\\Inn.wmo");
+        BOOST_TEST(std::abs(all[0].where[0] - (17066.667F - 26000)) < 0.01F);
+        BOOST_TEST(std::abs(all[0].where[1] - (17066.667F - 17000)) < 0.01F);
+        BOOST_TEST(all[0].where[2] == 60.0F);
+        BOOST_TEST((all[0].degrees == std::array{1.0F, 2.0F, 3.0F}));
+        BOOST_TEST(all[0].set == 4U);
+        BOOST_TEST(all[0].name_set == 5U);
+        BOOST_TEST(all[0].scale == 1.0F);
+        BOOST_TEST(all[1].model == "World\\Mill.wmo");
+        BOOST_TEST(!all[2].building);
+        BOOST_TEST(all[2].model == "World\\Crate.mdx");
+        BOOST_TEST(all[2].scale == 0.5F);
+        BOOST_TEST(all[2].where[2] == 70.0F);
+    }
+    source.objects[0].scale = 0;
+    BOOST_TEST(bad(source).contains("the place of an object"));
+    source.objects[0].scale = 1;
+    source.objects[0].model.clear();
+    BOOST_TEST(bad(source).contains("the place of an object"));
+    source.objects.clear();
+    source.buildings[1].where[0] = std::numeric_limits<float>::quiet_NaN();
+    BOOST_TEST(bad(source).contains("the place of a building"));
+
+    // The one building of a map without tiles: its places are the world's own.
+    auto const jail = read_wdt(make_wdt({}, {{.model = "World\\Jail.wmo", .where = {3, 4, 5}}}));
+    BOOST_TEST_REQUIRE(jail.has_value());
+    BOOST_TEST(jail->one_building);
+    BOOST_TEST_REQUIRE(jail->placed.size() == 1U);
+    BOOST_TEST(jail->placed[0].model == "World\\Jail.wmo");
+    BOOST_TEST((jail->placed[0].where == std::array{-5.0F, -3.0F, 4.0F}));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

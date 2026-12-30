@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 #include "extract/terrain/WorldFiles.h"
 
-#include <cm/bytes/Reader.h>
+#include "extract/terrain/Parts.h"
 
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <optional>
 #include <utility>
 
 namespace cm::extract
@@ -18,33 +19,6 @@ using View = std::span<const std::uint8_t>;
 using Done = cm::expected<void, std::string>;
 
 constexpr double world_corner = 32 * 1600.0 / 3.0; // the greatest x and y
-
-// The parts of a file of the world: four letters (written backwards), a size, the bytes.
-constexpr std::uint32_t part(char const (&name)[5]) noexcept
-{
-    std::uint32_t out = 0;
-    for (int i = 0; i < 4; ++i)
-        out = out << 8 | static_cast<std::uint8_t>(name[i]);
-    return out;
-}
-
-// f(name, bytes) of each part, until one fails; false: the file is cut in a part.
-template <class F>
-bool each_part(View bytes, F&& f)
-{
-    bytes::Reader r{bytes};
-    while (r.remaining() >= 8)
-    {
-        auto const name = r.u32();
-        auto const size = r.u32();
-        auto const body = r.bytes(size);
-        if (!r.ok())
-            return false;
-        if (!f(name, body))
-            break;
-    }
-    return true;
-}
 
 // Empty when it begins out of them.
 View from(View bytes, std::size_t at) noexcept
@@ -82,10 +56,6 @@ void set_levels(terrain::WaterPiece& piece, std::vector<float> levels)
     piece.levels = std::move(levels);
 }
 
-bool good_level(float level) noexcept
-{
-    return std::abs(level) < 1e6F; // a NaN fails
-}
 bool good_levels(terrain::WaterPiece const& piece) noexcept
 {
     return good_level(piece.level) && std::ranges::all_of(piece.levels, good_level);
@@ -200,6 +170,69 @@ Done read_tile_water(View body, LiquidKinds const& kinds, std::vector<terrain::W
     return {};
 }
 
+// The names a file has, and what it places by them. The names of the buildings are asked for by their number in a list of where they begin.
+struct Names
+{
+    View texts;
+    View starts;
+    [[nodiscard]] std::optional<std::string> name(std::uint32_t number) const
+    {
+        bytes::Reader r{from(starts, std::size_t{number} * 4)};
+        auto const start = r.u32();
+        auto text = r.ok() ? text_at(texts, start) : std::string{};
+        return text.empty() ? std::nullopt : std::optional{std::move(text)};
+    }
+};
+
+// y from the file's x, x from its z, both the other way round; its y is up. `corner`: 0 for the one building of a map without tiles.
+std::array<float, 3> place_of(bytes::Reader& r, double corner)
+{
+    auto const x = r.f32();
+    auto const y = r.f32();
+    auto const z = r.f32();
+    return {static_cast<float>(corner - static_cast<double>(z)), static_cast<float>(corner - static_cast<double>(x)), y};
+}
+
+Done read_placements(View body, Names const& names, bool buildings, double corner, std::vector<Placed>& out)
+{
+    for (bytes::Reader r{body}; r.remaining() >= (buildings ? 64U : 36U);)
+    {
+        Placed one;
+        one.building = buildings;
+        auto const number = r.u32();
+        r.skip(4); // its own number: the same on each of the tiles it is on
+        one.where = place_of(r, corner);
+        for (auto& value : one.degrees)
+            value = r.f32();
+        if (buildings)
+        {
+            auto const least = place_of(r, corner);
+            auto const most = place_of(r, corner);
+            for (std::size_t i = 0; i < 3; ++i)
+            {
+                one.box.min[i] = std::min(least[i], most[i]);
+                one.box.max[i] = std::max(least[i], most[i]);
+            }
+            r.skip(2);
+            one.set = r.u16();
+            one.name_set = r.u16();
+            r.skip(2);
+        }
+        else
+        {
+            one.scale = static_cast<float>(r.u16()) / 1024;
+            r.skip(2);
+        }
+        auto name = names.name(number);
+        auto const good = [](auto const& values) { return std::ranges::all_of(values, good_level); };
+        if (!name || !good(one.where) || !good(one.degrees) || !good(one.box.min) || !good(one.box.max) || !(one.scale > 0))
+            return cm::unexpected(std::string{buildings ? "damaged (the place of a building)" : "damaged (the place of an object)"});
+        one.model = std::move(*name);
+        out.push_back(std::move(one));
+    }
+    return {};
+}
+
 } // namespace
 
 cm::expected<MapTiles, std::string> read_wdt(View bytes)
@@ -207,6 +240,8 @@ cm::expected<MapTiles, std::string> read_wdt(View bytes)
     MapTiles out;
     bool head = false;
     bool main = false;
+    View texts;
+    View places;
     bool const whole = each_part(bytes, [&](std::uint32_t name, View body) {
         bytes::Reader r{body};
         if (name == part("MPHD"))
@@ -223,10 +258,20 @@ cm::expected<MapTiles, std::string> read_wdt(View bytes)
             }
             main = r.ok();
         }
-        return !(head && main);
+        else if (name == part("MWMO"))
+            texts = body;
+        else if (name == part("MODF"))
+            places = body;
+        return true;
     });
     if (!whole || !head || !main)
         return cm::unexpected(std::string{"damaged (not a whole WDT)"});
+    if (out.one_building)
+    {
+        constexpr std::array<std::uint8_t, 4> first{};
+        if (auto const read = read_placements(places, Names{texts, first}, true, 0, out.placed); !read)
+            return cm::unexpected(read.error());
+    }
     return out;
 }
 
@@ -236,6 +281,10 @@ cm::expected<AdtTile, std::string> read_adt(View bytes, link::Expansion version,
     out.tile.heights.resize(terrain::chunk_count);
     std::bitset<terrain::chunk_count> read;
     std::vector<terrain::WaterPiece> of_tile;
+    Names objects;
+    Names buildings;
+    View objects_at;
+    View buildings_at;
     Done good;
     auto const wrong = [&](std::string what) {
         good = cm::unexpected(std::move(what));
@@ -281,28 +330,24 @@ cm::expected<AdtTile, std::string> read_adt(View bytes, link::Expansion version,
             return chunk(body);
         if (name == part("MH2O") && version == link::Expansion::wotlk)
             good = read_tile_water(body, kinds, of_tile);
+        else if (name == part("MMDX"))
+            objects.texts = body;
+        else if (name == part("MMID"))
+            objects.starts = body;
+        else if (name == part("MWMO"))
+            buildings.texts = body;
+        else if (name == part("MWID"))
+            buildings.starts = body;
+        else if (name == part("MDDF"))
+            objects_at = body;
         else if (name == part("MODF"))
-        {
-            // Where each building is: y from the file's x, x from its z, both the other way round.
-            for (bytes::Reader r{body}; r.remaining() >= 64;)
-            {
-                r.skip(32);
-                float const west = r.f32();
-                float const low = r.f32();
-                float const north = r.f32();
-                float const east = r.f32();
-                float const high = r.f32();
-                float const south = r.f32();
-                r.skip(8);
-                auto const turned = [](float value) { return static_cast<float>(world_corner - static_cast<double>(value)); };
-                terrain::Box const box{{turned(south), turned(east), low}, {turned(north), turned(west), high}};
-                if (!std::ranges::all_of(box.min, good_level) || !std::ranges::all_of(box.max, good_level))
-                    return wrong("damaged (the place of a building)");
-                out.buildings.push_back(box);
-            }
-        }
+            buildings_at = body;
         return good.has_value();
     });
+    if (good)
+        good = read_placements(buildings_at, buildings, true, world_corner, out.placed);
+    if (good)
+        good = read_placements(objects_at, objects, false, world_corner, out.placed);
     if (!good)
         return cm::unexpected(good.error());
     if (!whole || !read.all())

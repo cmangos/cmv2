@@ -18,7 +18,7 @@ The plan:
 | Command line: status, settings, logs followed live | done |
 | Login: the 1.12.1, 2.4.3 and 3.3.5a clients log in and see the realms; accounts, bans, authenticator codes | done |
 | Administration page: a living map of the server; its services, its realms and the accounts of the players managed from there; its logs; the data of the game | done |
-| `cm_extract`: what the server needs of your own client (tables and texts, icons, painted maps, terrain) | done |
+| `cm_extract`: what the server needs of your own client (tables and texts, icons, painted maps, terrain and its buildings) | done |
 | Characters: made, listed, renamed and deleted from the game, with the three clients | done |
 | Characters: kept, and saved while they are played: nothing lost, nothing twice, whatever falls | done |
 | Items, banks and mail: a thing is in one place only, whatever falls | done |
