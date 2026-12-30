@@ -81,6 +81,7 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
     std::shared_ptr<link::Listener> listener;
     std::shared_ptr<link::Connection> relay; // the last one that came
     std::map<RealmId, Realm> realms;
+    std::vector<rules::Change> changes; // of the rules of the game
     std::map<std::uint64_t, Session> sessions; // of the relay
     std::optional<msg::WorldsHosted> told;
     std::string last_error;
@@ -401,6 +402,7 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
                     },
                 .who_is = [keeper = realm.keeper.get()](Guid guid) { keeper->who_is(guid); }},
             options.rules);
+        realm.world->set_rules(rules::final_values(changes, id));
         log.info("a world for {} ({})", about.name, link::to_string(about.expansion));
         if (auto const to_whom = social ? social->connection() : nullptr)
             tell_realm(to_whom, id, realm);
@@ -863,6 +865,13 @@ void Map::set_tables(std::shared_ptr<Tables const> tables)
         if (social)
             m_impl->tell_channels(social, id, realm);
     }
+}
+
+void Map::set_rules(std::vector<rules::Change> changes)
+{
+    m_impl->changes = std::move(changes);
+    for (auto& [id, realm] : m_impl->realms)
+        realm.world->set_rules(rules::final_values(m_impl->changes, id));
 }
 
 json::object Map::status() const

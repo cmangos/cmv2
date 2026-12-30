@@ -12,6 +12,7 @@
 #pragma once
 
 #include "map/Keeper.h"
+#include "rules/Database.h"
 #include "map/Tables.h"
 #include "map/World.h"
 
@@ -55,6 +56,7 @@ public:
     ~Map();
 
     void set_tables(std::shared_ptr<Tables const> tables);
+    void set_rules(std::vector<rules::Change> changes); // for all its realms, at once
     [[nodiscard]] boost::json::object status() const;
     // player.list and player.kick (Players.h).
     [[nodiscard]] admin::Result players(admin::Args const& args) const;

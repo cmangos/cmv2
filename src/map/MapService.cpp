@@ -4,6 +4,8 @@
 #include "extract/manifest/Manifest.h"
 #include "map/Players.h"
 
+#include "rules/Watch.h"
+
 #include <cm/admin/ApiServer.h>
 #include <cm/admin/Commands.h>
 #include <cm/admin/Dispatcher.h>
@@ -57,6 +59,7 @@ struct MapService::Impl
     asio::steady_timer beat_timer{io};
     asio::steady_timer look_timer{io};
     supervise::Watchdog::Watch watch;
+    std::unique_ptr<rules::Watch> rules_watch;
     std::thread reader;
     bool reading = false;
     using Seen = std::array<std::optional<std::filesystem::file_time_type>, 10>;
@@ -94,6 +97,16 @@ struct MapService::Impl
         if (!opened)
             return cm::unexpected(opened.error());
         map = std::move(*opened);
+        rules_watch = std::make_unique<rules::Watch>(options.data_dir / rules::file_name, 1s,
+            rules::Watch::Handlers{.on_changes = [this](std::vector<rules::Change> changes) {
+                                       asio::post(io, [this, changes = std::move(changes)]() mutable {
+                                           if (stopping)
+                                               return;
+                                           log.info("the rules of the game: {} changes of the original", changes.size());
+                                           map->set_rules(std::move(changes));
+                                       });
+                                   },
+                .on_trouble = [this](std::string const& why) { log.warning("the rules of the game cannot be read, those known hold: {}", why); }});
         if (options.watchdog != nullptr)
             watch = options.watchdog->watch("worlds", 10s);
         asio::post(io, [this] {
@@ -163,6 +176,7 @@ struct MapService::Impl
         watch = {};
         beat_timer.cancel();
         look_timer.cancel();
+        rules_watch.reset();
         map->stop(within, [this] { api->stop(); });
     }
 };

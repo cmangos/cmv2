@@ -95,6 +95,11 @@ void World::set_tables(std::shared_ptr<Tables const> tables)
     m_shared->tables = std::move(tables);
 }
 
+void World::set_rules(rules::Rules const& rules)
+{
+    m_shared->game = rules;
+}
+
 // --- In and out ---
 
 bool World::enter(std::uint64_t session, Character character, link::msg::AccountFact const& account, Clock::time_point now)

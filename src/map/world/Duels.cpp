@@ -11,6 +11,8 @@
 #include "map/world/Subjects.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <optional>
 #include <vector>
 
@@ -19,20 +21,27 @@ namespace cm::map::world
 
 using client::Field;
 using client::Opcode;
+using rules::Rule;
 using spells::CastResult;
 using namespace std::chrono_literals;
 
 namespace
 {
 
-constexpr auto countdown = 3s;
-constexpr auto no_answer = 65s; // a client answers within a minute; one that did not see who asks never does
 constexpr auto between_looks = 1s;
-constexpr auto to_come_back = 10s;
-constexpr float too_far = 50;
-constexpr float back = 40;
 constexpr std::uint32_t duels_allowed = 0x40; // AreaTable's flags
 constexpr std::uint32_t begs = 7267;
+
+// What a server may have otherwise.
+float yards(MapCopy const& m, Rule rule)
+{
+    return static_cast<float>(m.shared().game.of(rule));
+}
+
+std::chrono::milliseconds time(MapCopy const& m, Rule rule)
+{
+    return std::chrono::milliseconds{std::llround(m.shared().game.of(rule) * 1000)};
+}
 
 struct Duel // of each of the two
 {
@@ -126,17 +135,17 @@ void look_at_the_flag(MapCopy& m, entt::entity who, Deadline const& deadline)
         return leave(m, who);
     auto const& flag = m.registry().get<Object>(m.find(duel->flag)).placed;
     Place const at{.x = flag.x, .y = flag.y, .z = flag.z};
-    if (!duel->out_since && !within(m.place(who), at, too_far))
+    if (!duel->out_since && !within(m.place(who), at, yards(m, Rule::duel_leave_distance)))
     {
         duel->out_since = m.now();
         m.send(who, Opcode::SMSG_DUEL_OUTOFBOUNDS, {});
     }
-    else if (duel->out_since && within(m.place(who), at, back))
+    else if (duel->out_since && within(m.place(who), at, std::min(yards(m, Rule::duel_return_distance), yards(m, Rule::duel_leave_distance))))
     {
         duel->out_since.reset();
         m.send(who, Opcode::SMSG_DUEL_INBOUNDS, {});
     }
-    else if (duel->out_since && m.now() - *duel->out_since >= to_come_back)
+    else if (duel->out_since && m.now() - *duel->out_since >= time(m, Rule::duel_return_time))
         return end(m, who, End::fled);
     duel->deadline = m.later(m.now() + between_looks, who, &look_at_the_flag);
 }
@@ -177,9 +186,10 @@ void on_accepted(MapCopy& m, entt::entity who, Packet const& packet)
     duel->phase = Duel::Phase::counting;
     auto& its = m.registry().get<Duel>(other);
     its.phase = Duel::Phase::counting;
+    auto const countdown = time(m, Rule::duel_countdown);
     its.deadline = m.later(m.now() + countdown, other, &begin);
     for (auto const one : {who, other})
-        m.send(one, Opcode::SMSG_DUEL_COUNTDOWN, client::write_duel_countdown(static_cast<std::uint32_t>(std::chrono::milliseconds{countdown}.count())));
+        m.send(one, Opcode::SMSG_DUEL_COUNTDOWN, client::write_duel_countdown(static_cast<std::uint32_t>(countdown.count())));
 }
 
 void on_cancelled(MapCopy& m, entt::entity who, Packet const& packet)
@@ -222,7 +232,7 @@ void ask_for_a_duel(MapCopy& m, entt::entity who, entt::entity whom)
         m.set_guid(one, Field::PLAYER_DUEL_ARBITER, flag.guid, m.by(who));
         m.send(one, Opcode::SMSG_DUEL_REQUESTED, client::write_duel_requested(flag.guid, m.ref(who).guid));
     }
-    m.registry().get<Duel>(who).deadline = m.later(m.now() + no_answer, who, &give_up_waiting);
+    m.registry().get<Duel>(who).deadline = m.later(m.now() + time(m, Rule::duel_answer_time), who, &give_up_waiting);
 }
 
 bool are_fighting(MapCopy const& m, entt::entity one, entt::entity other)

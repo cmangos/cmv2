@@ -24,6 +24,7 @@ struct Shared
     World::Handlers handlers;
     WorldRules rules;
     Subjects subjects{};
+    rules::Rules game{}; // those a server may have otherwise (rules/Rules.h): asked when they are needed, never kept
 
     Clock::time_point now{};
     std::uint32_t generations = 0; // given to the entities, never twice

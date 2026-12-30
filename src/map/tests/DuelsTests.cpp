@@ -207,6 +207,28 @@ BOOST_DATA_TEST_CASE(who_goes_out_of_the_world_flees, each_version, version)
     }
 }
 
+BOOST_DATA_TEST_CASE(a_server_may_have_other_rules, each_version, version)
+{
+    Two play{version};
+    rules::Rules longer;
+    BOOST_TEST(longer.set(rules::Rule::duel_countdown, 6));
+    BOOST_TEST(longer.set(rules::Rule::duel_leave_distance, 100));
+    play.world->set_rules(longer);
+    play.ask();
+    play.answer(2, Opcode::CMSG_DUEL_ACCEPTED, play.flag());
+    BOOST_TEST((play.heard(1, Opcode::SMSG_DUEL_COUNTDOWN).at(0) == client::write_duel_countdown(6000)));
+    play.wait(5500ms);
+    BOOST_TEST(!play.fighting());
+    play.wait(700ms);
+    BOOST_TEST(play.fighting());
+    play.move(1, home_x + 5 + 90);
+    play.wait(12s);
+    BOOST_TEST(play.fighting());
+    play.world->set_rules({}); // the original again, in the middle of it
+    play.wait(12s);
+    BOOST_TEST(play.is_over());
+}
+
 BOOST_DATA_TEST_CASE(whom_one_may_not_ask, each_version, version)
 {
     Two play{version};
