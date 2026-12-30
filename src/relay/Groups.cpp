@@ -91,9 +91,10 @@ ChatPacket list_packet(lm::GroupView const& view, std::uint32_t self)
     list.loot_threshold = view.loot_threshold;
     list.dungeon_difficulty = view.dungeon_difficulty;
     list.raid_difficulty = view.raid_difficulty;
+    list.dungeon = view.dungeon;
     list.members.reserve(view.members.size());
     for (auto const& one : view.members)
-        list.members.push_back({one.name, one.character, one.online, one.subgroup, one.flags});
+        list.members.push_back({one.name, one.character, one.online, one.subgroup, one.flags, one.dungeon_roles});
     return {Opcode::SMSG_GROUP_LIST, client::write_group_list(list, self)};
 }
 
@@ -202,6 +203,8 @@ std::optional<lm::GroupCommand> group_request(Opcode opcode, std::span<const std
         auto const guid = client::read_group_guid(body);
         if (!guid || !about(*guid))
             return std::nullopt;
+        if (opcode == Opcode::CMSG_GROUP_UNINVITE_GUID)
+            out.target = link::sanitize_text(client::read_uninvite_reason(body), lm::max_chat_target);
         return only(opcode == Opcode::CMSG_GROUP_UNINVITE_GUID ? GroupVerb::uninvite
                     : opcode == Opcode::CMSG_GROUP_SET_LEADER  ? GroupVerb::set_leader
                                                                : GroupVerb::member_stats);

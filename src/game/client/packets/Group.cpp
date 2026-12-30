@@ -21,6 +21,7 @@ namespace
 
 constexpr std::uint8_t classic_assistant = 0x80;
 constexpr std::uint8_t kind_raid = 0x02;       // 3.3.5a
+constexpr std::uint8_t kind_dungeon = 0x0C;    // 3.3.5a
 constexpr std::size_t max_group_string = 1024; // of what a client sends
 constexpr std::uint8_t ask_icons = 0xFF;
 
@@ -43,7 +44,7 @@ void write_place(bytes::Writer& w, GroupLine const& line)
     w.u8(line.subgroup);
     w.u8(line.flags);
     if (since(Expansion::wotlk))
-        w.u8(0); // its roles in the dungeon finder
+        w.u8(line.dungeon_roles);
 }
 
 std::uint16_t cut(std::uint32_t value) noexcept
@@ -73,10 +74,16 @@ std::vector<std::uint8_t> write_group_list(GroupList const& list, std::uint64_t 
             others.push_back(&line);
     bool const none = others.empty();
     bytes::Writer w{48 + others.size() * 32};
-    w.u8(!list.raid ? 0 : since(Expansion::wotlk) ? kind_raid : 1);
+    bool const dungeon = since(Expansion::wotlk) && list.dungeon != 0 && !list.raid && !none;
+    w.u8(dungeon ? kind_dungeon : !list.raid ? 0 : since(Expansion::wotlk) ? kind_raid : 1);
     if (since(Expansion::tbc) && before(Expansion::wotlk))
         w.u8(0); // not that of a battleground
     write_place(w, own);
+    if (dungeon)
+    {
+        w.u8(0);
+        w.u32(list.dungeon);
+    }
     if (since(Expansion::tbc))
         w.u64(none ? 0 : list.group);
     if (since(Expansion::wotlk))
@@ -108,7 +115,7 @@ cm::expected<ReadGroupList, std::string> read_group_list(std::span<const std::ui
 {
     bytes::Reader r{body};
     ReadGroupList out;
-    auto const read_place = [&r](std::uint8_t& subgroup, std::uint8_t& flags) {
+    auto const read_place = [&r](std::uint8_t& subgroup, std::uint8_t& flags, std::uint8_t& dungeon_roles) {
         subgroup = r.u8();
         if (before(Expansion::tbc))
         {
@@ -118,12 +125,19 @@ cm::expected<ReadGroupList, std::string> read_group_list(std::span<const std::ui
         }
         flags = r.u8();
         if (since(Expansion::wotlk))
-            r.skip(1);
+            dungeon_roles = r.u8();
     };
-    out.list.raid = r.u8() != 0;
+    auto const kind = r.u8();
+    bool const dungeon = since(Expansion::wotlk) && kind == kind_dungeon;
+    out.list.raid = kind != 0 && !dungeon;
     if (since(Expansion::tbc) && before(Expansion::wotlk))
         r.skip(1);
-    read_place(out.subgroup, out.flags);
+    read_place(out.subgroup, out.flags, out.dungeon_roles);
+    if (dungeon)
+    {
+        r.skip(1);
+        out.list.dungeon = r.u32();
+    }
     if (since(Expansion::tbc))
         out.list.group = r.u64();
     if (since(Expansion::wotlk))
@@ -137,7 +151,7 @@ cm::expected<ReadGroupList, std::string> read_group_list(std::span<const std::ui
         line.name = r.cstring(max_character_name);
         line.guid = r.u64();
         line.online = r.u8() != 0;
-        read_place(line.subgroup, line.flags);
+        read_place(line.subgroup, line.flags, line.dungeon_roles);
     }
     out.list.leader = r.u64();
     if (count != 0)
@@ -316,6 +330,14 @@ std::optional<std::uint64_t> read_group_guid(std::span<const std::uint8_t> body)
     bytes::Reader r{body};
     auto const guid = r.u64();
     return r.ok() ? std::optional{guid} : std::nullopt; // likewise
+}
+
+std::string_view read_uninvite_reason(std::span<const std::uint8_t> body)
+{
+    bytes::Reader r{body};
+    r.skip(8);
+    auto const reason = since(Expansion::wotlk) ? r.cstring(max_group_string) : std::string_view{};
+    return r.ok() ? reason : std::string_view{};
 }
 
 std::optional<LootRules> read_loot_rules(std::span<const std::uint8_t> body)

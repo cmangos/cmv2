@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The relay's link with the social service: what the players in the world say from afar and ask of each other goes there, what comes back
-// is shown to them, each in its version of the game (Chat.h, Channels.h, Groups.h, Guilds.h, People.h).
+// is shown to them, each in its version of the game (Chat.h, Channels.h, Dungeons.h, Groups.h, Guilds.h, People.h).
 //
 //   it falls     the players play on. Who speaks is told "please wait", at once
 //   it is back   it is told who plays, and takes up every channel and every group. What is asked again for them goes a little at a time

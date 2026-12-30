@@ -13,6 +13,7 @@
 // Everything is on one thread, which waits for nothing.
 #pragma once
 
+#include "gamedata/Dungeons.h"
 #include "social/core/Distributor.h"
 #include "social/core/Realm.h"
 
@@ -61,6 +62,8 @@ public:
     ~Social();
 
     [[nodiscard]] boost::json::object status() const;
+    // The dungeons of 3.3.5a, for its finder; nothing: the data of the client are not there.
+    void set_dungeons(std::shared_ptr<gamedata::Dungeons const> dungeons);
     void stop();
 
 private:

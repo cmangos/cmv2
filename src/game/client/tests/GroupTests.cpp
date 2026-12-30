@@ -58,6 +58,33 @@ BOOST_AUTO_TEST_CASE(the_list_as_each_client_reads_it)
     }
 }
 
+// A party of the dungeon finder is another kind of group in 3.3.5a: its window, and what each plays. The others have none.
+BOOST_AUTO_TEST_CASE(a_party_of_the_dungeon_finder)
+{
+    auto const per_element = boost::test_tools::per_element();
+    GroupList list{.group = 7, .leader = 1, .loot_method = 4, .loot_threshold = 2, .dungeon = 0x010000CC, .members = {{"Anna", 1, true, 0, 0, 5}, {"Bella", 2, true, 0, 0, 2}}};
+    ScopedVersion scope{Expansion::wotlk};
+    auto const written = write_group_list(list, 2);
+    BOOST_TEST(written == from_hex("0c" "00" "00" "02" "00" "cc000001" "0700000000000000" "00000000" "01000000"
+                                   "416e6e6100" "0100000000000000" "01" "00" "00" "05"
+                                   "0100000000000000" "04" "0000000000000000" "02" "00" "00" "00"),
+        per_element);
+    auto const read = read_group_list(written);
+    BOOST_TEST_REQUIRE(read.has_value());
+    BOOST_TEST(read->list.dungeon == 0x010000CCU);
+    BOOST_TEST(!read->list.raid);
+    BOOST_TEST(read->dungeon_roles == 2U);
+    BOOST_TEST(read->list.members.at(0).dungeon_roles == 5U);
+    list.raid = true;
+    BOOST_TEST(write_group_list(list, 2)[0] == 0x02U);
+    list.raid = false;
+    list.members.pop_back();
+    BOOST_TEST(write_group_list(list, 1)[0] == 0U); // no group any more
+    ScopedVersion older{Expansion::tbc};
+    list.members.push_back({"Bella", 2, true, 0, 0, 2});
+    BOOST_TEST(write_group_list(list, 2)[0] == 0U);
+}
+
 // Past 39 others, the clients write over their own memory; itself in the list, a hole in it.
 BOOST_AUTO_TEST_CASE(never_too_many_and_never_itself)
 {

@@ -28,6 +28,7 @@
 #include <cm/link/msg/StoreScreen.h>
 #include <cm/link/msg/StoreTicket.h>
 #include <cm/link/msg/Social.h>
+#include <cm/link/msg/SocialDungeon.h>
 #include <cm/link/msg/SocialGroup.h>
 #include <cm/link/msg/SocialGuild.h>
 #include <cm/link/msg/SocialContacts.h>
@@ -71,6 +72,7 @@ using Families = TypeList<msg::ControlFamily,     // 0x00xx: link control and ac
                           msg::SocialRelayFamily, // 0x20xx: relay <-> the social service: chat (whispers for now)
                           msg::SocialGuildFamily, // 0x2006, 0x2087: relay <-> the social service: guilds
                           msg::SocialGroupFamily, // 0x1820, 0x2005, 0x2086, 0x2201: groups
+                          msg::SocialDungeonFamily, // 0x2007, 0x2088: relay <-> the social service: the dungeon finder
                           msg::SocialMapFamily,   // 0x21xx: map -> the social service: presence, game facts, channels' data
                           msg::SocialPeopleFamily, // 0x2003-0x2004, 0x2084-0x2085, 0x208C-0x208D: contacts, who, announcements
                           msg::SocialAnnounceFamily, // 0x2202: map -> the social service: announcements

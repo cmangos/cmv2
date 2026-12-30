@@ -309,6 +309,8 @@ msg::GroupView Groups::view(GroupState const& group) const
     out.raid_difficulty = group.raid_difficulty;
     for (auto const& member : group.members)
         out.members.push_back({member.character, member.name, m_presence.find(member.character) != nullptr, member.subgroup, member.flags});
+    if (m_complete)
+        m_complete(out);
     return out;
 }
 
@@ -383,6 +385,10 @@ void Groups::command(Player const& asker, msg::GroupCommand const& command, Cloc
     case GroupVerb::raid_icon: return raid_icon(asker, *group, command);
     case GroupVerb::ready_check: return start_check(asker, *group, now);
     case GroupVerb::ready_check_answer: return answer_check(asker, *group, command.on);
+    case GroupVerb::uninvite:
+        if (m_vote_on && command.guid != 0 && m_vote_on(asker, *group, command.guid, command.target))
+            return;
+        [[fallthrough]];
     default: return manage(asker, *group, command);
     }
 }
@@ -611,6 +617,27 @@ void Groups::edit(Player const* asker, GroupVerb verb, msg::GroupEdit request, s
     };
     if (!m_store || !m_store(request, done))
         done(std::nullopt);
+}
+
+void Groups::ask(msg::GroupEdit request, std::function<void(GroupCode, std::uint32_t)> done)
+{
+    request.key = m_next_key;
+    m_next_key += 256;
+    request.realm = m_realm;
+    ++m_counters.edits;
+    auto const told = [this, done = std::move(done)](std::optional<msg::GroupEditResult> const& reply) {
+        auto const code = reply ? code_of(reply->result) : GroupCode::unavailable;
+        ++(code == GroupCode::ok ? m_counters.applied : m_counters.refused);
+        done(code, reply ? reply->group : 0);
+    };
+    if (!m_store || !m_store(request, told))
+        told(std::nullopt);
+}
+
+void Groups::list_again(std::uint32_t id)
+{
+    if (auto const* const group = m_mirrors.group(id))
+        send_list(*group);
 }
 
 // --- The life of a group ---

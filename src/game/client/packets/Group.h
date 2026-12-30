@@ -16,8 +16,9 @@
 //                              and 0x80)
 //                              2.4.3: u8 raid, u8 battleground, u8 its subgroup, u8 its flags, u64 group, u32 n, n of (cstring name, u64,
 //                              u8 plays, u8 subgroup, u8 flags)
-//                              3.3.5a: u8 kind (0x02: raid), u8 its subgroup, u8 its flags, u8 its roles, u64 group, u32 counter, u32 n, n of
-//                              (cstring name, u64, u8 plays, u8 subgroup, u8 flags, u8 roles)
+//                              3.3.5a: u8 kind (0x02: raid, 0x0C: of the dungeon finder), u8 its subgroup, u8 its flags, u8 its roles, (0x0C: u8
+//                              0, 2 once its dungeon is done, u32 dungeon), u64 group, u32 counter, u32 n, n of (cstring name, u64, u8 plays,
+//                              u8 subgroup, u8 flags, u8 roles)
 //                              all: u64 leader; when n is not 0: u8 loot method, u64 master looter, u8 threshold, u8 difficulty of the
 //                              dungeons, and in 3.3.5a u8 of the raids, u8 0
 //   SMSG_PARTY_MEMBER_STATS, _FULL   see write_member_stats
@@ -65,6 +66,7 @@ struct GroupLine
     bool online = false;
     std::uint8_t subgroup = 0;
     std::uint8_t flags = 0; // member_role
+    std::uint8_t dungeon_roles = 0; // 3.3.5a: what it plays, in a party of the dungeon finder
 };
 struct GroupList
 {
@@ -76,6 +78,7 @@ struct GroupList
     std::uint8_t loot_threshold = 0;
     std::uint8_t dungeon_difficulty = 0;
     std::uint8_t raid_difficulty = 0;
+    std::uint32_t dungeon = 0; // 3.3.5a: a party of the dungeon finder, made for this one
     std::vector<GroupLine> members; // all of them, the client's player too
 };
 // For the client of `self`. Without members, or with none but it: the client has no group any more.
@@ -85,6 +88,7 @@ struct ReadGroupList // a test's client
     GroupList list; // without itself
     std::uint8_t subgroup = 0;
     std::uint8_t flags = 0;
+    std::uint8_t dungeon_roles = 0;
 };
 [[nodiscard]] cm::expected<ReadGroupList, std::string> read_group_list(std::span<const std::uint8_t> body);
 
@@ -152,6 +156,7 @@ struct RaidIconSet
 
 [[nodiscard]] std::optional<std::string_view> read_group_name(std::span<const std::uint8_t> body); // invite, uninvite
 [[nodiscard]] std::optional<std::uint64_t> read_group_guid(std::span<const std::uint8_t> body);    // uninvite, leader, stats
+[[nodiscard]] std::string_view read_uninvite_reason(std::span<const std::uint8_t> body); // after it, in 3.3.5a; empty: none
 struct LootRules
 {
     std::uint32_t method = 0;

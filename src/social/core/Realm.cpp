@@ -10,10 +10,17 @@ Realm::Realm(RealmId id, Distributor& distributor, Accounts const& accounts, Rea
     : presence(limits.transit), people(id, distributor, accounts, presence, rules, limits.people),
       channels(distributor, accounts, presence, rules, limits.channels), mirrors(id, limits.mirrors),
       groups(id, distributor, accounts, presence, rules, people, mirrors, limits.groups), guilds(id, distributor, presence, rules, people, mirrors, limits.guilds),
-      chat(distributor, accounts, presence, rules, people, channels, mirrors, groups, guilds, limits.chat)
+      finder(distributor, presence, rules, people, mirrors, limits.finder),
+      chat(distributor, accounts, presence, rules, people, channels, mirrors, groups, guilds, finder, limits.chat)
 {
     channels.set_ignores([this](Guid receiver, Guid sender) { return people.contacts().ignores(receiver, sender); });
-    mirrors.on_group([this](GroupState const* before, link::msg::GroupChanged const* change, GroupState const* after) { groups.changed(before, change, after); });
+    mirrors.on_group([this](GroupState const* before, link::msg::GroupChanged const* change, GroupState const* after) {
+        finder.changed(before, after);
+        groups.changed(before, change, after);
+    });
+    groups.set_finder([this](link::msg::GroupView& view) { finder.complete(view); },
+        [this](Player const& asker, GroupState const& group, Guid victim, std::string const& why) { return finder.vote_on(asker, group, victim, why); });
+    finder.set_store([this](link::msg::GroupEdit request, auto done) { groups.ask(std::move(request), std::move(done)); }, [this](std::uint32_t group) { groups.list_again(group); });
     mirrors.on_guild([this](GuildState const* before, link::msg::GuildChanged const* change, GuildState const* after) { guilds.changed(before, change, after); });
     people.set_guild_names([this](Guid guid) { return guilds.name_for(guid); });
 }
@@ -29,6 +36,7 @@ void Realm::apply(Presence::Changes const& changes, Clock::time_point now)
         people.entered(guid, std::ranges::contains(changes.logins, guid));
     for (auto const guid : changes.offline)
         people.offline(guid);
+    finder.leaving(changes.offline, now);
     groups.leaving(changes.offline, changes.quit, now);
     guilds.leaving(changes.offline);
     for (auto const guid : changes.offline)
@@ -69,6 +77,7 @@ void Realm::tick(Clock::time_point now)
     mirrors.tick(now);
     groups.tick(now);
     guilds.tick(now);
+    finder.tick(now);
 }
 
 } // namespace cm::social

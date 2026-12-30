@@ -3,6 +3,7 @@
 
 #include "relay/Channels.h"
 #include "relay/Chat.h"
+#include "relay/Dungeons.h"
 #include "relay/Groups.h"
 #include "relay/Guilds.h"
 #include "relay/People.h"
@@ -12,6 +13,7 @@
 #include "game/client/Version.h"
 
 #include <cm/link/msg/Social.h>
+#include <cm/link/msg/SocialDungeon.h>
 #include <cm/link/msg/SocialGroup.h>
 #include <cm/link/msg/SocialGuild.h>
 #include <cm/link/msg/SocialPeople.h>
@@ -62,6 +64,7 @@ struct Session
     PeopleLimits limits;
     GroupSession group;
     GuildSession guild;
+    DungeonSession dungeon;
     FloodGuard flood;
     std::optional<std::size_t> language; // its client's, once it named a zone
     Clock::time_point asked{}; // the last thing its player asked for
@@ -111,6 +114,8 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
                 (void)table.on(opcode, &Impl::on_group);
             for (auto const opcode : guild_opcodes())
                 (void)table.on(opcode, &Impl::on_guild);
+            for (auto const opcode : dungeon_opcodes())
+                (void)table.on(opcode, &Impl::on_dungeon);
         }
         auto const weak = weak_from_this();
         reconnector = link::Reconnector::create(io.get_executor(), tls, std::move(options));
@@ -124,8 +129,13 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
                 return;
             self->log.warning("the social service is gone: {}. Those who play go on, but talk only around them", error.message);
             self->link.reset();
+            std::vector<std::uint64_t> all;
             for (auto& [id, session] : self->sessions)
+            {
                 session.contacts.unlinked();
+                all.push_back(id);
+            }
+            self->show_each(all, [](Session& session) { return forgotten(session.dungeon, session.group.grouped()); });
         });
         reconnector->on_failed([weak](link::Error const& error, std::chrono::milliseconds) {
             auto const self = weak.lock();
@@ -175,6 +185,9 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         });
         hear<msg::GuildEvent>([](Impl& self, msg::GuildEvent const& event) {
             self.show_each(event.sessions, [&](Session& session) { return render(event, session.character, session.guild); });
+        });
+        hear<msg::DungeonEvent>([](Impl& self, msg::DungeonEvent const& event) {
+            self.show_each(event.sessions, [&](Session& session) { return render(event, session.group.grouped(), session.dungeon); });
         });
         hear<msg::WhoResult>([](Impl& self, msg::WhoResult const& result) { self.show(result.sessions, [&] { return shown(render(result)); }); });
         hear<msg::WhoisResult>([](Impl& self, msg::WhoisResult const& result) { self.show(result.sessions, [&] { return shown(render(result)); }); });
@@ -715,6 +728,22 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
             return;
         if (auto const answer = unanswered(*command))
             send(id, *answer);
+    }
+
+    // --- Its dungeon ---
+
+    void on_dungeon(std::uint64_t id, Session& session, Opcode opcode, std::span<const std::uint8_t> body)
+    {
+        if (!session.dungeon.take(Clock::now()))
+            return;
+        auto const asked = dungeon_request(opcode, body);
+        if (auto const* const answer = std::get_if<ChatPacket>(&asked))
+            return send(id, *answer);
+        auto const* const command = std::get_if<msg::DungeonCommand>(&asked);
+        if (command == nullptr || give(of_session(id, session, *command)))
+            return;
+        for (auto const& packet : unanswered(*command, session.group.grouped()))
+            send(id, packet);
     }
 
     // --- Its friends, and who is there ---

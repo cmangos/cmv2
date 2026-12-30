@@ -11,6 +11,7 @@
 
 #include <boost/json/object.hpp>
 
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -22,6 +23,8 @@ namespace cm::social
 struct SocialServiceOptions
 {
     std::filesystem::path data_dir;    // its socket is there
+    std::filesystem::path client_data; // the dungeons of the finder; looked at again when it changes
+    std::chrono::milliseconds look_again{5'000};
     cm::log::Log* log = nullptr;
     supervise::Watchdog* watchdog = nullptr;
     std::function<boost::json::object()> program_status; // what `status` says of the program (version, pid...)

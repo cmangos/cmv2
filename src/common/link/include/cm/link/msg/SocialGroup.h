@@ -293,7 +293,7 @@ enum class GroupVerb : std::uint8_t
     invite,             // `target`, by name
     accept,             // the invitation in progress
     decline,            // likewise
-    uninvite,           // `guid`, or `target` by name
+    uninvite,           // `guid` (`target`: why, for a vote of the dungeon finder), or `target` by name
     leave,              // the asker leaves (the client's "disband" of a party it leaves too)
     set_leader,         // `guid`, or `target`
     loot,               // `loot_method`, `loot_threshold`, `looter` (by GUID: method master)
@@ -431,6 +431,7 @@ struct GroupViewMember
     bool online = false;
     std::uint8_t subgroup = 0;
     std::uint8_t flags = 0; // group_member bits: assistant, main tank, main assist
+    std::uint8_t dungeon_roles = 0; // what it plays, in a party of the dungeon finder
 
     static void fields(auto& self, auto& io)
     {
@@ -439,6 +440,7 @@ struct GroupViewMember
         io.boolean(self.online);
         io.u8(self.subgroup);
         io.u8(self.flags, 0, group_member::all);
+        io.u8(self.dungeon_roles);
     }
     friend bool operator==(GroupViewMember const&, GroupViewMember const&) = default;
 };
@@ -454,6 +456,7 @@ struct GroupView
     std::uint32_t looter = 0;
     std::uint8_t dungeon_difficulty = 0;
     std::uint8_t raid_difficulty = 0;
+    std::uint32_t dungeon = 0; // a party of the dungeon finder: for this one, as its client names it; 0: any other
     std::vector<GroupViewMember> members;
 
     static void fields(auto& self, auto& io)
@@ -466,6 +469,7 @@ struct GroupView
         io.u32(self.looter, 0, limits::max_character);
         io.u8(self.dungeon_difficulty);
         io.u8(self.raid_difficulty);
+        io.u32(self.dungeon);
         io.list(self.members, max_group_members);
     }
     friend bool operator==(GroupView const&, GroupView const&) = default;

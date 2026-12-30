@@ -13,6 +13,7 @@
 #include "social/core/Presence.h"
 #include "social/core/Rules.h"
 #include "social/core/Types.h"
+#include "social/lfg/DungeonFinder.h"
 
 #include <span>
 
@@ -28,6 +29,7 @@ struct RealmLimits
     MirrorLimits mirrors;
     GroupLimits groups;
     GuildLimits guilds;
+    FinderLimits finder;
 };
 
 class Realm
@@ -52,6 +54,7 @@ public:
     Mirrors mirrors;
     Groups groups;
     Guilds guilds;
+    DungeonFinder finder;
     Chat chat;
 };
 

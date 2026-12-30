@@ -15,6 +15,7 @@
 
 #include <array>
 #include <chrono>
+#include <optional>
 #include <thread>
 #include <utility>
 
@@ -35,6 +36,13 @@ constexpr auto table = admin::with_generic_commands(std::array<admin::CommandSpe
 struct SocialService::Impl
 {
     explicit Impl(SocialServiceOptions given) : options(std::move(given)), log(*options.log) {}
+    ~Impl()
+    {
+        if (reader.joinable())
+            reader.join();
+    }
+    Impl(Impl const&) = delete;
+    Impl& operator=(Impl const&) = delete;
 
     SocialServiceOptions options;
     cm::log::Log& log;
@@ -43,6 +51,11 @@ struct SocialService::Impl
     std::unique_ptr<admin::Dispatcher> dispatcher;
     std::unique_ptr<admin::ApiServer> api;
     asio::steady_timer beat_timer{io};
+    asio::steady_timer look_timer{io};
+    std::thread reader;
+    bool reading = false;
+    using Seen = std::optional<std::filesystem::file_time_type>;
+    std::optional<Seen> read_at; // the file as it was when it was read
     supervise::Watchdog::Watch watch;
     bool stopping = false;
 
@@ -66,7 +79,10 @@ struct SocialService::Impl
         social = std::move(*opened);
         if (options.watchdog != nullptr)
             watch = options.watchdog->watch("people", 10s);
-        asio::post(io, [this] { beat(); });
+        asio::post(io, [this] {
+            beat();
+            look();
+        });
         return {};
     }
 
@@ -82,12 +98,51 @@ struct SocialService::Impl
         });
     }
 
+    // The client's data are read by a thread of their own: nobody waits for them. Made while we run, they are taken.
+    void look()
+    {
+        if (stopping)
+            return;
+        std::error_code error;
+        auto const time = std::filesystem::last_write_time(options.client_data / "client.db", error);
+        Seen const now = error ? std::nullopt : std::optional{time};
+        if (!reading && read_at != now)
+        {
+            read_at = now;
+            reading = true;
+            if (reader.joinable())
+                reader.join();
+            reader = std::thread{[this] {
+                auto its = gamedata::Dungeons::read(options.client_data);
+                asio::post(io, [this, its = std::move(its)]() mutable { take(std::move(its)); });
+            }};
+        }
+        look_timer.expires_after(options.look_again);
+        look_timer.async_wait([this](boost::system::error_code const& why) {
+            if (!why)
+                look();
+        });
+    }
+
+    void take(cm::expected<gamedata::Dungeons, std::string> its)
+    {
+        reading = false;
+        if (stopping)
+            return;
+        if (its)
+            log.info("the dungeon finder of 3.3.5a: {} dungeons and raids", its->all().size());
+        else
+            log.info("nobody can look for a dungeon in 3.3.5a, for want of the client's data: {}", its.error());
+        social->set_dungeons(its ? std::make_shared<gamedata::Dungeons const>(std::move(*its)) : nullptr);
+    }
+
     void do_stop()
     {
         if (std::exchange(stopping, true))
             return;
         watch = {};
         beat_timer.cancel();
+        look_timer.cancel();
         social->stop();
         api->stop();
     }
@@ -137,6 +192,7 @@ int run_social(centre::ServiceOptions const& options)
         return fail(directory.social.host + " is not an address");
     SocialServiceOptions wanted;
     wanted.data_dir = options.data_dir;
+    wanted.client_data = options.data_dir / "client";
     wanted.log = &host->log();
     wanted.watchdog = &runtime.watchdog();
     wanted.program_status = [&host] { return host->status(); };

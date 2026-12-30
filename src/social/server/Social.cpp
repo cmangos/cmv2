@@ -5,6 +5,7 @@
 #include <cm/link/Reconnector.h>
 #include <cm/link/Tls.h>
 #include <cm/link/msg/SocialContacts.h>
+#include <cm/link/msg/SocialDungeon.h>
 #include <cm/link/msg/SocialGroup.h>
 #include <cm/link/msg/SocialGuild.h>
 #include <cm/link/msg/SocialMap.h>
@@ -69,6 +70,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
     ConnectionPtr map;
     std::uint64_t relay_links = 0;
     std::shared_ptr<link::Reconnector> store;
+    std::shared_ptr<gamedata::Dungeons const> dungeons;
     std::string last_error; // of the store, said once
     asio::steady_timer tick_timer;
     asio::steady_timer pump_timer;
@@ -112,6 +114,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         {
             at = std::make_unique<Realm>(id, distributor, accounts, options.limits);
             at->channels.set_resuming(relay_links <= 1);
+            at->finder.set_dungeons(dungeons);
             at->people.set_store([this](msg::ContactWrite const& wanted, auto done) { return write(wanted, std::move(done)); });
             at->groups.set_store([this](msg::GroupEdit const& wanted, auto done) { return ask_store(wanted, "a group", std::move(done)); });
             at->guilds.set_store([this](msg::GuildEdit const& wanted, auto done) { return ask_store(wanted, "a guild", std::move(done)); },
@@ -239,6 +242,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         ask<msg::ContactCommand>([](Chat& chat, msg::ContactCommand message) { chat.on_contact(relay_id, std::move(message), Clock::now()); });
         ask<msg::GroupCommand>([](Chat& chat, msg::GroupCommand message) { chat.on_group(relay_id, std::move(message), Clock::now()); });
         ask<msg::GuildCommand>([](Chat& chat, msg::GuildCommand message) { chat.on_guild(relay_id, std::move(message), Clock::now()); });
+        ask<msg::DungeonCommand>([](Chat& chat, msg::DungeonCommand message) { chat.on_dungeon(relay_id, std::move(message), Clock::now()); });
         ask<msg::WhoQuery>([](Chat& chat, msg::WhoQuery message) { chat.on_who(relay_id, std::move(message), Clock::now()); });
     }
 
@@ -525,7 +529,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
             players += here;
             its_realms.push_back(json::object{{"realm", number(id)}, {"players", here}, {"channels", number(one->channels.channel_count())},
                 {"whispers", number(one->chat.counters().whispers)}, {"channel_messages", number(one->channels.counters().messages)},
-                {"groups", number(one->mirrors.groups())}, {"guilds", number(one->mirrors.guilds())}, {"game_channels", one->channels.data() != nullptr}});
+                {"groups", number(one->mirrors.groups())}, {"guilds", number(one->mirrors.guilds())}, {"dungeon_queue", number(one->finder.waiting())}, {"game_channels", one->channels.data() != nullptr}});
         }
         std::int64_t waiting = 0;
         std::int64_t dropped = 0;
@@ -559,6 +563,14 @@ cm::expected<std::unique_ptr<Social>, std::string> Social::open(asio::io_context
 json::object Social::status() const
 {
     return m_impl->status();
+}
+
+void Social::set_dungeons(std::shared_ptr<gamedata::Dungeons const> dungeons)
+{
+    m_impl->dungeons = std::move(dungeons);
+    for (auto& [id, one] : m_impl->realms)
+        one->finder.set_dungeons(m_impl->dungeons);
+    m_impl->pump();
 }
 
 void Social::stop()

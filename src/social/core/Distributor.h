@@ -14,6 +14,7 @@
 
 #include <cm/link/Connection.h>
 #include <cm/link/msg/Social.h>
+#include <cm/link/msg/SocialDungeon.h>
 #include <cm/link/msg/SocialGroup.h>
 #include <cm/link/msg/SocialGuild.h>
 #include <cm/link/msg/SocialMap.h>
@@ -50,7 +51,9 @@ using Event = std::variant<link::msg::ChatEvent, link::msg::AddonEvent, link::ms
                            link::msg::ContactEvent, link::msg::WhoResult, link::msg::WhoisResult,
                            link::msg::AnnounceEvent,
                            // Groups
-                           link::msg::GroupEvent>;
+                           link::msg::GroupEvent,
+                           // The dungeon finder
+                           link::msg::DungeonEvent>;
 
 // Where a relay's events go.
 class RelayPort

@@ -73,6 +73,17 @@ public:
 
     void set_store(StoreEdit edit) { m_store = std::move(edit); }
     void set_map(TellMap tell) { m_map = std::move(tell); }
+    // The dungeon finder: what it adds to the list of its parties, and whether it takes it on itself to put one of them out.
+    using Complete = std::function<void(link::msg::GroupView&)>;
+    using VoteOn = std::function<bool(Player const& asker, GroupState const& group, Guid victim, std::string const& why)>;
+    void set_finder(Complete complete, VoteOn vote_on)
+    {
+        m_complete = std::move(complete);
+        m_vote_on = std::move(vote_on);
+    }
+    // For it: a change of a group that no player asked for; `done` gets what became of it, and the group.
+    void ask(link::msg::GroupEdit request, std::function<void(link::msg::GroupCode, std::uint32_t)> done);
+    void list_again(std::uint32_t group);
 
     // From its session, checked, and its group known (Chat).
     void command(Player const& asker, link::msg::GroupCommand const& command, Clock::time_point now);
@@ -161,6 +172,8 @@ private:
     GroupLimits m_limits;
     StoreEdit m_store;
     TellMap m_map;
+    Complete m_complete;
+    VoteOn m_vote_on;
     std::mt19937 m_random;
     std::uint64_t m_next_key;
     std::unordered_map<Guid, Invitation> m_invitations; // by who is invited

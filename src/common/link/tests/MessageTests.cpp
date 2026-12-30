@@ -257,8 +257,8 @@ BOOST_AUTO_TEST_CASE(opcodes_are_unique_and_named)
     // NameQuery 0x1650: 1. The channels' game data: SocialGameData 0x2105: 1. The relay's realms and doors: 0x0A08, 0x0A09: 2.
     // Playing: 0x0D01, 0x0D02, 0x0D10-0x0D14: 7. Who plays through a relay: 0x200B, 0x200C: 2. The guild of a player: 0x2106: 1.
     // Its account, to its map: 0x0D15: 1. An account erased: 0x0C05: 1. Whether it leads its group: 0x2107: 1.
-    // Renamed: 0x0D16: 1.
-    BOOST_TEST(seen.size() == 42u + 2u + 6u + 7u + 3u + 9u + 4u + 9u + 10u + 4u + 12u + 8u + 2u + 2u + 1u + 1u + 2u + 2u + 7u + 2u + 1u + 1u + 1u + 1u + 1u);
+    // Renamed: 0x0D16: 1. The dungeon finder: 0x2007, 0x2088: 2.
+    BOOST_TEST(seen.size() == 42u + 2u + 6u + 7u + 3u + 9u + 4u + 9u + 10u + 4u + 12u + 8u + 2u + 2u + 1u + 1u + 2u + 2u + 7u + 2u + 1u + 1u + 1u + 1u + 1u + 2u);
     BOOST_TEST(registered_messages.size() == seen.size());
 }
 
@@ -984,7 +984,7 @@ BOOST_AUTO_TEST_CASE(the_groups_and_the_guilds_are_bounded)
 
 BOOST_AUTO_TEST_CASE(one_version)
 {
-    BOOST_TEST(protocol_version == 22);
+    BOOST_TEST(protocol_version == 23);
     BOOST_TEST(msg::Hello{}.version == protocol_version);
     BOOST_TEST(msg::Welcome{}.version == protocol_version);
 }
