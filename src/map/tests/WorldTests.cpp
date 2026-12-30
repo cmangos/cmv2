@@ -1110,6 +1110,7 @@ BOOST_DATA_TEST_CASE(a_logout_is_given_up, boost::unit_test::data::make(versions
     BOOST_TEST(seat_of_1(play) == 1U);
     BOOST_TEST((play.known(2).value(1, Field::UNIT_FIELD_FLAGS) & 0x40000) != 0U);
     BOOST_TEST(play.heard(1, Opcode::SMSG_STANDSTATE_UPDATE).size() == 1U);
+    BOOST_TEST(play.known(1).value(1, Field::PLAYER_FIELD_BYTES) == 4U); // its client knows it leaves
     auto const before = play.told.size();
     play.say(1, Opcode::CMSG_LOGOUT_CANCEL);
     BOOST_REQUIRE(play.told.size() == before + 2);
@@ -1118,6 +1119,7 @@ BOOST_DATA_TEST_CASE(a_logout_is_given_up, boost::unit_test::data::make(versions
     play.wait(25s);
     BOOST_TEST(play.logged_out.empty());
     BOOST_TEST((play.known(2).value(1, Field::UNIT_FIELD_FLAGS) & 0x40000) == 0U);
+    BOOST_TEST(play.known(1).value(1, Field::PLAYER_FIELD_BYTES) == 0U);
     BOOST_TEST(seat_of_1(play) == 1U);
     // It asks again: it sits, and is not told to.
     play.say(1, Opcode::CMSG_LOGOUT_REQUEST);

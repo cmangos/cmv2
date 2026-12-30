@@ -20,7 +20,7 @@ namespace
 {
 
 constexpr std::uint32_t frozen = 0x00040000; // UNIT_FIELD_FLAGS, while it logs out
-constexpr std::uint32_t logging_out = 0x04;  // PLAYER_FIELD_BYTES, likewise, since 2.4.3
+constexpr std::uint32_t logging_out = 0x04;  // PLAYER_FIELD_BYTES, likewise
 
 struct Leaving
 {
@@ -60,8 +60,7 @@ void on_logout(MapCopy& m, entt::entity who, Packet const& /*empty*/)
     }
     order_root(m, who, true);
     mark(m, who, Field::UNIT_FIELD_FLAGS, frozen, true);
-    if (client::since(link::Expansion::tbc))
-        mark(m, who, Field::PLAYER_FIELD_BYTES, logging_out, true);
+    mark(m, who, Field::PLAYER_FIELD_BYTES, logging_out, true);
 }
 
 // It sits still: its client asks to get up, when its player wants to go. False: it was not leaving.
@@ -70,8 +69,7 @@ bool stay(MapCopy& m, entt::entity who)
     if (m.registry().remove<Leaving>(who) == 0 || life_of(m, who) == Life::dead)
         return false;
     mark(m, who, Field::UNIT_FIELD_FLAGS, frozen, false);
-    if (client::since(link::Expansion::tbc))
-        mark(m, who, Field::PLAYER_FIELD_BYTES, logging_out, false);
+    mark(m, who, Field::PLAYER_FIELD_BYTES, logging_out, false);
     return true;
 }
 
