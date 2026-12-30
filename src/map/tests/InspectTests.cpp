@@ -144,27 +144,27 @@ BOOST_AUTO_TEST_CASE(whom_it_may_not_look_at_is_not_answered)
             BOOST_TEST(looked == (expansion == Expansion::classic ? 0U : p.honours()));
             return p.honours() == 1U;
         };
-        Two near{expansion, Two::second(35)};
-        BOOST_TEST(answered(near, 2));
-        BOOST_TEST(!answered(near, 3)); // nobody
-        BOOST_TEST(!answered(near, 0));
-        BOOST_TEST(!answered(near, world::items_guid | 1)); // no player
-        BOOST_TEST(!answered(near, 0xF100000000000001));
-        near.ask_of_it(Opcode::CMSG_INSPECT, {2});
-        BOOST_TEST(near.answers().empty());
-        Two far{expansion, Two::second(35.5F)};
-        BOOST_TEST(!answered(far, 2));
+        Two close_one{expansion, Two::second(35)};
+        BOOST_TEST(answered(close_one, 2));
+        BOOST_TEST(!answered(close_one, 3)); // nobody
+        BOOST_TEST(!answered(close_one, 0));
+        BOOST_TEST(!answered(close_one, world::items_guid | 1)); // no player
+        BOOST_TEST(!answered(close_one, 0xF100000000000001));
+        close_one.ask_of_it(Opcode::CMSG_INSPECT, {2});
+        BOOST_TEST(close_one.answers().empty());
+        Two far_one{expansion, Two::second(35.5F)};
+        BOOST_TEST(!answered(far_one, 2));
         auto elsewhere = Two::second(5);
         elsewhere.place.map_id = 1;
         Two apart{expansion, elsewhere};
         BOOST_TEST(!answered(apart, 2));
-        near.world->give_corpse_numbers(501, 600);
+        close_one.world->give_corpse_numbers(501, 600);
         // It died, and is a ghost: the living do not see it.
-        near.post(Opcode::CMSG_MESSAGECHAT, client::write_chat_request({.type = client::ChatType::CHAT_MSG_SAY, .language = client::language_common, .target = {}, .text = ".die"}).value(), 2);
-        near.tick();
-        BOOST_TEST(answered(near, 2)); // its body lies there
-        near.ask_of_it(Opcode::CMSG_REPOP_REQUEST, expansion == Expansion::classic ? Bytes{} : Bytes{0}, 2);
-        BOOST_TEST(!answered(near, 2));
+        close_one.post(Opcode::CMSG_MESSAGECHAT, client::write_chat_request({.type = client::ChatType::CHAT_MSG_SAY, .language = client::language_common, .target = {}, .text = ".die"}).value(), 2);
+        close_one.tick();
+        BOOST_TEST(answered(close_one, 2)); // its body lies there
+        close_one.ask_of_it(Opcode::CMSG_REPOP_REQUEST, expansion == Expansion::classic ? Bytes{} : Bytes{0}, 2);
+        BOOST_TEST(!answered(close_one, 2));
     });
 }
 

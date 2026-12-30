@@ -104,15 +104,15 @@ bool may_speak(MapCopy const& m, entt::entity who)
 std::vector<std::uint64_t> hearers(MapCopy const& m, entt::entity of, float range, std::optional<link::Faction> side)
 {
     auto const& r = m.registry();
-    std::vector<Link> near;
+    std::vector<Link> around;
     m.around(m.place(of), range, [&](Link const& one) {
         if (r.all_of<Client>(one.entity) && (!side || r.get<Player>(one.entity).side == *side))
-            near.push_back(one);
+            around.push_back(one);
     });
-    std::ranges::sort(near, {}, &Link::guid);
+    std::ranges::sort(around, {}, &Link::guid);
     std::vector<std::uint64_t> out;
-    out.reserve(near.size());
-    for (auto const& one : near)
+    out.reserve(around.size());
+    for (auto const& one : around)
         out.push_back(r.get<Client>(one.entity).session);
     return out;
 }

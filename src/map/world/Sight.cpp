@@ -64,13 +64,13 @@ void look(MapCopy& m, Link const& self)
     for (auto const& one : lost(by, false))
         forget(m, one, self);
     // Most of a crowd is known already: that is read in its own lists, without a look at the others'.
-    m.around(here, rules.seen, [&](Link const& near) {
-        if (near.entity == self.entity)
+    m.around(here, rules.seen, [&](Link const& other) {
+        if (other.entity == self.entity)
             return;
-        if (mine != nullptr && !contains(mine->seen, near.guid) && may_see(m, self.entity, near.entity))
-            see(m, self, near);
-        if (!contains(by, near.guid) && r.all_of<Sight>(near.entity) && may_see(m, near.entity, self.entity))
-            see(m, near, self);
+        if (mine != nullptr && !contains(mine->seen, other.guid) && may_see(m, self.entity, other.entity))
+            see(m, self, other);
+        if (!contains(by, other.guid) && r.all_of<Sight>(other.entity) && may_see(m, other.entity, self.entity))
+            see(m, other, self);
     });
 }
 

@@ -36,16 +36,16 @@ constexpr double step_of(Expansion version) noexcept
 double likely(double share, double average, double step) noexcept
 {
     auto const half = [&] { return std::max(0.0, 0.5 - (std::abs(share - average) / step / 4)); };
-    auto const close_enough = [&](double from_end, double end) { // both counted from the end
+    auto const by_an_end = [&](double from_end, double end) { // both counted from the end
         auto const steps = end / step;
         if (from_end < step / 2)
             return 1 - (steps * 0.75);
         return steps * (from_end < step * 1.5 ? 0.5 : from_end < step * 2.5 ? 0.25 : 0.0);
     };
     if (average < step)
-        return near(share, average);
+        return by_an_end(share, average);
     if (average > 1 - step)
-        return near(1 - share, 1 - average);
+        return by_an_end(1 - share, 1 - average);
     return half();
 }
 
