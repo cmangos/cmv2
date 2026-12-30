@@ -317,6 +317,29 @@ BOOST_DATA_TEST_CASE(its_client_is_told_what_it_waits_for_in_order, boost::unit_
     BOOST_TEST(known.value(7, Field::PLAYER_SKILL_INFO_1_1) == 98U); // Common: it reads what the others say
 }
 
+// In the order of the official servers, each version's own; what is missing beside theirs is what nobody has here yet.
+BOOST_DATA_TEST_CASE(a_login_in_the_order_of_the_official_servers, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(7);
+    std::vector<std::string> names;
+    for (auto const& one : play.told)
+        if (client::present(one.opcode))
+            names.emplace_back(client::to_string(one.opcode));
+    std::vector<std::string> const classic{"SMSG_LOGIN_VERIFY_WORLD", "SMSG_ACCOUNT_DATA_TIMES", "SMSG_FRIEND_LIST", "SMSG_IGNORE_LIST",
+        "SMSG_SET_REST_START", "SMSG_BINDPOINTUPDATE", "SMSG_INITIAL_SPELLS", "SMSG_ACTION_BUTTONS", "SMSG_INITIALIZE_FACTIONS",
+        "SMSG_INIT_WORLD_STATES", "SMSG_LOGIN_SETTIMESPEED", "SMSG_UPDATE_OBJECT"};
+    std::vector<std::string> const tbc{"MSG_SET_DUNGEON_DIFFICULTY", "SMSG_LOGIN_VERIFY_WORLD", "SMSG_ACCOUNT_DATA_TIMES",
+        "SMSG_FEATURE_SYSTEM_STATUS", "SMSG_CONTACT_LIST", "SMSG_SET_REST_START", "SMSG_BINDPOINTUPDATE", "SMSG_INITIAL_SPELLS",
+        "SMSG_SEND_UNLEARN_SPELLS", "SMSG_ACTION_BUTTONS", "SMSG_INITIALIZE_FACTIONS", "SMSG_INIT_WORLD_STATES", "SMSG_LOGIN_SETTIMESPEED",
+        "SMSG_UPDATE_OBJECT", "SMSG_TIME_SYNC_REQ"};
+    std::vector<std::string> const wotlk{"SMSG_ACCOUNT_DATA_TIMES", "MSG_SET_DUNGEON_DIFFICULTY", "SMSG_LOGIN_VERIFY_WORLD",
+        "SMSG_ACCOUNT_DATA_TIMES", "SMSG_FEATURE_SYSTEM_STATUS", "SMSG_CONTACT_LIST", "SMSG_TALENT_UPDATE", "SMSG_BINDPOINTUPDATE",
+        "SMSG_INSTANCE_DIFFICULTY", "SMSG_INITIAL_SPELLS", "SMSG_SEND_UNLEARN_SPELLS", "SMSG_ACTION_BUTTONS", "SMSG_INITIALIZE_FACTIONS",
+        "SMSG_INIT_WORLD_STATES", "SMSG_ALL_ACHIEVEMENT_DATA", "SMSG_LOGIN_SETTIMESPEED", "SMSG_UPDATE_OBJECT", "SMSG_TIME_SYNC_REQ"};
+    BOOST_TEST(names == (version == Expansion::classic ? classic : version == Expansion::tbc ? tbc : wotlk), boost::test_tools::per_element());
+}
+
 BOOST_DATA_TEST_CASE(what_its_client_asks_is_answered, boost::unit_test::data::make(versions), version)
 {
     Play play{version};

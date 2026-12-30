@@ -365,19 +365,13 @@ void tell_book(Character const& character, Tell const& tell)
 
 // What it can do, and the world it is in: the end of all arrivals, in this order.
 void tell_spells_and_world(
-    Character const& character, std::uint32_t map, std::uint32_t zone, bool login, std::chrono::system_clock::time_point now, Tell const& tell)
+    Character const& character, std::uint32_t map, std::uint32_t zone, std::chrono::system_clock::time_point now, Tell const& tell)
 {
     tell_book(character, tell);
     tell(Opcode::SMSG_INITIALIZE_FACTIONS, client::write_initialize_factions(character.factions));
-    auto const achievements = [&] {
-        if (client::since(Expansion::wotlk))
-            tell_if(tell, Opcode::SMSG_ALL_ACHIEVEMENT_DATA, client::write_no_achievements());
-    };
-    if (login)
-        achievements();
     tell(Opcode::SMSG_INIT_WORLD_STATES, client::write_init_world_states(map, zone, zone));
-    if (!login)
-        achievements();
+    if (client::since(Expansion::wotlk))
+        tell_if(tell, Opcode::SMSG_ALL_ACHIEVEMENT_DATA, client::write_no_achievements());
     tell(Opcode::SMSG_LOGIN_SETTIMESPEED, client::write_login_set_time_speed(client::packed_time(now), 1.0F / 60.0F)); // as the time here
 }
 
@@ -412,9 +406,9 @@ void tell_before(Character const& character, std::chrono::system_clock::time_poi
         tell_talents(character, tell);
     tell(Opcode::SMSG_SET_REST_START, client::write_set_rest_start());
     tell_home(character, tell);
-    if (tbc)
+    if (wotlk) // never in 2.4.3
         tell_difficulty(tell);
-    tell_spells_and_world(character, place.map, static_cast<std::uint32_t>(at.zone_id), true, now, tell);
+    tell_spells_and_world(character, place.map, static_cast<std::uint32_t>(at.zone_id), now, tell);
 }
 
 // In the order of the official servers, each version's own. They tell the tutorials again before 3.3.5a: the client kept them.
@@ -429,12 +423,7 @@ void tell_before_again(
         tell_talents(character, tell);
         tell_difficulty(tell);
     }
-    tell_spells_and_world(character, at.map, zone, false, now, tell);
-}
-
-void tell_after(Character const& /*character*/, Tell const& tell)
-{
-    tell(Opcode::SMSG_WEATHER, client::write_weather_fine());
+    tell_spells_and_world(character, at.map, zone, now, tell);
 }
 
 } // namespace cm::map

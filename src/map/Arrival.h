@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// A player as its client and the others know it: the values it is made of, and what its client is told before and after it is made.
-// The order is that of the official servers: the spells and the bar before the player, the clock after it.
+// A player as its client and the others know it: the values it is made of, and what its client is told before it is made.
+// The order is that of the official servers: the spells and the bar before the player. The clock comes after it: Clocks.h.
 #pragma once
 
 #include "game/client/packets/Movement.h"
@@ -91,7 +91,6 @@ void each_shown_skill(link::msg::gen::CharacterRows const& rows, F const& f)
 
 using Tell = std::function<void(client::Opcode, Bytes const&)>;
 void tell_before(Character const& character, std::chrono::system_clock::time_point now, Tell const& tell);
-void tell_after(Character const& character, Tell const& tell);
 // When it comes from another map: its client kept what is not of the world. Its place in its rows is an older one. The spells and the bar again
 // all the same, before the player: else its book and its bar are made again from those it was told first.
 void tell_before_again(

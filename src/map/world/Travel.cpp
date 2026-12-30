@@ -236,8 +236,6 @@ void appear(MapCopy& m, entt::entity who, Entry entry)
     else
         tell_before_again(rows, {m.key().map, place.x, place.y, place.z, place.orientation}, m.registry().get<Player>(who).zone, now, tell);
     create_self(m, who);
-    if (entry == Entry::login)
-        tell_after(rows, tell);
     for (auto const hook : shared.subjects.arriving())
         hook(m, who);
 }
