@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "relay/Relay.h"
 
+#include "relay/ClientData.h"
 #include "relay/Translate.h"
 
 #include "game/client/Handlers.h"
@@ -121,13 +122,14 @@ struct Client
         closed,
     };
 
-    Client(tcp::socket given, std::uint64_t given_id) : socket(std::move(given)), id(given_id), timer(socket.get_executor()), list_timer(socket.get_executor()), write_timer(socket.get_executor()) {}
+    Client(tcp::socket given, std::uint64_t given_id) : socket(std::move(given)), id(given_id), timer(socket.get_executor()), list_timer(socket.get_executor()), write_timer(socket.get_executor()), realm_timer(socket.get_executor()) {}
 
     tcp::socket socket;
     std::uint64_t id;
     asio::steady_timer timer; // its session's
     asio::steady_timer list_timer;
     asio::steady_timer write_timer;
+    asio::steady_timer realm_timer;
     std::string address;
     std::string from; // its address, as the limits have it
     std::optional<login::Address> limited; // counted for its address
@@ -167,6 +169,9 @@ struct Client
     std::uint64_t epoch = 0;     // the last one it was given under
     bool created = false; // in the world, and its client was given its own character
     Clock::time_point enter_until;
+    std::shared_ptr<ClientData> data; // what its client keeps here; nothing: it asked for nothing yet
+    bool settled = false;             // in the world, and past the moment when it hears of it
+    bool data_refused = false;        // it said what no client says: written once
     std::uint64_t entries = 0; // begun: what comes of an older one is not for it any more
 
     [[nodiscard]] bool has_session() const noexcept { return state == State::screen || state == State::entering || state == State::playing; }
@@ -231,6 +236,8 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
     asio::steady_timer sweep_timer;
 
     std::map<std::uint64_t, ClientPtr> clients;
+    std::map<std::uint64_t, std::uint32_t> last_writes; // the sessions, and their accounts, whose client is gone and whose last settings are being written
+    std::vector<std::pair<msg::Kick, std::function<void()>>> kicks; // done, and not said yet: they wait for these
     std::size_t unproven = 0;
     std::map<std::string, std::set<std::uint64_t>> early; // by address: those that are not at their characters, the oldest first
     // Their numbers go on from one relay to the next: the login service never takes one for another's.
@@ -260,7 +267,10 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                 wanted.emplace_back(Opcode::CMSG_REALM_SPLIT, &Impl::on_realm_split);
             if (client::since(Expansion::wotlk))
                 wanted.emplace_back(Opcode::CMSG_READY_FOR_ACCOUNT_DATA_TIMES, &Impl::on_settings_wanted);
-            wanted.emplace_back(Opcode::CMSG_UPDATE_ACCOUNT_DATA, &Impl::on_settings);
+            for (auto const& one : std::initializer_list<std::pair<Opcode, Handler>>{{Opcode::CMSG_UPDATE_ACCOUNT_DATA, &Impl::on_settings},
+                     {Opcode::CMSG_REQUEST_ACCOUNT_DATA, &Impl::on_settings_asked}, {Opcode::CMSG_TUTORIAL_FLAG, &Impl::on_tutorial_flag},
+                     {Opcode::CMSG_TUTORIAL_CLEAR, &Impl::on_tutorial_clear}, {Opcode::CMSG_TUTORIAL_RESET, &Impl::on_tutorial_reset}})
+                wanted.push_back(one);
             for (auto const& [opcode, handler] : wanted)
                 if (auto const on = table.on(opcode, handler); !on)
                     return on;
@@ -270,7 +280,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             return cm::unexpected("TLS: " + tls.error().message);
         login = connect(*tls, options.login, link::PeerRole::login, "login", [this](auto const& to) { login_is_there(to); },
             [this] { login_is_gone(); });
-        store = connect(*tls, options.store, link::PeerRole::store, "store", [](auto const&) {}, [] {});
+        store = connect(*tls, options.store, link::PeerRole::store, "store", [this](auto const&) { store_is_there(); }, [] {});
         if (options.social.port != 0)
             social = std::make_unique<Social>(io, log, *tls, to(options.social, link::PeerRole::social),
                 [this](std::uint64_t session, Opcode opcode, std::span<const std::uint8_t> body) {
@@ -370,8 +380,12 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             if (!self || self->stopped)
                 return;
             self->on_kick(kick);
-            if (auto const answer = to.lock())
-                (void)answer->notify(msg::CommandAck{.command_id = kick.command_id, .result = link::CommandResult::done, .code = 0, .value = 0, .detail = {}});
+            // Once it is said to be done, its session is closed: what its client gave last is written before.
+            self->kicks.emplace_back(kick, [to, id = kick.command_id] {
+                if (auto const answer = to.lock())
+                    (void)answer->notify(msg::CommandAck{.command_id = id, .result = link::CommandResult::done, .code = 0, .value = 0, .detail = {}});
+            });
+            self->answer_kicks();
         });
         connection->on<msg::ProcessDirectory>([weak](msg::ProcessDirectory const& now) {
             if (auto const self = weak.lock(); self && !self->stopped)
@@ -445,6 +459,21 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             log.info("{} is sent away: {}", c->session.account, link::to_string(kick.reason));
             drop(c, false);
         }
+    }
+
+    // Those of which nothing is being written any more.
+    void answer_kicks()
+    {
+        std::vector<std::function<void()>> done;
+        std::erase_if(kicks, [&](auto& one) {
+            auto const& kick = one.first;
+            if (std::ranges::any_of(last_writes, [&](auto const& its) { return kick.session == its.first || (kick.session == 0 && kick.account == its.second); }))
+                return false;
+            done.push_back(std::move(one.second));
+            return true;
+        });
+        for (auto const& answer : done)
+            answer();
     }
 
     // What the realms that are open lack, once they are known.
@@ -743,7 +772,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                 auto const name = opcode <= 0xFFFF ? client::find_opcode(static_cast<std::uint16_t>(opcode)) : std::nullopt;
                 log.debug("{} > {}, {} bytes", c->address, name ? client::to_string(*name) : std::string_view{"?"}, body.size());
             }
-            if (c->state == State::playing && opcode != client::wire(Opcode::CMSG_PING) && opcode != client::wire(Opcode::CMSG_UPDATE_ACCOUNT_DATA))
+            if (c->state == State::playing && !is_ours(opcode))
             {
                 if (!social || !social->take(c->id, static_cast<std::uint16_t>(opcode), body))
                     to_world(c, static_cast<std::uint16_t>(opcode), body);
@@ -751,11 +780,19 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             }
             auto const* const handler = opcode <= 0xFFFF ? handlers.at(static_cast<std::size_t>(*c->version))->find(static_cast<std::uint16_t>(opcode)) : nullptr;
             if (handler == nullptr)
-                continue; // its settings, a sign of life: nothing to say to them here
+                continue; // a sign of life, what is of the world: nothing to say to it here
             if (*handler != &Impl::on_ping)
                 c->active = now;
             (this->**handler)(c, body);
         }
+    }
+
+    // Of one that plays: what is not for the map.
+    static bool is_ours(std::uint32_t opcode)
+    {
+        constexpr std::array ours{Opcode::CMSG_PING, Opcode::CMSG_UPDATE_ACCOUNT_DATA, Opcode::CMSG_REQUEST_ACCOUNT_DATA,
+            Opcode::CMSG_TUTORIAL_FLAG, Opcode::CMSG_TUTORIAL_CLEAR, Opcode::CMSG_TUTORIAL_RESET};
+        return std::ranges::any_of(ours, [opcode](Opcode one) { return client::wire(one) == opcode; });
     }
 
     void send(ClientPtr const& c, Opcode opcode, std::span<const std::uint8_t> body)
@@ -817,6 +854,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         c->timer.cancel();
         c->list_timer.cancel();
         c->write_timer.cancel();
+        c->realm_timer.cancel();
         if (before == State::entering || before == State::playing)
             leave_world(c);
         error_code ignored;
@@ -833,7 +871,23 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         if (before == State::screen || before == State::entering || before == State::playing)
         {
             log.info("{} leaves {}", c->session.account, c->realm.name);
-            if (tell)
+            // What its client gave last is written first: the store takes nothing of a closed session.
+            if (c->data)
+            {
+                last_writes.emplace(c->id, c->account.fact.account);
+                c->data->finish([weak = weak_from_this(), id = c->id, tell] {
+                    auto const self = weak.lock();
+                    if (!self)
+                        return;
+                    self->last_writes.erase(id);
+                    if (self->stopped)
+                        return;
+                    if (tell)
+                        self->close_session(id);
+                    self->answer_kicks();
+                });
+            }
+            if (tell && (!c->data || stopped))
                 close_session(c->id);
         }
     }
@@ -1282,6 +1336,11 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                 {
                     auto const c = to->second;
                     VersionOf const scope{*c->version};
+                    if (packet.number == client::wire(Opcode::SMSG_ACCOUNT_DATA_TIMES))
+                    {
+                        self->settle(c, packet.body);
+                        continue;
+                    }
                     self->send(c, packet.number, packet.body);
                     if (!c->created && self->social && packet.number == client::wire(Opcode::SMSG_UPDATE_OBJECT))
                     {
@@ -1407,6 +1466,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                     return again();
                 c->state = State::playing;
                 c->created = false;
+                c->settled = false;
                 self->log.info("{} is in the world of {}", c->session.account, c->realm.name);
                 if (self->social)
                     self->social->is_in(c->id);
@@ -1446,7 +1506,12 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         c->enter_until = Clock::now() + options.times.screen;
         if (social)
             social->comes(c->id, *c->version, c->realm.realm, c->character, c->account.now());
-        enter_world(c);
+        // What its client keeps here first: it is told of it as it arrives.
+        data_of(c).load(c->character, std::min(options.times.settings, options.times.screen / 2), [weak = weak_from_this(), it = std::weak_ptr{c}] {
+            auto const self = weak.lock();
+            if (auto const to = it.lock(); self && to && !self->stopped)
+                self->enter_world(to);
+        });
     }
 
     void on_realm_split(ClientPtr const& c, std::span<const std::uint8_t> body)
@@ -1455,19 +1520,163 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             send(c, Opcode::SMSG_REALM_SPLIT, client::write_realm_split(*asked));
     }
 
-    // Its settings and its keys: nobody keeps them yet but itself. Until it is told so, 3.3.5a's client reads none, and no key works.
-    void on_settings_wanted(ClientPtr const& c, std::span<const std::uint8_t> /*empty*/)
+    // --- What its client keeps here (ClientData.h) ---
+
+    ClientData& data_of(ClientPtr const& c)
     {
-        auto const now = static_cast<std::uint32_t>(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
-        if (auto const body = client::write_account_data_times(client::AccountDataTimes{.now = now, .slots = client::account_slots_mask}))
-            send(c, Opcode::SMSG_ACCOUNT_DATA_TIMES, *body);
+        if (c->data)
+            return *c->data;
+        auto const weak = weak_from_this();
+        ClientData::Hooks hooks;
+        hooks.store = [weak] {
+            auto const self = weak.lock();
+            return self ? self->store->connection() : nullptr;
+        };
+        hooks.next_key = [weak] {
+            auto const self = weak.lock();
+            return self ? self->keys.next() : 1;
+        };
+        hooks.send = [weak, it = std::weak_ptr{c}](Opcode opcode, std::span<const std::uint8_t> body) {
+            auto const self = weak.lock();
+            if (auto const to = it.lock(); self && to && (to->state == State::playing || (to->state == State::screen && to->version == Expansion::wotlk)))
+                self->send(to, opcode, body);
+        };
+        hooks.late = [weak, it = std::weak_ptr{c}](ClientData::Late what) {
+            auto const self = weak.lock();
+            if (auto const to = it.lock(); self && to && !self->stopped)
+                self->settle_late(to, what);
+        };
+        hooks.warn = [weak, name = c->session.account](std::string const& line) {
+            if (auto const self = weak.lock())
+                self->log.warning("{}: {}", name, line);
+        };
+        hooks.request_timeout = options.times.request;
+        hooks.again = options.times.again;
+        c->data = std::make_shared<ClientData>(io.get_executor(), *c->version, c->id, c->account.fact.account, std::move(hooks));
+        return *c->data;
     }
 
-    // It gives them. 3.3.5a's waits to hear that they came.
+    // What a client keeps here does not name its realm: the store learns it from the list of its characters. Just started, it knows that
+    // of nobody.
+    void store_is_there()
+    {
+        auto const all = clients;
+        for (auto const& one : all)
+            say_its_realm(one.second);
+    }
+
+    void say_its_realm(ClientPtr const& c)
+    {
+        auto const to = store->connection();
+        if (!to || !c->has_session())
+            return;
+        to->request(
+            msg::CharacterList{.session = c->id, .realm = c->realm.realm, .account = c->account.fact.account},
+            [weak = weak_from_this(), c](cm::expected<msg::CharacterListReply, link::Error> const& answer) {
+                // Refused: the login service did not tell it of the sessions yet.
+                if (auto const self = weak.lock(); self && !self->stopped && !answer && c->has_session())
+                    self->after(c->realm_timer, self->options.times.again, [c](Impl& later) { later.say_its_realm(c); });
+            },
+            options.times.request);
+    }
+
+    // The map says when its client hears of what it keeps, and of which slots; the relay says what. The tutorials come behind: their place
+    // is there, after the client knows its world and before it sees itself.
+    void settle(ClientPtr const& c, std::span<const std::uint8_t> body)
+    {
+        std::uint32_t slots = client::account_slots_mask | client::character_slots_mask;
+        if (client::since(Expansion::wotlk))
+        {
+            auto const told = client::read_account_data_slot_times(body);
+            if (!told)
+                return log.error("{}", told.error());
+            slots = told->slots;
+        }
+        auto& data = data_of(c);
+        if (data.known())
+            tell_times(c, slots);
+        if ((slots & client::character_slots_mask) == 0)
+            return; // the account's come first in 3.3.5a, then its own
+        c->settled = true;
+        send(c, Opcode::SMSG_TUTORIAL_FLAGS, data.tutorial_flags());
+    }
+
+    void settle_late(ClientPtr const& c, ClientData::Late what)
+    {
+        VersionOf const scope{*c->version};
+        if (c->state == State::screen)
+        {
+            if (what == ClientData::Late::settings && c->data->character() == 0)
+                tell_times(c, client::account_slots_mask);
+            return;
+        }
+        if (c->state != State::playing || !c->settled)
+            return; // it hears of it in its time
+        if (what == ClientData::Late::tutorials)
+            return send(c, Opcode::SMSG_TUTORIAL_FLAGS, c->data->tutorial_flags());
+        if (client::since(Expansion::wotlk))
+            tell_times(c, client::account_slots_mask);
+        tell_times(c, client::character_slots_told);
+    }
+
+    void tell_times(ClientPtr const& c, std::uint32_t slots)
+    {
+        if (auto const body = c->data->account_data_times(slots))
+            send(c, Opcode::SMSG_ACCOUNT_DATA_TIMES, *body);
+        else
+            log.error("{}", body.error());
+    }
+
+    // 3.3.5a's client at its characters. Not answered before it is known: told that nothing is kept, it would send its own over it.
+    void on_settings_wanted(ClientPtr const& c, std::span<const std::uint8_t> /*empty*/)
+    {
+        auto& data = data_of(c);
+        if (data.character() == 0 && data.loading())
+            return; // it is answered once
+        data.load(0, options.times.settings, [weak = weak_from_this(), it = std::weak_ptr{c}] {
+            auto const self = weak.lock();
+            auto const to = it.lock();
+            if (!self || !to || self->stopped || to->state != State::screen || !to->data->known())
+                return;
+            VersionOf const scope{*to->version};
+            self->tell_times(to, client::account_slots_mask);
+        });
+    }
+
+    void taken(ClientPtr const& c, cm::expected<void, std::string> const& done)
+    {
+        if (!done && !std::exchange(c->data_refused, true))
+            log.info("{}: {}", c->session.account, done.error());
+    }
+
     void on_settings(ClientPtr const& c, std::span<const std::uint8_t> body)
     {
-        if (client::present(Opcode::SMSG_UPDATE_ACCOUNT_DATA_COMPLETE) && body.size() >= 4 && body[0] < client::account_data_slots)
-            send(c, Opcode::SMSG_UPDATE_ACCOUNT_DATA_COMPLETE, client::write_account_data_complete(body[0]));
+        if (c->data || client::since(Expansion::wotlk)) // 3.3.5a's waits to hear that they came, at its characters too
+            taken(c, data_of(c).on_update(body));
+    }
+
+    void on_settings_asked(ClientPtr const& c, std::span<const std::uint8_t> body)
+    {
+        if (c->data)
+            taken(c, c->data->on_request(body));
+    }
+
+    void on_tutorial_flag(ClientPtr const& c, std::span<const std::uint8_t> body)
+    {
+        if (c->data)
+            taken(c, c->data->on_tutorial_flag(body));
+    }
+
+    void on_tutorial_clear(ClientPtr const& c, std::span<const std::uint8_t> /*empty*/)
+    {
+        if (c->data)
+            c->data->on_tutorial_clear();
+    }
+
+    void on_tutorial_reset(ClientPtr const& c, std::span<const std::uint8_t> /*empty*/)
+    {
+        if (c->data)
+            c->data->on_tutorial_reset();
     }
 
     void on_ping(ClientPtr const& c, std::span<const std::uint8_t> body)

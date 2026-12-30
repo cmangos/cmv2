@@ -51,6 +51,7 @@ struct RelayTimes
     std::chrono::milliseconds screen{20'000};  // a list, a creation...: longer than the centre takes to start again
     std::chrono::milliseconds request{8'000};  // one question to a service
     std::chrono::milliseconds again{200};      // before the next one
+    std::chrono::milliseconds settings{3'000}; // what the store keeps for its client (ClientData.h): then it goes in without
     std::chrono::milliseconds silent{120'000}; // its client pings every 30 s
     std::chrono::milliseconds idle{900'000};   // at its characters, doing nothing
     std::chrono::milliseconds port{5'000};     // a port that could not be opened, tried again
