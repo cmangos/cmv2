@@ -130,6 +130,13 @@ Magic with_talents(Expansion version)
     abilities.push_back({.id = 93, .skill = 118, .spell = spell_id::taught_2});
     magic.spells.abilities = gamedata::Table<gamedata::SkillLineAbility>{std::move(abilities)};
     magic.spells.index();
+    // A skill of its class that nothing gives but a talent: in 3.3.5a it comes and goes with it, before it is there from the first day.
+    std::vector<gamedata::SkillLine> lines{magic.skills.lines.rows().begin(), magic.skills.lines.rows().end()};
+    lines.push_back({.id = 118, .category = 7, .name = {}});
+    magic.skills.lines = gamedata::Table<gamedata::SkillLine>{std::move(lines)};
+    std::vector<gamedata::SkillRaceClassInfo> rules{magic.skills.rules.rows().begin(), magic.skills.rules.rows().end()};
+    rules.push_back({.id = 90, .skill = 118, .class_mask = 1U << (priest - 1), .flags = 0x410});
+    magic.skills.rules = gamedata::Table<gamedata::SkillRaceClassInfo>{std::move(rules)};
 
     auto& trees = magic.talents;
     trees.version = version;
@@ -342,6 +349,7 @@ BOOST_DATA_TEST_CASE(forgotten_it_is_as_it_was, each_version, version)
     Priest play{version, 40};
     auto const before = play.state_now();
     BOOST_TEST(play.points() == 31U);
+    BOOST_TEST(world::skill_value(play.map(1), play.entity(1), 118).has_value() == (version != Expansion::wotlk));
     play.learn_up_to(quicker, 2);
     play.learn_up_to(hardier, 4);
     play.learn(teacher, 0);
@@ -351,7 +359,7 @@ BOOST_DATA_TEST_CASE(forgotten_it_is_as_it_was, each_version, version)
     BOOST_TEST(play.points() == 31U - 16U);
     BOOST_TEST(play.knows(spell_id::taught));
     BOOST_TEST(play.knows(spell_id::taught_2));
-    BOOST_TEST(world::skill_value(play.map(1), play.entity(1), 56).has_value());
+    BOOST_TEST(world::skill_value(play.map(1), play.entity(1), 118).has_value());
     auto const with = play.state_now();
     BOOST_TEST(!(with == before));
     // What a talent changes of the amount of a passive it knew already: 20 of spirit, and a half more.
