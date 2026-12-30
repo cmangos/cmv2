@@ -46,7 +46,7 @@ inline constexpr std::int32_t bag6 = 61001;
 inline constexpr std::int32_t bag4 = 61002;
 inline constexpr std::int32_t herb_bag = 61003;
 inline constexpr std::int32_t herb = 61004;    // 20 a stack
-inline constexpr std::int32_t key = 61005;
+inline constexpr std::int32_t a_key = 61005;
 inline constexpr std::int32_t claymore = 61006; // two hands
 inline constexpr std::int32_t blade = 61007;    // one hand, either
 inline constexpr std::int32_t orb = 61008;      // held in the off hand
@@ -541,7 +541,7 @@ inline void play_at_random(Expansion expansion, Keeper& keeper, int requests, un
     std::mt19937 random{seed + static_cast<unsigned>(expansion)};
     auto const pick = [&](std::uint32_t below) { return static_cast<std::uint32_t>(random() % below); };
     std::vector<std::int32_t> const kinds{herb,  herb,    cloth,    cloth,       arrow, sword,  blade, shield, claymore,
-                                          chest, trinket, ring_boe, ring_unique, bag6,  quiver, orb,   key,    herb_bag,
+                                          chest, trinket, ring_boe, ring_unique, bag6,  quiver, orb,   a_key,    herb_bag,
                                           herb,  cloth};
     auto who = character();
     who.rows.character_skill.push_back({.skill_id = 293, .skill_value = 1, .skill_max = 1});

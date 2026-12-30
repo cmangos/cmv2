@@ -406,7 +406,7 @@ BOOST_AUTO_TEST_CASE(a_client_and_the_world_never_part)
                     break;
                 default:
                     static constexpr std::array edges{-42'000, -6001, -6000, -3001, -3000, -1, 0, 2999, 3000, 9000, 42'999};
-                    p.set(id, roll(2) == 0 ? edges.at(roll(edges.size())) : static_cast<std::int32_t>(roll(85'000)) - 42'000);
+                    p.set(id, roll(2) == 0 ? edges.at(roll(static_cast<std::uint32_t>(edges.size()))) : static_cast<std::int32_t>(roll(85'000)) - 42'000);
                 }
             }
             p.agrees();

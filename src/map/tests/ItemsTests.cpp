@@ -398,7 +398,7 @@ BOOST_AUTO_TEST_CASE(the_bags)
         put(who.rows, 25, quiver);            // 1007
         put(who.rows, 26, pouch);             // 1008
         put(who.rows, 27, arrow, 200);        // 1009
-        put(who.rows, 28, key);               // 1010
+        put(who.rows, 28, a_key);               // 1010
         Play t{expansion, std::move(who)};
         // A bag with something in it stays in its slots, and never goes into itself; an empty one goes anywhere.
         BOOST_TEST(t.swap(own, 30, own, 19) == code(Refused::bag_in_bag));
@@ -457,7 +457,7 @@ BOOST_AUTO_TEST_CASE(the_bags)
         std::uint8_t const ring = expansion == Expansion::classic ? 81 : 86;
         BOOST_TEST(t.swap(own, ring, own, 27) == code(Refused::wrong_bag));
         BOOST_TEST(t.store(own, 28, own) == 0);
-        BOOST_TEST(t.entry(own, ring) == key);
+        BOOST_TEST(t.entry(own, ring) == a_key);
         t.check();
         // A bag named that is full refuses, the backpack having room; where it was already: freed.
         for (std::uint8_t s = 0; s < 4; ++s)
