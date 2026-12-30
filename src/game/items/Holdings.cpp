@@ -787,6 +787,18 @@ Checked Holdings::destroy(Place from, std::uint32_t count, Wearer const& who)
     return {};
 }
 
+Checked Holdings::may_use(Place from, Wearer const& who) const
+{
+    auto const* const held = at(from);
+    if (held == nullptr || of_bank(from))
+        return refuse(Error::not_found);
+    if (who.dead)
+        return refuse(Error::dead);
+    if (type_of(*held->kind) != Type::none && !worn(from))
+        return refuse(Error::not_found);
+    return may_wear(*held->kind, who);
+}
+
 Checked Holdings::may_use_ammo(std::uint32_t entry, Wearer const& who) const
 {
     if (who.dead)

@@ -13,6 +13,7 @@ namespace cm::map::world
 {
 
 using namespace std::chrono_literals;
+using client::Field;
 namespace gen = link::msg::gen;
 
 namespace
@@ -41,6 +42,9 @@ void give_outfit(MapCopy& m, entt::entity who)
     if (outfit.empty())
         return; // nobody knows: another time
 
+    // Whole before it puts it on, whole after.
+    bool const well = m.get(who, Field::UNIT_FIELD_HEALTH) == m.get(who, Field::UNIT_FIELD_MAXHEALTH);
+    bool const rested = m.get(who, Field::UNIT_FIELD_POWER1) == m.get(who, Field::UNIT_FIELD_MAXPOWER1);
     auto const before = holdings(m, who);
     auto after = before;
     Deal deal; // what each is like
@@ -70,10 +74,14 @@ void give_outfit(MapCopy& m, entt::entity who)
             if (items::type_of(kind_of(shared, one.entry).rules) == items::Type::ammo)
             {
                 sheet->ammo_entry = static_cast<std::int32_t>(one.entry);
-                m.set(who, client::Field::PLAYER_AMMO_ID, one.entry, m.by(who));
+                m.set(who, Field::PLAYER_AMMO_ID, one.entry, m.by(who));
                 changed_worn(m, who);
                 break;
             }
+    if (well)
+        m.set(who, Field::UNIT_FIELD_HEALTH, m.get(who, Field::UNIT_FIELD_MAXHEALTH), m.by(who));
+    if (rested)
+        m.set(who, Field::UNIT_FIELD_POWER1, m.get(who, Field::UNIT_FIELD_MAXPOWER1), m.by(who));
     shared.log.info("character {} has what it begins with: {} kinds of items", m.ref(who).guid, outfit.size());
     if (left != 0 || outfit.size() != listed.size())
         shared.log.warning("character {}: of what it begins with, {} found no room, {} kinds are not known", m.ref(who).guid, left, listed.size() - outfit.size());

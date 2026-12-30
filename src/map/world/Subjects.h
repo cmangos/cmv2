@@ -113,7 +113,7 @@ public:
                 to.emplace_or_replace<Component>(after, std::move(*its));
         });
     }
-    void dresses(OnEntity hook) { m_dressing.push_back(hook); } // what it wears changed since its entry: worn() of Items.h
+    void dresses(OnEntity hook) { m_dressing.push_back(hook); } // what it wears changed: worn() of Items.h
     void saves(OnSave hook) { m_saves.push_back(hook); }        // its rows, as they are now
     void command(Command command) { m_commands.add(command); }
 

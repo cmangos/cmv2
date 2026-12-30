@@ -31,7 +31,6 @@ struct Inventory
     std::vector<OwnItem> items;
     std::vector<std::uint64_t> gone; // GUIDs, to be told before the rest
     bool changed = false;            // some are to be told, or born
-    bool entered = false;            // its client has them
 };
 
 // What an item is besides its row, by its kind. None: nobody knows what it is.

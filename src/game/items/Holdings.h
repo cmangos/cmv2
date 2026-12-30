@@ -156,6 +156,8 @@ public:
     Checked store(Place from, std::uint8_t bag, Wearer const& who);
     Checked split(Place from, Place to, std::uint32_t count, Wearer const& who);
     Checked destroy(Place from, std::uint32_t count, Wearer const& who); // count 0: all of it
+    // What is there may be used, as far as the item says: worn if it is one to wear.
+    [[nodiscard]] Checked may_use(Place from, Wearer const& who) const;
     // The ammunition it is to use: whether it may (0 is the caller's).
     [[nodiscard]] Checked may_use_ammo(std::uint32_t entry, Wearer const& who) const;
 

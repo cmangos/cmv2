@@ -5,6 +5,7 @@
 #include "game/client/packets/Vendor.h"
 #include "map/world/Logout.h"
 #include "map/world/Shared.h"
+#include "map/world/Spells.h"
 
 #include <algorithm>
 #include <limits>
@@ -136,8 +137,6 @@ bool items_known(Shared const& shared)
 
 void changed_worn(MapCopy& m, entt::entity who)
 {
-    if (!m.registry().get<Inventory>(who).entered)
-        return; // who counts at its entry reads worn()
     for (auto const hook : m.shared().subjects.dressing())
         hook(m, who);
 }
@@ -166,6 +165,7 @@ Who::Who(MapCopy const& m, entt::entity who) : m_rows(m.registry().get<Character
     in_combat = (flags & fighting_bit) != 0;
     dual_wield = knows(dual_wield_spell);
     titan_grip = client::since(link::Expansion::wotlk) && knows(titan_grip_spell);
+    busy = is_casting(m, who);
     at_bank = world::at_bank(m, who);
     bank_bag_slots = m_rows.character_sheet ? static_cast<std::uint8_t>(std::clamp<int>(m_rows.character_sheet->bank_bag_slots, 0, 0xFF)) : 0;
 }
@@ -392,7 +392,6 @@ Worn worn(MapCopy& m, entt::entity who)
 void items(Subjects& to)
 {
     to.enters(&enter);
-    to.lands(&give_outfit);
     to.carries<Inventory>();
 }
 

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "map/world/Stats.h"
 
+#include "map/world/Items.h"
+
 #include "game/client/packets/Vitals.h"
 #include "map/world/Afar.h"
 #include "map/world/AuraRules.h"
@@ -419,6 +421,7 @@ void set_level(MapCopy& m, entt::entity who, std::uint8_t level)
         m.set(who, Field::PLAYER_NEXT_LEVEL_XP, growth->base.experience(level), m.by(who));
     skills_at_level(m, who);
     level_passives(m, who);
+    changed_worn(m, who); // an heirloom has the numbers of this level
     settle(m, who);
     if (auto const* const now = stats_of(m, who))
     {

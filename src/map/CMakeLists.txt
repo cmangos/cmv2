@@ -27,7 +27,7 @@ endif()
 cm_add_test(cm_map_travel_tests DOMAINS map SOURCES tests/TravelTests.cpp LIBS cm::map EnTT::EnTT)
 # What it knows, its bar, its characteristics; casting, what stays on someone. On small tables; on the client's with CM_REAL_CLIENT_DATA.
 cm_add_test(cm_map_spells_tests DOMAINS map
-    SOURCES tests/AurasTests.cpp tests/BookTests.cpp tests/CastingTests.cpp tests/Main.cpp tests/VitalsTests.cpp LIBS cm::map cm::paths EnTT::EnTT)
+    SOURCES tests/AurasTests.cpp tests/BookTests.cpp tests/CastingTests.cpp tests/ItemEffectsTests.cpp tests/Main.cpp tests/VitalsTests.cpp LIBS cm::map cm::paths EnTT::EnTT)
 if(TARGET cm_map_spells_tests)
     target_compile_definitions(cm_map_spells_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data")
 endif()

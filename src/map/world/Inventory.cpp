@@ -278,7 +278,6 @@ void items_told(MapCopy& m, entt::entity who)
     }
     inventory->gone.clear();
     inventory->changed = false;
-    inventory->entered = true;
 }
 
 } // namespace cm::map::world
