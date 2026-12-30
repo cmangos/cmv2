@@ -220,6 +220,13 @@ static void what_is_not_used_in(Expansion version)
     BOOST_TEST(its.refused() == 0);
     BOOST_TEST(cm::map::world::has_aura(play.map(1), play.entity(1), id::sprint));
     BOOST_TEST(play.state(1).rows.item.size() == was.size());
+    // It is ready again after the minute the item says, not the five of the spell.
+    play.wait(59s);
+    its.use(12, id::sprint);
+    BOOST_TEST(!cm::map::world::has_aura(play.map(1), play.entity(1), id::sprint));
+    play.wait(1100ms);
+    its.use(12, id::sprint);
+    BOOST_TEST(cm::map::world::has_aura(play.map(1), play.entity(1), id::sprint));
 }
 BOOST_DATA_TEST_CASE(what_is_not_used, each_version, version)
 {
