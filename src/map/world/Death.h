@@ -56,6 +56,8 @@ void fall(MapCopy& m, entt::entity who, float height);
 void offer_life(MapCopy& m, entt::entity caster, entt::entity body, gamedata::Spell const& spell, std::size_t effect, std::int32_t amount);
 
 // Whoever they are: the distance is another matter.
+// A ghost since a moment: who saw it die sees it still, wherever it is.
+[[nodiscard]] bool fades(MapCopy const& m, entt::entity ghost);
 [[nodiscard]] bool may_see(MapCopy const& m, entt::entity viewer, entt::entity what);
 
 } // namespace cm::map::world

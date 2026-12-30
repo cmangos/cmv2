@@ -73,6 +73,7 @@ public:
         type(guid, ".die");
         turn();
         release(guid);
+        wait(1100ms); // those who saw it do no more
     }
     void go(Guid guid, float to_x) { type(guid, std::format(".go {} {} {}", to_x, home_y, home_z)), land(guid), turn(); }
     void reclaim(Guid guid, std::uint64_t which = 0)

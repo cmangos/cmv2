@@ -55,7 +55,7 @@ void look(MapCopy& m, Link const& self)
     auto const lost = [&](std::vector<Link> const& all, bool sees_it) {
         std::vector<Link> out;
         for (auto const& one : all)
-            if (!within(m.place(one.entity), here, rules.lost) || !(sees_it ? may_see(m, self.entity, one.entity) : may_see(m, one.entity, self.entity)))
+            if ((!within(m.place(one.entity), here, rules.lost) && !fades(m, sees_it ? one.entity : self.entity)) || !(sees_it ? may_see(m, self.entity, one.entity) : may_see(m, one.entity, self.entity)))
                 out.push_back(one);
         return out;
     };

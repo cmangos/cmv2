@@ -376,7 +376,7 @@ void release(MapCopy& m, entt::entity who)
     mark(m, who, Field::UNIT_FIELD_FLAGS, cannot_act, false);
     haunt(m, who);
     // They are told what it is now, and lose it a moment later, as from the official servers: a client that kept it dead would show it getting
-    // up when it comes back. Not where it goes too far to be seen.
+    // up when it comes back. However far its graveyard is.
     m.registry().emplace_or_replace<Fading>(who, Fading{.until = m.now() + fades_after});
     m.later(m.now() + fades_after, who, [](MapCopy& map, entt::entity whose, Deadline const&) { map.look_again(whose); });
     walk_on_water(m, who, true);
@@ -489,6 +489,12 @@ void offer_life(MapCopy& m, entt::entity caster, entt::entity body, gamedata::Sp
     there.send(who, Opcode::SMSG_RESURRECT_REQUEST, client::write_resurrect_request({.from = from, .name = {}, .by_a_healer = false, .after_the_delay = after_the_delay}));
 }
 
+bool fades(MapCopy const& m, entt::entity ghost)
+{
+    auto const* const fading = m.registry().try_get<Fading>(ghost);
+    return fading != nullptr && m.now() < fading->until;
+}
+
 bool may_see(MapCopy const& m, entt::entity viewer, entt::entity what)
 {
     auto const& r = m.registry();
@@ -500,8 +506,7 @@ bool may_see(MapCopy const& m, entt::entity viewer, entt::entity what)
     {
         if (!of_a_ghost)
             return true;
-        auto const* const fading = r.try_get<Fading>(what);
-        return fading != nullptr && m.now() < fading->until && r.all_of<Sight>(viewer) && contains(r.get<Sight>(viewer).seen, m.ref(what).guid);
+        return fades(m, what) && r.all_of<Sight>(viewer) && contains(r.get<Sight>(viewer).seen, m.ref(what).guid);
     }
     return of_a_ghost || r.all_of<Corpse>(what) || (ghost->map == m.key().map && within(m.place(viewer), ghost->body, by_its_corpse));
 }
