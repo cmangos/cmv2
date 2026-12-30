@@ -311,7 +311,7 @@ BOOST_AUTO_TEST_CASE(the_parts_there_are)
         names.emplace_back(part.info.name);
         BOOST_TEST(static_cast<bool>(part.make));
     }
-    BOOST_TEST(names == (std::vector<std::string>{"database", "icons", "maps"}), boost::test_tools::per_element());
+    BOOST_TEST(names == (std::vector<std::string>{"database", "icons", "maps", "terrain"}), boost::test_tools::per_element());
 }
 
 BOOST_AUTO_TEST_SUITE_END()

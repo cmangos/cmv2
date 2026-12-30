@@ -4,6 +4,7 @@
 #   manifest/  where what is made is, and what it was made from: for the programs that read it too
 #   Part.h     what each part that makes something is given
 #   db/, images/  the parts: client.db, the tables and their texts; the icons and the painted maps
+#   terrain/   the ground, the water and the areas of the maps
 #   Parts.cpp  the parts there are; Extract.h: how they are made and put in their place; CommandLine.h, Main.cpp: the program
 include("${PROJECT_SOURCE_DIR}/cmake/CmArchives.cmake")
 include("${PROJECT_SOURCE_DIR}/cmake/CmBoost.cmake")
@@ -13,12 +14,13 @@ add_subdirectory(client)
 add_subdirectory(manifest)
 add_subdirectory(db)
 add_subdirectory(images)
+add_subdirectory(terrain)
 
 add_library(cm_extract_core STATIC CommandLine.cpp Extract.cpp Parts.cpp)
 target_include_directories(cm_extract_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_compile_definitions(cm_extract_core PRIVATE CM_VERSION="${PROJECT_VERSION}")
 target_link_libraries(cm_extract_core PUBLIC cm::extract_client cm::extract_manifest
-    PRIVATE cm::extract_db cm::extract_images cm::boost cm::paths OpenSSL::Crypto Threads::Threads cm_warnings)
+    PRIVATE cm::extract_db cm::extract_images cm::extract_terrain cm::boost cm::paths OpenSSL::Crypto Threads::Threads cm_warnings)
 
 add_executable(cm_extract Main.cpp)
 cm_program(cm_extract)

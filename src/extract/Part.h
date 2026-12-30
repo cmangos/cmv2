@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// A part of what cm_extract makes (tables, database, icons, world maps), made alone or with the others.
+// A part of what cm_extract makes (database, icons, world maps, terrain), made alone or with the others.
 #pragma once
 
 #include "extract/client/ClientFiles.h"
