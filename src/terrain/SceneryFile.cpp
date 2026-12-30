@@ -116,7 +116,7 @@ std::vector<std::uint8_t> encode(ModelSource const& model)
         std::uint32_t used = 0;
         for (auto const& triangle : group.triangles)
         {
-            One one{{}, static_cast<std::uint16_t>(g | (triangle.see_through ? unsigned{see_through} : 0U))};
+            One one{{}, static_cast<std::uint16_t>(g | (triangle.see_through ? unsigned{see_through} : 0U) | (triangle.never_drawn ? unsigned{never_drawn} : 0U))};
             Around box;
             for (std::size_t i = 0; i < 3; ++i)
             {

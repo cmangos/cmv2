@@ -9,7 +9,8 @@
 //   models    u32 kind (1: a building); u32 how many groups, nodes, triangles, vertices; u32 zero; the frame of its tree; then
 //             nodes      its tree (Tree.h), of its triangles
 //             vertices   3 x f32 each, those of a group together
-//             triangles  3 x u16, its vertices, from the first of its group; u16 its group, and with the bit 15, one can see through it
+//             triangles  3 x u16, its vertices, from the first of its group; u16 its group, and with the bit 15, one can see through it;
+//                        with the bit 14, a wall the client never draws: a body stops there, and never stands on it
 //             groups     u32 the first of its vertices; u32 the client's flags; 6 x f32 its box; u32 where its water is, from the start
 //                        of the model, a multiple of 4; 0: it has none
 //             waters     u8 kind (Liquid), u8 1: all the group is in it, u16 LiquidType's number, u16 columns, u16 rows (of squares),
@@ -31,7 +32,7 @@ namespace cm::terrain
 {
 
 inline constexpr std::uint32_t models_magic = 0x314D4D43; // "CMM1"
-inline constexpr std::uint32_t models_format = 1;
+inline constexpr std::uint32_t models_format = 2;
 inline constexpr std::string_view models_file = "models.cmm";
 inline constexpr std::size_t models_header = 32;
 inline constexpr std::size_t model_header = 24 + frame_size;
@@ -40,7 +41,9 @@ inline constexpr std::size_t triangle_size = 8;
 inline constexpr std::size_t group_size = 36;
 inline constexpr std::size_t pool_size = 20;
 inline constexpr std::uint16_t see_through = 0x8000;
-inline constexpr std::uint32_t max_groups = 0x7FFF; // the client's have less than 1000
+inline constexpr std::uint16_t never_drawn = 0x4000;
+inline constexpr std::uint16_t group_bits = 0x3FFF;
+inline constexpr std::uint32_t max_groups = group_bits; // the client's have less than 1000
 
 // Water of a building, on squares of its own.
 inline constexpr double pool_square = 100.0 / 24; // yards

@@ -72,7 +72,7 @@ bool good_model(View model) noexcept
     for (std::size_t t = 0; t < triangles; ++t)
     {
         auto const* const at = model.data() + vertices_end + t * triangle_size;
-        auto const its = load<std::uint16_t>(at + 6) & ~unsigned{see_through};
+        auto const its = load<std::uint16_t>(at + 6) & unsigned{group_bits};
         if (its >= groups)
             return false;
         std::uint64_t const first = load<std::uint32_t>(group + its * group_size);
@@ -99,7 +99,7 @@ std::optional<Touch> Model::meets(Vec const& from, Vec const& along, double unti
             auto const group = load<std::uint16_t>(triangle + 6);
             if (what == What::walls && (group & see_through) != 0)
                 continue;
-            auto const* const its = vertices + std::size_t{load<std::uint32_t>(group_at(group & ~unsigned{see_through}))} * vertex_size;
+            auto const* const its = vertices + std::size_t{load<std::uint32_t>(group_at(group & unsigned{group_bits}))} * vertex_size;
             auto const corner = [&](std::size_t i) { return vertex_at(its + std::size_t{load<std::uint16_t>(triangle + i * 2)} * vertex_size); };
             auto const a = corner(0);
             auto const one = corner(1) - a;
@@ -122,7 +122,7 @@ std::optional<Touch> Model::meets(Vec const& from, Vec const& along, double unti
             if (!(at >= 0 && at <= until))
                 continue;
             until = at;
-            out = Touch{at, group & ~unsigned{see_through}};
+            out = Touch{at, group & unsigned{group_bits}};
             if (any)
                 return true;
         }

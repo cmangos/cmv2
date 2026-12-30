@@ -182,6 +182,44 @@ BOOST_AUTO_TEST_CASE(the_floors_of_a_house)
     BOOST_TEST((at(300, 302, 7).ground == Ground::none));
 }
 
+// A wall the client never draws is told from the others in the file, whatever else is said of it; the answers are the same.
+BOOST_AUTO_TEST_CASE(a_wall_never_drawn)
+{
+    auto const drawn = house();
+    auto hidden = drawn;
+    for (auto& group : hidden.groups)
+        for (auto& triangle : group.triangles)
+            triangle.never_drawn = true;
+    auto const bytes = encode(drawn);
+    auto const others = encode(hidden);
+    BOOST_TEST_REQUIRE(bytes.size() == others.size());
+    auto const triangles = Model{bytes.data()}.triangles();
+    auto const first = static_cast<std::size_t>(Model{bytes.data()}.group_at(0) - bytes.data()) - triangles * triangle_size;
+    int grids = 0;
+    int above = 0;
+    for (std::size_t t = 0; t < triangles; ++t)
+    {
+        auto const its = load<std::uint16_t>(bytes.data() + first + t * triangle_size + 6);
+        BOOST_TEST((its & never_drawn) == 0);
+        BOOST_TEST(load<std::uint16_t>(others.data() + first + t * triangle_size + 6) == (its | never_drawn));
+        grids += (its & see_through) != 0 ? 1 : 0;
+        above += (its & group_bits) == 1 ? 1 : 0;
+    }
+    BOOST_TEST(grids == 2);
+    BOOST_TEST(above == 6);
+    Village village{{drawn}};
+    village.stand(0, {-100, -100, 20});
+    auto const one = terrain_of(flat(0), village);
+    village.models[0] = hidden;
+    auto const other = terrain_of(flat(0), village);
+    for (auto const* const terrain : {&one, &other})
+    {
+        is_near(terrain->at(-100, -98, 25).height, 25);
+        BOOST_TEST(!terrain->sees({-99, -100, 22}, {-92, -95, 22}));
+        BOOST_TEST(terrain->sees({-99, -100, 22}, {-108, -95, 22}));
+    }
+}
+
 BOOST_AUTO_TEST_CASE(turned_and_of_another_size)
 {
     // A ramp of 10 yards along its x, up to 5; 4 wide.

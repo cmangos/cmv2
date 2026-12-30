@@ -15,6 +15,7 @@ struct ModelSource
     {
         std::array<std::uint16_t, 3> corners{}; // of the vertices of its group; it faces where they turn to the left
         bool see_through = false;
+        bool never_drawn = false; // a wall of a building that the client does not draw
     };
     struct Water
     {

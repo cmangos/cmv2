@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <limits>
+#include <utility>
 
 using namespace cm;
 using namespace cm::extract;
@@ -83,6 +84,14 @@ BOOST_AUTO_TEST_CASE(what_stops_a_body_and_the_sight)
             if (stops)
                 BOOST_TEST(read.group.triangles[0].see_through == !hides);
         }
+    }
+    // The walls the client never draws are told from the floors it does not draw either.
+    for (auto const& [flags, never] : {std::pair<std::uint8_t, bool>{0x48, true}, {0x40, true}, {0x4A, true}, {0x08, false}, {0x00, false}, {0x20, false}, {0x60, false}, {0x68, false}})
+    {
+        auto const read = good(triangle(flags));
+        BOOST_TEST_REQUIRE(read.group.triangles.size() == 1U);
+        BOOST_TEST(read.group.triangles[0].never_drawn == never, "the flags " << int{flags});
+        BOOST_TEST(read.group.triangles[0].see_through == ((flags & 2) != 0), "the flags " << int{flags});
     }
     // Only those its tree has, when it has one.
     auto source = triangle(0x20);

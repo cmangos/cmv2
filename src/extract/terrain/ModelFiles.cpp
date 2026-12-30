@@ -47,6 +47,8 @@ bool good_box(terrain::Box const& box) noexcept
 
 // What the client's flags of a triangle say.
 constexpr std::uint8_t detail = 0x04;       // to be seen only: a body goes through it, another triangle may stop it there
+constexpr std::uint8_t drawn = 0x20;
+constexpr std::uint8_t wall = 0x40; // of those never drawn: what keeps a body out, not a floor (0x08 alone: the walk of a rampart)
 constexpr std::uint8_t lets_sight_by = 0x02; // the player's own view goes through it, and so do the spells
 
 // The number LiquidType gives to the water of a group; 0: it has none. `mine`: what the group says; `square`: the first of its squares that
@@ -225,6 +227,7 @@ cm::expected<BuildingGroup, std::string> read_building_group(View bytes, link::E
         for (auto& corner : one.corners)
             corner = r.u16();
         one.see_through = (flag & lets_sight_by) != 0;
+        one.never_drawn = (flag & (drawn | wall)) == wall;
         if (!r.ok() || std::ranges::any_of(one.corners, [&](auto corner) { return corner >= out.group.vertices.size(); }))
             return fail("the triangles of a group");
         if ((flag & detail) == 0 && in_tree[t])

@@ -39,7 +39,7 @@ namespace parts
 inline constexpr PartInfo database{.name = "database", .format = 4, .place = "client.db", .shared = true};
 inline constexpr PartInfo icons{.name = "icons", .format = 2, .place = "icons"};
 inline constexpr PartInfo maps{.name = "maps", .format = 2, .place = "worldmap"};
-inline constexpr PartInfo terrain{.name = "terrain", .format = 2, .place = "terrain"};
+inline constexpr PartInfo terrain{.name = "terrain", .format = 3, .place = "terrain"};
 } // namespace parts
 
 struct FileMark
