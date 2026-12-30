@@ -31,21 +31,17 @@ namespace cm::map::world
 
 using client::Field;
 using client::Opcode;
+using rules::Rule;
 using std::chrono::milliseconds;
 using namespace std::chrono_literals;
 
 namespace
 {
 
-constexpr auto released_after = 6min;    // the clients count it by themselves: their own constant
 constexpr auto fades_after = 1s;         // a ghost, for those who saw it die
 constexpr auto ask_again = 1s;           // for the number of its corpse
-constexpr auto one_death = 30s;          // more to wait
-constexpr std::uint8_t most_deaths = 4;  // that count
-constexpr auto forgotten_after = 150s;   // one of them
 constexpr auto an_offer_lasts = 60s;     // its client declines it then
 constexpr float corpse_reach = 40.5F;    // the client shows its button at 40, and does not check
-constexpr float by_its_corpse = 40;      // where a ghost sees the living
 constexpr std::uint32_t cannot_act = 0x00040000;  // UNIT_FIELD_FLAGS
 constexpr std::uint32_t release_timer = 0x08;     // PLAYER_FIELD_BYTES
 constexpr std::uint32_t timers = 3;               // breath, tiredness, fire
@@ -123,6 +119,12 @@ void save_soon(MapCopy const& m, entt::entity who)
         moved(static_cast<Guid>(m.ref(who).guid));
 }
 
+// The most a ghost waits.
+milliseconds longest_delay(MapCopy const& m)
+{
+    return static_cast<int>(m.shared().game.of(Rule::death_delay_count)) * time_of(m, Rule::death_delay_step);
+}
+
 // How long before its corpse, from now on.
 Clock::duration count_a_death(MapCopy& m, entt::entity who)
 {
@@ -132,11 +134,12 @@ Clock::duration count_a_death(MapCopy& m, entt::entity who)
     if (before != nullptr)
     {
         // The last one too, but for as long as one lasts beyond those before it.
+        Clock::duration const forgotten_after = time_of(m, Rule::death_delay_forget);
         auto const left = (before->counted + 1) * forgotten_after - (now - before->last);
         if (left > 0s)
-            its.counted = static_cast<std::uint8_t>(std::min<std::int64_t>(most_deaths, (left + forgotten_after - Clock::duration{1}) / forgotten_after));
+            its.counted = static_cast<std::uint8_t>(std::min<std::int64_t>(static_cast<std::int64_t>(m.shared().game.of(Rule::death_delay_count)), (left + forgotten_after - Clock::duration{1}) / forgotten_after));
     }
-    auto const wait = its.counted * one_death;
+    auto const wait = its.counted * time_of(m, Rule::death_delay_step);
     its.corpse += wait;
     m.registry().emplace_or_replace<Deaths>(who, its);
     return wait;
@@ -254,16 +257,16 @@ void enter(MapCopy& m, entt::entity who)
     if (auto const& body = character.rows.character_corpse)
     {
         auto const now = std::chrono::duration_cast<milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-        auto const waited = milliseconds{std::clamp<std::int64_t>(now - body->created_at, 0, milliseconds{most_deaths * one_death}.count())};
+        auto const waited = milliseconds{std::clamp<std::int64_t>(now - body->created_at, 0, longest_delay(m).count())};
         haunt(m, who);
-        m.registry().emplace<Deaths>(who, Deaths{.counted = 0, .last = m.now(), .corpse = m.now() + most_deaths * one_death - waited});
+        m.registry().emplace<Deaths>(who, Deaths{.counted = 0, .last = m.now(), .corpse = m.now() + longest_delay(m) - waited});
         lay_body(m, who);
         return;
     }
     // One that never played has none written.
     if (character.progress.health > 0 || character.progress.played_total == 0)
         return;
-    m.registry().emplace<Dead>(who, Dead{.release = m.now() + released_after});
+    m.registry().emplace<Dead>(who, Dead{.release = m.now() + time_of(m, Rule::death_release_time)});
     m.set(who, Field::UNIT_FIELD_HEALTH, 0, m.by(who));
     empty_its_powers(m, who);
     mark(m, who, Field::UNIT_FIELD_FLAGS, cannot_act, true);
@@ -333,8 +336,8 @@ void die(MapCopy& m, entt::entity who)
     auto& r = m.registry();
     stop_casting(m, who, spells::CastResult::interrupted);
     r.remove<Offer>(who);
-    r.emplace<Dead>(who, Dead{.release = m.now() + released_after});
-    m.later(m.now() + released_after, who, &its_time_is_over);
+    r.emplace<Dead>(who, Dead{.release = m.now() + time_of(m, Rule::death_release_time)});
+    m.later(m.now() + time_of(m, Rule::death_release_time), who, &its_time_is_over);
     order_root(m, who, true);
     stand(m, who, 0);
     m.set(who, Field::UNIT_NPC_EMOTESTATE, 0, m.by(who));
@@ -509,7 +512,7 @@ bool may_see(MapCopy const& m, entt::entity viewer, entt::entity what)
             return true;
         return fades(m, what) && r.all_of<Sight>(viewer) && contains(r.get<Sight>(viewer).seen, m.ref(what).guid);
     }
-    return of_a_ghost || r.all_of<Corpse>(what) || (ghost->map == m.key().map && within(m.place(viewer), ghost->body, by_its_corpse));
+    return of_a_ghost || r.all_of<Corpse>(what) || (ghost->map == m.key().map && within(m.place(viewer), ghost->body, yards_of(m, Rule::death_living_distance)));
 }
 
 void death(Subjects& to)

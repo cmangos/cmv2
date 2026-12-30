@@ -16,7 +16,6 @@ namespace flag = client::corpse_flag;
 namespace
 {
 
-constexpr auto bones_last = std::chrono::hours{1};
 constexpr std::uint32_t object_corpse = 0x01 | 0x80; // OBJECT_FIELD_TYPE
 constexpr std::uint32_t hides_its_helm = 0x0400;     // PLAYER_FLAGS
 constexpr std::uint32_t hides_its_cloak = 0x0800;
@@ -128,7 +127,7 @@ void leave_bones(MapCopy& m, entt::entity owner)
     {
         map->registry().get<Corpse>(body).bones = true;
         map->set(body, Field::CORPSE_FIELD_FLAGS, map->get(body, Field::CORPSE_FIELD_FLAGS) | flag::bones, m.by(owner));
-        map->later(m.now() + bones_last, body, &rot);
+        map->later(m.now() + time_of(m, rules::Rule::death_bones_time), body, &rot);
     }
     row.reset();
 }

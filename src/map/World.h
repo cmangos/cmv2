@@ -40,15 +40,11 @@ struct Shared;
 [[nodiscard]] Shared& shared_of(World& world); // for the tests: nobody else looks inside
 } // namespace world
 
+// How the program does it. What a server may want otherwise is not here: rules/Rules.h.
 struct WorldRules
 {
-    float seen = 100;
-    float lost = 125;
-    float look_again = 10;
-    float say = 25;
-    float yell = 300;
+    float look_again = 10; // who moved less has not looked around again
     std::chrono::milliseconds margin{150}; // the first movement after a stand is told that much later: world/Retention.h
-    std::chrono::milliseconds logout{20'000};
     std::chrono::milliseconds order{3'000}; // a client that does not say it obeyed
     std::chrono::milliseconds loading{120'000}; // one that does not say it is ready, on its way to another map
 };

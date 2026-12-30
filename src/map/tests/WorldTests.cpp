@@ -808,6 +808,35 @@ BOOST_DATA_TEST_CASE(two_players_see_each_other_come_and_go, boost::unit_test::d
     BOOST_TEST(play.heard(1, Opcode::MSG_MOVE_HEARTBEAT).empty());
 }
 
+// Changed while they play, and none of them moves.
+BOOST_DATA_TEST_CASE(a_server_where_one_sees_farther, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.enter(2, home_x + 200);
+    play.turn();
+    BOOST_TEST(!play.known(1).there.contains(2));
+    rules::Rules other;
+    BOOST_TEST(other.set(rules::Rule::sight_distance, 210));
+    BOOST_TEST(other.set(rules::Rule::sight_margin, 0));
+    play.world->set_rules(other);
+    play.turn();
+    BOOST_TEST((play.known(1).there.contains(2) && play.known(2).there.contains(1)));
+    play.move(2, Opcode::MSG_MOVE_HEARTBEAT, home_x + 215, 1000, f::forward); // no margin: gone at once
+    play.turn();
+    BOOST_TEST(!play.known(1).there.contains(2));
+    play.move(2, Opcode::MSG_MOVE_HEARTBEAT, home_x + 110, 1500, f::forward);
+    play.turn();
+    BOOST_TEST(play.known(1).there.contains(2));
+    play.world->set_rules({});
+    play.turn();
+    BOOST_TEST(play.known(1).there.contains(2)); // it was seen: until 125
+    BOOST_TEST(other.set(rules::Rule::sight_distance, 50));
+    play.world->set_rules(other);
+    play.turn();
+    BOOST_TEST((!play.known(1).there.contains(2) && !play.known(2).there.contains(1)));
+}
+
 // Who walks is looked for where it is now, not where it came in.
 BOOST_AUTO_TEST_CASE(a_newcomer_sees_who_came_from_far)
 {
@@ -911,6 +940,28 @@ BOOST_DATA_TEST_CASE(a_line_is_heard_around, boost::unit_test::data::make(versio
     play.talk(1, ChatType::CHAT_MSG_YELL, client::language_common, "Hello, there!");
     BOOST_TEST(play.lines(3).size() == 1U);
     BOOST_TEST(play.lines(4).empty());
+}
+
+BOOST_DATA_TEST_CASE(voices_of_another_server, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    play.enter(1);
+    play.enter(2, home_x + 20);
+    play.enter(3, home_x + 40);
+    play.turn();
+    rules::Rules other;
+    BOOST_TEST(other.set(rules::Rule::chat_say_distance, 10));
+    BOOST_TEST(other.set(rules::Rule::chat_yell_distance, 30));
+    BOOST_TEST(other.set(rules::Rule::chat_emote_distance, 50));
+    play.world->set_rules(other);
+    play.talk(1, ChatType::CHAT_MSG_SAY, client::language_common, "Low");
+    BOOST_TEST((play.lines(1).size() == 1U && play.lines(2).empty()));
+    play.talk(1, ChatType::CHAT_MSG_YELL, client::language_common, "Loud");
+    BOOST_TEST((play.lines(2).size() == 1U && play.lines(3).empty()));
+    play.say(1, Opcode::CMSG_TEXT_EMOTE, client::write_text_emote_request({101, 0, 0}));
+    BOOST_TEST(play.heard(3, Opcode::SMSG_TEXT_EMOTE).size() == 1U);
+    play.talk(1, ChatType::CHAT_MSG_EMOTE, client::language_common, "thinks.");
+    BOOST_TEST(play.lines(3).size() == 1U);
 }
 
 BOOST_DATA_TEST_CASE(a_language_it_does_not_know_is_refused, boost::unit_test::data::make(versions), version)
@@ -1356,6 +1407,27 @@ BOOST_AUTO_TEST_CASE(not_in_the_air_and_at_once_for_a_game_master)
 }
 
 // Those who see it would see it run for ever.
+BOOST_AUTO_TEST_CASE(a_server_one_leaves_sooner)
+{
+    Play play{Expansion::wotlk};
+    rules::Rules other;
+    BOOST_TEST(other.set(rules::Rule::logout_time, 3));
+    play.world->set_rules(other);
+    play.enter(1);
+    play.say(1, Opcode::CMSG_LOGOUT_REQUEST);
+    play.wait(2s);
+    BOOST_TEST(play.logged_out.empty());
+    play.wait(1s);
+    BOOST_TEST(play.logged_out.size() == 1U);
+    BOOST_TEST(other.set(rules::Rule::logout_time, 0));
+    play.world->set_rules(other);
+    play.enter(2);
+    play.say(2, Opcode::CMSG_LOGOUT_REQUEST);
+    BOOST_TEST((play.heard(2, Opcode::SMSG_LOGOUT_RESPONSE).at(0) == client::write_logout_response(0, true)));
+    play.turn();
+    BOOST_TEST(play.logged_out.size() == 2U);
+}
+
 BOOST_AUTO_TEST_CASE(a_client_that_does_not_say_it_stopped_is_stopped)
 {
     Play play{Expansion::tbc};

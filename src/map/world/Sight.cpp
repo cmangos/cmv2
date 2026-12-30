@@ -49,14 +49,15 @@ void forget(MapCopy& m, Link const& who, Link const& what)
 void look(MapCopy& m, Link const& self)
 {
     auto& r = m.registry();
-    auto const& rules = m.shared().rules;
+    auto const seen = yards_of(m, rules::Rule::sight_distance);
+    auto const kept = seen + yards_of(m, rules::Rule::sight_margin);
     auto const& here = m.place(self.entity);
     m.looked(self.entity);
     // Out of reach, or one of the two is of another world now: a ghost.
     auto const lost = [&](std::vector<Link> const& all, bool sees_it) {
         std::vector<Link> out;
         for (auto const& one : all)
-            if ((!within(m.place(one.entity), here, rules.lost) && !fades(m, sees_it ? one.entity : self.entity)) || !(sees_it ? may_see(m, self.entity, one.entity) : may_see(m, one.entity, self.entity)))
+            if ((!within(m.place(one.entity), here, kept) && !fades(m, sees_it ? one.entity : self.entity)) || !(sees_it ? may_see(m, self.entity, one.entity) : may_see(m, one.entity, self.entity)))
                 out.push_back(one);
         return out;
     };
@@ -68,7 +69,7 @@ void look(MapCopy& m, Link const& self)
     for (auto const& one : lost(by, false))
         forget(m, one, self);
     // Most of a crowd is known already: that is read in its own lists, without a look at the others'.
-    m.around(here, rules.seen, [&](Link const& other) {
+    m.around(here, seen, [&](Link const& other) {
         if (other.entity == self.entity)
             return;
         if (mine != nullptr && !contains(mine->seen, other.guid) && may_see(m, self.entity, other.entity))

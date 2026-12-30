@@ -88,6 +88,21 @@ BOOST_DATA_TEST_CASE(it_is_released_after_six_minutes, each_version, version)
     BOOST_TEST((play.life(1) == Life::dead));
 }
 
+// Any server may count otherwise.
+BOOST_DATA_TEST_CASE(it_is_released_sooner, each_version, version)
+{
+    Deaths play{version};
+    rules::Rules quick;
+    BOOST_TEST(quick.set(rules::Rule::death_release_time, 5));
+    play.world->set_rules(quick);
+    play.enter(1, priest, {}, 30);
+    play.type(1, ".die");
+    play.wait(4s);
+    BOOST_TEST((play.life(1) == Life::dead));
+    play.wait(2s);
+    BOOST_TEST((play.life(1) == Life::ghost));
+}
+
 BOOST_DATA_TEST_CASE(another_raises_it, each_version, version)
 {
     Deaths play{version};

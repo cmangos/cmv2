@@ -8,6 +8,8 @@
 #include "map/world/Trade.h"
 #include "map/world/Travel.h"
 
+#include <algorithm>
+#include <array>
 #include <utility>
 
 namespace cm::map
@@ -98,13 +100,18 @@ void World::set_tables(std::shared_ptr<Tables const> tables)
 
 void World::set_rules(rules::Rules const& rules)
 {
-    m_shared->game = rules;
+    using enum rules::Rule;
+    auto const before = std::exchange(m_shared->game, rules);
+    if (std::ranges::all_of(std::array{sight_distance, sight_margin, death_living_distance}, [&](auto rule) { return before.of(rule) == rules.of(rule); }))
+        return;
+    for (auto const& [guid, map] : m_shared->players) // those who stand still too
+        map->look_again(map->find(guid));
 }
 
 void World::set_game(std::shared_ptr<rules::Game const> game)
 {
     VersionOf const scope{m_shared->version};
-    m_shared->game = game->rules;
+    set_rules(game->rules);
     m_shared->own = std::move(game);
     for (auto const& [guid, map] : m_shared->players)
         world::tell_what_its_level_takes(*map, map->find(guid));

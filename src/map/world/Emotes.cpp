@@ -44,7 +44,7 @@ void on_text_emote(MapCopy& m, entt::entity who, Packet const& packet)
     client::TextEmoteLine line{.sender = guid, .text_emote = sent->text_emote, .sound = sent->sound, .target_name = {}};
     if (sent->target <= link::limits::max_character && shared.players.contains(static_cast<Guid>(sent->target)))
         line.target_name = shared.names.known.at(static_cast<Guid>(sent->target)).name;
-    m.send(hearers(m, who, shared.rules.say), Opcode::SMSG_TEXT_EMOTE, client::write_text_emote(line));
+    m.send(hearers(m, who, yards_of(m, rules::Rule::chat_emote_distance)), Opcode::SMSG_TEXT_EMOTE, client::write_text_emote(line));
 }
 
 void on_emote(MapCopy& m, entt::entity who, Packet const& packet)

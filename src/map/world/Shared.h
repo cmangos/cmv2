@@ -9,6 +9,8 @@
 #include "map/world/Retention.h"
 #include "map/world/Subjects.h"
 
+#include <chrono>
+#include <cmath>
 #include <map>
 #include <memory>
 #include <vector>
@@ -62,5 +64,15 @@ struct Shared
     void release();
     [[nodiscard]] std::optional<std::uint64_t> session_of(Guid guid) const;
 };
+
+// What a server may have otherwise, as it is now.
+[[nodiscard]] inline float yards_of(MapCopy const& m, rules::Rule rule)
+{
+    return static_cast<float>(m.shared().game.of(rule));
+}
+[[nodiscard]] inline std::chrono::milliseconds time_of(MapCopy const& m, rules::Rule rule)
+{
+    return std::chrono::milliseconds{std::llround(m.shared().game.of(rule) * 1000)};
+}
 
 } // namespace cm::map::world

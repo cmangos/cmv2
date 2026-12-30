@@ -191,6 +191,72 @@ BOOST_DATA_TEST_CASE(the_delay_of_its_corpse, each_version, version)
     BOOST_TEST(play.delays(1).empty());
 }
 
+BOOST_DATA_TEST_CASE(the_delays_of_another_server, each_version, version)
+{
+    Deaths play{version};
+    play.enter(1, priest, {}, 30);
+    auto const die_so_often = [&play](int times) {
+        play.told.clear();
+        for (int i = 0; i < times; ++i)
+        {
+            play.type(1, ".die");
+            play.type(1, ".revive");
+        }
+        return play.delays(1);
+    };
+    rules::Rules other;
+    BOOST_TEST(other.set(rules::Rule::death_delay_step, 2.5));
+    BOOST_TEST(other.set(rules::Rule::death_delay_count, 2));
+    BOOST_TEST(other.set(rules::Rule::death_delay_forget, 10));
+    play.world->set_rules(other);
+    BOOST_TEST(die_so_often(4) == (std::vector<std::uint32_t>{2'500, 5'000, 5'000}), one_after_the_other);
+    play.now += 15s; // one is forgotten
+    BOOST_TEST(die_so_often(1) == std::vector<std::uint32_t>{5'000}, one_after_the_other);
+    play.now += 25s; // two
+    BOOST_TEST(die_so_often(1) == std::vector<std::uint32_t>{2'500}, one_after_the_other);
+    // Who comes back as a ghost waits the longest of this server.
+    play.die_and_release(1);
+    auto const kept = play.state(1);
+    play.again();
+    play.world->set_rules(other);
+    play.told.clear();
+    play.enter(kept);
+    play.turn();
+    BOOST_TEST_REQUIRE(!play.delays(1).empty());
+    BOOST_TEST(play.delays(1).back() <= 5'000U);
+    play.type(1, ".revive");
+    // Nobody ever waits.
+    BOOST_TEST(other.set(rules::Rule::death_delay_count, 0));
+    play.world->set_rules(other);
+    BOOST_TEST(die_so_often(3).empty());
+}
+
+// The bones of a server that keeps them a minute; and a ghost that sees the living from farther, at once, without a step.
+BOOST_DATA_TEST_CASE(the_ghosts_of_another_server, each_version, version)
+{
+    Deaths play{version};
+    play.enter(1, priest, {}, 30);
+    play.enter(2, priest, {}, 30, home_x + 70);
+    play.die_and_release(1);
+    play.go(1, home_x + 60);
+    BOOST_TEST(!play.sees(1, 2));
+    rules::Rules other;
+    BOOST_TEST(other.set(rules::Rule::death_living_distance, 80));
+    BOOST_TEST(other.set(rules::Rule::death_bones_time, 60));
+    play.world->set_rules(other);
+    play.turn();
+    BOOST_TEST((play.sees(1, 2) && !play.sees(2, 1)));
+    play.go(1, home_x + 10);
+    play.reclaim(1);
+    BOOST_TEST_REQUIRE((play.life(1) == Life::alive));
+    play.now += 59s;
+    play.turn();
+    BOOST_TEST((play.map(1).find(Deaths::body(501)) != entt::null));
+    play.now += 2s;
+    play.turn();
+    BOOST_TEST((play.map(1).find(Deaths::body(501)) == entt::null));
+}
+
 BOOST_DATA_TEST_CASE(who_sees_a_ghost, each_version, version)
 {
     constexpr std::uint8_t human = 1;

@@ -69,13 +69,14 @@ void on_chat(MapCopy& m, entt::entity who, Packet const& packet)
         if (auto const written = client::write_chat_line(line))
             m.send(std::move(to), written->opcode, written->body);
     };
-    auto const& rules = m.shared().rules;
+    using enum rules::Rule;
     if (!emote)
-        return tell(hearers(m, who, yell ? rules.yell : rules.say));
-    tell(hearers(m, who, rules.say, player.side));
+        return tell(hearers(m, who, yards_of(m, yell ? chat_yell_distance : chat_say_distance)));
+    auto const near = yards_of(m, chat_emote_distance);
+    tell(hearers(m, who, near, player.side));
     // Without its text for the other side: the clients say themselves that it makes strange gestures.
     line.text = {};
-    tell(hearers(m, who, rules.say, player.side == link::Faction::alliance ? link::Faction::horde : link::Faction::alliance));
+    tell(hearers(m, who, near, player.side == link::Faction::alliance ? link::Faction::horde : link::Faction::alliance));
 }
 
 } // namespace

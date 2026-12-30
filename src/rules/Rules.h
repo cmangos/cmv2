@@ -20,6 +20,18 @@ enum class Rule : std::uint8_t
     duel_return_distance,
     duel_return_time,
     duel_answer_time,
+    death_release_time,
+    death_delay_step,
+    death_delay_count,
+    death_delay_forget,
+    death_bones_time,
+    death_living_distance,
+    sight_distance,
+    sight_margin,
+    chat_say_distance,
+    chat_yell_distance,
+    chat_emote_distance,
+    logout_time,
 };
 
 struct RuleDef
@@ -33,12 +45,24 @@ struct RuleDef
     std::string_view description;
 };
 
-inline constexpr std::array<RuleDef, 5> all{{
+inline constexpr std::array<RuleDef, 17> all{{
     {Rule::duel_countdown, "duel.countdown", 3, 1, 60, "seconds", "Between the moment a duel is accepted and its beginning"}, // below 1, the clients count for ever
     {Rule::duel_leave_distance, "duel.leave_distance", 50, 5, 500, "yards", "Who goes farther than this from the flag of its duel is told to come back"},
     {Rule::duel_return_distance, "duel.return_distance", 40, 5, 500, "yards", "How near the flag it must come back"},
     {Rule::duel_return_time, "duel.return_time", 10, 1, 600, "seconds", "How long it has for that, before it has lost (its client always shows 10)"},
     {Rule::duel_answer_time, "duel.answer_time", 65, 5, 600, "seconds", "A duel nobody answers is called off after this (the clients refuse by themselves after 60)"},
+    {Rule::death_release_time, "death.release_time", 360, 1, 3600, "seconds", "Who is dead and does not release its spirit is released after this (its client always shows 6 minutes)"},
+    {Rule::death_delay_step, "death.delay_step", 30, 0, 600, "seconds", "How much longer a ghost waits for its corpse with each death that follows another soon; the first one: nothing"},
+    {Rule::death_delay_count, "death.delay_count", 4, 0, 20, "deaths", "How many of them count, at most: 4 of 30 seconds, two minutes. 0: nobody ever waits"},
+    {Rule::death_delay_forget, "death.delay_forget", 150, 1, 86400, "seconds", "One of them is forgotten each time this goes by"},
+    {Rule::death_bones_time, "death.bones_time", 3600, 1, 86400, "seconds", "How long the bones of a corpse stay, once its player lives again"},
+    {Rule::death_living_distance, "death.living_distance", 40, 0, 533, "yards", "How near its corpse a ghost sees the living again"},
+    {Rule::sight_distance, "sight.distance", 100, 20, 533, "yards", "Players and what stands in the world come into view this far; the farther, the more a crowd costs"},
+    {Rule::sight_margin, "sight.margin", 25, 0, 200, "yards", "How much farther they must go to be out of view again: else they would blink at the edge"},
+    {Rule::chat_say_distance, "chat.say_distance", 25, 1, 533, "yards", "How far one hears who speaks"},
+    {Rule::chat_yell_distance, "chat.yell_distance", 300, 1, 1000, "yards", "How far one hears who yells"},
+    {Rule::chat_emote_distance, "chat.emote_distance", 25, 1, 533, "yards", "How far the line of an emote is read, /wave or /me"},
+    {Rule::logout_time, "logout.time", 20, 0, 600, "seconds", "How long one sits before it leaves the game; 0: at once, as a game master (the clients always show 20)"},
 }};
 
 [[nodiscard]] constexpr bool in_order() noexcept

@@ -17,6 +17,7 @@
 //               its client asks for it
 //   the graveyard   the nearest that serves its zone and its side, if somebody wrote which do (gamedata/Graveyards.h), else the nearest of its map;
 //               without the client's data none is known, and it stays where it died
+//   the rules       all these times and distances are those of the original game: a server may have others (rules/Rules.h)
 //
 // The angel of the graveyards is a creature: not here. Nor the spells that raise their own caster.
 #pragma once

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Who sees whom: seen within 100 yards, until 125; looked at again once one of them moved 10 yards (WorldRules). Who looks has a client; what
+// Who sees whom: seen within 100 yards, until 125 (rules/Rules.h); looked at again once one of them moved 10 yards (WorldRules). Who looks has a client; what
 // is seen is anything. All that a client learns of the others goes in one update per turn.
 #pragma once
 
