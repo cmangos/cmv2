@@ -10,6 +10,7 @@
 #include "map/world/Death.h"
 #include "map/world/Effects.h"
 #include "map/world/Emotes.h"
+#include "map/world/Items.h"
 #include "map/world/Moves.h"
 #include "map/world/Recoveries.h"
 #include "map/world/Runes.h"
@@ -17,6 +18,7 @@
 #include "map/world/Sight.h"
 #include "map/world/SpellModifiers.h"
 #include "map/world/Stats.h"
+#include "map/world/Talents.h"
 #include "map/world/Travel.h"
 
 #include <algorithm>
@@ -182,6 +184,13 @@ Refusal refusal(MapCopy const& m, entt::entity who, gamedata::Spell const& spell
         return {CastResult::bad_targets};
     if (raises_the_dead(spell) && (!now.target || now.target->aimed.alive || !now.target->aimed.helpable))
         return {now.target && now.target->aimed.alive ? CastResult::target_not_dead : CastResult::bad_targets};
+    if (item && item->used_up != 0 && !has_item(m, who, item->used_up))
+        return {CastResult::item_gone};
+    if (auto const why = glyph_refusal(m, who, spell, item ? item->socket : 0))
+        return why;
+    for (std::size_t i = 0; i < 3; ++i)
+        if (spell.effect.at(i) == spell_effect::set_of_talents && spells::amount(spell, i, now.caster).at(0) > sets_of_talents(m, who))
+            return {CastResult::spell_unavailable};
     auto const whom = now.target ? on : who;
     if (!is_helpful(spell) || !std::ranges::any_of(spell.effect, puts_an_aura))
         return {};
@@ -239,6 +248,8 @@ void finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
     go.head = head_of(m, who, cast, client::cast_flag::go | recovery_flag(spell));
     go.server_ms = m.now_ms();
     go.targets = cast.targets;
+    if (cast.item && cast.item->used_up != 0 && !settle(m, who, Deal{.losses = {{.item = cast.item->used_up, .count = 1}}}))
+        return tell_failed(m, who, cast, {CastResult::item_gone});
     if (!cast.item)
     {
         auto const cost = spells::cost(data, spell, caster, powers_of(m, who));
@@ -269,7 +280,8 @@ void finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
     if (spells::is_channelled(spell))
         if (auto const lasts = spells::duration(data, spell, caster); lasts && *lasts != 0)
             begin_channel(m, who, cast, *lasts);
-    do_effects(m, {.spell = spell, .caster = who, .target = on_unit ? on : who, .on_unit = on_unit, .how = caster});
+    do_effects(m, {.spell = spell, .caster = who, .target = on_unit ? on : who, .on_unit = on_unit, .how = caster,
+                         .socket = cast.item ? cast.item->socket : 0});
     // What it did is told first, as the official servers: the channel, the auras, what was healed; then the cast.
     if (at_once)
         tell_start(m, watchers(m, who, true), who, cast, spell, 0);

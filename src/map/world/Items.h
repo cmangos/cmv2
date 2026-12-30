@@ -147,6 +147,7 @@ struct Applied
 void note_outfit(MapCopy& m, entt::entity who, std::uint8_t slot, OwnItem const* item);
 // The refusal, about these items (their GUIDs for the clients; 0: none).
 void tell_refusal(MapCopy const& m, entt::entity who, items::Refusal const& refusal, std::uint64_t item = 0, std::uint64_t other = 0);
+[[nodiscard]] bool has_item(MapCopy const& m, entt::entity who, std::uint64_t item); // its number at the store
 [[nodiscard]] std::uint64_t guid_of(MapCopy const& m, entt::entity who, items::Held const* held);
 // Whether the cards of the items are there, for this version.
 [[nodiscard]] bool items_known(Shared const& shared);

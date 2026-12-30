@@ -8,6 +8,7 @@
 #include "map/world/Chat.h"
 #include "map/world/Shared.h"
 #include "map/world/Stats.h"
+#include "map/world/Talents.h"
 
 #include <algorithm>
 #include <format>
@@ -67,6 +68,11 @@ void show_skills(MapCopy& m, entt::entity who)
         m.set(who, Field::PLAYER_SKILL_INFO_1_1, static_cast<std::uint32_t>(row.skill_id), m.by(who), at);
         m.set(who, Field::PLAYER_SKILL_INFO_1_1, half(row.skill_value) | half(row.skill_max) << 16U, m.by(who), static_cast<std::uint16_t>(at + 1));
     });
+    // Those it has no more were after.
+    for (auto place = std::min<std::size_t>(std::ranges::count_if(rows.character_skill, [](auto const& row) { return row.skill_id > 0 && row.skill_id <= 0xFFFF; }), 128);
+         place < 128 && m.get(who, Field::PLAYER_SKILL_INFO_1_1, static_cast<std::uint16_t>(3 * place)) != 0; ++place)
+        for (std::size_t word = 0; word < 3; ++word)
+            m.set(who, Field::PLAYER_SKILL_INFO_1_1, 0, m.by(who), static_cast<std::uint16_t>((3 * place) + word));
     auto const* const known = magic(m);
     if (known == nullptr)
         return;
@@ -167,6 +173,62 @@ std::uint32_t rank_before(MapCopy const& m, entt::entity who, std::uint32_t spel
     return out;
 }
 
+std::optional<gamedata::StartSkill> skill_of(MapCopy const& m, entt::entity who, std::uint32_t spell)
+{
+    auto const& character = m.registry().get<Character>(who);
+    auto const& known = *magic(m);
+    return gamedata::skill_with(known.skills, known.spells, spell, character.identity.race, character.identity.class_id, level_of(character));
+}
+
+// Its class's skill comes with its first spell. True: it had it not.
+bool take_skill_of(MapCopy& m, entt::entity who, std::uint32_t spell)
+{
+    auto const skill = skill_of(m, who, spell);
+    if (!skill || skill_value(m, who, skill->skill))
+        return false;
+    rows_of(m, who).character_skill.push_back(row_of(*skill));
+    return true;
+}
+
+// And goes with its last one, unless it was born with it.
+bool drop_skill_of(MapCopy& m, entt::entity who, std::uint32_t spell)
+{
+    auto const skill = skill_of(m, who, spell);
+    if (!skill || !skill_value(m, who, skill->skill))
+        return false;
+    auto const& character = m.registry().get<Character>(who);
+    auto const& known = *magic(m);
+    auto const& identity = character.identity;
+    if (std::ranges::contains(gamedata::start_skills(known.skills, known.spells, identity.race, identity.class_id, level_of(character)), skill->skill,
+            &gamedata::StartSkill::skill))
+        return false;
+    bool needed = false;
+    each_known(rows_of(m, who), [&](std::uint32_t id) {
+        auto const its = skill_of(m, who, id);
+        needed = needed || (its && its->skill == skill->skill);
+    });
+    if (needed)
+        return false;
+    std::erase_if(rows_of(m, who).character_skill, [&](auto const& row) { return row.skill_id == static_cast<std::int32_t>(skill->skill); });
+    return true;
+}
+
+// A better rank it knows took the place of this one.
+bool is_replaced(MapCopy const& m, gen::CharacterRows const& rows, std::uint32_t spell)
+{
+    constexpr int longest = 32; // ranks
+    for (int i = 0; i < longest && spell != 0; ++i)
+    {
+        std::uint32_t next = 0;
+        for (auto const* const line : magic(m)->spells.abilities_of(spell))
+            next = line->next_rank != 0 ? line->next_rank : next;
+        if (next != 0 && std::ranges::any_of(rows.character_spell, [&](auto const& row) { return !row.disabled && row.spell_id == static_cast<std::int32_t>(next); }))
+            return true;
+        spell = next;
+    }
+    return false;
+}
+
 // .learn 133
 void on_learn(MapCopy& m, entt::entity who, Arguments& words)
 {
@@ -175,7 +237,7 @@ void on_learn(MapCopy& m, entt::entity who, Arguments& words)
         return system_line(m, who, ".learn the number of a spell");
     if (magic(m) == nullptr)
         return system_line(m, who, "The spells are in the client's data, which are not here: cm extract.");
-    switch (learn(m, who, *id))
+    switch (learn_talent_spell(m, who, *id) ? Learnt::yes : learn(m, who, *id))
     {
     case Learnt::yes: return system_line(m, who, std::format("You know {} ({}).", spell_of(m, *id)->name, *id));
     case Learnt::no_such_spell: return system_line(m, who, "There is no such spell.");
@@ -189,7 +251,7 @@ void on_unlearn(MapCopy& m, entt::entity who, Arguments& words)
     auto const id = words.number<std::uint32_t>();
     if (!id || !words.rest().empty())
         return system_line(m, who, ".unlearn the number of a spell");
-    system_line(m, who, unlearn(m, who, *id) ? "You know it no more." : "You did not know it.");
+    system_line(m, who, forget_talent_spell(m, who, *id) || unlearn(m, who, *id) ? "You know it no more." : "You did not know it.");
 }
 
 } // namespace
@@ -227,8 +289,12 @@ Learnt learn(MapCopy& m, entt::entity who, std::uint32_t spell)
         return Learnt::no_such_spell;
     auto& character = m.registry().get<Character>(who);
     auto& rows = character.rows;
-    if (find_spell(rows, spell) != rows.character_spell.end())
-        return Learnt::known_already;
+    if (auto const at = find_spell(rows, spell); at != rows.character_spell.end())
+    {
+        if (!at->disabled)
+            return Learnt::known_already;
+        rows.character_spell.erase(at);
+    }
     auto const before = rank_before(m, who, spell);
     if (before != 0)
     {
@@ -236,13 +302,8 @@ Learnt learn(MapCopy& m, entt::entity who, std::uint32_t spell)
         forget_passive(m, who, before);
     }
     rows.character_spell.push_back({.spell_id = static_cast<std::int32_t>(spell), .active = true, .disabled = false});
-    auto const& known = *magic(m);
-    if (auto const skill = gamedata::skill_with(known.skills, known.spells, spell, character.identity.race, character.identity.class_id, level_of(character));
-        skill && !skill_value(m, who, skill->skill))
-    {
-        rows.character_skill.push_back(row_of(*skill));
+    if (take_skill_of(m, who, spell))
         show_skills(m, who);
-    }
     tell_proficiencies(m, who);
     if (before != 0)
         tell(m, who, Opcode::SMSG_SUPERCEDED_SPELL, client::write_superceded_spell(before, spell));
@@ -279,6 +340,72 @@ bool unlearn(MapCopy& m, entt::entity who, std::uint32_t spell)
     tell_proficiencies(m, who);
     settle(m, who);
     return true;
+}
+
+void change_book(MapCopy& m, entt::entity who, BookChange const& change)
+{
+    if (magic(m) == nullptr || (change.gone.empty() && change.aside.empty() && change.come.empty()))
+        return;
+    auto& rows = rows_of(m, who);
+    auto const go = [&](std::uint32_t spell, bool keep) {
+        auto const at = find_spell(rows, spell);
+        if (at == rows.character_spell.end() || at->disabled)
+            return;
+        bool const active = at->active;
+        if (keep)
+            at->disabled = true;
+        else
+            rows.character_spell.erase(at);
+        forget_passive(m, who, spell);
+        remove_its_own(m, who, spell);
+        if (active)
+            tell(m, who, Opcode::SMSG_REMOVED_SPELL, client::write_removed_spell(spell));
+    };
+    for (auto const spell : change.gone)
+        go(spell, false);
+    for (auto const spell : change.aside)
+        go(spell, true);
+    if (!change.aside.empty())
+        tell(m, who, Opcode::SMSG_SEND_UNLEARN_SPELLS, client::write_unlearn_spells(spells_aside(rows)));
+
+    std::vector<std::uint32_t> come;
+    for (auto const spell : change.come)
+    {
+        if (spell_of(m, spell) == nullptr || !client::write_learned_spell(spell))
+            continue;
+        if (auto const at = find_spell(rows, spell); at == rows.character_spell.end())
+        {
+            if (rows.character_spell.size() >= gen::character_spell_domain.max_rows)
+                continue;
+            rows.character_spell.push_back({.spell_id = static_cast<std::int32_t>(spell), .active = true, .disabled = false});
+        }
+        else if (at->disabled)
+            at->disabled = false;
+        else
+            continue;
+        come.push_back(spell);
+    }
+    std::erase_if(come, [&](std::uint32_t spell) {
+        bool const replaced = is_replaced(m, rows, spell);
+        find_spell(rows, spell)->active = !replaced;
+        return replaced;
+    });
+    bool skills = false;
+    for (auto const& list : {change.gone, change.aside})
+        for (auto const spell : list)
+            skills = drop_skill_of(m, who, spell) || skills;
+    for (auto const spell : come)
+    {
+        skills = take_skill_of(m, who, spell) || skills;
+        if (auto const& what = *spell_of(m, spell); spells::is_passive(what))
+            put_passive(m, who, what);
+    }
+    if (skills)
+        show_skills(m, who);
+    tell_proficiencies(m, who);
+    settle(m, who); // what changes its spells is told before the new ones, as the official servers do
+    for (auto const spell : come)
+        tell(m, who, Opcode::SMSG_LEARNED_SPELL, client::write_learned_spell(spell));
 }
 
 void skills_at_level(MapCopy& m, entt::entity who)

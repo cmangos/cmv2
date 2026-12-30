@@ -99,12 +99,13 @@ void wear_spells(MapCopy& m, entt::entity who, std::vector<WornSpell> spells);
 // False: it has it not.
 bool remove_aura(MapCopy& m, entt::entity who, std::uint32_t id);
 void remove_auras_of(MapCopy& m, entt::entity who, std::uint32_t spell); // that were cast
+void remove_its_own(MapCopy& m, entt::entity who, std::uint32_t spell);  // likewise, by itself
 // After any of these, once.
 void settle(MapCopy& m, entt::entity who);
 // To be watched, when one of them ends by a step: settle() calls it.
 void mark_fragile(MapCopy& m, entt::entity who);
-// The amounts of its passives, at its level now.
-void level_passives(MapCopy& m, entt::entity who);
+// The amounts of its passives, at its level now, with what its talents change of them. True: some are not what they were.
+bool level_passives(MapCopy& m, entt::entity who);
 
 [[nodiscard]] std::uint8_t form_of(gamedata::Spell const& spell) noexcept; // 0: none
 [[nodiscard]] bool has_aura(MapCopy const& m, entt::entity who, std::uint32_t spell);

@@ -27,6 +27,8 @@ struct ByItem
     std::uint64_t guid = 0;
     std::uint32_t kind = 0;
     spells::ItemRecovery recovery{};
+    std::uint32_t socket = 0; // for a glyph, where it goes
+    std::uint64_t used_up = 0; // its number at the store: one of it goes with the cast; 0: it stays
 };
 // Its client asked for it: told what became of it. By an item, it need not know it, and it costs nothing. True: it is begun, or done.
 bool cast(MapCopy& m, entt::entity who, client::CastRequest const& request, std::optional<ByItem> const& item = {});

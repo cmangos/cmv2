@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT
 // What its items do to a player: what it wears makes its characteristics (Stats.h), and one it uses casts its spell (Spells.h).
 //
-// An item is used when its spell is one that is done here and nothing of the item goes with it: no charge, no bond. All the others are refused.
+// An item is used when its spell is one that is done here and nothing of the item goes with it: no charge, no bond. A glyph alone
+// goes with its cast. All the others are refused.
 #include "game/client/packets/Spells.h"
+#include "game/spells/Attributes.h"
+#include "map/world/Book.h"
+#include "map/world/Effects.h"
 #include "map/world/Items.h"
 #include "map/world/Shared.h"
 #include "map/world/Spells.h"
@@ -62,11 +66,15 @@ void on_use(MapCopy& m, entt::entity who, Packet const& packet)
         what = &spells.at(use->which);
     if (what == spells.end() || !used(*what))
         return refuse({Error::not_found, 0, 0});
-    if (what->charges != 0 || card->numbers.bonding == binds_when_used)
+    auto const* const spell = spell_of(m, what->spell);
+    constexpr std::int32_t goes_with_it = -1; // charges
+    bool const glyph = spell != nullptr && what->charges == goes_with_it && spells::has_effect(*spell, spell_effect::glyph);
+    if ((what->charges != 0 && !glyph) || card->numbers.bonding == binds_when_used)
         return refuse({Error::not_now, 0, 0}); // it would have to be used up, or bound: not done yet
     use->cast.spell = what->spell;
     cast(m, who, use->cast, ByItem{.guid = guid, .kind = card->entry,
-        .recovery = {.category = what->category, .spell_ms = what->cooldown_ms, .category_ms = what->category_cooldown_ms}});
+        .recovery = {.category = what->category, .spell_ms = what->cooldown_ms, .category_ms = what->category_cooldown_ms},
+        .socket = use->glyph, .used_up = glyph ? held->id : 0});
 }
 
 } // namespace

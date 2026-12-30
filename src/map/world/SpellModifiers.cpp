@@ -15,7 +15,6 @@ namespace cm::map::world
 {
 
 using client::Opcode;
-using link::Expansion;
 
 namespace
 {
@@ -51,7 +50,7 @@ void tell_modifier(MapCopy const& m, entt::entity who, spells::Modifiers::Total 
 void arrive(MapCopy& m, entt::entity who)
 {
     m.registry().emplace<ModifiersTold>(who);
-    refresh_modifiers(m, who);
+    tell_modifiers(m, who);
 }
 
 } // namespace
@@ -72,18 +71,22 @@ void refresh_modifiers(MapCopy& m, entt::entity who)
         auto const* const spell = spell_of(m, aura.spell);
         if (spell == nullptr || !acts(m, who, aura, *spell))
             continue;
-        std::array const masks{&spell->effect_spell_class_mask_a, &spell->effect_spell_class_mask_b, &spell->effect_spell_class_mask_c};
         for (std::size_t i = 0; i < 3; ++i)
         {
             auto const kind = spell->effect_aura.at(i);
             if ((aura.effects >> i & 1U) == 0 || (kind != aura_kind::modifies && kind != aura_kind::modifies_a_part) || spell->effect_misc_value.at(i) < 0 ||
                 spell->effect_misc_value.at(i) >= spells::modifier_ops(version))
                 continue;
-            auto const mask = client::since(Expansion::wotlk) ? *masks.at(i) : spells::ClassMask{spell->effect_item_type.at(i), 0, 0};
-            now.add(version, static_cast<spells::Op>(spell->effect_misc_value.at(i)), kind == aura_kind::modifies_a_part, mask, aura.amounts.at(i) * aura.stacks);
+            now.add(version, static_cast<spells::Op>(spell->effect_misc_value.at(i)), kind == aura_kind::modifies_a_part, magic(m)->masks.of(*spell, i),
+                aura.amounts.at(i) * aura.stacks);
         }
     }
     r.emplace_or_replace<Changing>(who, Changing{std::move(now)});
+}
+
+void tell_modifiers(MapCopy& m, entt::entity who)
+{
+    auto& r = m.registry();
     auto* const told = r.try_get<ModifiersTold>(who);
     if (told == nullptr)
         return;

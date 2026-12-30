@@ -6,7 +6,9 @@
 #include "map/Tables.h"
 #include "map/world/MapCopy.h"
 
+#include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace cm::map::world
 {
@@ -29,6 +31,15 @@ enum class Learnt : std::uint8_t
 };
 Learnt learn(MapCopy& m, entt::entity who, std::uint32_t spell);
 bool unlearn(MapCopy& m, entt::entity who, std::uint32_t spell);
+// Several at once, none in the place of another: what its talents and its glyphs give and take. Its client is told of each, then all is made
+// again, once. What it put on itself with a spell that goes ends with it.
+struct BookChange
+{
+    std::vector<std::uint32_t> gone{};
+    std::vector<std::uint32_t> aside{}; // likewise, but kept for the day it comes back: a rank learned at a trainer's
+    std::vector<std::uint32_t> come{};
+};
+void change_book(MapCopy& m, entt::entity who, BookChange const& change);
 // Its skills, as they are at its level now.
 void skills_at_level(MapCopy& m, entt::entity who);
 

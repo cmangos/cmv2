@@ -4,6 +4,8 @@
 // all the same; the emotes have no animation, the places no name, and nobody casts anything.
 #pragma once
 
+#include "game/spells/ClassMasks.h"
+#include "game/talents/Tree.h"
 #include "gamedata/BaseStats.h"
 #include "gamedata/Characters.h"
 #include "gamedata/GameChannels.h"
@@ -56,11 +58,13 @@ struct TextEmote
     bool lasts = false;      // until its player moves
 };
 
-// The skills and the spells of the client.
+// The skills, the spells and the talents of the client.
 struct Magic
 {
     gamedata::SkillData skills;
     gamedata::SpellData spells;
+    talents::Data talents{};
+    spells::ClassMasks masks{}; // which spells the talents change
 };
 // What makes the characteristics.
 struct Growth
@@ -75,6 +79,8 @@ struct Growth
 
 // Whom the graveyards serve, when somebody wrote it: beside client.db.
 inline constexpr std::string_view graveyards_file = "graveyards.txt";
+// Which spells the talents change, when somebody wrote what the clients before 3.3.5a lack: likewise.
+inline constexpr std::string_view spell_masks_file = "spell_masks.txt";
 
 class Tables
 {

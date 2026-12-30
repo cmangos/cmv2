@@ -8,6 +8,7 @@
 #include "game/client/packets/Spells.h"
 #include "game/client/packets/World.h"
 #include "game/client/packets/WorldInfo.h"
+#include "game/talents/Rules.h"
 
 #include <algorithm>
 #include <array>
@@ -173,6 +174,50 @@ void set_skill(Fields& fields, std::uint16_t place, link::msg::gen::CharacterSki
 
 } // namespace
 
+std::vector<client::ActionButton> bar_of(link::msg::gen::CharacterRows const& rows)
+{
+    std::vector<client::ActionButton> out;
+    auto const spec = rows.character_sheet ? rows.character_sheet->active_spec : std::int16_t{0};
+    for (auto const& row : rows.character_action)
+        if (row.spec == spec && row.button >= 0 && static_cast<std::size_t>(row.button) < client::action_bar_size())
+            out.push_back({.button = static_cast<std::uint8_t>(row.button), .action = static_cast<std::uint32_t>(row.action_id),
+                .type = static_cast<std::uint8_t>(row.action_type)});
+    return out;
+}
+
+std::vector<std::uint32_t> spells_aside(link::msg::gen::CharacterRows const& rows)
+{
+    std::vector<std::uint32_t> out;
+    for (auto const& row : rows.character_spell)
+        if (row.disabled && row.spell_id > 0)
+            out.push_back(static_cast<std::uint32_t>(row.spell_id));
+    return out;
+}
+
+cm::expected<Bytes, std::string> talents_told(Character const& character)
+{
+    auto const& rows = character.rows;
+    // Its client has room for two, and does not look: one more is written over the talents of its pet.
+    auto const count = rows.character_sheet ? std::clamp<std::int16_t>(rows.character_sheet->spec_count, 1, talents::most_specs) : std::int16_t{1};
+    auto const active = rows.character_sheet ? std::clamp<std::int16_t>(rows.character_sheet->active_spec, 0, static_cast<std::int16_t>(count - 1)) : std::int16_t{0};
+    std::vector<client::TalentSpec> specs(static_cast<std::size_t>(count));
+    std::uint32_t spent = 0;
+    for (auto const& row : rows.character_talent)
+    {
+        constexpr std::size_t most = 255;
+        if (row.spec < 0 || row.spec >= count || row.talent_id <= 0 || row.talent_rank < 0 || specs.at(static_cast<std::size_t>(row.spec)).talents.size() >= most)
+            continue;
+        specs.at(static_cast<std::size_t>(row.spec)).talents.push_back({static_cast<std::uint32_t>(row.talent_id), static_cast<std::uint8_t>(row.talent_rank)});
+        if (row.spec == active)
+            spent += static_cast<std::uint32_t>(row.talent_rank) + 1U;
+    }
+    for (auto const& row : rows.character_glyph)
+        if (row.spec >= 0 && row.spec < count && row.glyph_slot >= 0 && static_cast<std::size_t>(row.glyph_slot) < talents::sockets)
+            specs.at(static_cast<std::size_t>(row.spec)).glyphs.at(static_cast<std::size_t>(row.glyph_slot)) = static_cast<std::uint16_t>(row.glyph_id);
+    auto const points = talents::points_at(static_cast<std::uint8_t>(std::clamp<std::int64_t>(character.progress.level, 1, 255)));
+    return client::write_talents(points - std::min(points, spent), static_cast<std::uint8_t>(active), specs);
+}
+
 std::uint32_t languages_of(std::uint8_t race)
 {
     std::uint32_t out = 0;
@@ -271,9 +316,9 @@ void tell_if(Tell const& tell, Opcode opcode, cm::expected<Bytes, std::string> c
         tell(opcode, *body);
 }
 
-void tell_talents(Tell const& tell)
+void tell_talents(Character const& character, Tell const& tell)
 {
-    tell_if(tell, Opcode::SMSG_TALENT_UPDATE, client::write_talents(0, 0, std::array<client::TalentSpec, 1>{}));
+    tell_if(tell, Opcode::SMSG_TALENT_UPDATE, talents_told(character));
 }
 
 void tell_home(Character const& character, Tell const& tell)
@@ -314,14 +359,8 @@ void tell_book(Character const& character, Tell const& tell)
                 .held = row.remaining_ms < 0});
     tell_if(tell, Opcode::SMSG_INITIAL_SPELLS, client::write_spell_book(spells, cooldowns));
     if (client::since(Expansion::tbc))
-        tell(Opcode::SMSG_SEND_UNLEARN_SPELLS, client::write_send_unlearn_spells());
-    std::vector<client::ActionButton> buttons;
-    auto const spec = rows.character_sheet ? rows.character_sheet->active_spec : std::int16_t{0};
-    for (auto const& row : rows.character_action)
-        if (row.spec == spec && row.button >= 0 && static_cast<std::size_t>(row.button) < client::action_bar_size())
-            buttons.push_back({.button = static_cast<std::uint8_t>(row.button), .action = static_cast<std::uint32_t>(row.action_id),
-                .type = static_cast<std::uint8_t>(row.action_type)});
-    tell_if(tell, Opcode::SMSG_ACTION_BUTTONS, client::write_action_buttons(buttons));
+        tell_if(tell, Opcode::SMSG_SEND_UNLEARN_SPELLS, client::write_unlearn_spells(spells_aside(rows)));
+    tell_if(tell, Opcode::SMSG_ACTION_BUTTONS, client::write_action_buttons(bar_of(rows)));
 }
 
 // What it can do, and the world it is in: the end of all arrivals, in this order.
@@ -370,7 +409,7 @@ void tell_before(Character const& character, std::chrono::system_clock::time_poi
         tell(Opcode::SMSG_IGNORE_LIST, client::write_ignore_list({}));
     }
     if (wotlk)
-        tell_talents(tell);
+        tell_talents(character, tell);
     tell(Opcode::SMSG_SET_REST_START, client::write_set_rest_start());
     tell_home(character, tell);
     if (tbc)
@@ -387,7 +426,7 @@ void tell_before_again(
     tell_home(character, tell);
     if (client::since(Expansion::wotlk))
     {
-        tell_talents(tell);
+        tell_talents(character, tell);
         tell_difficulty(tell);
     }
     tell_spells_and_world(character, at.map, zone, false, now, tell);

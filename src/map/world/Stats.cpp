@@ -13,6 +13,7 @@
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
 #include "map/world/StatFields.h"
+#include "map/world/Talents.h"
 
 #include <algorithm>
 #include <cmath>
@@ -422,6 +423,7 @@ void set_level(MapCopy& m, entt::entity who, std::uint8_t level)
     if (auto const* const growth = m.shared().tables->growth(m.shared().version))
         m.set(who, Field::PLAYER_NEXT_LEVEL_XP, growth->base.experience(level), m.by(who));
     skills_at_level(m, who);
+    talents_at_level(m, who);
     level_passives(m, who);
     changed_worn(m, who); // an heirloom has the numbers of this level
     settle(m, who);

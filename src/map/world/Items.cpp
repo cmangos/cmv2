@@ -142,6 +142,12 @@ void changed_worn(MapCopy& m, entt::entity who)
         hook(m, who);
 }
 
+bool has_item(MapCopy const& m, entt::entity who, std::uint64_t item)
+{
+    auto const* const inventory = m.registry().try_get<Inventory>(who);
+    return inventory != nullptr && std::ranges::contains(inventory->items, item, &OwnItem::id);
+}
+
 std::uint64_t guid_of(MapCopy const& m, entt::entity who, Held const* held)
 {
     if (held == nullptr || held->id == 0)

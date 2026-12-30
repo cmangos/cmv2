@@ -81,11 +81,12 @@ void leave_form(MapCopy& m, entt::entity who)
     auras.form_aura = 0;
 }
 
-std::array<std::int32_t, 3> amounts_of(gamedata::Spell const& spell, std::uint8_t level)
+std::array<std::int32_t, 3> amounts_of(gamedata::Spell const& spell, std::uint8_t level, spells::Modifiers const* modifiers)
 {
     std::array<std::int32_t, 3> out{};
     spells::Caster caster;
     caster.level = spells::spell_level(spell, level);
+    caster.modifiers = modifiers;
     for (std::size_t i = 0; i < 3; ++i)
         out.at(i) = spells::amount(spell, i, caster).at(0);
     return out;
@@ -117,7 +118,7 @@ void add_own(MapCopy& m, entt::entity who, gamedata::Spell const& spell, Aura::O
     aura.origin = origin;
     aura.effects = effects;
     aura.level = level;
-    aura.amounts = amounts_of(spell, level);
+    aura.amounts = amounts_of(spell, level, modifiers_of(m, who));
     aura.source = worn.source;
     if (passive_is_shown(m.shared().version, spell))
         aura.slot = free_slot(auras, false);
@@ -409,7 +410,7 @@ void put_by_itself(MapCopy& m, entt::entity who, std::uint32_t spell)
         return;
     auto const level = level_of(m, who);
     put_aura(m, who, {.spell = *its, .caster = m.ref(who).guid, .level = level, .effects = aura_effects(*its), .harmful = !is_helpful(*its),
-        .amounts = amounts_of(*its, level)});
+        .amounts = amounts_of(*its, level, modifiers_of(m, who))});
 }
 
 void put_passive(MapCopy& m, entt::entity who, gamedata::Spell const& spell)
@@ -469,26 +470,45 @@ void remove_auras_of(MapCopy& m, entt::entity who, std::uint32_t spell)
         remove_aura(m, who, id);
 }
 
+void remove_its_own(MapCopy& m, entt::entity who, std::uint32_t spell)
+{
+    std::vector<std::uint32_t> out;
+    for (auto const& aura : auras_of(m, who).all)
+        if (aura.spell == spell && aura.origin == Aura::Origin::cast && aura.caster == m.ref(who).guid)
+            out.push_back(aura.id);
+    for (auto const id : out)
+        remove_aura(m, who, id);
+}
+
 void settle(MapCopy& m, entt::entity who)
 {
     show_form(m, who);
+    // A talent may change what another gives: again, until nothing moves. In the clients' data twice is enough.
+    refresh_modifiers(m, who);
+    for (int again = 0; again < 3 && level_passives(m, who); ++again)
+        refresh_modifiers(m, who);
     refresh_stats(m, who);
     refresh_speeds(m, who);
-    refresh_modifiers(m, who);
+    tell_modifiers(m, who);
     show_auras(m, who);
     mark_fragile(m, who);
 }
 
-void level_passives(MapCopy& m, entt::entity who)
+bool level_passives(MapCopy& m, entt::entity who)
 {
+    bool other = false;
     auto const level = level_of(m, who);
     for (auto& aura : auras_of(m, who).all)
         if (auto const* const spell = aura.origin != Aura::Origin::cast ? spell_of(m, aura.spell) : nullptr)
         {
             aura.level = level;
             if (!aura.fixed)
-                aura.amounts = amounts_of(*spell, level);
+            {
+                auto const before = std::exchange(aura.amounts, amounts_of(*spell, level, modifiers_of(m, who)));
+                other = other || before != aura.amounts;
+            }
         }
+    return other;
 }
 
 bool has_aura(MapCopy const& m, entt::entity who, std::uint32_t spell)

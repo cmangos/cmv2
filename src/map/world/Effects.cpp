@@ -11,6 +11,7 @@
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
 #include "map/world/Stats.h"
+#include "map/world/Talents.h"
 #include "map/world/Travel.h"
 
 #include <algorithm>
@@ -140,6 +141,9 @@ void do_one(MapCopy& m, Doing const& doing, entt::entity on, std::size_t i)
         return energize(m, doing, on, power, std::int64_t{power_most(m, on, power)} * amount_of(m, doing, i) / 100);
     case spell_effect::raise:
     case spell_effect::raise_a_part: return offer_life(m, doing.caster, on, spell, i, amount_of(m, doing, i));
+    case spell_effect::glyph: return put_glyph(m, on, static_cast<std::uint32_t>(spell.effect_misc_value.at(i)), doing.socket);
+    case spell_effect::sets_of_talents: return give_sets(m, on, static_cast<std::uint8_t>(std::clamp(amount_of(m, doing, i), 0, 255)));
+    case spell_effect::set_of_talents: return use_set(m, on, static_cast<std::uint8_t>(std::clamp(amount_of(m, doing, i) - 1, 0, 255)));
     case spell_effect::learn: learn(m, on, static_cast<std::uint32_t>(spell.effect_trigger_spell.at(i))); return;
     default: return;
     }
@@ -159,6 +163,9 @@ bool is_done_here(gamedata::Spell const& spell, std::size_t effect) noexcept
     case spell_effect::learn:
     case spell_effect::raise:
     case spell_effect::raise_a_part:
+    case spell_effect::glyph:
+    case spell_effect::sets_of_talents:
+    case spell_effect::set_of_talents:
     case spell_effect::heal_as_much_as_mine:
     case spell_effect::heal_a_part:
     case spell_effect::energize_a_part: return true;

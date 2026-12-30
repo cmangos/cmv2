@@ -144,10 +144,18 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
             say(graveyards.error());
         auto skills = gamedata::SkillData::read(*client);
         auto spells = gamedata::SpellData::read(*client);
-        if (skills && spells)
-            game.magic.emplace(std::move(*skills), std::move(*spells));
+        auto talents = talents::Data::read(*client);
+        if (skills && spells && talents)
+        {
+            spells::ClassMasks masks{version};
+            std::error_code error;
+            if (auto const file = client_data / spell_masks_file; std::filesystem::exists(file, error))
+                if (auto const added = masks.add_from(file); !added)
+                    say(added.error());
+            game.magic.emplace(std::move(*skills), std::move(*spells), std::move(*talents), std::move(masks));
+        }
         else
-            say(skills ? spells.error() : skills.error());
+            say(!skills ? skills.error() : !spells ? spells.error() : talents.error());
         auto outfits = client->read<gamedata::CharStartOutfit>();
         auto prices = client->read<BankSlotPrice>();
         if (outfits && prices)

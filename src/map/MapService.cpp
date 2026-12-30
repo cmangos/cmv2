@@ -58,7 +58,7 @@ struct MapService::Impl
     supervise::Watchdog::Watch watch;
     std::thread reader;
     bool reading = false;
-    using Seen = std::array<std::optional<std::filesystem::file_time_type>, 6>;
+    using Seen = std::array<std::optional<std::filesystem::file_time_type>, 7>;
     std::optional<Seen> read_at; // the files as they were when they were read
     bool stopping = false;
 
@@ -123,7 +123,7 @@ struct MapService::Impl
         };
         auto const items = [&](link::Expansion version) { return at(item_file(options.items, version)); };
         return {at(options.client_data / "client.db"), at(options.start_stats), items(link::Expansion::classic), items(link::Expansion::tbc), items(link::Expansion::wotlk),
-            at(options.client_data / graveyards_file)};
+            at(options.client_data / graveyards_file), at(options.client_data / spell_masks_file)};
     }
 
     // Made while we run, they are taken: who comes next has them.

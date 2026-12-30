@@ -11,12 +11,15 @@
 
 #include <cm/link/msg/StoreData.h>
 
+#include <cm/bytes/Expected.h>
+
 #include <chrono>
 #include <cstdint>
 #include <functional>
 #include <map>
 #include <set>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace cm::map
@@ -88,6 +91,13 @@ void tell_after(Character const& character, Tell const& tell);
 void tell_before_again(
     Character const& character, client::WorldPosition const& at, std::uint32_t zone, std::chrono::system_clock::time_point now, Tell const& tell);
 void tell_zone(std::uint32_t map, std::uint32_t zone, Tell const& tell);
+
+// The buttons of the set of talents in use.
+[[nodiscard]] std::vector<client::ActionButton> bar_of(link::msg::gen::CharacterRows const& rows);
+// Those it learned, and lacks the talent for now.
+[[nodiscard]] std::vector<std::uint32_t> spells_aside(link::msg::gen::CharacterRows const& rows);
+// SMSG_TALENT_UPDATE: all of its talents and of its glyphs. An error before 3.3.5a.
+[[nodiscard]] cm::expected<Bytes, std::string> talents_told(Character const& character);
 
 // The languages a race speaks, as bits (client::languages).
 [[nodiscard]] std::uint32_t languages_of(std::uint8_t race);
