@@ -30,7 +30,7 @@ std::string place_of(float x)
 // It knows nobody else than itself and who comes.
 bool sees(Player& player, std::uint64_t guid)
 {
-    if (player.near.erase(guid) != 0)
+    if (player.came_along.erase(guid) != 0)
         return true;
     for (;;)
     {

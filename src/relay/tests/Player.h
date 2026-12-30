@@ -239,18 +239,18 @@ public:
         send(Opcode::CMSG_PLAYER_LOGIN, client::write_player_login(guid));
         return arrival(timeout);
     }
-    std::set<std::uint64_t> near; // those that came with its own creation: its items, who was there already
+    std::set<std::uint64_t> came_along; // those that came with its own creation: its items, who was there already
     std::optional<client::CreatedObject> arrival(std::chrono::milliseconds timeout = 40s)
     {
         auto const body = wait_for(Opcode::SMSG_UPDATE_OBJECT, timeout);
         if (!body)
             return std::nullopt;
         VersionOf const scope{m_version};
-        near.clear();
+        came_along.clear();
         if (auto const all = client::read_create_objects(*body))
             for (auto const& one : *all)
                 if ((one.flags & 1) == 0)
-                    near.insert(one.guid);
+                    came_along.insert(one.guid);
         auto self = client::read_create_active_player(*body);
         return self ? std::optional{std::move(*self)} : std::nullopt;
     }

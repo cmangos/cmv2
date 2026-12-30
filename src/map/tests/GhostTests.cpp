@@ -228,17 +228,17 @@ BOOST_DATA_TEST_CASE(who_sees_a_ghost, each_version, version)
 }
 
 // Who saw it die is told that it is a ghost, that stands, before it loses it: else its client would show it getting up when it comes back.
-BOOST_DATA_TEST_CASE(a_ghost_fades_for_who_saw_it_die, each_version * boost::unit_test::data::make({60.0F, 400.0F}), version, far)
+BOOST_DATA_TEST_CASE(a_ghost_fades_for_who_saw_it_die, each_version * boost::unit_test::data::make({60.0F, 400.0F}), version, distance)
 {
     Deaths play{version};
-    play.enter(1, priest, {}, 30, yard_x + far);
-    play.enter(2, priest, {}, 30, yard_x + far + 10); // it does not see the graveyard, the second time
+    play.enter(1, priest, {}, 30, yard_x + distance);
+    play.enter(2, priest, {}, 30, yard_x + distance + 10); // it does not see the graveyard, the second time
     play.type(1, ".die");
     play.turn();
     BOOST_TEST(value_of(*play.update_with(2, 1, Field::UNIT_FIELD_HEALTH), Field::UNIT_FIELD_HEALTH) == 0U);
     play.told.clear();
     play.release(1);
-    play.enter(3, priest, {}, 30, yard_x + far + 20);
+    play.enter(3, priest, {}, 30, yard_x + distance + 20);
     play.turn();
     BOOST_TEST(play.sights(2) == (Texts{"+3", "+corpse 501"}), one_after_the_other);
     auto const told = play.update_with(2, 1, Field::UNIT_FIELD_HEALTH);
@@ -250,7 +250,7 @@ BOOST_DATA_TEST_CASE(a_ghost_fades_for_who_saw_it_die, each_version * boost::uni
     play.wait(1200ms);
     BOOST_TEST(play.sights(2) == (Texts{"-1"}), one_after_the_other);
     play.told.clear();
-    play.go(1, yard_x + far);
+    play.go(1, yard_x + distance);
     play.type(1, ".revive");
     play.turn();
     BOOST_TEST(std::ranges::contains(play.sights(2), "+1"));
