@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Three players in a world, whatever their clients send, in any order: where each is saved is in the world, and no client is told
-// twice that somebody comes, or that somebody it never saw is gone.
+// twice that somebody comes, or that somebody it never saw is gone. They go from map to map too.
+#include "game/client/packets/Chat.h"
 #include "game/client/packets/MoveOrders.h"
 #include "game/client/packets/World.h"
 #include "map/World.h"
@@ -11,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <format>
 #include <map>
 #include <memory>
 #include <set>
@@ -55,7 +57,7 @@ struct Play
     {
         world = std::make_unique<World>(version, std::make_shared<Tables>(), log,
             World::Handlers{.send = [this](std::span<const std::uint64_t> to, Opcode opcode, Bytes const& body) { told(to, opcode, body); },
-                .logged_out = [this](Guid guid) { leave(guid); }, .flooded = [](Guid, std::string_view) {}});
+                .logged_out = [this](Guid guid) { leave(guid); }, .flooded = [](Guid, std::string_view) {}, .lost = [this](Guid guid) { leave(guid); }});
         for (Guid guid = 1; guid <= 3; ++guid)
             enter(guid);
     }
@@ -68,7 +70,7 @@ struct Play
         who.identity.race = 1;
         who.identity.class_id = 1;
         who.place.pos_x = 10.0 * guid;
-        check(world->enter(100 + guid, who, {}, now));
+        check(world->enter(100 + guid, who, {.account = guid, .security = 2, .expansion = version, .mute_remaining_s = 0, .flags = 0}, now));
     }
     void leave(Guid guid)
     {
@@ -77,6 +79,9 @@ struct Play
     }
     void told(std::span<const std::uint64_t> to, Opcode opcode, Bytes const& body)
     {
+        if (opcode == Opcode::SMSG_NEW_WORLD) // it forgets everything
+            for (auto const session : to)
+                seen[session].clear();
         if (opcode != Opcode::SMSG_UPDATE_OBJECT || client::read_values_update(body))
             return;
         auto const blocks = client::read_update_blocks(body);
@@ -113,7 +118,7 @@ constexpr std::array asked{Opcode::CMSG_LOGOUT_REQUEST, Opcode::CMSG_LOGOUT_CANC
     Opcode::MSG_QUERY_NEXT_MAIL_TIME, Opcode::CMSG_ZONEUPDATE, Opcode::CMSG_REQUEST_RAID_INFO, Opcode::CMSG_GMTICKET_GETTICKET, Opcode::CMSG_MESSAGECHAT,
     Opcode::CMSG_TEXT_EMOTE, Opcode::CMSG_EMOTE, Opcode::CMSG_STANDSTATECHANGE, Opcode::CMSG_TIME_SYNC_RESP, Opcode::CMSG_MOVE_TIME_SKIPPED,
     Opcode::CMSG_FORCE_MOVE_ROOT_ACK, Opcode::CMSG_FORCE_MOVE_UNROOT_ACK, Opcode::MSG_MOVE_HEARTBEAT, Opcode::MSG_MOVE_START_FORWARD, Opcode::MSG_MOVE_STOP,
-    Opcode::MSG_MOVE_JUMP, Opcode::MSG_MOVE_FALL_LAND, Opcode::MSG_MOVE_SET_FACING};
+    Opcode::MSG_MOVE_JUMP, Opcode::MSG_MOVE_TELEPORT_ACK, Opcode::MSG_MOVE_FALL_LAND, Opcode::MSG_MOVE_SET_FACING};
 
 } // namespace
 
@@ -151,6 +156,16 @@ extern "C" int LLVMFuzzerTestOneInput(std::uint8_t const* data, std::size_t size
             play.world->packet(guid, number, in.some(in.byte()), play.now);
             break;
         }
+        case 4: // elsewhere, on its map or on another
+        {
+            auto const line = std::format(".go {} {} 0 {}", in.byte() * 4, in.byte() * 4, in.byte() % 3);
+            if (auto const body = client::write_chat_request({.type = client::ChatType::CHAT_MSG_SAY, .language = 7, .target = {}, .text = line}))
+                play.world->packet(guid, *client::wire(Opcode::CMSG_MESSAGECHAT), *body, play.now);
+            break;
+        }
+        case 5:
+            play.world->packet(guid, *client::wire(Opcode::MSG_MOVE_WORLDPORT_ACK), {}, play.now);
+            break;
         default:
         {
             auto const opcode = asked[in.byte() % asked.size()];
