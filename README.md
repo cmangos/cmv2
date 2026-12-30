@@ -67,6 +67,7 @@ cm                                  the whole server; Ctrl-C stops it
 cm status                           is everything running?
 cm log follow all                   what it does, as it does it
 cm log level store debug --for 5m   more details, for a while, without a restart
+cm packets start bob --for 10m      what the client of bob sends and is sent, in data/packets (.pkt)
 cm service restart login            one service; the others are not touched
 cm account create <name>            an account; the password is asked
 cm account set <name> --clients tbc only this client may use it (any: every client, as at first)

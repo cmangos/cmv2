@@ -30,7 +30,16 @@ using namespace std::chrono_literals;
 namespace
 {
 
-constexpr auto table = admin::with_generic_commands(std::array<admin::CommandSpec, 0>{});
+constexpr std::array packets_start_args{admin::ArgSpec{.name = "account", .type = admin::ArgType::text, .help = "this account alone; else all", .positional = true},
+    admin::ArgSpec{.name = "for", .type = admin::ArgType::duration, .help = "for how long: 1h when it is not said, 7d at most"}};
+constexpr std::array<admin::CommandSpec, 3> own{{
+    {"packets.start", "write what the clients send and are sent, what players whisper too: a .pkt file for each session, in <data>/packets", packets_start_args, true},
+    {"packets.stop", "write no more packets", {}, true},
+    {"packets.status", "whether packets are written, and to which files", {}, false},
+}};
+constexpr auto table = admin::with_generic_commands(own);
+constexpr std::chrono::seconds packets_usual = 1h;
+constexpr std::chrono::seconds packets_most = 7 * 24h;
 
 } // namespace
 
@@ -74,6 +83,28 @@ struct RelayService::Impl
                      out[key] = value;
                  return out;
              }});
+        dispatcher->add("packets.start", [this](admin::Args const& args, admin::Caller const&) -> admin::Result {
+            auto lasts = packets_usual;
+            if (args.has("for"))
+            {
+                auto const asked = args.duration("for");
+                if (!asked.seconds || *asked.seconds > packets_most.count())
+                    return cm::unexpected(admin::ApiError{"invalid_argument", "for: 7d at most"});
+                lasts = std::chrono::seconds{*asked.seconds};
+            }
+            // The accounts are in capitals here, as their clients say them.
+            std::string account{args.text("account").value_or("")};
+            for (auto& c : account)
+                c = c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+            if (auto const started = relay->packets().start(std::move(account), lasts); !started)
+                return cm::unexpected(admin::ApiError{"unavailable", started.error()});
+            return relay->packets().status();
+        });
+        dispatcher->add("packets.stop", [this](admin::Args const&, admin::Caller const&) -> admin::Result {
+            relay->packets().stop();
+            return relay->packets().status();
+        });
+        dispatcher->add("packets.status", [this](admin::Args const&, admin::Caller const&) -> admin::Result { return relay->packets().status(); });
         api = std::make_unique<admin::ApiServer>(io, *dispatcher, log);
         if (auto const listening = api->listen(admin::socket_path(options.data_dir, admin::Service::relay)); !listening)
             return cm::unexpected(listening.error());
@@ -206,7 +237,8 @@ int run_relay(centre::ServiceOptions const& options)
                 runtime.ready();
             else
                 runtime.not_ready(link::NotReadyCause::failed, why_not);
-        }};
+        },
+        .packets = options.data_dir / "packets"};
     auto const service = RelayService::open(std::move(wanted));
     if (!service)
     {

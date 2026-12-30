@@ -20,6 +20,7 @@
 #pragma once
 
 #include "relay/Creation.h"
+#include "relay/PacketLog.h"
 #include "relay/Social.h"
 
 #include <cm/bytes/Expected.h>
@@ -33,6 +34,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -76,6 +78,7 @@ struct RelayOptions
     // Empty: every port of the realms is open. Else which are not, and why.
     std::function<void(std::string const& why_not)> on_ports;
     RelayTimes times{};
+    std::filesystem::path packets{}; // where PacketLog.h writes, when asked
     bool exempt_loopback = true; // this machine skips the limits per address, as at the login
 };
 
@@ -106,6 +109,7 @@ public:
     // Without them, a word of a /who is looked for in no name of a zone.
     void set_zones(std::shared_ptr<AllZoneNames const> zones);
     [[nodiscard]] boost::json::object status() const;
+    [[nodiscard]] PacketLog& packets() noexcept;
     [[nodiscard]] std::size_t clients() const noexcept;
     void stop();
 

@@ -235,6 +235,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
 
     msg::RelayRealms realms;
     login::AdmissionSettings limits;
+    PacketLog packets{options.packets};
     std::map<std::uint16_t, Port> ports;
     std::map<std::uint8_t, std::string> doors; // by open realm: why its clients cannot come; empty: they can
     std::map<Expansion, std::optional<std::string>> lacks_said;
@@ -783,6 +784,8 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                 auto const name = opcode <= 0xFFFF ? client::find_opcode(static_cast<std::uint16_t>(opcode)) : std::nullopt;
                 log.debug("{} > {}, {} bytes", c->address, name ? client::to_string(*name) : std::string_view{"?"}, body.size());
             }
+            if (opcode <= 0xFFFF)
+                write_down(c, PacketLog::From::client, static_cast<std::uint16_t>(opcode), body);
             if (c->state == State::playing && !is_ours(opcode))
             {
                 if (to_the_game_masters(c, opcode, body))
@@ -860,6 +863,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         if (!header)
             return log.error("{}", header.error());
         log.debug("{} < {}, {} bytes", c->address, client::to_string(opcode), body.size());
+        write_down(c, PacketLog::From::server, number, body);
         c->waiting.insert(c->waiting.end(), header->bytes.begin(), header->bytes.begin() + header->size);
         c->waiting.insert(c->waiting.end(), body.begin(), body.end());
         if (c->waiting.size() > (c->state == State::playing ? max_waiting_in_world : max_waiting))
@@ -868,6 +872,14 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             return drop(c);
         }
         write(c);
+    }
+
+    void write_down(ClientPtr const& c, PacketLog::From from, std::uint16_t number, std::span<const std::uint8_t> body)
+    {
+        if (!c->crypt) // it proved nothing yet
+            return;
+        if (auto const wrong = packets.add(c->id, c->session.account, c->session.build, from, number, body); !wrong.empty())
+            log.warning("{}", wrong);
     }
 
     void write(ClientPtr const& c)
@@ -908,6 +920,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         (void)c->socket.shutdown(tcp::socket::shutdown_both, ignored);
         (void)c->socket.close(ignored);
         clients.erase(c->id);
+        packets.ended(c->id);
         not_early(*c);
         if (c->limited)
             addresses.leave(*c->limited);
@@ -1873,6 +1886,11 @@ void Relay::set_zones(std::shared_ptr<AllZoneNames const> zones)
 {
     if (m_impl->social)
         m_impl->social->set_zones(std::move(zones));
+}
+
+PacketLog& Relay::packets() noexcept
+{
+    return m_impl->packets;
 }
 
 json::object Relay::status() const
