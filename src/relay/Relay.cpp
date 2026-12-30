@@ -2,6 +2,7 @@
 #include "relay/Relay.h"
 
 #include "relay/ClientData.h"
+#include "relay/Tickets.h"
 #include "relay/Translate.h"
 
 #include "game/client/Handlers.h"
@@ -26,6 +27,7 @@
 #include <cm/link/msg/Placement.h>
 #include <cm/link/msg/Session.h>
 #include <cm/link/msg/StoreScreen.h>
+#include <cm/link/msg/StoreTicket.h>
 #include <cm/link/msg/World.h>
 
 #include <boost/asio/ip/tcp.hpp>
@@ -170,6 +172,7 @@ struct Client
     bool created = false; // in the world, and its client was given its own character
     Clock::time_point enter_until;
     std::shared_ptr<ClientData> data; // what its client keeps here; nothing: it asked for nothing yet
+    std::shared_ptr<Tickets> tickets; // what its character wrote to the game masters; nothing: it asked for nothing yet
     bool settled = false;             // in the world, and past the moment when it hears of it
     bool data_refused = false;        // it said what no client says: written once
     std::uint64_t entries = 0; // begun: what comes of an older one is not for it any more
@@ -214,6 +217,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
     std::shared_ptr<Creation const> creation;
     std::array<client::HandlerTable<Handler>*, link::expansion_count> handlers{};
     std::vector<std::unique_ptr<client::HandlerTable<Handler>>> tables;
+    std::array<std::vector<Opcode>, link::expansion_count> its_tickets; // of a client in the world, read by Tickets.h
 
     std::shared_ptr<link::Reconnector> login;
     std::shared_ptr<link::Reconnector> store;
@@ -271,6 +275,8 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                      {Opcode::CMSG_REQUEST_ACCOUNT_DATA, &Impl::on_settings_asked}, {Opcode::CMSG_TUTORIAL_FLAG, &Impl::on_tutorial_flag},
                      {Opcode::CMSG_TUTORIAL_CLEAR, &Impl::on_tutorial_clear}, {Opcode::CMSG_TUTORIAL_RESET, &Impl::on_tutorial_reset}})
                 wanted.push_back(one);
+            for (auto const opcode : ticket_opcodes())
+                its_tickets.at(static_cast<std::size_t>(version)).push_back(opcode);
             for (auto const& [opcode, handler] : wanted)
                 if (auto const on = table.on(opcode, handler); !on)
                     return on;
@@ -280,7 +286,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             return cm::unexpected("TLS: " + tls.error().message);
         login = connect(*tls, options.login, link::PeerRole::login, "login", [this](auto const& to) { login_is_there(to); },
             [this] { login_is_gone(); });
-        store = connect(*tls, options.store, link::PeerRole::store, "store", [this](auto const&) { store_is_there(); }, [] {});
+        store = connect(*tls, options.store, link::PeerRole::store, "store", [this](auto const& to) { store_is_there(to); }, [] {});
         if (options.social.port != 0)
             social = std::make_unique<Social>(io, log, *tls, to(options.social, link::PeerRole::social),
                 [this](std::uint64_t session, Opcode opcode, std::span<const std::uint8_t> body) {
@@ -774,6 +780,8 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             }
             if (c->state == State::playing && !is_ours(opcode))
             {
+                if (to_the_game_masters(c, opcode, body))
+                    continue;
                 if (!social || !social->take(c->id, static_cast<std::uint16_t>(opcode), body))
                     to_world(c, static_cast<std::uint16_t>(opcode), body);
                 continue;
@@ -793,6 +801,40 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         constexpr std::array ours{Opcode::CMSG_PING, Opcode::CMSG_UPDATE_ACCOUNT_DATA, Opcode::CMSG_REQUEST_ACCOUNT_DATA,
             Opcode::CMSG_TUTORIAL_FLAG, Opcode::CMSG_TUTORIAL_CLEAR, Opcode::CMSG_TUTORIAL_RESET};
         return std::ranges::any_of(ours, [opcode](Opcode one) { return client::wire(one) == opcode; });
+    }
+
+    bool to_the_game_masters(ClientPtr const& c, std::uint32_t opcode, std::span<const std::uint8_t> body)
+    {
+        auto const& all = its_tickets.at(static_cast<std::size_t>(*c->version));
+        auto const which = std::ranges::find_if(all, [opcode](Opcode one) { return client::wire(one) == opcode; });
+        return which != all.end() && tickets_of(c).take(*which, body);
+    }
+
+    Tickets& tickets_of(ClientPtr const& c)
+    {
+        if (c->tickets)
+            return *c->tickets;
+        auto const weak = weak_from_this();
+        Tickets::Hooks hooks;
+        hooks.store = [weak] {
+            auto const self = weak.lock();
+            return self ? self->store->connection() : nullptr;
+        };
+        hooks.next_key = [weak] {
+            auto const self = weak.lock();
+            return self ? self->keys.next() : 1;
+        };
+        hooks.send = [weak, it = std::weak_ptr{c}, its = c->entries](Opcode opcode, std::span<const std::uint8_t> body) {
+            auto const self = weak.lock();
+            if (auto const to = it.lock(); self && to && to->state == State::playing && to->entries == its)
+                self->send(to, opcode, body);
+        };
+        hooks.attempt = std::min(hooks.attempt, options.times.request);
+        hooks.again = options.times.again;
+        hooks.give_up = options.times.request;
+        hooks.between = options.times.ticket;
+        c->tickets = std::make_shared<Tickets>(io.get_executor(), *c->version, c->id, c->account.fact.account, c->character, std::move(hooks));
+        return *c->tickets;
     }
 
     void send(ClientPtr const& c, Opcode opcode, std::span<const std::uint8_t> body)
@@ -1469,6 +1511,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                 c->state = State::playing;
                 c->created = false;
                 c->settled = false;
+                c->tickets.reset(); // of its last time there
                 self->log.info("{} is in the world of {}", c->session.account, c->realm.name);
                 if (self->social)
                     self->social->is_in(c->id);
@@ -1560,11 +1603,27 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
 
     // What a client keeps here does not name its realm: the store learns it from the list of its characters. Just started, it knows that
     // of nobody.
-    void store_is_there()
+    void store_is_there(std::shared_ptr<link::Connection> const& connection)
     {
         auto const all = clients;
         for (auto const& one : all)
             say_its_realm(one.second);
+        connection->on<msg::TicketAlert>([weak = weak_from_this()](msg::TicketAlert const& alert) {
+            if (auto const self = weak.lock(); self && !self->stopped)
+                self->ticket_changed(alert);
+        });
+    }
+
+    void ticket_changed(msg::TicketAlert const& alert)
+    {
+        auto const at = std::ranges::find_if(clients, [&](auto const& one) {
+            return one.second->state == State::playing && one.second->character == alert.author && one.second->realm.realm == alert.realm;
+        });
+        if (at == clients.end())
+            return; // it will ask
+        auto const c = at->second;
+        VersionOf const scope{*c->version};
+        tickets_of(c).changed(alert.change);
     }
 
     void say_its_realm(ClientPtr const& c)

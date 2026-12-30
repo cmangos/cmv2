@@ -10,6 +10,7 @@
 #include <cm/link/msg/SocialGuild.h>
 #include <cm/link/msg/SocialMap.h>
 #include <cm/link/msg/SocialStore.h>
+#include <cm/link/msg/StoreTicket.h>
 
 #include <boost/asio/steady_timer.hpp>
 #include <boost/json/array.hpp>
@@ -371,6 +372,14 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
                 if (auto const at = there->realms.find(gone.realm); at != there->realms.end())
                     at->second->people.gone(gone);
                 there->pump();
+            });
+            connection->on<msg::TicketAlert>([weak](msg::TicketAlert const& alert) {
+                if (auto const there = weak.lock(); there && !there->stopped)
+                    if (auto const at = there->realms.find(alert.realm); at != there->realms.end())
+                    {
+                        at->second->people.ticket(alert);
+                        there->pump();
+                    }
             });
             self->hear_changes<msg::GroupChanged>(connection);
             self->hear_changes<msg::GuildChanged>(connection);

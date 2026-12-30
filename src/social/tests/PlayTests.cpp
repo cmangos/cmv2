@@ -5,6 +5,7 @@
 
 #include "SocialBench.h"
 
+#include "game/client/packets/Ticket.h"
 #include "relay/People.h"
 
 using namespace cm;
@@ -902,6 +903,32 @@ BOOST_AUTO_TEST_CASE(the_relay)
     BOOST_REQUIRE((again.enter().code == ResponseCode::AUTH_OK));
     bench.enter(again);
     BOOST_TEST((SocialBench::who(again) == std::vector<std::string>{"Anna"}));
+}
+
+// What a player writes to the game masters is said to those who play, and to nobody else.
+BOOST_AUTO_TEST_CASE(a_ticket_is_said_to_the_game_masters)
+{
+    SocialBench bench;
+    auto& gina = bench.master_in_world(Expansion::tbc, "Gina");
+    auto& anna = bench.in_world(Expansion::tbc, "Anna");
+    BOOST_REQUIRE(eventually([&] { return bench.people() == 2; }));
+    {
+        VersionOf const scope{Expansion::tbc};
+        anna.send(Opcode::CMSG_GMTICKET_CREATE, client::write_ticket_create({.map = 0, .x = 1, .y = 2, .z = 3, .text = "help"}));
+    }
+    BOOST_TEST(anna.wait_for(Opcode::SMSG_GMTICKET_CREATE).has_value());
+    BOOST_TEST(SocialBench::line(gina, ChatType::CHAT_MSG_SYSTEM).text == "Ticket 1 of Anna is new.");
+    SocialBench::whisper(gina, "Anna", "coming");
+    for (;;)
+    {
+        auto const body = anna.wait_for(Opcode::SMSG_MESSAGECHAT);
+        BOOST_REQUIRE(body.has_value());
+        VersionOf const scope{Expansion::tbc};
+        auto const line = client::read_chat_line(Opcode::SMSG_MESSAGECHAT, *body).value();
+        BOOST_TEST(!line.text.contains("Ticket"));
+        if (line.type == ChatType::CHAT_MSG_WHISPER)
+            break;
+    }
 }
 
 // No friend is added while nobody can write it; the players, whom the fall of the store puts out, find theirs again.

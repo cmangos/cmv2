@@ -509,4 +509,27 @@ void People::announce(msg::Announce const& announce)
     m_distributor.deliver(Level::system, Event{std::move(out)}, to);
 }
 
+// To the game masters, not to the moderators.
+void People::ticket(msg::TicketAlert const& alert)
+{
+    auto const what = [&]() -> std::string_view {
+        switch (alert.change)
+        {
+        case msg::TicketChange::created: return "is new";
+        case msg::TicketChange::updated: return "has a new text";
+        case msg::TicketChange::abandoned: return "is not wanted any more";
+        case msg::TicketChange::taken: return "is looked at";
+        case msg::TicketChange::answered: return "is answered";
+        case msg::TicketChange::closed: return "is closed";
+        }
+        return {};
+    }();
+    msg::Announce out;
+    out.scope = msg::AnnounceScope::gm;
+    out.min_security = 2;
+    out.kind = msg::AnnounceKind::system;
+    out.text = "Ticket " + std::to_string(alert.ticket) + " of " + alert.author_name + " " + std::string{what} + ".";
+    announce(out);
+}
+
 } // namespace cm::social

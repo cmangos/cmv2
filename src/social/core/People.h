@@ -23,6 +23,7 @@
 #include <cm/link/msg/Realm.h>
 #include <cm/link/msg/SocialContacts.h>
 #include <cm/link/msg/SocialPeople.h>
+#include <cm/link/msg/StoreTicket.h>
 
 #include <cstdint>
 #include <functional>
@@ -97,6 +98,7 @@ public:
 
     // ---- Announcements ----
     void announce(link::msg::Announce const& announce);
+    void ticket(link::msg::TicketAlert const& alert); // said to the game masters who play
 
     [[nodiscard]] PeopleCounters const& counters() const noexcept { return m_counters; }
 
