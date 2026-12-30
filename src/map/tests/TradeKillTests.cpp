@@ -245,6 +245,9 @@ struct Bench : Game
                     BOOST_TEST(disk.at(word->character).xp >= word->xp, after << ": it was said to be kept: " << word->text());
     }
 
+    // The exchanges that were said to be complete.
+    std::size_t kept() const { return static_cast<std::size_t>(std::ranges::count(journal(), 'K', &Exchange::what)); }
+
     std::map<std::uint32_t, std::uint32_t> accounts;
     std::uint16_t port = link::test::pick_port();
     link::KeyPair store_key = new_key();
@@ -267,7 +270,11 @@ BOOST_FIXTURE_TEST_CASE(for_the_two_or_for_neither, Bench)
     std::size_t lost = 0; // sent, and never on the disk: the falls cut some
     for (int run = 0; run < runs(); ++run)
     {
+        // Enough to fall among, however slow the machine is now: each run has its share.
+        auto const enough = kept() + 6;
         play(std::chrono::milliseconds{150 + random() % 350});
+        for (int more = 0; more < 100 && kept() < enough; ++more)
+            play(std::chrono::milliseconds{100 + random() % 200});
         auto const what = random() % 10;
         bool const of_store = what < 5 || what == 9;
         bool const of_map = what >= 5;
@@ -298,7 +305,7 @@ BOOST_FIXTURE_TEST_CASE(for_the_two_or_for_neither, Bench)
     compare("at the end");
     auto const lines = journal();
     auto const sent = static_cast<std::size_t>(std::ranges::count(lines, 'W', &Exchange::what));
-    auto const kept = static_cast<std::size_t>(std::ranges::count(lines, 'K', &Exchange::what));
+    auto const kept = this->kept();
     lost = sent - kept;
     BOOST_TEST_MESSAGE(std::format("{} times: {} exchanges sent, {} said to be complete, {} cut or not said; {} looked at on both sides", runs(), sent, kept, lost, compared));
     BOOST_TEST(kept > static_cast<std::size_t>(runs()) * 5, said());
