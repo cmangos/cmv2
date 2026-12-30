@@ -13,6 +13,7 @@ add_library(cm_game_client STATIC
     packets/Addons.cpp
     packets/Auras.cpp
     packets/Auth.cpp
+    packets/Calendar.cpp
     packets/Channel.cpp
     packets/CharCreate.cpp
     packets/CharEnum.cpp
@@ -58,6 +59,7 @@ cm_add_test(cm_game_client_tests DOMAINS game
     SOURCES
         tests/Main.cpp
         tests/AurasTests.cpp
+        tests/CalendarTests.cpp
         tests/ChatTests.cpp
         tests/CombatTests.cpp
         tests/CreaturesTests.cpp

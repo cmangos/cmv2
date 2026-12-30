@@ -60,6 +60,7 @@ inline constexpr std::uint32_t public_note = 0x2000;
 inline constexpr std::uint32_t view_officer_note = 0x4000;
 inline constexpr std::uint32_t officer_note = 0x8000;
 inline constexpr std::uint32_t information = 0x10000;
+inline constexpr std::uint32_t events = 0x100000; // 3.3.5a: those of the guild in the calendar
 } // namespace rank_right
 
 namespace member_status
