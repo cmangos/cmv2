@@ -309,6 +309,46 @@ BOOST_AUTO_TEST_CASE(a_short_macro_of_1_12_1_does_not_bring_an_older_one_back)
     BOOST_TEST(!bench.log().contains("it cannot be read")); // nobody did anything wrong
 }
 
+BOOST_AUTO_TEST_CASE(the_tutorials_seen_do_not_come_back)
+{
+    Kept bench;
+    auto const flag = [](Player& player, std::uint32_t n) { player.send(Opcode::CMSG_TUTORIAL_FLAG, client::write_tutorial_flag(n)); };
+    std::int64_t accounts = 0;
+    for (auto const version : versions)
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            client::VersionOf const scope{version};
+            auto player = bench.with_two(version);
+            auto const maria = bench.guid(version, "Maria");
+            auto const first = arrive(player, maria);
+            BOOST_TEST((first.tutorials == Bytes(32, 0)));
+            BOOST_TEST(std::ranges::count(first.order, Opcode::SMSG_TUTORIAL_FLAGS) == 1); // by the relay alone
+            flag(player, 0);
+            flag(player, 41);
+            flag(player, 256); // none of the client's: dropped
+            PlayBench::log_out(player);
+            Bytes expected(32, 0);
+            expected[0] = 0x01;
+            expected[5] = 0x02;
+            BOOST_TEST((arrive(player, bench.guid(version, "Nora")).tutorials == expected)); // the account's, whoever plays
+            flag(player, 50);
+            BOOST_REQUIRE(player.heard());
+            player.leave(); // at once: it is written all the same
+            expected[6] = 0x04;
+            auto again = bench.again(version, 2);
+            BOOST_TEST((arrive(again, maria).tutorials == expected));
+            again.send(Opcode::CMSG_TUTORIAL_CLEAR);
+            PlayBench::log_out(again);
+            BOOST_TEST((arrive(again, maria).tutorials == Bytes(32, 0xFF)));
+            BOOST_TEST(eventually([&] { return bench.rows("account_tutorial") == accounts + 1; }));
+            again.send(Opcode::CMSG_TUTORIAL_RESET);
+            BOOST_TEST(eventually([&] { return bench.rows("account_tutorial") == accounts; }));
+            PlayBench::log_out(again);
+            BOOST_TEST((arrive(again, maria).tutorials == Bytes(32, 0)));
+            again.leave();
+        }
+}
+
 // The store is away as the player goes in: it plays, and hears nothing of its settings; never that there are none.
 BOOST_AUTO_TEST_CASE(a_store_that_is_silent_is_never_told_as_nothing_kept)
 {

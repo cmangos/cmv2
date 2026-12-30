@@ -277,8 +277,6 @@ void tell_before(Character const& character, std::chrono::system_clock::time_poi
         tell_if(Opcode::SMSG_TALENT_UPDATE, client::write_talents(0, 0, std::array<client::TalentSpec, 1>{}));
     tell(Opcode::SMSG_SET_REST_START, client::write_set_rest_start());
     tell(Opcode::SMSG_BINDPOINTUPDATE, client::write_bind_point(place.x, place.y, place.z, place.map, zone)); // no inn keeps one yet
-    // All seen: nobody keeps which ones yet, and they would come back at each entry.
-    tell(Opcode::SMSG_TUTORIAL_FLAGS, client::write_tutorial_flags(std::vector<std::uint8_t>(32, 0xFF)));
     if (tbc)
         tell(Opcode::SMSG_INSTANCE_DIFFICULTY, client::write_instance_difficulty(0));
     std::vector<std::uint32_t> spells;

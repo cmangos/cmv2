@@ -269,7 +269,7 @@ BOOST_DATA_TEST_CASE(its_client_is_told_what_it_waits_for_in_order, boost::unit_
     auto const made = at(told, Opcode::SMSG_UPDATE_OBJECT);
     // Kept until the player is made: after it, they are not read.
     for (auto const before : {Opcode::SMSG_LOGIN_VERIFY_WORLD, Opcode::SMSG_ACCOUNT_DATA_TIMES, Opcode::SMSG_BINDPOINTUPDATE, Opcode::SMSG_INITIAL_SPELLS,
-             Opcode::SMSG_ACTION_BUTTONS, Opcode::SMSG_INITIALIZE_FACTIONS, Opcode::SMSG_LOGIN_SETTIMESPEED, Opcode::SMSG_TUTORIAL_FLAGS})
+             Opcode::SMSG_ACTION_BUTTONS, Opcode::SMSG_INITIALIZE_FACTIONS, Opcode::SMSG_LOGIN_SETTIMESPEED})
         BOOST_TEST(at(told, before) < made, client::to_string(before));
     BOOST_TEST(at(told, Opcode::SMSG_INITIAL_SPELLS) < at(told, Opcode::SMSG_ACTION_BUTTONS));
     if (version == Expansion::classic)
