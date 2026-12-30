@@ -305,6 +305,22 @@ BOOST_AUTO_TEST_CASE(a_flood_of_choices_is_one_row)
     });
 }
 
+// Kept without its war, by an older server or by hand: told with it, to the point. One this game does not know is kept as it is.
+BOOST_AUTO_TEST_CASE(what_was_kept_is_put_right_for_its_client)
+{
+    in_each_version([](Expansion expansion) {
+        auto who = character();
+        who.rows.character_reputation = {{.faction_id = bears, .standing = 499, .flags = 0}, {.faction_id = pirates, .standing = 3500, .flags = 1},
+            {.faction_id = rivals, .standing = -13'128, .flags = 0x51}, {.faction_id = neutral, .standing = 0, .flags = 0x03}, {.faction_id = 999'999, .standing = -42'000, .flags = 0}};
+        Reputations p{expansion, who};
+        BOOST_TEST((p.list.all[35] == List::One{0x02, 499})); // -3001
+        BOOST_TEST((p.list.all[0] == List::One{0x01, 3500})); // -3000: peace made
+        BOOST_TEST((p.list.all[62] == List::One{0x53, -13'128}));
+        BOOST_TEST((p.list.all[1] == List::One{0x03, 0})); // its player's choice
+        BOOST_TEST((p.state().rows.character_reputation == who.rows.character_reputation));
+    });
+}
+
 // Below -3000 there is war, whoever forbids it. From there on, a rank more makes peace: at -3000 itself, not at 0; and out of a war its player declared.
 BOOST_AUTO_TEST_CASE(war_and_peace_follow_the_reputation)
 {
