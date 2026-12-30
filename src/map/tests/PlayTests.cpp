@@ -8,6 +8,7 @@
 
 #include "game/client/Languages.h"
 #include "game/client/packets/AccountData.h"
+#include "game/client/packets/Transfer.h"
 
 #include <cm/store/Database.h>
 
@@ -343,6 +344,166 @@ BOOST_AUTO_TEST_CASE(a_link_that_keeps_falling)
     PlayBench::log_out(player);
     BOOST_TEST(bench.stored(Expansion::tbc, "Maria").at("position").as_string() == place_of(PlayBench::start_x + 40));
     BOOST_TEST(bench.enter(player).movement.x == PlayBench::start_x + 40);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+// From one map to another, in the same service.
+BOOST_AUTO_TEST_SUITE(travelling)
+
+namespace
+{
+
+std::string there(PlayBench const& bench, Expansion version, std::string const& name)
+{
+    auto const stored = bench.stored(version, name);
+    return std::format("{} {}", stored.at("map").as_int64(), std::string_view{stored.at("position").as_string()});
+}
+
+// As far as the loading screen.
+void set_out(Player& player, std::string const& line = ".go 100 200 30 1")
+{
+    PlayBench::type(player, line);
+    BOOST_REQUIRE(player.wait_for(Opcode::SMSG_TRANSFER_PENDING).has_value());
+    auto const to = player.wait_for(Opcode::SMSG_NEW_WORLD);
+    BOOST_REQUIRE(to.has_value());
+    BOOST_TEST(to->size() == 20U);
+}
+
+client::CreatedObject cross(Player& player, std::string const& line)
+{
+    set_out(player, line);
+    player.send(Opcode::MSG_MOVE_WORLDPORT_ACK);
+    auto const self = player.arrival();
+    BOOST_REQUIRE(self.has_value());
+    return *self;
+}
+
+bool loses(Player& player, std::uint64_t guid)
+{
+    for (;;)
+    {
+        auto const body = player.wait_for(Opcode::SMSG_UPDATE_OBJECT, 10s);
+        if (!body)
+            return false;
+        VersionOf const scope{player.version()};
+        if (auto const blocks = client::read_update_blocks(*body); blocks && std::ranges::contains(blocks->out_of_range, guid))
+            return true;
+    }
+}
+
+} // namespace
+
+BOOST_AUTO_TEST_CASE(two_go_to_the_other_continent_and_come_back)
+{
+    PlayBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& one = bench.master_in_world(version, "Anna");
+            auto& two = bench.master_in_world(version, "Bella");
+            auto const anna = bench.guid(version, "Anna");
+            auto const bella = bench.guid(version, "Bella");
+            BOOST_REQUIRE((sees(one, bella) && sees(two, anna)));
+            BOOST_TEST(cross(one, ".go 100 200 30 1").movement.x == 100);
+            BOOST_TEST(loses(two, anna));
+            BOOST_TEST(eventually([&] { return there(bench, version, "Anna") == "1 100.00 200.00 30.00"; })); // though it is not its hour
+            BOOST_TEST(cross(two, ".go 104 200 30 1").movement.x == 104);
+            BOOST_TEST((sees(one, bella) && sees(two, anna)));
+            PlayBench::move(one, anna, 101, 5000, Opcode::MSG_MOVE_START_FORWARD, f::forward);
+            BOOST_TEST(two.wait_for(Opcode::MSG_MOVE_START_FORWARD).has_value());
+            auto const home = std::format(".go {} {} {} 0", PlayBench::start_x, PlayBench::start_y, PlayBench::start_z);
+            cross(one, home);
+            BOOST_TEST(loses(two, anna));
+            cross(two, home);
+            BOOST_TEST((sees(one, bella) && sees(two, anna)));
+            PlayBench::log_out(one);
+            BOOST_TEST(there(bench, version, "Anna") == "0 " + place_of(PlayBench::start_x));
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(a_loading_screen_is_not_a_silence)
+{
+    Bench::Wanted wanted;
+    wanted.times.silent = 3s;
+    PlayBench bench{{}, wanted};
+    auto& player = bench.master_in_world(Expansion::wotlk, "Maria");
+    std::this_thread::sleep_for(1500ms);
+    PlayBench::type(player, ".go 100 200 30 1"); // its last word before a long time
+    std::this_thread::sleep_for(2s);
+    player.send(Opcode::MSG_MOVE_WORLDPORT_ACK);
+    BOOST_TEST(player.arrival().has_value());
+}
+
+BOOST_AUTO_TEST_CASE(who_never_ends_its_loading_is_cut_and_is_there_when_it_comes_back)
+{
+    PlayBench bench{{.loading = 400ms}};
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& player = bench.master_in_world(version, "Maria");
+            set_out(player);
+            BOOST_TEST(player.is_closed(10s));
+            BOOST_TEST(eventually([&] { return !bench.stored(version, "Maria").at("in_world").as_bool(); }));
+            BOOST_TEST(there(bench, version, "Maria") == "1 100.00 200.00 30.00");
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(a_client_that_is_gone_on_the_road)
+{
+    PlayBench bench;
+    auto& player = bench.master_in_world(Expansion::tbc, "Maria");
+    set_out(player);
+    player.leave();
+    BOOST_TEST(eventually([&] { return !bench.stored(Expansion::tbc, "Maria").at("in_world").as_bool(); }));
+    BOOST_TEST(there(bench, Expansion::tbc, "Maria") == "1 100.00 200.00 30.00");
+    BOOST_TEST(bench.ok("char.show", {{"realm", 2}, {"character", "Maria"}}).is_object()); // still the one
+}
+
+// The store says nothing for a while: nobody waits for it on the road.
+BOOST_AUTO_TEST_CASE(the_store_is_away_meanwhile)
+{
+    PlayBench bench;
+    auto& player = bench.master_in_world(Expansion::wotlk, "Maria");
+    bench.hold_the_store(true);
+    BOOST_TEST(cross(player, ".go 100 200 30 1").movement.x == 100);
+    bench.cut_the_store();
+    BOOST_TEST(cross(player, ".go 1 2 3 0").movement.x == 1);
+    set_out(player, ".go 7 8 9 1");
+    bench.hold_the_store(false);
+    BOOST_TEST(eventually([&] { return there(bench, Expansion::wotlk, "Maria") == "1 7.00 8.00 9.00"; }));
+    player.send(Opcode::MSG_MOVE_WORLDPORT_ACK);
+    BOOST_TEST(player.arrival().has_value());
+}
+
+BOOST_AUTO_TEST_CASE(the_store_starts_again_on_the_road)
+{
+    PlayBench bench;
+    auto& player = bench.master_in_world(Expansion::wotlk, "Maria");
+    set_out(player);
+    BOOST_REQUIRE(eventually([&] { return there(bench, Expansion::wotlk, "Maria") == "1 100.00 200.00 30.00"; }));
+    bench.stop_store();
+    std::this_thread::sleep_for(200ms);
+    bench.start_store();
+    BOOST_REQUIRE(player.comes_out()); // nobody is held here any more
+    BOOST_TEST(bench.enter(player).movement.x == 100);
+}
+
+BOOST_AUTO_TEST_CASE(the_map_is_killed_on_the_road)
+{
+    PlayBench bench;
+    auto& player = bench.master_in_world(Expansion::wotlk, "Maria");
+    set_out(player);
+    BOOST_REQUIRE(eventually([&] { return there(bench, Expansion::wotlk, "Maria") == "1 100.00 200.00 30.00"; }));
+    bench.kill_map();
+    BOOST_REQUIRE(player.comes_out());
+    bench.start_map();
+    bench.wait_for_worlds();
+    BOOST_TEST(bench.enter(player).movement.x == 100);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

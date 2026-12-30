@@ -6,6 +6,7 @@
 #include "map/Players.h"
 #include "relay/tests/Bench.h"
 
+#include "game/client/Languages.h"
 #include "game/client/packets/Chat.h"
 #include "game/client/packets/Movement.h"
 
@@ -34,6 +35,7 @@ public:
     {
         std::chrono::milliseconds saves{30'000};
         std::chrono::milliseconds logout{300};
+        std::chrono::milliseconds loading{120'000};
     };
 
     PlayBench() : PlayBench(Rules{}) {}
@@ -74,6 +76,7 @@ public:
         options.store.every = m_rules.saves;
         options.turn = 20ms;
         options.rules.logout = m_rules.logout;
+        options.rules.loading = m_rules.loading;
         options.social.port = m_social;
         auto tables = std::make_shared<Tables>();
         for (auto const version : versions)
@@ -130,6 +133,22 @@ public:
         BOOST_REQUIRE((player.create(maria(name)) == ResponseCode::CHAR_CREATE_SUCCESS));
         enter(player);
         return player;
+    }
+    // The same, of a game master.
+    Player& master_in_world(Expansion version, std::string const& name)
+    {
+        account(account_of(version, name), {{"gm", 2}});
+        auto& player = *m_players.emplace_back(std::make_unique<Player>(this->player(version, account_of(version, name))));
+        BOOST_REQUIRE((player.enter().code == ResponseCode::AUTH_OK));
+        BOOST_REQUIRE((player.create(maria(name)) == ResponseCode::CHAR_CREATE_SUCCESS));
+        enter(player);
+        return player;
+    }
+    static void type(Player& player, std::string const& line)
+    {
+        VersionOf const scope{player.version()};
+        player.send(Opcode::CMSG_MESSAGECHAT,
+            client::write_chat_request({.type = client::ChatType::CHAT_MSG_SAY, .language = client::language_common, .target = {}, .text = line}).value());
     }
     // With its first character. What it is told as its own creation.
     client::CreatedObject enter(Player& player)

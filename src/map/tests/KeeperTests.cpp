@@ -24,7 +24,7 @@ namespace
 class Stage
 {
 public:
-    Stage()
+    explicit Stage(std::chrono::milliseconds every = 50ms)
     {
         msg::CharacterImage maria;
         maria.identity.guid = 7;
@@ -47,7 +47,7 @@ public:
         options.port = port;
         options.centre_key = centre.fingerprint();
         options.transport = link::Transport::network;
-        options.every = 50ms;
+        options.every = every;
         options.again = 10ms;
         keeper = Keeper::open(io, log, "Realm", options,
             {.state =
@@ -218,6 +218,22 @@ BOOST_AUTO_TEST_CASE(it_is_written_as_it_plays_and_given_back)
     stage.run([&] { return stage.left.size() == 1; });
     BOOST_TEST((stage.left[0] == WorldLeftReason::logout));
     BOOST_TEST(!stage.keeper->holds(7));
+}
+
+// Not before its hour, but when it is said to be worth it.
+BOOST_AUTO_TEST_CASE(it_is_written_soon_when_it_is_asked)
+{
+    Stage stage{10min};
+    stage.enter();
+    stage.x = 11;
+    stage.run([&, until = std::chrono::steady_clock::now() + 200ms] { return std::chrono::steady_clock::now() > until; });
+    BOOST_TEST(stage.writes.empty());
+    stage.keeper->soon(8); // nobody
+    stage.keeper->soon(7);
+    stage.run([&] { return !stage.writes.empty(); });
+    BOOST_TEST(place_in(stage.writes[0]) == 11);
+    stage.run([&, until = std::chrono::steady_clock::now() + 200ms] { return std::chrono::steady_clock::now() > until; });
+    BOOST_TEST(stage.writes.size() == 1U); // once
 }
 
 // The store missed a write: it is given all of it, the last one too.
