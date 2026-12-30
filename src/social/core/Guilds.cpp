@@ -367,14 +367,12 @@ void Guilds::accept(Player const& asker, Clock::time_point now)
         return result(asker.route, GuildVerb::accept, GuildCode::no_invitation);
     }
     auto const invitation = it->second;
+    // Over, whatever comes of it: its client asks once, and it may then be invited again.
     m_invitations.erase(it);
     // In the name of who invited it, whose rank must still allow it: the store looks.
     auto wanted = request(*guild, GuildOp::join, invitation.inviter);
     wanted.target = asker.guid;
-    edit(asker.route, GuildVerb::accept, std::move(wanted), guild->name, [this, guid = asker.guid, invitation](GuildCode code) {
-        if (code == GuildCode::busy || code == GuildCode::unavailable) // it may accept again
-            m_invitations.try_emplace(guid, invitation);
-    });
+    edit(asker.route, GuildVerb::accept, std::move(wanted), guild->name);
 }
 
 void Guilds::decline(Player const& asker)
@@ -402,19 +400,27 @@ msg::GuildEdit Guilds::request(GuildState const& guild, GuildOp op, Guid actor) 
     return out;
 }
 
-void Guilds::edit(msg::Route const& to, GuildVerb verb, msg::GuildEdit request, std::string name, std::function<void(GuildCode)> then)
+void Guilds::edit(msg::Route const& to, GuildVerb verb, msg::GuildEdit request, std::string name, int tries)
 {
-    request.key = m_next_key;
+    request.key = m_next_key; // another each time: the store answers a key once
     m_next_key += 256; // the low bits are the realm's
     ++m_counters.edits;
-    auto done = [this, to, verb, name = std::move(name), then = std::move(then)](std::optional<msg::GuildEditResult> const& reply) {
-        auto const code = reply ? code_of(reply->result) : GuildCode::unavailable;
+    auto done = [this, to, verb, request, name = std::move(name), tries](std::optional<msg::GuildEditResult> const& reply) {
+        auto code = reply ? code_of(reply->result) : GuildCode::unavailable;
         if (code == GuildCode::ok)
             ++m_counters.applied;
         if (code == GuildCode::busy)
+        {
             ++m_counters.busy;
-        if (then)
-            then(code);
+            if (tries > 1 && reply->version != 0)
+            {
+                auto again = request;
+                again.version = reply->version;
+                return edit(to, verb, std::move(again), name, tries - 1);
+            }
+            if (verb == GuildVerb::accept)
+                code = GuildCode::no_invitation;
+        }
         result(to, verb, code, name);
     };
     if (!m_store || !m_store(request, done))

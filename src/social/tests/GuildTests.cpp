@@ -131,6 +131,13 @@ struct Veilleurs : World
         realm->chat.on_guild(p->route.relay, c, now);
     }
 
+    // The store's answer to what was asked it. It may be asked again at once: `asked` grows meanwhile.
+    void answer(std::size_t at, msg::GuildResult result, std::uint64_t version)
+    {
+        auto const done = asked.at(at).done;
+        done(msg::GuildEditResult{result, version});
+    }
+
     // the store's change after its commit, as the social service receives it.
     void change(msg::GuildChanged c)
     {
@@ -251,8 +258,7 @@ BOOST_AUTO_TEST_CASE(who_joins_a_guild_without_a_message_reads_none)
     BOOST_TEST(!last(*a, 5, GuildEventKind::motd).has_value());
 }
 
-// Writes are checked on the mirror first (rights, ranks), then asked of the store at the mirror's version; a version that
-// moved is answered busy.
+// Writes are checked on the mirror first (rights, ranks), then asked of the store at the mirror's version.
 BOOST_AUTO_TEST_CASE(writes_are_checked_then_asked_at_the_version_held)
 {
     command(bob, GuildVerb::promote, "Cid");
@@ -272,8 +278,6 @@ BOOST_AUTO_TEST_CASE(writes_are_checked_then_asked_at_the_version_held)
     BOOST_TEST((asked[0].edit.op == msg::GuildOp::promote));
     BOOST_TEST(asked[0].edit.target == cid);
     BOOST_TEST(asked[0].edit.version == 7u);
-    asked[0].done(msg::GuildEditResult{msg::GuildResult::version_conflict, 8});
-    BOOST_TEST((last(*a, 2, GuildEventKind::result)->code == GuildCode::busy));
     command(ana, GuildVerb::motd, {}, "New motd");
     BOOST_REQUIRE(asked.size() == 2u);
     asked[1].done(std::nullopt); // the link failed
@@ -515,18 +519,64 @@ BOOST_AUTO_TEST_CASE(its_log_and_the_rights_of_a_rank)
     BOOST_TEST(own->ranks.at(0).rights == right::member);
 }
 
-// Refused for now: the invitation is still there.
-BOOST_AUTO_TEST_CASE(an_invitation_may_be_accepted_again)
+// Another change came first: it is asked again of the guild as it is now, and its player reads nothing of it.
+BOOST_AUTO_TEST_CASE(a_change_that_comes_second_is_asked_again)
+{
+    command(ana, GuildVerb::promote, "Cid");
+    BOOST_REQUIRE(asked.size() == 1u);
+    answer(0, msg::GuildResult::version_conflict, 9);
+    BOOST_REQUIRE(asked.size() == 2u);
+    BOOST_TEST(asked[1].edit.version == 9u);
+    BOOST_TEST(asked[1].edit.key != asked[0].edit.key); // the store answers a key once
+    BOOST_TEST((asked[1].edit.op == msg::GuildOp::promote));
+    BOOST_TEST(asked[1].edit.target == cid);
+    BOOST_TEST(!last(*a, 2, GuildEventKind::result).has_value());
+    answer(1, msg::GuildResult::rank_too_high, 9); // what the store says then is the answer
+    BOOST_TEST((last(*a, 2, GuildEventKind::result)->code == GuildCode::rank_too_high));
+    BOOST_TEST(asked.size() == 2u);
+
+    // Not for ever.
+    command(ana, GuildVerb::motd, {}, "New motd");
+    std::size_t at = 2;
+    for (; at < asked.size() && at < 100; ++at)
+        answer(at, msg::GuildResult::version_conflict, 10 + at);
+    BOOST_TEST(at > 4u); // four clicks in a row are four changes
+    BOOST_TEST(at < 100u);
+    BOOST_TEST((last(*a, 2, GuildEventKind::result)->code == GuildCode::busy));
+}
+
+// Its client closed the window when it accepted: it cannot accept twice.
+BOOST_AUTO_TEST_CASE(who_accepts_while_the_guild_changes_comes_in)
 {
     command(ana, GuildVerb::invite, "Eva");
     command(eva, GuildVerb::accept);
-    asked.at(0).done(msg::GuildEditResult{msg::GuildResult::version_conflict, 8});
-    BOOST_TEST((last(*a, 5, GuildEventKind::result)->code == GuildCode::busy));
-    command(eva, GuildVerb::accept);
+    BOOST_REQUIRE(asked.size() == 1u);
+    answer(0, msg::GuildResult::version_conflict, 8);
     BOOST_REQUIRE(asked.size() == 2u);
-    asked[1].done(msg::GuildEditResult{msg::GuildResult::ok, 9});
+    BOOST_TEST(asked[1].edit.version == 8u);
+    BOOST_TEST(asked[1].edit.actor == ana);
+    BOOST_TEST(asked[1].edit.target == eva);
+    answer(1, msg::GuildResult::ok, 9);
+    auto const told = events(*a, 5);
+    BOOST_TEST(std::ranges::count(told, GuildEventKind::result, &msg::GuildEvent::kind) == 1);
+    BOOST_TEST((last(*a, 5, GuildEventKind::result)->code == GuildCode::ok));
+}
+
+// It could not come in: its invitation is over, and it may be invited again at once.
+BOOST_AUTO_TEST_CASE(an_invitation_that_failed_is_over)
+{
+    command(ana, GuildVerb::invite, "Eva");
     command(eva, GuildVerb::accept);
+    asked.at(0).done(std::nullopt); // the link failed
+    BOOST_TEST((last(*a, 5, GuildEventKind::result)->code == GuildCode::unavailable));
+    command(lea, GuildVerb::invite, "Eva");
+    BOOST_TEST((last(*a, 1, GuildEventKind::result)->code == GuildCode::ok));
+    command(eva, GuildVerb::accept);
+    for (std::size_t at = 1; at < asked.size() && at < 100; ++at)
+        answer(at, msg::GuildResult::version_conflict, 10 + at);
     BOOST_TEST((last(*a, 5, GuildEventKind::result)->code == GuildCode::no_invitation));
+    command(ana, GuildVerb::invite, "Eva");
+    BOOST_TEST((last(*a, 2, GuildEventKind::result)->code == GuildCode::ok));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

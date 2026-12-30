@@ -4,6 +4,7 @@
 //
 //   invitations  kept here, two minutes; none is left when the service starts again. Who is invited plays, is of the same faction
 //                (Rules.h), does not ignore who invites, has no guild and no other invitation
+//   at once      two members change the guild together: the store takes one, and the other is asked again, without a word to its player
 //   the roster   of all its members: how they are for those who play, how the store saw them last for the others. The officers' notes only
 //                for whom may read them
 //   the map      is told the guild and the rank of each player who comes, and each time they change: they are above its head, and its
@@ -115,9 +116,10 @@ private:
     void event_log(Player const& asker, GuildState const& guild);
 
     void result(link::msg::Route const& to, link::msg::GuildVerb verb, link::msg::GuildCode code, std::string_view name = {});
-    // Asks the store, and answers `to`.
-    void edit(link::msg::Route const& to, link::msg::GuildVerb verb, link::msg::GuildEdit request, std::string name,
-        std::function<void(link::msg::GuildCode)> then = {});
+    // Asks the store, and answers `to`. When another change came first, asks again on the guild as it is then: the store decides on it anew.
+    // Each time one more change is done, so many tries let as many come at once.
+    static constexpr int edit_tries = 8;
+    void edit(link::msg::Route const& to, link::msg::GuildVerb verb, link::msg::GuildEdit request, std::string name, int tries = edit_tries);
     [[nodiscard]] link::msg::GuildEdit request(GuildState const& guild, link::msg::GuildOp op, Guid actor) const;
     void tell_map(Guid guid) const;
 
