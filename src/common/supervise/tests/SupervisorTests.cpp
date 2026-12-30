@@ -1014,7 +1014,7 @@ BOOST_FIXTURE_TEST_CASE(a_supervisor_killed_with_sigkill_readopts_its_children_w
     auto const readopted = run_until([&] { return ready(before, *child).has_value(); });
     touch(dir / "leave"); // it detaches: the child stays
     BOOST_TEST(run_until([&] { return platform::check_process(second, 0).liveness != platform::Liveness::running; }));
-    BOOST_TEST(readopted);
+    BOOST_TEST(readopted, "it was not adopted again: " << read(dir / "supervisor.log"));
     BOOST_TEST(alive(*child));
     BOOST_TEST(pids(dir / "data").size() == 1u); // the same process, never a new one
     platform::kill_process(*child);

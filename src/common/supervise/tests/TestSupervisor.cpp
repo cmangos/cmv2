@@ -92,6 +92,8 @@ int main(int argc, char** argv)
     options.settings.restart_delay_min = 50ms;
     options.settings.restart_delay_max = 200ms;
     options.tick = 20ms;
+    // Not the machine's: one that gives nearly all its ports to the system leaves the same few to every test that runs at that time.
+    options.ephemeral_ports = cm::supervise::platform::PortRange{32768, 60999};
     options.role = cm::link::PeerRole::supervisor;
     options.name = "test supervisor";
     options.software = "cm_supervise test supervisor";
