@@ -21,7 +21,7 @@
 //     strike all absorbed has a line of 107, 107 absorbed, and a total of 0;
 //   - a strike that is blocked, even whole, is a `struck`: never a `blocked`. The clients find by themselves that nothing went through;
 //   - one absorbed or resisted in part has its own flags in 3.3.5a, and none before;
-//   - table_* flags say which chances were looked at before the strike was settled: strike_flags().
+//   - the table_* flags say which chances were looked at before the strike was settled: combat::Table::looked_at().
 //
 // For who sends them:
 //   - Every CMSG_ATTACKSWING is answered, by a start (in range or not, then with what is in the way) or by a refusal; every CMSG_ATTACKSTOP by a

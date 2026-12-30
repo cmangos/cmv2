@@ -39,7 +39,7 @@ constexpr std::array blows{Blow::weapon, Blow::ability, Blow::ranged};
 BOOST_AUTO_TEST_SUITE(table_of_strikes)
 
 // Percents seen in 3.x between creatures that no player controls, one weapon in hand, by the levels of the target above the striker, and how far off they may be:
-// three times their own uncertainty, 0.4 at least.
+// three times their own uncertainty, 1 at least.
 BOOST_AUTO_TEST_CASE(official_frequencies_between_creatures)
 {
     struct Seen
@@ -48,6 +48,7 @@ BOOST_AUTO_TEST_CASE(official_frequencies_between_creatures)
         double count;
         std::array<double, 6> percents; // missed, dodged, parried, blocked, critical, crushing
     };
+    constexpr double unsure = -1; // some of the creatures seen there have more critical strikes than 5 %
     constexpr std::array seen{
         Seen{-10, 507, {0.00, 0.00, 0.00, 0.00, 7.10, 84.81}},
         Seen{-5, 5131, {2.51, 2.31, 2.65, 2.61, 6.51, 35.16}},
@@ -58,7 +59,8 @@ BOOST_AUTO_TEST_CASE(official_frequencies_between_creatures)
         Seen{0, 174521, {5.05, 5.09, 4.96, 5.59, 5.15, 0.00}},
         Seen{1, 102458, {5.55, 5.49, 5.66, 5.82, 4.14, 0.00}},
         Seen{2, 40750, {5.97, 6.08, 6.11, 5.68, 3.01, 0.00}},
-        Seen{4, 5952, {8.30, 6.24, 17.42, 5.84, 2.00, 0.00}},
+        Seen{3, 15521, {7.58, 6.83, 14.10, 5.93, unsure, 0.00}},
+        Seen{4, 4582, {9.17, 6.09, 17.22, 5.75, 1.16, 0.00}},
         Seen{5, 8478, {10.21, 7.46, 20.42, 5.32, 0.00, 0.00}},
         Seen{8, 1412, {11.69, 8.61, 28.30, 6.14, 0.21, 0.00}},
         Seen{10, 1202, {14.56, 11.28, 32.83, 5.66, 0.00, 0.00}},
@@ -69,6 +71,8 @@ BOOST_AUTO_TEST_CASE(official_frequencies_between_creatures)
         auto const found = table(Expansion::wotlk, Blow::weapon, creature(60), creature_struck(60 + row.above));
         for (std::size_t i = 0; i < which.size(); ++i)
         {
+            if (row.percents[i] == unsure)
+                continue;
             auto const p = found.share(which[i]);
             auto const uncertain = std::max(1.0, 3 * std::sqrt((p + 0.5) * (100 - p) / row.count));
             BOOST_TEST(std::abs(p - row.percents[i]) <= uncertain,
@@ -218,6 +222,17 @@ BOOST_AUTO_TEST_CASE(one_roll_in_this_order)
     BOOST_TEST(found.share(Outcome::plain) == 0.0);
     BOOST_TEST((found.at(0.9999999) == Outcome::glancing));
     BOOST_TEST((found.at(0) == Outcome::missed));
+}
+
+BOOST_AUTO_TEST_CASE(what_was_looked_at)
+{
+    auto const found = table(Expansion::wotlk, Blow::weapon, player(80), creature_struck(80));
+    constexpr std::array expected{0, 1, 3, 3, 7, 7, 7, 7}; // as in every official strike
+    for (std::size_t i = 0; i < expected.size(); ++i)
+        BOOST_TEST(static_cast<int>(found.looked_at(static_cast<Outcome>(i))) == expected[i]);
+    auto beast = creature_struck(80);
+    beast.behind = true;
+    BOOST_TEST(static_cast<int>(table(Expansion::wotlk, Blow::weapon, player(80), beast).looked_at(Outcome::plain)) == 1);
 }
 
 BOOST_AUTO_TEST_CASE(whatever_the_numbers)

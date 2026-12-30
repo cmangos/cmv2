@@ -128,6 +128,19 @@ double Table::share(Outcome outcome) const noexcept
     return left;
 }
 
+std::uint8_t Table::looked_at(Outcome outcome) const noexcept
+{
+    std::uint8_t bits = 0;
+    auto const look = [&](Outcome at, std::uint8_t bit) {
+        if (outcome >= at && (*this)[at] > 0)
+            bits = static_cast<std::uint8_t>(bits | bit);
+    };
+    look(Outcome::dodged, 1);
+    look(Outcome::parried, 2);
+    look(Outcome::blocked, 4);
+    return bits;
+}
+
 double critical_chance(Striker const& striker, Target const& target) noexcept
 {
     if (target.player && target.seated)
