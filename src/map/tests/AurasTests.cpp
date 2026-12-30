@@ -368,6 +368,69 @@ BOOST_DATA_TEST_CASE(rows_that_make_no_sense, each_version, version)
     play.wait(20s);
 }
 
+BOOST_DATA_TEST_CASE(a_passive_for_its_group_is_shown_by_some_versions, each_version, version)
+{
+    Play play{version};
+    play.enter(1, warrior, {id::presence, id::of_its_pet});
+    auto const& all = play.map(1).registry().get<world::Auras>(play.entity(1)).all;
+    BOOST_TEST_REQUIRE(all.size() == 1U); // nothing of its pet's
+    BOOST_TEST((all[0].slot != world::Aura::no_slot) == (version != Expansion::tbc));
+    BOOST_TEST(play.heard(1, Opcode::SMSG_AURA_UPDATE_ALL).size() == (version == Expansion::wotlk ? 1U : 0U));
+    BOOST_TEST(play.state(1).rows.character_aura.empty()); // its spell gives it again
+}
+
+BOOST_DATA_TEST_CASE(more_of_them_than_there_are_slots, each_version, version)
+{
+    Play play{version};
+    std::vector<std::uint32_t> known;
+    for (std::uint32_t number = 61'000; number < 61'050; ++number)
+        known.push_back(number);
+    play.enter(1, warrior, known);
+    auto const strength = play.field(1, Field::UNIT_FIELD_STAT0);
+    for (auto const one : known)
+        play.cast(1, one);
+    BOOST_TEST(play.field(1, Field::UNIT_FIELD_STAT0) == strength + 50); // all act, shown or not
+    auto const& all = play.map(1).registry().get<world::Auras>(play.entity(1)).all;
+    auto const shown = std::ranges::count_if(all, [](world::Aura const& one) { return one.slot != world::Aura::no_slot; });
+    BOOST_TEST(shown == std::min<std::ptrdiff_t>(client::buff_slots(), 50));
+    play.turn();
+    play.enter(play.state(1));
+    BOOST_TEST(play.field(1, Field::UNIT_FIELD_STAT0) == strength + 50);
+}
+
+BOOST_DATA_TEST_CASE(any_row_breaks_no_entry, each_version, version)
+{
+    Play play{version};
+    std::mt19937 dice{30122026};
+    constexpr std::array<std::int64_t, 8> values{0, -1, 1, 3000, 15'000, 1'800'000, INT64_MAX, INT64_MIN};
+    constexpr std::array spells{id::renew, id::battle_stance, id::defensive_stance, id::fortitude, id::curse, id::drink, id::of_battle_stance, id::fireball, 0U, 4'000'000U};
+    for (int i = 0; i < 400; ++i)
+    {
+        auto who = Play::character(1, dice() % 2 == 0 ? warrior : priest, {id::battle_stance, id::renew}, static_cast<std::uint8_t>(dice() % 90));
+        for (auto count = dice() % 9; count > 0; --count)
+        {
+            gen::CharacterAuraRow row;
+            row.aura_index = static_cast<std::int16_t>(dice() % 5 - 1);
+            row.spell_id = static_cast<std::int32_t>(spells.at(dice() % spells.size()));
+            row.caster_guid = dice() % 3;
+            row.stack_count = static_cast<std::int16_t>(dice());
+            row.max_duration_ms = values.at(dice() % values.size());
+            row.remaining_ms = values.at(dice() % values.size());
+            who.rows.character_aura.push_back(row);
+            who.rows.character_aura_effect.push_back({.aura_index = row.aura_index, .effect_index = static_cast<std::int16_t>(dice() % 5 - 1),
+                .base_points = static_cast<std::int32_t>(values.at(dice() % values.size())), .periodic_time_ms = static_cast<std::int32_t>(values.at(dice() % 5))});
+            who.rows.character_spell_cooldown.push_back({.spell_id = row.spell_id, .remaining_ms = values.at(dice() % values.size()),
+                .category_remaining_ms = values.at(dice() % values.size()), .saved_at = values.at(dice() % values.size())});
+        }
+        play.enter(who);
+        play.turn(40);
+        play.enter(play.state(1));
+        play.turn(2);
+        play.told.clear();
+    }
+    BOOST_TEST(play.state(1).rows.character_sheet.has_value());
+}
+
 BOOST_AUTO_TEST_CASE(the_families_of_which_one_at_a_time)
 {
     auto const make = [](std::uint32_t number, std::uint8_t family, std::uint32_t mask, std::uint16_t aura, std::int32_t misc) {

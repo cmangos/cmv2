@@ -79,6 +79,10 @@ inline constexpr std::uint32_t stacking = 60008;
 inline constexpr std::uint32_t plate = 750;            // lets one wear it
 inline constexpr std::uint32_t strike = 78;
 inline constexpr std::uint32_t strike_2 = 284; // takes its place
+inline constexpr std::uint32_t presence = 6562; // a passive for its group too
+inline constexpr std::uint32_t of_its_pet = 60010; // a passive that acts on its pet alone
+inline constexpr std::uint32_t grows = 60011;      // a passive: two more of agility a level
+inline constexpr std::uint32_t skilled = 60012;    // a passive: five of defense
 inline constexpr std::uint32_t once_only = 60009; // makes the next spell quicker
 } // namespace id
 
@@ -131,7 +135,7 @@ inline Magic small_magic(Expansion version)
             add(out, one);
         return out;
     };
-    all.reserve(64);
+    all.reserve(128);
 
     auto& heal = make(id::lesser_heal, "Lesser Heal", {{.effect = 10, .target = a_friend, .amount = 50}});
     heal.casting_time_index = 16;
@@ -229,6 +233,20 @@ inline Magic small_magic(Expansion version)
     make(id::strike_2, "Heroic Strike", {{.effect = 58, .target = itself}}).attributes = 0x400;
     auto& once = make(id::once_only, "Presence", {{.effect = 6, .target = itself, .amount = -100, .aura = 108, .misc = 10}});
     once.proc_charges = 1;
+
+    make(id::presence, "Heroic Presence", {{.effect = 35, .target = itself, .amount = 1, .aura = 54}}).attributes = 0x40;
+    make(id::of_its_pet, "Of Its Pet", {{.effect = 119, .target = itself, .amount = 50, .aura = 29, .misc = 0}}).attributes = 0x40;
+    auto& grows = make(id::grows, "Grows", {{.effect = 6, .target = itself, .amount = 0, .aura = 29, .misc = 1}});
+    grows.attributes = 0x40;
+    grows.effect_real_points_per_level[0] = 2;
+    grows.base_level = 0;
+    make(id::skilled, "Anticipation", {{.effect = 6, .target = itself, .amount = 5, .aura = 98, .misc = 95}}).attributes = 0x40;
+    for (std::uint32_t number = 61'000; number < 61'050; ++number) // fifty of a kind each
+    {
+        auto& one = make(number, "", {{.effect = 6, .target = itself, .amount = 1, .aura = 29, .misc = 0}});
+        one.start_recovery_time = 0;
+        one.duration_index = 30;
+    }
 
     for (auto& one : all)
         if (one.start_recovery_time == 0) // in the client's data, both or neither

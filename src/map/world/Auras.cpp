@@ -36,6 +36,8 @@ constexpr std::uint32_t battle_stance = 2457;
 constexpr std::uint32_t ends_out_of_the_world = 0x00080000; // Spell::aura_interrupt_flags: at a change of map, at a logout
 constexpr std::uint32_t ends_by_moving = spells::aura_interrupt::moving | spells::aura_interrupt::turning | spells::aura_interrupt::standing;
 
+constexpr std::int64_t longest_kept = std::int64_t{365} * 24 * 3600 * 1000; // ms: no aura lasts longer, whatever its row says
+
 // What its clients were told of its auras, by slot. Its own has its player when it is there.
 struct Told
 {
@@ -255,7 +257,10 @@ std::uint8_t aura_effects(gamedata::Spell const& spell)
 
 void add_own(MapCopy& m, entt::entity who, gamedata::Spell const& spell, Aura::Origin origin, WornSpell const& worn = {})
 {
-    auto const effects = aura_effects(spell);
+    auto effects = aura_effects(spell);
+    for (std::size_t i = 0; i < 3; ++i)
+        if (!acts_on_who_has_it(spell.effect.at(i)))
+            effects = static_cast<std::uint8_t>(effects & ~(1U << i));
     if (effects == 0)
         return;
     auto const level = level_of(m, who);
@@ -269,6 +274,8 @@ void add_own(MapCopy& m, entt::entity who, gamedata::Spell const& spell, Aura::O
     aura.level = level;
     aura.amounts = amounts_of(spell, level);
     aura.source = worn.source;
+    if (passive_is_shown(m.shared().version, spell))
+        aura.slot = free_slot(auras, false);
     if (worn.amount != 0)
     {
         aura.fixed = true;
@@ -385,8 +392,8 @@ void load(MapCopy& m, entt::entity who)
         aura.harmful = !is_helpful(*spell);
         if (ends)
         {
-            aura.lasts = milliseconds{row.max_duration_ms};
-            aura.until = now + milliseconds{std::min(row.remaining_ms, row.max_duration_ms)};
+            aura.lasts = milliseconds{std::min(row.max_duration_ms, longest_kept)};
+            aura.until = now + std::min(milliseconds{std::min(row.remaining_ms, longest_kept)}, *aura.lasts);
         }
         for (auto const& effect : rows.character_aura_effect)
         {

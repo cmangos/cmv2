@@ -95,6 +95,53 @@ BOOST_DATA_TEST_CASE(what_acts_on_it_counts_and_the_way_does_not, each_version, 
     BOOST_TEST(play.field(1, Field::UNIT_FIELD_STAT2) < stamina);
 }
 
+BOOST_DATA_TEST_CASE(what_grows_with_the_level_and_what_raises_a_skill, each_version, version)
+{
+    Play play{version};
+    auto who = Play::character(1, warrior, {id::grows, id::skilled}, 10);
+    who.rows.character_skill = {{.skill_id = 162, .skill_value = 50, .skill_max = 50}, {.skill_id = 95, .skill_value = 50, .skill_max = 50}};
+    play.enter(who);
+    BOOST_TEST(play.word(1, Field::PLAYER_SKILL_INFO_1_1, 5) == 0x00050000U); // a lasting one, on the second
+    BOOST_TEST(play.word(1, Field::PLAYER_SKILL_INFO_1_1, 2) == 0U);
+    auto const agility = play.field(1, Field::UNIT_FIELD_STAT1);
+    play.type(1, ".unlearn 60011");
+    BOOST_TEST(play.field(1, Field::UNIT_FIELD_STAT1) == agility - 20);
+    play.type(1, ".learn 60011");
+    play.type(1, ".level 20");
+    auto const at_20 = play.field(1, Field::UNIT_FIELD_STAT1);
+    play.type(1, ".unlearn 60011");
+    BOOST_TEST(play.field(1, Field::UNIT_FIELD_STAT1) == at_20 - 40);
+    play.type(1, ".unlearn 60012");
+    BOOST_TEST(play.word(1, Field::PLAYER_SKILL_INFO_1_1, 5) == 0U);
+}
+
+// Not everybody's health in the same turn.
+BOOST_AUTO_TEST_CASE(what_comes_back_is_spread_over_the_turns)
+{
+    Play play{Expansion::classic};
+    for (Guid guid = 1; guid <= 40; ++guid)
+    {
+        play.enter(guid, warrior, {}, 30, home_x + 2000 * static_cast<float>(guid % 4));
+        play.map(guid).set(play.entity(guid), Field::UNIT_FIELD_HEALTH, 10, {});
+    }
+    std::size_t most = 0;
+    std::vector<bool> healed(41);
+    for (int i = 0; i < 45; ++i)
+    {
+        play.turn();
+        std::size_t now = 0;
+        for (Guid guid = 1; guid <= 40; ++guid)
+            if (!healed.at(guid) && play.field(guid, Field::UNIT_FIELD_HEALTH) > 10)
+            {
+                healed.at(guid) = true;
+                ++now;
+            }
+        most = std::max(most, now);
+    }
+    BOOST_TEST(std::ranges::count(healed, true) == 40);
+    BOOST_TEST(most <= 4U);
+}
+
 // What the subject of its items will call.
 BOOST_DATA_TEST_CASE(what_it_wears, each_version, version)
 {

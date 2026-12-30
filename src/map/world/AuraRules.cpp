@@ -95,6 +95,18 @@ bool puts_an_aura(std::uint8_t effect) noexcept
     return effect == 6 || effect == 35 || effect == 65 || effect == 119 || effect == 128 || effect == 129 || effect == 143;
 }
 
+bool acts_on_who_has_it(std::uint8_t effect) noexcept
+{
+    return effect == 6 || effect == 35 || effect == 65 || effect == 128;
+}
+
+bool passive_is_shown(link::Expansion version, gamedata::Spell const& spell) noexcept
+{
+    return std::ranges::any_of(spell.effect, [&](std::uint8_t effect) {
+        return version >= link::Expansion::wotlk ? effect != 6 && puts_an_aura(effect) : version < link::Expansion::tbc && effect == 35;
+    });
+}
+
 bool is_handled(link::Expansion version, std::uint16_t aura) noexcept
 {
     switch (aura)

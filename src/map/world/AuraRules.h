@@ -33,6 +33,10 @@ inline constexpr std::uint16_t also_faster = 171;
 inline constexpr std::int32_t last_form = 64;
 
 [[nodiscard]] bool puts_an_aura(std::uint8_t effect) noexcept;
+// Of a passive: it acts on who has it, not only on its pet, its enemies, its owner.
+[[nodiscard]] bool acts_on_who_has_it(std::uint8_t effect) noexcept;
+// A passive that is laid on a group or a raid too: who has it shows it, in 3.3.5a, and a group's in 1.12.1. Any other is never shown.
+[[nodiscard]] bool passive_is_shown(link::Expansion version, gamedata::Spell const& spell) noexcept;
 // A cast of a spell with this aura does all it says. Not: a passive's, that is left out.
 [[nodiscard]] bool is_handled(link::Expansion version, std::uint16_t aura) noexcept;
 // For who has it. By what it changes, for the auras handled here; the client's own rule is not in its data.
