@@ -341,11 +341,20 @@ BOOST_AUTO_TEST_CASE(random_cuts_crash_nobody)
         });
         client->start();
     }
-    std::mt19937_64 random{7};
+    BOOST_REQUIRE(run_until(io, [&] {
+        return std::ranges::all_of(clients, [](const auto& client) { return client->connection() != nullptr; });
+    }, 20s));
+    std::mt19937_64 random{7}; // of the traffic: how much of it is drawn depends on who is connected
     auto const roll = [&](std::uint64_t below) { return random() % below; };
+    std::mt19937_64 chance{7}; // of the faults: the same ones each time, however quick the machine is
+    auto const fault = [&](std::uint64_t below) { return chance() % below; };
     constexpr int rounds = 40;
+    constexpr int longest_freeze = 5; // rounds: nobody answers through a freeze, and one that lasts to the end proves nothing
+    int frozen = 0;
     for (int round = 0; round < rounds; ++round)
     {
+        if (frozen > 0 && --frozen == 0)
+            proxy.freeze(FaultProxy::Direction::to_client, false);
         for (auto const& client : clients)
         {
             auto const connection = client->connection();
@@ -356,7 +365,7 @@ BOOST_AUTO_TEST_CASE(random_cuts_crash_nobody)
             if (roll(4) == 0)
                 (void)connection->notify(probe::Load{0, pattern(roll(300'000))});
         }
-        switch (roll(20))
+        switch (fault(20))
         {
         case 0:
         case 1:
@@ -365,16 +374,22 @@ BOOST_AUTO_TEST_CASE(random_cuts_crash_nobody)
         case 4:
             proxy.freeze(FaultProxy::Direction::to_server, true);
             proxy.freeze(FaultProxy::Direction::to_client, true);
-            run_for(io, std::chrono::milliseconds{50 + roll(200)});
+            run_for(io, std::chrono::milliseconds{50 + fault(200)});
             proxy.freeze(FaultProxy::Direction::to_server, false);
             proxy.freeze(FaultProxy::Direction::to_client, false);
             break;
-        case 5: proxy.set_delay(std::chrono::milliseconds{roll(20)}); break;
-        case 6: proxy.freeze(FaultProxy::Direction::to_client, true); break;
-        case 7: proxy.freeze(FaultProxy::Direction::to_client, false); break;
+        case 5: proxy.set_delay(std::chrono::milliseconds{fault(20)}); break;
+        case 6:
+            proxy.freeze(FaultProxy::Direction::to_client, true);
+            frozen = longest_freeze;
+            break;
+        case 7:
+            proxy.freeze(FaultProxy::Direction::to_client, false);
+            frozen = 0;
+            break;
         default: break;
         }
-        run_for(io, std::chrono::milliseconds{5 + roll(40)});
+        run_for(io, std::chrono::milliseconds{5 + fault(40)});
     }
     proxy.set_delay(0ms);
     proxy.freeze(FaultProxy::Direction::to_server, false);
