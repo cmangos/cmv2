@@ -15,6 +15,7 @@
 #include "gamedata/ItemCards.h"
 #include "gamedata/Places.h"
 #include "gamedata/SpellTables.h"
+#include "gamedata/StartBars.h"
 #include "gamedata/StartPlaces.h"
 #include "gamedata/StartSkills.h"
 #include "gamedata/StartStats.h"
@@ -136,6 +137,8 @@ public:
     void set_growth(link::Expansion version, Growth growth);
     [[nodiscard]] gamedata::StartPlaces const& start_places() const noexcept { return m_start_places; }
     void set_start_places(gamedata::StartPlaces places) { m_start_places = std::move(places); }
+    [[nodiscard]] gamedata::StartBars const& start_bars() const noexcept { return m_start_bars; }
+    void set_start_bars(gamedata::StartBars bars) { m_start_bars = std::move(bars); }
     // The ground and the walls of its maps. Null: there are none, one sees through everything.
     [[nodiscard]] terrain::Terrains const* terrain(link::Expansion version) const noexcept { return m_games.at(static_cast<std::size_t>(version)).terrain.get(); }
     void set_terrain(link::Expansion version, terrain::Terrains terrains) { game(version).terrain = std::make_shared<terrain::Terrains const>(std::move(terrains)); }
@@ -167,6 +170,7 @@ private:
     std::array<Game, link::expansion_count> m_games;
     gamedata::StartStats m_stats;
     gamedata::StartPlaces m_start_places;
+    gamedata::StartBars m_start_bars;
 };
 
 } // namespace cm::map

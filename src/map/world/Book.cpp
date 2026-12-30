@@ -115,6 +115,19 @@ void give_start(Magic const& known, Character& who)
     who.rows.character_sheet->spells_given = true;
 }
 
+// Once, with its first spells: a bar its player empties stays so.
+void give_bar(MapCopy const& m, Character& who)
+{
+    auto& bar = who.rows.character_action;
+    if (!bar.empty())
+        return;
+    auto const& shared = m.shared();
+    for (auto const& one : shared.tables->start_bars().of(shared.version, who.identity.race, who.identity.class_id))
+        if (one.item || find_spell(who.rows, one.action) != who.rows.character_spell.end())
+            bar.push_back({.spec = 0, .button = one.button, .action_id = static_cast<std::int32_t>(one.action),
+                .action_type = one.item ? client::action_type::item : client::action_type::spell});
+}
+
 // Where its race begins, until it chooses another.
 void give_home(MapCopy const& m, Character& who)
 {
@@ -138,7 +151,10 @@ void enter(MapCopy& m, entt::entity who)
     {
         give_home(m, character);
         if (known != nullptr && !character.rows.character_sheet->spells_given)
+        {
             give_start(*known, character);
+            give_bar(m, character);
+        }
     }
     if (known == nullptr)
         return;

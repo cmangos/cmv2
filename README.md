@@ -105,8 +105,8 @@ The server comes with nothing of Blizzard's: `cm_extract`, built beside `cm`, ma
 
 Without them the server runs, and players log in and play the characters they have, but cannot make any: `cm status`, the log and
 the administration page say what is missing and what to type. A running server takes them as soon as they are there. Where a new
-character begins, its health and its mana are not in the client: they are in `tables/start_places.txt` and `tables/start_stats.txt`,
-beside the program; so are the attributes, the health, the mana and the experience of every level (`base_attributes.txt`,
+character begins, its health, its mana and its first action bar are not in the client: they are in `tables/start_places.txt`,
+`tables/start_stats.txt` and `tables/start_bars.txt`, beside the program; so are the attributes, the health, the mana and the experience of every level (`base_attributes.txt`,
 `base_pools.txt`, `experience.txt`).
 
 The players come on two ports: 3724 (login) and 8085 (the game, one port for the three versions). Both must be open to them.

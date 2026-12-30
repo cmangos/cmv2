@@ -7,6 +7,7 @@
 #include "map/world/Travel.h"
 
 #include <cstring>
+#include <format>
 
 using namespace cm;
 using namespace cm::map;
@@ -87,6 +88,36 @@ BOOST_DATA_TEST_CASE(a_new_character_is_given_what_it_is_born_with_once, each_ve
     play.world->remove(1);
     play.enter(again);
     BOOST_TEST(play.state(1).rows.character_spell.size() == 1U);
+}
+
+BOOST_DATA_TEST_CASE(a_new_character_finds_its_bar_filled_once, each_version, version)
+{
+    Play play{version};
+    auto who = Play::character(1, warrior, {}, 1);
+    who.rows.character_sheet->spells_given = false;
+    play.enter(who);
+    // 78, that it knows, twice, and an item; not 99999, that it does not know.
+    auto const buttons = [&] {
+        std::string out;
+        auto bar = play.state(1).rows.character_action;
+        std::ranges::sort(bar, {}, &gen::CharacterActionRow::button);
+        for (auto const& one : bar)
+            out += std::format("{}:{}/{} ", one.button, one.action_id, one.action_type);
+        return out;
+    };
+    BOOST_TEST(buttons() == "0:78/0 72:78/0 83:117/128 ");
+    auto const told = play.heard(1, Opcode::SMSG_ACTION_BUTTONS).at(0);
+    std::size_t const head = version == Expansion::wotlk ? 1 : 0;
+    BOOST_TEST(told.at(head) == 78);
+    BOOST_TEST(told.at(head + (83 * 4)) == 117);
+    BOOST_TEST(told.at(head + (83 * 4) + 3) == 128);
+
+    // Emptied by its player, it stays so.
+    auto again = play.state(1);
+    again.rows.character_action.clear();
+    play.world->remove(1);
+    play.enter(again);
+    BOOST_TEST(buttons().empty());
 }
 
 BOOST_DATA_TEST_CASE(what_it_knows_is_told_before_it_is_made, each_version, version)

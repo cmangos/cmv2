@@ -97,10 +97,15 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
     auto const folder = start_stats.parent_path();
     if (auto places = gamedata::StartPlaces::read(folder / "start_places.txt"))
         out->m_start_places = std::move(*places); // else the relay says it
+    auto bars = gamedata::StartBars::read(folder / "start_bars.txt");
+    if (bars)
+        out->m_start_bars = std::move(*bars);
     for (auto const version : {Expansion::classic, Expansion::tbc, Expansion::wotlk})
     {
         auto& game = out->game(version);
         game.why_not = lacks;
+        if (!bars)
+            game.why_not += (game.why_not.empty() ? "" : "; ") + ("the bar of the new characters: " + bars.error());
         if (!items.empty())
         {
             if (auto cards = gamedata::ItemCards::read(item_file(items, version)))
