@@ -85,6 +85,30 @@ std::vector<std::uint8_t> write_initialize_factions(std::span<const FactionStand
     return std::move(w).take();
 }
 
+std::vector<std::uint8_t> write_faction_standing(std::span<const FactionChange> changes)
+{
+    bytes::Writer w{9 + 8 * changes.size()};
+    if (since(Expansion::tbc))
+        w.f32(0.0F);
+    if (since(Expansion::wotlk))
+        w.u8(1);
+    w.u32(static_cast<std::uint32_t>(changes.size()));
+    for (auto const& one : changes)
+    {
+        w.u32(one.index);
+        w.i32(one.standing);
+    }
+    return std::move(w).take();
+}
+
+std::vector<std::uint8_t> write_faction_at_war(std::uint32_t index, std::uint8_t flags)
+{
+    bytes::Writer w{5};
+    w.u32(index);
+    w.u8(flags);
+    return std::move(w).take();
+}
+
 cm::expected<FactionChoice, std::string> read_faction_choice(std::span<const std::uint8_t> body)
 {
     bytes::Reader r{body};

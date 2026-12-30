@@ -11,9 +11,11 @@
 #include "game/client/packets/Compress.h"
 #include "game/client/packets/Gossip.h"
 #include "game/client/packets/Group.h"
+#include "game/client/packets/Inspect.h"
 #include "game/client/packets/Inventory.h"
 #include "game/client/packets/Items.h"
 #include "game/client/packets/Lfg.h"
+#include "game/client/packets/Looks.h"
 #include "game/client/packets/MoveOrders.h"
 #include "game/client/packets/Movement.h"
 #include "game/client/packets/Objects.h"
@@ -113,6 +115,12 @@ constexpr auto readers = std::to_array<Reader>({
     &only<read_name_query_response>,
     [](Body b) { return again(b, read_faction_choice, write_faction_choice); },
     &only<read_set_watched_faction>,
+    &only<read_set_title>,
+    &only<read_showing>,
+    &only<read_inspect>,
+    &only<read_inspect_achievements>,
+    &only<read_inspect_results>,
+    &only<read_inspect_worn>,
     [](Body b) { return again(b, read_time_sync_response, write_time_sync_response); },
     &only<read_played_time>,
     &only<read_zone_update>,

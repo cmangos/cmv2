@@ -9,6 +9,11 @@
 //   SMSG_SEND_UNLEARN_SPELLS     u32 0: at each entry, even so: the client keeps the last player's        2.4.3+
 //   SMSG_INITIALIZE_FACTIONS     u32 count (64 in 1.12.1, 128 after), count × (u8 flags, u32 standing); never more:
 //                                the client writes past its memory
+//   SMSG_SET_FACTION_STANDING    [2.4.3+: f32 0, what a friend one was recruited by adds;] [3.3.5a: u8 whether a new rank is seen on the
+//                                player;] u32 count, count × (u32 reputation index, i32 its new difference with where one begins): the client
+//                                counts what was won, and says it of the first alone. It then changes its flags by itself, and tells nobody:
+//                                listed; below -3000 at war, whoever forbids it; else a better rank makes peace
+//   SMSG_SET_FACTION_ATWAR       u32 reputation index, u8 flags: the war alone is read
 //   CMSG_SET_FACTION_ATWAR       u32 reputation index, u8 at war (0, 1): the client changes its own copy first; no
 //                                answer
 //   CMSG_SET_FACTION_INACTIVE    u32 reputation index, u8 inactive (0, 1); no answer
@@ -60,6 +65,14 @@ struct FactionStanding
 };
 // `factions` by their reputation index; the rest of the version's count is zeros.
 [[nodiscard]] std::vector<std::uint8_t> write_initialize_factions(std::span<const FactionStanding> factions);
+struct FactionChange
+{
+    std::uint32_t index = 0;
+    std::int32_t standing = 0;
+};
+// Never before the player is created, nor of a faction its client does not have: it would end.
+[[nodiscard]] std::vector<std::uint8_t> write_faction_standing(std::span<const FactionChange> changes);
+[[nodiscard]] std::vector<std::uint8_t> write_faction_at_war(std::uint32_t index, std::uint8_t flags);
 // CMSG_SET_FACTION_ATWAR and CMSG_SET_FACTION_INACTIVE: a faction, by its index, and the state wanted. An error for another
 // size, or a state neither 0 nor 1.
 struct FactionChoice
