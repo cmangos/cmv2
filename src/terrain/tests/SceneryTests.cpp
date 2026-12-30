@@ -336,6 +336,7 @@ BOOST_AUTO_TEST_CASE(over_the_hills)
     BOOST_TEST(!sees(12, 34, 12, 12, 28, 8));    // down, but beside the hole
     BOOST_TEST(sees(12, 34, 12, 12, 34.5, 8));   // in it
     BOOST_TEST(sees(12, 34, 12, 12, 34, 8));     // straight down
+    BOOST_TEST(sees(12, 30, 12, 12, 42, 8));     // from beside it, through it, to under the ground on its other side
     BOOST_TEST(sees(-20, 4, 12, 4, 4, 12));      // from where there is no tile
 }
 
