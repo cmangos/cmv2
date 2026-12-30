@@ -25,6 +25,7 @@ The plan:
 | Whispers, friends, `/who`, channels, groups and raids, guilds (no bank yet), whatever falls | done |
 | What one carries and wears: moved, split, destroyed, the bank, what one begins with. The numbers of the items come from a file you make (`src/gamedata/ItemCards.h`) | done, no merchant yet |
 | Dying: the ghost, the graveyard, the corpse taken back, another player's resurrection, falls. Whom each graveyard serves comes from a file you may make (`src/gamedata/Graveyards.h`) | done, no spirit healer yet |
+| The dungeon finder of 3.3.5a: roles, queue, proposal, party, votes | done, up to the door: no dungeon is open yet |
 | Entering the world, still empty: walking, seeing each other, talking around, and coming back where one was, whatever falls | done |
 | A new core for the maps, what lives in them, mods in Lua | **next** |
 
