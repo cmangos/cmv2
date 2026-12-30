@@ -8,7 +8,10 @@
 #   GameChannels.h                the channels of the game, and their names in each zone
 #   StartPlaces.h                 where it begins: a table of ours, the client does not say
 #   StartStats.h                  its health and its mana, likewise
-add_library(cm_gamedata STATIC CharacterRules.cpp ClientData.cpp GameChannels.cpp SpellTables.cpp StartPlaces.cpp StartStats.cpp TextTable.cpp)
+#   BaseStats.h                   what its race, its class and its level give it alone, and the experience of a level: ours too
+#   StatTables.h                  what a point of an attribute or of a rating is worth
+#   ItemBonuses.h                 enchantments, random suffixes, sets of items
+add_library(cm_gamedata STATIC BaseStats.cpp CharacterRules.cpp ClientData.cpp GameChannels.cpp ItemBonuses.cpp SpellTables.cpp StartPlaces.cpp StartStats.cpp StatTables.cpp TextTable.cpp)
 add_library(cm::gamedata ALIAS cm_gamedata)
 target_include_directories(cm_gamedata PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(cm_gamedata PUBLIC cm::bytes cm::link PRIVATE cm::extract_manifest cm::paths cm::store cm_warnings)
@@ -16,7 +19,8 @@ target_compile_features(cm_gamedata PUBLIC cxx_std_23)
 
 # On databases cm_extract makes from small clients of the tests; on the real one too if CM_REAL_CLIENT_DATA says where.
 cm_add_test(cm_gamedata_tests DOMAINS gamedata TIMEOUT 300
-    SOURCES tests/CharacterRulesTests.cpp tests/ClientDataTests.cpp tests/GameChannelsTests.cpp tests/Main.cpp tests/RealDataTests.cpp tests/SpellTablesTests.cpp tests/StartPlacesTests.cpp tests/StartStatsTests.cpp tests/TableTests.cpp
+    SOURCES tests/BaseStatsTests.cpp tests/CharacterRulesTests.cpp tests/ClientDataTests.cpp tests/GameChannelsTests.cpp tests/ItemBonusesTests.cpp tests/Main.cpp tests/RealDataTests.cpp tests/SpellTablesTests.cpp tests/StartPlacesTests.cpp tests/StartStatsTests.cpp tests/StatTablesTests.cpp tests/TableTests.cpp
     LIBS cm::gamedata cm::extract_db cm::extract_manifest cm::link cm::paths cm::store cm::bzip2 cm::zlib)
 
 cm_add_fuzzer(cm_gamedata_fuzz_start_places SOURCES fuzz/FuzzStartPlaces.cpp LIBS cm::gamedata)
+target_compile_definitions(cm_gamedata_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data")

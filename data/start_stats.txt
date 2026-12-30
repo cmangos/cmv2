@@ -6,17 +6,64 @@
 # mana 0: its class has none. experience: what the next level takes; 0: not shown
 # The first line that fits is the one.
 #
-# Read on the network, from characters of the official servers seen at their first level: the health in 3.x, the mana in 2.x and
-# 3.x, the same wherever both were seen. 1.12.1's was not seen, and is taken to be the same. "not seen": worked out from the others,
+# Read on the network, from characters of the official servers seen at their first level: the health in 3.0 to 3.2, the mana in 2.x
+# and 3.x, and both in 1.x, the same wherever two were seen. "not seen": worked out from the others,
 # each race having always the same more or less than another.
 #
 # games  races  classes  health  mana  experience
+# 3.3 changed the attributes of the races (base_attributes.txt): the health and the mana of 3.3.5a are worked out from those, and
+# are those of the ten such characters that were seen.
+wotlk  1,4,5,7,8,11 1        60      0     400
+wotlk  2,3    1        70      0     400
+wotlk  6      1        71      0     400
+
+wotlk  1,11   2        58      80    400
+wotlk  3      2        68      79    400
+wotlk  10     2        58      125   400
+
+wotlk  2      3        66      82    400
+wotlk  3      3        66      84    400
+wotlk  4,11   3        56      85    400
+wotlk  6      3        67      81    400
+wotlk  8      3        56      81    400
+wotlk  10     3        56      130   400
+
+wotlk  1,4,5,7,8,10 4        55      0     400
+wotlk  2,3    4        65      0     400
+
+wotlk  1,4,11 5        52      160   400
+wotlk  3      5        62      145   400
+wotlk  5      5        52      130   400
+wotlk  8      5        52      128   400
+wotlk  10     5        52      205   400
+
+wotlk  2      7        69      73    400
+wotlk  6      7        70      72    400
+wotlk  8      7        59      72    400
+wotlk  11     7        59      90    400
+
+wotlk  1,11   8        52      165   400
+wotlk  5      8        52      135   400
+wotlk  7      8        52      225   400
+wotlk  8      8        52      119   400
+wotlk  10     8        52      210   400
+
+wotlk  1      9        53      140   400
+wotlk  2      9        63      109   400
+wotlk  5      9        53      110   400
+wotlk  7      9        53      200   400
+wotlk  10     9        53      185   400
+
+wotlk  4      11       54      100   400
+wotlk  6      11       65      68    400
+
+# 1.12.1 and 2.4.3. A tauren has a twentieth more of the whole, as seen in 1.x; in 3.x of its class's part only.
 *        1      1        60      0     400
 *        2      1        80      0     400
 *        3      1        90      0     400
 *        4,7,11 1        50      0     400
 *        5,8    1        70      0     400  # not seen
-*        6      1        81      0     400
+*        6      1        84      0     400
 
 *        1      2        58      80    400
 *        3      2        88      79    400
@@ -26,7 +73,7 @@
 *        2      3        76      82    400
 *        3      3        86      84    400
 *        4      3        46      85    400
-*        6      3        77      80    400
+*        6      3        80      80    400
 *        8      3        66      81    400  # not seen
 *        10     3        45      145   400
 *        11     3        46      100   400
@@ -47,7 +94,7 @@
 *        11     5        51      175   400
 
 *        2      7        77      73    400
-*        6      7        78      71    400
+*        6      7        81      71    400
 *        8      7        67      72    400  # the health: not seen
 *        11     7        47      105   400
 
@@ -65,11 +112,8 @@
 *        10     9        42      200   400
 
 *        4      11       53      100   400
-*        6      11       75      67    400  # the health: not seen
+*        6      11       78      67    400
 
-wotlk    1      6        3169    0     148200
-wotlk    2,6    6        3189    0     148200  # not seen
-wotlk    3      6        3199    0     148200  # not seen
-wotlk    4,7,11 6        3159    0     148200
-wotlk    5,8    6        3179    0     148200
-wotlk    10     6        3149    0     148200
+wotlk    1,4,5,7,8,10,11 6  3169 0     148200  # with the stamina of its first clothes
+wotlk    2,3    6        3179    0     148200
+wotlk    6      6        3246    0     148200
