@@ -83,6 +83,19 @@ cm::expected<std::vector<msg::CharacterSummary>, store::Error> screen_of(store::
         });
     if (!hidden)
         return cm::unexpected(hidden.error());
+    // A ghost has a corpse: it is there from its release until it lives again.
+    auto const ghosts = of_several(db,
+        "SELECT i.character_id FROM character_identity i JOIN character_corpse c ON c.character_id = i.character_id WHERE i.realm_id = ? AND "
+        "i.character_id IN ",
+        "", realm, shown, [&](store::Statement const& row) { of(row).display_flags |= msg::display::ghost; });
+    if (!ghosts)
+        return cm::unexpected(ghosts.error());
+    auto const guilds = of_several(db,
+        "SELECT i.character_id, m.guild_id FROM character_identity i JOIN guild_member m ON m.character_id = i.character_id WHERE i.realm_id = ? AND "
+        "i.character_id IN ",
+        "", realm, shown, [&](store::Statement const& row) { of(row).guild = static_cast<std::uint32_t>(row.int64(1)); });
+    if (!guilds)
+        return cm::unexpected(guilds.error());
     auto const worn = of_several(db,
         "SELECT i.character_id, o.equip_slot, o.display_id, o.inventory_type, o.enchant_visual FROM character_identity i JOIN character_outfit o ON "
         "o.character_id = i.character_id WHERE i.realm_id = ? AND i.character_id IN ",

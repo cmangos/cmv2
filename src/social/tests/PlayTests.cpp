@@ -736,6 +736,32 @@ BOOST_AUTO_TEST_CASE(a_guild_and_its_life)
     }
 }
 
+// For the colours of a tabard. A client asks once: without an answer, the guild has no name in the world either.
+BOOST_AUTO_TEST_CASE(a_guild_asked_at_the_character_screen)
+{
+    SocialBench bench;
+    for (auto const version : versions)
+    {
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& anna = bench.in_world(version, "Anna");
+            auto const id = bench.make_guild(version, "Tea Drinkers", "Anna");
+            VersionOf const scope{version};
+            PlayBench::log_out(anna);
+            auto const list = anna.list();
+            BOOST_REQUIRE((list && list->size() == 1U));
+            BOOST_TEST(list->front().guild == id);
+            bytes::Writer number{4};
+            number.u32(id);
+            SocialBench::ask(anna, Opcode::CMSG_GUILD_QUERY, std::move(number).take());
+            bench.enter(anna);
+            auto const known = anna.wait_for(Opcode::SMSG_GUILD_QUERY_RESPONSE);
+            BOOST_REQUIRE(known.has_value());
+            BOOST_TEST((std::string{known->begin() + 4, known->begin() + 16} == "Tea Drinkers"));
+        }
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE(falling)

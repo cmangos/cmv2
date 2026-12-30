@@ -3,6 +3,7 @@
 #include "vault/db/Screen.h"
 
 #include "vault/db/Database.h"
+#include "vault/db/Guilds.h"
 #include "vault/db/OwnRows.h"
 
 #include <cm/test/Server.h>
@@ -206,6 +207,35 @@ BOOST_FIXTURE_TEST_CASE(they_are_shown_dressed, Screen)
     BOOST_TEST(shown[1].display_flags == 0U);
     BOOST_TEST((shown[2].outfit == std::vector<msg::OutfitSlot>{{4, 7, 5, 0}}));
     BOOST_TEST(shown[2].display_flags == msg::display::hide_cloak);
+}
+
+BOOST_FIXTURE_TEST_CASE(a_ghost_and_the_guild_of_each, Screen)
+{
+    auto const maria = made("Maria");
+    auto const zoe = made("Zoe");
+    auto const bob = made("Bob");
+    gen::CharacterRows dead;
+    dead.character_place.emplace();
+    dead.character_progress.emplace();
+    dead.character_sheet.emplace().helm_hidden = true;
+    dead.character_corpse = gen::CharacterCorpseRow{.corpse_id = 5, .map_id = 0, .instance_id = {}, .pos_x = 1, .pos_y = 2, .pos_z = 3, .orientation = 0, .corpse_type = 1, .phase_mask = 1, .created_at = now};
+    BOOST_REQUIRE(write_own_rows(*db, maria, dead).has_value());
+    auto const guild = create_guild(*db, news, 1, "Tea Drinkers", bob, now);
+    BOOST_REQUIRE((guild && guild->result == GuildMade::made));
+
+    auto shown = all();
+    BOOST_REQUIRE(shown.size() == 3U);
+    BOOST_TEST(shown[0].display_flags == (msg::display::hide_helm | msg::display::ghost));
+    BOOST_TEST(shown[0].guild == 0U);
+    BOOST_TEST(shown[1].identity.guid == zoe);
+    BOOST_TEST(shown[1].display_flags == 0U);
+    BOOST_TEST(shown[1].guild == 0U);
+    BOOST_TEST(shown[2].display_flags == 0U);
+    BOOST_TEST(shown[2].guild == guild->guild);
+
+    dead.character_corpse.reset(); // it lives again
+    BOOST_REQUIRE(write_own_rows(*db, maria, dead).has_value());
+    BOOST_TEST(all()[0].display_flags == msg::display::hide_helm);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

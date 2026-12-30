@@ -12,6 +12,7 @@
 #include "game/client/packets/Addons.h"
 #include "game/client/packets/Auth.h"
 #include "game/client/packets/Frame.h"
+#include "game/client/packets/Guild.h"
 #include "game/client/packets/Ping.h"
 #include "game/client/packets/World.h"
 #include "game/client/packets/WorldInfo.h"
@@ -19,6 +20,7 @@
 #include "login/protocol/SessionProof.h"
 #include "login/server/Admission.h"
 
+#include <cm/bytes/Writer.h>
 #include <cm/crypto/Random.h>
 #include <cm/link/Idempotent.h>
 #include <cm/link/Reconnector.h>
@@ -167,6 +169,8 @@ struct Client
     std::optional<Write> write;
     std::uint64_t writes = 0; // begun: a list asked before the last one is old
 
+    std::set<std::uint32_t> guilds_asked; // at the screen: answered once it is in the world
+
     std::uint32_t character = 0; // in the world, or on its way there
     std::uint64_t epoch = 0;     // the last one it was given under
     bool created = false; // in the world, and its client was given its own character
@@ -266,7 +270,8 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             handlers.at(static_cast<std::size_t>(version)) = &table;
             std::vector<std::pair<Opcode, Handler>> wanted{{Opcode::CMSG_PING, &Impl::on_ping}, {Opcode::CMSG_CHAR_ENUM, &Impl::on_list},
                 {Opcode::CMSG_CHAR_CREATE, &Impl::on_create}, {Opcode::CMSG_CHAR_DELETE, &Impl::on_delete},
-                {Opcode::CMSG_CHAR_RENAME, &Impl::on_rename}, {Opcode::CMSG_PLAYER_LOGIN, &Impl::on_enter}};
+                {Opcode::CMSG_CHAR_RENAME, &Impl::on_rename}, {Opcode::CMSG_PLAYER_LOGIN, &Impl::on_enter},
+                {Opcode::CMSG_GUILD_QUERY, &Impl::on_guild_asked}};
             if (client::since(Expansion::tbc))
                 wanted.emplace_back(Opcode::CMSG_REALM_SPLIT, &Impl::on_realm_split);
             if (client::since(Expansion::wotlk))
@@ -1513,9 +1518,17 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                 c->settled = false;
                 c->tickets.reset(); // of its last time there
                 self->log.info("{} is in the world of {}", c->session.account, c->realm.name);
-                if (self->social)
-                    self->social->is_in(c->id);
                 VersionOf const scope{*c->version};
+                if (self->social)
+                {
+                    self->social->is_in(c->id);
+                    for (auto const guild : std::exchange(c->guilds_asked, {}))
+                    {
+                        bytes::Writer number{4};
+                        number.u32(guild);
+                        (void)self->social->take(c->id, client::wire(Opcode::CMSG_GUILD_QUERY).value(), std::move(number).take());
+                    }
+                }
                 self->process(c); // what it said meanwhile
             },
             options.times.request);
@@ -1557,6 +1570,15 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             if (auto const to = it.lock(); self && to && !self->stopped)
                 self->enter_world(to);
         });
+    }
+
+    // The guild of one of its characters, for the colours of a tabard. The social service answers who plays: it is asked then, for the client
+    // does not ask twice, and would have no name for that guild in the world either.
+    void on_guild_asked(ClientPtr const& c, std::span<const std::uint8_t> body)
+    {
+        auto const guild = client::read_guild_query(body);
+        if (guild && *guild != 0 && c->guilds_asked.size() < client::max_char_enum)
+            c->guilds_asked.insert(*guild);
     }
 
     void on_realm_split(ClientPtr const& c, std::span<const std::uint8_t> body)
