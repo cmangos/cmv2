@@ -60,8 +60,23 @@ struct Character
     link::msg::gen::CharacterProgressRow progress;
     // Everything else that is kept of it: its sheet (always there), its spells, its items... Keep it with the character, whole: what
     // is missing here when it is saved is gone from the disk. Its place and its progress are the ones above, not those in here.
+    // While it plays, its spells, its skills, its bar and its home are in here as they are now; the rest is as it was given (to.saves()).
     link::msg::gen::CharacterRows rows{};
+    // The weapons and the armours its spells let it use, a bit for each kind: for its client, no row.
+    std::uint32_t weapons = 0;
+    std::uint32_t armours = 0;
 };
+
+// Its first 128 skills, that its client shows: f(the place, the row).
+template <class F>
+void each_shown_skill(link::msg::gen::CharacterRows const& rows, F const& f)
+{
+    constexpr std::uint16_t places = 128; // PLAYER_SKILL_INFO_1_1
+    std::uint16_t place = 0;
+    for (auto const& row : rows.character_skill)
+        if (place < places && row.skill_id > 0 && row.skill_id <= 0xFFFF)
+            f(place++, row);
+}
 
 [[nodiscard]] Fields make_fields(Character const& character, Race const& race, std::optional<gamedata::StartStat> const& stats);
 

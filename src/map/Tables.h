@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: MIT
-// What the worlds know of the game: for each version, the races, the emotes and the places from the client's data, and the start table of
-// ours (StartStats.h). Without the client's data, the races of the game and its continents are known all the same; the emotes have no
-// animation, the places no name.
+// What the worlds know of the game: for each version, the races, the emotes, the places, the skills and the spells from the client's data; and
+// the tables of ours (StartStats.h, StartPlaces.h, BaseStats.h). Without the client's data, the races of the game and its continents are known
+// all the same; the emotes have no animation, the places no name, and nobody casts anything.
 #pragma once
 
+#include "gamedata/BaseStats.h"
 #include "gamedata/GameChannels.h"
+#include "gamedata/ItemBonuses.h"
 #include "gamedata/Places.h"
+#include "gamedata/SpellTables.h"
+#include "gamedata/StartPlaces.h"
+#include "gamedata/StartSkills.h"
 #include "gamedata/StartStats.h"
+#include "gamedata/StatTables.h"
 
 #include <cm/link/Expansion.h>
 #include <cm/link/msg/Realm.h>
@@ -18,6 +24,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace cm::map
 {
@@ -35,9 +42,24 @@ struct TextEmote
     bool lasts = false;      // until its player moves
 };
 
+// The skills and the spells of the client.
+struct Magic
+{
+    gamedata::SkillData skills;
+    gamedata::SpellData spells;
+};
+// What makes the characteristics.
+struct Growth
+{
+    gamedata::BaseStats base;
+    gamedata::StatTables rates; // without the client's data, since 2.4.3: no chance, nothing that comes back
+    std::optional<gamedata::ItemBonuses> items{}; // the enchantments, the sets; nothing: likewise
+};
+
 class Tables
 {
 public:
+    // The other tables of ours are beside `start_stats`.
     [[nodiscard]] static std::shared_ptr<Tables const> read(std::filesystem::path const& client_data, std::filesystem::path const& start_stats);
     // Without any file: the races, and what a test gives.
     explicit Tables(gamedata::StartStats stats = {});
@@ -54,6 +76,14 @@ public:
     [[nodiscard]] gamedata::Places const& places(link::Expansion version) const { return *m_games.at(static_cast<std::size_t>(version)).places; }
     void set_places(link::Expansion version, gamedata::Places places);
     [[nodiscard]] gamedata::StartStats const& stats() const noexcept { return m_stats; }
+    // Null: the client's data are not there.
+    [[nodiscard]] Magic const* magic(link::Expansion version) const noexcept;
+    void set_magic(link::Expansion version, Magic magic);
+    // Null: our tables are not there; a character then has what it begins with, whatever its level.
+    [[nodiscard]] Growth const* growth(link::Expansion version) const noexcept;
+    void set_growth(link::Expansion version, Growth growth);
+    [[nodiscard]] gamedata::StartPlaces const& start_places() const noexcept { return m_start_places; }
+    void set_start_places(gamedata::StartPlaces places) { m_start_places = std::move(places); }
     // What is missing, and what to type; empty: nothing.
     [[nodiscard]] std::string const& why_not(link::Expansion version) const noexcept;
 
@@ -64,12 +94,15 @@ private:
         std::optional<gamedata::GameChannels> channels;
         std::map<std::uint32_t, TextEmote> emotes;
         std::optional<gamedata::Places> places; // always
+        std::optional<Magic> magic;
+        std::optional<Growth> growth;
         std::string why_not;
     };
     [[nodiscard]] Game& game(link::Expansion version) { return m_games.at(static_cast<std::size_t>(version)); }
 
     std::array<Game, link::expansion_count> m_games;
     gamedata::StartStats m_stats;
+    gamedata::StartPlaces m_start_places;
 };
 
 } // namespace cm::map

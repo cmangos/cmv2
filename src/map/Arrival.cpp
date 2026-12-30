@@ -3,7 +3,9 @@
 
 #include "game/client/Languages.h"
 #include "game/client/packets/AccountData.h"
+#include "game/client/packets/Auras.h"
 #include "game/client/packets/People.h"
+#include "game/client/packets/Spells.h"
 #include "game/client/packets/World.h"
 #include "game/client/packets/WorldInfo.h"
 
@@ -158,6 +160,19 @@ std::vector<client::IndexedValue> Fields::changes(bool mine) const
 
 // --- A player ---
 
+namespace
+{
+
+void set_skill(Fields& fields, std::uint16_t place, link::msg::gen::CharacterSkillRow const& row)
+{
+    auto const at = static_cast<std::uint16_t>(3 * place);
+    fields.set(Field::PLAYER_SKILL_INFO_1_1, static_cast<std::uint32_t>(row.skill_id), at);
+    fields.set(Field::PLAYER_SKILL_INFO_1_1,
+        std::min(clamped(row.skill_value), 0xFFFFU) | std::min(clamped(row.skill_max), 0xFFFFU) << 16U, static_cast<std::uint16_t>(at + 1));
+}
+
+} // namespace
+
 std::uint32_t languages_of(std::uint8_t race)
 {
     std::uint32_t out = 0;
@@ -225,6 +240,10 @@ Fields make_fields(Character const& character, Race const& race, std::optional<g
     f.set(Field::PLAYER_FIELD_COINAGE, clamped(progress.money));
     f.set(Field::PLAYER_FIELD_WATCHED_FACTION_INDEX, no_faction);
     f.set(Field::PLAYER_FIELD_MAX_LEVEL, last_level());
+    // Without the client's data, its languages alone.
+    each_shown_skill(character.rows, [&](std::uint16_t at, link::msg::gen::CharacterSkillRow const& row) { set_skill(f, at, row); });
+    if (!character.rows.character_skill.empty())
+        return f;
     std::uint16_t place = 0;
     each_language(who.race, [&](Speaks const& one) {
         f.set(Field::PLAYER_SKILL_INFO_1_1, one.skill, place);
@@ -257,9 +276,13 @@ void tell_talents(Tell const& tell)
     tell_if(tell, Opcode::SMSG_TALENT_UPDATE, client::write_talents(0, 0, std::array<client::TalentSpec, 1>{}));
 }
 
-void tell_home(Character const& character, Tell const& tell) // no inn keeps one yet
+void tell_home(Character const& character, Tell const& tell)
 {
-    auto const& at = character.place;
+    if (auto const& sheet = character.rows.character_sheet; sheet && sheet->home_map_id && sheet->home_x && sheet->home_y && sheet->home_z)
+        return tell(Opcode::SMSG_BINDPOINTUPDATE,
+            client::write_bind_point(static_cast<float>(*sheet->home_x), static_cast<float>(*sheet->home_y), static_cast<float>(*sheet->home_z),
+                static_cast<std::uint32_t>(*sheet->home_map_id), static_cast<std::uint32_t>(sheet->home_zone_id.value_or(0))));
+    auto const& at = character.place; // where its race begins is not known here
     tell(Opcode::SMSG_BINDPOINTUPDATE, client::write_bind_point(static_cast<float>(at.pos_x), static_cast<float>(at.pos_y), static_cast<float>(at.pos_z),
                                            static_cast<std::uint32_t>(at.map_id), static_cast<std::uint32_t>(at.zone_id)));
 }
@@ -269,16 +292,43 @@ void tell_difficulty(Tell const& tell)
     tell(Opcode::SMSG_INSTANCE_DIFFICULTY, client::write_instance_difficulty(0));
 }
 
+void tell_book(Character const& character, Tell const& tell)
+{
+    auto const& rows = character.rows;
+    for (auto const& [kind, mask] : {std::pair{client::proficiency_weapons, character.weapons}, std::pair{client::proficiency_armours, character.armours}})
+        if (mask != 0)
+            tell(Opcode::SMSG_SET_PROFICIENCY, client::write_set_proficiency(kind, mask));
+    bool const wotlk = client::since(Expansion::wotlk);
+    std::vector<std::uint32_t> spells;
+    for (auto const& row : rows.character_spell)
+        if (row.active && !row.disabled && row.spell_id > 0 && (wotlk || row.spell_id <= 0xFFFF)) // one too many, and the whole book is lost
+            spells.push_back(static_cast<std::uint32_t>(row.spell_id));
+    if (rows.character_spell.empty()) // without the client's data, nobody has any
+        each_language(character.identity.race, [&](Speaks const& one) { spells.push_back(one.spell); });
+    std::vector<client::CooldownLeft> cooldowns;
+    auto const ms = [](std::int64_t left) { return static_cast<std::uint32_t>(std::clamp<std::int64_t>(left, 0, 0x7FFFFFFF)); };
+    for (auto const& row : rows.character_spell_cooldown)
+        if ((row.remaining_ms != 0 || row.category_remaining_ms != 0) && row.spell_id > 0 && (wotlk || row.spell_id <= 0xFFFF))
+            cooldowns.push_back({.spell = static_cast<std::uint32_t>(row.spell_id), .item = static_cast<std::uint16_t>(row.item_entry),
+                .category = static_cast<std::uint16_t>(row.category_id), .ms = ms(row.remaining_ms), .category_ms = ms(row.category_remaining_ms),
+                .held = row.remaining_ms < 0});
+    tell_if(tell, Opcode::SMSG_INITIAL_SPELLS, client::write_spell_book(spells, cooldowns));
+    if (client::since(Expansion::tbc))
+        tell(Opcode::SMSG_SEND_UNLEARN_SPELLS, client::write_send_unlearn_spells());
+    std::vector<client::ActionButton> buttons;
+    auto const spec = rows.character_sheet ? rows.character_sheet->active_spec : std::int16_t{0};
+    for (auto const& row : rows.character_action)
+        if (row.spec == spec && row.button >= 0 && static_cast<std::size_t>(row.button) < client::action_bar_size())
+            buttons.push_back({.button = static_cast<std::uint8_t>(row.button), .action = static_cast<std::uint32_t>(row.action_id),
+                .type = static_cast<std::uint8_t>(row.action_type)});
+    tell_if(tell, Opcode::SMSG_ACTION_BUTTONS, client::write_action_buttons(buttons));
+}
+
 // What it can do, and the world it is in: the end of all arrivals, in this order.
 void tell_spells_and_world(
     Character const& character, std::uint32_t map, std::uint32_t zone, bool login, std::chrono::system_clock::time_point now, Tell const& tell)
 {
-    std::vector<std::uint32_t> spells;
-    each_language(character.identity.race, [&](Speaks const& one) { spells.push_back(one.spell); });
-    tell_if(tell, Opcode::SMSG_INITIAL_SPELLS, client::write_initial_spells(spells));
-    if (client::since(Expansion::tbc))
-        tell(Opcode::SMSG_SEND_UNLEARN_SPELLS, client::write_send_unlearn_spells());
-    tell_if(tell, Opcode::SMSG_ACTION_BUTTONS, client::write_empty_action_buttons());
+    tell_book(character, tell);
     tell(Opcode::SMSG_INITIALIZE_FACTIONS, client::write_initialize_factions({}));
     auto const achievements = [&] {
         if (client::since(Expansion::wotlk))

@@ -4,6 +4,8 @@
 #include "gamedata/Characters.h"
 #include "gamedata/ClientData.h"
 
+#include <functional>
+
 namespace cm::map
 {
 
@@ -53,6 +55,29 @@ constexpr std::array known_races{
     Known{11, {{16125, 16126}, 1629, Faction::alliance}}, // draenei
 };
 
+void read_growth(std::filesystem::path const& folder, Expansion version, gamedata::ClientData* client, std::optional<Growth>& out,
+    std::function<void(std::string const&)> const& say)
+{
+    auto base = gamedata::BaseStats::read(folder, version);
+    if (!base)
+        return say(base.error());
+    if (client != nullptr)
+    {
+        if (auto rates = gamedata::StatTables::read(*client))
+        {
+            out.emplace(std::move(*base), std::move(*rates));
+            if (auto items = gamedata::ItemBonuses::read(*client))
+                out->items = std::move(*items);
+            else
+                say(items.error());
+            return;
+        }
+        else
+            say(rates.error());
+    }
+    out.emplace(std::move(*base), gamedata::StatTables::without_client(version));
+}
+
 } // namespace
 
 Tables::Tables(gamedata::StartStats stats) : m_stats(std::move(stats))
@@ -69,12 +94,16 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
     auto stats = gamedata::StartStats::read(start_stats);
     auto const lacks = stats ? std::string{} : "the health of the new characters: " + stats.error();
     auto out = std::make_shared<Tables>(stats ? std::move(*stats) : gamedata::StartStats{});
+    auto const folder = start_stats.parent_path();
+    if (auto places = gamedata::StartPlaces::read(folder / "start_places.txt"))
+        out->m_start_places = std::move(*places); // else the relay says it
     for (auto const version : {Expansion::classic, Expansion::tbc, Expansion::wotlk})
     {
         auto& game = out->game(version);
         game.why_not = lacks;
         auto const say = [&game](std::string const& why) { game.why_not += (game.why_not.empty() ? "" : "; ") + why; };
         auto client = gamedata::ClientData::open(client_data, version);
+        read_growth(folder, version, client ? &*client : nullptr, game.growth, say);
         if (!client)
         {
             say(client.error());
@@ -96,6 +125,12 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
             game.places = std::move(*places);
         else
             say(places.error());
+        auto skills = gamedata::SkillData::read(*client);
+        auto spells = gamedata::SpellData::read(*client);
+        if (skills && spells)
+            game.magic.emplace(std::move(*skills), std::move(*spells));
+        else
+            say(skills ? spells.error() : skills.error());
         for (auto const& row : races->rows())
             if ((row.flags & gamedata::ChrRace::not_a_players) == 0)
                 game.races[row.id] = {{row.male_display, row.female_display}, row.faction,
@@ -147,6 +182,28 @@ void Tables::set_channels(Expansion version, gamedata::GameChannels channels)
 void Tables::set_places(Expansion version, gamedata::Places places)
 {
     game(version).places = std::move(places);
+}
+
+Magic const* Tables::magic(Expansion version) const noexcept
+{
+    auto const& magic = m_games.at(static_cast<std::size_t>(version)).magic;
+    return magic ? &*magic : nullptr;
+}
+
+void Tables::set_magic(Expansion version, Magic magic)
+{
+    game(version).magic = std::move(magic);
+}
+
+Growth const* Tables::growth(Expansion version) const noexcept
+{
+    auto const& growth = m_games.at(static_cast<std::size_t>(version)).growth;
+    return growth ? &*growth : nullptr;
+}
+
+void Tables::set_growth(Expansion version, Growth growth)
+{
+    game(version).growth = std::move(growth);
 }
 
 std::string const& Tables::why_not(Expansion version) const noexcept
