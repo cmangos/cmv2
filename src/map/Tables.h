@@ -7,6 +7,7 @@
 #include "gamedata/BaseStats.h"
 #include "gamedata/Characters.h"
 #include "gamedata/GameChannels.h"
+#include "gamedata/Graveyards.h"
 #include "gamedata/ItemBonuses.h"
 #include "gamedata/ItemCards.h"
 #include "gamedata/Places.h"
@@ -27,6 +28,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace cm::map
@@ -71,6 +73,9 @@ struct Growth
 // Where the cards of its items are, in this folder.
 [[nodiscard]] std::filesystem::path item_file(std::filesystem::path const& folder, link::Expansion version);
 
+// Whom the graveyards serve, when somebody wrote it: beside client.db.
+inline constexpr std::string_view graveyards_file = "graveyards.txt";
+
 class Tables
 {
 public:
@@ -100,6 +105,9 @@ public:
     void set_outfits(link::Expansion version, gamedata::Table<gamedata::CharStartOutfit> outfits) { game(version).outfits = std::move(outfits); }
     [[nodiscard]] gamedata::Table<BankSlotPrice> const& bank_prices(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).bank_prices; }
     void set_bank_prices(link::Expansion version, gamedata::Table<BankSlotPrice> prices) { game(version).bank_prices = std::move(prices); }
+    // Where the dead come back; none is known without the client's data.
+    [[nodiscard]] gamedata::Graveyards const& graveyards(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).graveyards; }
+    void set_graveyards(link::Expansion version, gamedata::Graveyards graveyards) { game(version).graveyards = std::move(graveyards); }
     [[nodiscard]] gamedata::StartStats const& stats() const noexcept { return m_stats; }
     // Null: the client's data are not there.
     [[nodiscard]] Magic const* magic(link::Expansion version) const noexcept;
@@ -119,6 +127,7 @@ private:
         std::optional<gamedata::GameChannels> channels;
         std::map<std::uint32_t, TextEmote> emotes;
         std::optional<gamedata::Places> places; // always
+        gamedata::Graveyards graveyards;
         std::optional<Magic> magic;
         std::optional<Growth> growth;
         std::shared_ptr<gamedata::ItemCards const> items;

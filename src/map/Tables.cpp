@@ -132,6 +132,16 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
             game.places = std::move(*places);
         else
             say(places.error());
+        if (auto graveyards = gamedata::Graveyards::read(*client))
+        {
+            game.graveyards = std::move(*graveyards);
+            std::error_code error;
+            if (auto const file = client_data / graveyards_file; std::filesystem::exists(file, error))
+                if (auto const served = game.graveyards.serve_from(file, version); !served)
+                    say(served.error());
+        }
+        else
+            say(graveyards.error());
         auto skills = gamedata::SkillData::read(*client);
         auto spells = gamedata::SpellData::read(*client);
         if (skills && spells)
