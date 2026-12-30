@@ -65,7 +65,7 @@ class Terrain
 {
 public:
     // Fails, with the path and the reason, when the file is missing, damaged, or not of this version, map or format. It is
-    // read once, whole, to be checked: 50 MB at most.
+    // read once, whole, to be checked: 60 MB at most.
     static cm::expected<Terrain, std::string> open(std::filesystem::path const& path, link::Expansion expansion, std::uint32_t map);
     // The same on bytes already in memory.
     static cm::expected<Terrain, std::string> parse(std::vector<std::uint8_t> bytes, link::Expansion expansion, std::uint32_t map);
