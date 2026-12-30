@@ -3,14 +3,14 @@
 // those that help whom they are for never miss. Whether the target is immune, or sends the spell back, is asked of the world, before.
 //
 //   missed     4 %, 1 % a level of the target above its caster's, two at most; then 11 % each, 7 % when a player controls the target: 4, 5, 6, 17, 28 %.
-//              Measured in 3.x (from 0 to 6 levels above, 90,000 spells of creatures). Never under 1 % before 3.3.5a.
+//              Measured in 3.x (from 0 to 6 levels above, 138,000 spells of creatures). Never under 1 % before 3.3.5a.
 //              1.12.1 and 2.4.3 call it "resisted" to the client, 3.3.5a "missed".
 //   resisted   the target's resistance has an average share of the damage; what a spell loses is near that share, by steps: a tenth in 3.3.5a, a quarter
 //              before. One without damage, or before 3.3.5a one with something else beside its damage, is resisted whole or not at all.
 //     3.3.5a   resistance / (resistance + k), k growing with the level of the caster: 370 at 80, 480 at 83 (measured, 29,000 spells); and a creature above
 //              its caster, 2 % a level, holy spells too (measured, 400,000 spells)
 //     before   three quarters of resistance / (5 a level), 75 % at most; the same 2 %
-//   critical   one roll by itself. Only who a player controls has any (measured: 600 in 480,000 for the others, all of them helpers of players)
+//   critical   one roll by itself. Only who a player controls has any (measured: 645 in 401,000 for the creatures that strike players)
 #pragma once
 
 #include "gamedata/Spells.h"
