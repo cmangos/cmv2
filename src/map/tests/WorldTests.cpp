@@ -373,6 +373,22 @@ BOOST_DATA_TEST_CASE(the_first_time_it_sees_the_film_of_its_race, boost::unit_te
     BOOST_TEST(play.heard(8, Opcode::SMSG_FORCE_MOVE_UNROOT).empty());
 }
 
+// Its client never says that the film is over.
+BOOST_DATA_TEST_CASE(a_film_does_not_root_for_ever, boost::unit_test::data::make(versions), version)
+{
+    Play play{version};
+    auto tables = std::make_shared<Tables>();
+    tables->set_film(version, 1, 81);
+    play.world->set_tables(tables);
+    auto who = Play::character(7);
+    who.progress.played_total = 0;
+    play.enter(who);
+    play.wait(290s);
+    BOOST_TEST(play.heard(7, Opcode::SMSG_FORCE_MOVE_UNROOT).empty());
+    play.wait(15s);
+    BOOST_TEST(play.heard(7, Opcode::SMSG_FORCE_MOVE_UNROOT).size() == 1U);
+}
+
 BOOST_DATA_TEST_CASE(without_the_data_of_the_client_there_is_no_film, boost::unit_test::data::make(versions), version)
 {
     Play play{version};
