@@ -5,6 +5,7 @@
 #include "game/client/packets/Auras.h"
 #include "game/client/packets/Movement.h"
 #include "game/client/packets/Speeds.h"
+#include "map/world/Moves.h"
 #include "map/world/AuraRules.h"
 #include "map/world/Speeds.h"
 
@@ -214,13 +215,23 @@ BOOST_DATA_TEST_CASE(faster_and_slower, each_version, version)
     play.cast(1, id::sprint);
     auto const order = client::read_pace_order(client::Pace::run, play.heard(1, Opcode::SMSG_FORCE_RUN_SPEED_CHANGE).at(0)).value();
     BOOST_TEST(order.speed == 10.5F);
-    BOOST_TEST(play.heard(2, Opcode::MSG_MOVE_SET_RUN_SPEED).size() == 1U);
-    BOOST_TEST(play.heard(1, Opcode::MSG_MOVE_SET_RUN_SPEED).empty());
+    BOOST_TEST(play.heard(2, Opcode::MSG_MOVE_SET_RUN_SPEED).empty()); // not before its client goes at it
     client::MovementInfo here;
-    here.x = home_x;
+    here.x = home_x + 3; // it went on meanwhile
     here.y = home_y;
     here.z = home_z;
+    here.flags = client::move_flag::forward;
+    here.time = 9000;
     play.say(1, Opcode::CMSG_FORCE_RUN_SPEED_CHANGE_ACK, client::write_pace_ack({.order = order.order, .movement = here, .speed = 10.5F}));
+    auto const told = play.heard(2, Opcode::MSG_MOVE_SET_RUN_SPEED);
+    BOOST_TEST_REQUIRE(told.size() == 1U);
+    here.time = world::motion_now(play.map(1), play.entity(1)).time;
+    BOOST_TEST((told[0] == client::write_pace_told(1, here, 10.5F))); // the place its client says with it
+    BOOST_TEST(play.heard(2, Opcode::MSG_MOVE_HEARTBEAT).empty());
+    BOOST_TEST(play.heard(1, Opcode::MSG_MOVE_SET_RUN_SPEED).empty());
+    // Said again, it is no news.
+    play.say(1, Opcode::CMSG_FORCE_RUN_SPEED_CHANGE_ACK, client::write_pace_ack({.order = order.order, .movement = here, .speed = 10.5F}));
+    BOOST_TEST(play.heard(2, Opcode::MSG_MOVE_SET_RUN_SPEED).size() == 1U);
     play.cast(3, id::curse, 1);
     BOOST_TEST(play.refused(3) == -1);
     BOOST_TEST(world::speeds_of(play.map(1), play.entity(1)).at(1) == 10.5F * 0.6F);
@@ -231,6 +242,18 @@ BOOST_DATA_TEST_CASE(faster_and_slower, each_version, version)
     BOOST_TEST(world::speeds_of(play.map(1), play.entity(1)).at(1) == 10.5F * 0.6F);
     play.wait(16s);
     BOOST_TEST(world::speeds_of(play.map(1), play.entity(1)).at(1) == 7);
+}
+
+BOOST_DATA_TEST_CASE(a_client_that_does_not_obey_a_speed, each_version, version)
+{
+    Three play{version};
+    play.cast(1, id::sprint);
+    play.wait(2s);
+    BOOST_TEST(play.heard(2, Opcode::MSG_MOVE_SET_RUN_SPEED).empty());
+    play.wait(1500ms);
+    BOOST_TEST(play.heard(2, Opcode::MSG_MOVE_SET_RUN_SPEED).size() == 1U); // the others go by the server's all the same
+    play.wait(5s);
+    BOOST_TEST(play.heard(2, Opcode::MSG_MOVE_SET_RUN_SPEED).size() == 1U);
 }
 
 BOOST_DATA_TEST_CASE(a_stance, each_version, version)
