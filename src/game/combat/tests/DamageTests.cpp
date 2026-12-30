@@ -15,7 +15,7 @@ using namespace cm::combat;
 namespace
 {
 
-auto const near = boost::test_tools::tolerance(1e-9);
+auto const close_enough = boost::test_tools::tolerance(1e-9);
 
 Striker player(std::int32_t level)
 {
@@ -32,9 +32,9 @@ BOOST_AUTO_TEST_SUITE(damage)
 
 BOOST_AUTO_TEST_CASE(armor)
 {
-    BOOST_TEST(armor_share(Expansion::classic, 5500, 60) == 0.5, near);
-    BOOST_TEST(armor_share(Expansion::tbc, 5500, 60) == 5500 / (5500 + 400 + (85 * 64.5)), near);
-    BOOST_TEST(armor_share(Expansion::wotlk, 4000, 59) == 4000 / (4000.0 + 400 + (85 * 59)), near);
+    BOOST_TEST(armor_share(Expansion::classic, 5500, 60) == 0.5, close_enough);
+    BOOST_TEST(armor_share(Expansion::tbc, 5500, 60) == 5500 / (5500 + 400 + (85 * 64.5)), close_enough);
+    BOOST_TEST(armor_share(Expansion::wotlk, 4000, 59) == 4000 / (4000.0 + 400 + (85 * 59)), close_enough);
     BOOST_TEST(armor_share(Expansion::wotlk, 1e9, 80) == 0.75);
     BOOST_TEST(armor_share(Expansion::wotlk, 0, 80) == 0.0);
     BOOST_TEST(armor_share(Expansion::wotlk, -100, 80) == 0.0);
@@ -50,7 +50,7 @@ BOOST_AUTO_TEST_CASE(armor_left_out)
     BOOST_TEST(armor_left(5000, 1200, 0, 70) == 3800.0);
     BOOST_TEST(armor_left(1000, 1200, 0, 70) == 0.0);
     // 3.3.5a, a boss of level 83: the part of its 10,643 that can be left out is (10,643 + 16,635) / 3.
-    BOOST_TEST(armor_left(10643, 0, 100, 83) == 10643 - ((10643 + 400 + (85 * (83 + (4.5 * 24)))) / 3), near);
+    BOOST_TEST(armor_left(10643, 0, 100, 83) == 10643 - ((10643 + 400 + (85 * (83 + (4.5 * 24)))) / 3), close_enough);
     BOOST_TEST(armor_left(10643, 0, 250, 83) == armor_left(10643, 0, 100, 83));
     BOOST_TEST(armor_left(900, 0, 100, 83) == 0.0); // less than that part: all of it
     BOOST_TEST(armor_left(900, 0, 50, 83) == 450.0);
@@ -67,14 +67,14 @@ BOOST_AUTO_TEST_CASE(glancing)
             BOOST_TEST(std::abs(((kept.least + kept.most) / 2) - seen[i]) < 0.03);
         }
     auto const boss = glancing_kept(Expansion::wotlk, 15, false);
-    BOOST_TEST(boss.least == 0.65, near);
-    BOOST_TEST(boss.most == 0.85, near);
+    BOOST_TEST(boss.least == 0.65, close_enough);
+    BOOST_TEST(boss.most == 0.85, close_enough);
     auto const old = glancing_kept(Expansion::classic, 15, false);
-    BOOST_TEST(old.least == 0.55, near);
-    BOOST_TEST(old.most == 0.75, near);
+    BOOST_TEST(old.least == 0.55, close_enough);
+    BOOST_TEST(old.most == 0.75, close_enough);
     auto const mage = glancing_kept(Expansion::classic, 15, true);
-    BOOST_TEST(mage.least == 0.01, near);
-    BOOST_TEST(mage.most == 0.45, near);
+    BOOST_TEST(mage.least == 0.01, close_enough);
+    BOOST_TEST(mage.most == 0.45, close_enough);
     for (std::int32_t points = -50; points < 500; ++points)
         for (auto const version : {Expansion::classic, Expansion::wotlk})
             for (bool const caster : {false, true})
@@ -94,19 +94,19 @@ BOOST_AUTO_TEST_CASE(critical_strikes_and_resilience)
     BOOST_TEST(critical_factor(false, 0, 0) == 2.0);
     BOOST_TEST(critical_factor(true, 0, 0) == 1.5);
     BOOST_TEST(critical_factor(true, 0, 100) == 2.0);
-    BOOST_TEST(critical_factor(false, 3, 20) == 1 + (1.06 * 1.2), near);
+    BOOST_TEST(critical_factor(false, 3, 20) == 1 + (1.06 * 1.2), close_enough);
     BOOST_TEST(critical_factor(true, -90, 0) == 1.0);
     auto const old = resilience(Expansion::tbc, 10);
     BOOST_TEST(old.critical_chance == 10.0);
-    BOOST_TEST(old.critical_factor == 0.8, near);
-    BOOST_TEST(old.tick_factor == 0.9, near);
+    BOOST_TEST(old.critical_factor == 0.8, close_enough);
+    BOOST_TEST(old.tick_factor == 0.9, close_enough);
     BOOST_TEST(old.factor == 1.0);
-    BOOST_TEST(resilience(Expansion::tbc, 20).critical_factor == 0.75, near);
+    BOOST_TEST(resilience(Expansion::tbc, 20).critical_factor == 0.75, close_enough);
     auto const newer = resilience(Expansion::wotlk, 10);
-    BOOST_TEST(newer.critical_factor == 0.78, near);
-    BOOST_TEST(newer.factor == 0.8, near);
+    BOOST_TEST(newer.critical_factor == 0.78, close_enough);
+    BOOST_TEST(newer.factor == 0.8, close_enough);
     BOOST_TEST(newer.tick_factor == 1.0);
-    BOOST_TEST(resilience(Expansion::wotlk, 20).critical_factor == 0.67, near);
+    BOOST_TEST(resilience(Expansion::wotlk, 20).critical_factor == 0.67, close_enough);
     BOOST_TEST(resilience(Expansion::classic, 10).critical_chance == 0.0);
 }
 
@@ -137,7 +137,7 @@ BOOST_AUTO_TEST_CASE(a_strike)
     BOOST_TEST(plain.total == static_cast<std::uint32_t>(through));
     BOOST_TEST(plain.overkill == plain.total - 500);
     BOOST_TEST(plain.for_rage == plain.total);
-    BOOST_TEST(plain.raw == 1000.0, near);
+    BOOST_TEST(plain.raw == 1000.0, close_enough);
     BOOST_TEST(strike(Outcome::critical).total == static_cast<std::uint32_t>(through * 2));
     BOOST_TEST(strike(Outcome::crushing).total == static_cast<std::uint32_t>(through * 1.5));
     BOOST_TEST(strike(Outcome::glancing).total == static_cast<std::uint32_t>(through * 0.95));
@@ -229,16 +229,16 @@ BOOST_AUTO_TEST_CASE(the_power_of_spells)
     spell.defense_type = 2;
     BOOST_TEST(!power_share(Expansion::wotlk, spell, 0).has_value());
     BOOST_TEST(usual_power_share(3500, false) == 1.0);
-    BOOST_TEST(usual_power_share(0, false) == 1500 / 3500.0, near);
+    BOOST_TEST(usual_power_share(0, false) == 1500 / 3500.0, close_enough);
     BOOST_TEST(usual_power_share(10000, true) == 1.0);
-    BOOST_TEST(usual_tick_share(15000, 3000) == 0.2, near);
+    BOOST_TEST(usual_tick_share(15000, 3000) == 0.2, close_enough);
     BOOST_TEST(usual_tick_share(15000, 0) == 0.0);
 
     spell.spell_level = 10;
     spell.max_level = 14;
-    BOOST_TEST(low_rank_kept(Expansion::classic, spell, 60, false) == 0.625, near);
-    BOOST_TEST(low_rank_kept(Expansion::tbc, spell, 70, false) == 0.625 * 20 / 70, near);
-    BOOST_TEST(low_rank_kept(Expansion::wotlk, spell, 26, true) == 0.5, near);
+    BOOST_TEST(low_rank_kept(Expansion::classic, spell, 60, false) == 0.625, close_enough);
+    BOOST_TEST(low_rank_kept(Expansion::tbc, spell, 70, false) == 0.625 * 20 / 70, close_enough);
+    BOOST_TEST(low_rank_kept(Expansion::wotlk, spell, 26, true) == 0.5, close_enough);
     BOOST_TEST(low_rank_kept(Expansion::wotlk, spell, 80, true) == 0.0);
     BOOST_TEST(low_rank_kept(Expansion::tbc, spell, 10, true) == 1.0);
     spell.spell_level = 0;
