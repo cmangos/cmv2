@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "relay/Social.h"
 
+#include "relay/Calendar.h"
 #include "relay/Channels.h"
 #include "relay/Chat.h"
 #include "relay/Dungeons.h"
@@ -11,8 +12,10 @@
 #include "game/client/Handlers.h"
 #include "game/client/Languages.h"
 #include "game/client/Version.h"
+#include "game/client/packets/World.h"
 
 #include <cm/link/msg/Social.h>
+#include <cm/link/msg/SocialCalendar.h>
 #include <cm/link/msg/SocialDungeon.h>
 #include <cm/link/msg/SocialGroup.h>
 #include <cm/link/msg/SocialGuild.h>
@@ -65,6 +68,7 @@ struct Session
     GroupSession group;
     GuildSession guild;
     DungeonSession dungeon;
+    CalendarSession calendar;
     FloodGuard flood;
     std::optional<std::size_t> language; // its client's, once it named a zone
     Clock::time_point asked{}; // the last thing its player asked for
@@ -116,6 +120,8 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
                 (void)table.on(opcode, &Impl::on_guild);
             for (auto const opcode : dungeon_opcodes())
                 (void)table.on(opcode, &Impl::on_dungeon);
+            for (auto const opcode : calendar_opcodes())
+                (void)table.on(opcode, &Impl::on_calendar);
         }
         auto const weak = weak_from_this();
         reconnector = link::Reconnector::create(io.get_executor(), tls, std::move(options));
@@ -135,7 +141,13 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
                 session.contacts.unlinked();
                 all.push_back(id);
             }
-            self->show_each(all, [](Session& session) { return forgotten(session.dungeon, session.group.grouped()); });
+            self->show_each(all, [](Session& session) {
+                auto out = forgotten(session.dungeon, session.group.grouped());
+                if (session.calendar.waits())
+                    out.push_back(calendar_unavailable());
+                session.calendar.forget();
+                return out;
+            });
         });
         reconnector->on_failed([weak](link::Error const& error, std::chrono::milliseconds) {
             auto const self = weak.lock();
@@ -188,6 +200,13 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         });
         hear<msg::DungeonEvent>([](Impl& self, msg::DungeonEvent const& event) {
             self.show_each(event.sessions, [&](Session& session) { return render(event, session.group.grouped(), session.dungeon); });
+        });
+        hear<msg::CalendarEvent>([](Impl& self, msg::CalendarEvent const& event) {
+            self.show_each(event.sessions, [&](Session& session) {
+                if (event.news.answer)
+                    session.calendar.answered();
+                return render(event, session.character, std::chrono::system_clock::now());
+            });
         });
         hear<msg::WhoResult>([](Impl& self, msg::WhoResult const& result) { self.show(result.sessions, [&] { return shown(render(result)); }); });
         hear<msg::WhoisResult>([](Impl& self, msg::WhoisResult const& result) { self.show(result.sessions, [&] { return shown(render(result)); }); });
@@ -744,6 +763,20 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
             return;
         for (auto const& packet : unanswered(*command, session.group.grouped()))
             send(id, packet);
+    }
+
+    // --- Its calendar ---
+
+    void on_calendar(std::uint64_t id, Session& session, Opcode opcode, std::span<const std::uint8_t> body)
+    {
+        if (!session.calendar.take(Clock::now()))
+            return send(id, calendar_unavailable());
+        auto const asked = calendar_request(opcode, body, client::packed_time(std::chrono::system_clock::now()));
+        if (auto const* const answer = std::get_if<ChatPacket>(&asked))
+            return send(id, *answer);
+        if (!give(of_session(id, session, std::get<msg::CalendarCommand>(asked))))
+            return send(id, calendar_unavailable());
+        session.calendar.asked();
     }
 
     // --- Its friends, and who is there ---

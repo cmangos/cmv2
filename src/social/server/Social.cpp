@@ -4,6 +4,7 @@
 #include <cm/link/PeerAuthority.h>
 #include <cm/link/Reconnector.h>
 #include <cm/link/Tls.h>
+#include <cm/link/msg/SocialCalendar.h>
 #include <cm/link/msg/SocialContacts.h>
 #include <cm/link/msg/SocialDungeon.h>
 #include <cm/link/msg/SocialGroup.h>
@@ -120,6 +121,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
             at->groups.set_store([this](msg::GroupEdit const& wanted, auto done) { return ask_store(wanted, "a group", std::move(done)); });
             at->guilds.set_store([this](msg::GuildEdit const& wanted, auto done) { return ask_store(wanted, "a guild", std::move(done)); },
                 [this](msg::GuildLogQuery const& wanted, auto done) { return ask_store(wanted, "the log of a guild", std::move(done)); });
+            at->calendar.set_store([this](msg::CalendarAsk const& wanted, auto done) { return ask_store(wanted, "the calendar", std::move(done)); });
             at->guilds.set_map([this, id](Player const& player, std::uint32_t guild, std::uint8_t rank) {
                 if (map && !map->notify(msg::PlayerGuild{.realm = id, .character = player.guid, .guild = guild, .rank = rank}))
                     map->close(); // it must know
@@ -236,6 +238,10 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
             self.sessions.erase(at);
             if (gone.epoch != 0)
                 self.out(session, gone.epoch, gone.quit ? msg::LeaveReason::logout : msg::LeaveReason::linkdead);
+        });
+        hear<msg::CalendarCommand>(relay, &Impl::relay, [](Impl& self, msg::CalendarCommand const& command) {
+            if (auto const at = self.sessions.find(command.session); at != self.sessions.end() && at->second.guid == command.character)
+                self.realm(at->second.realm).calendar.command({.relay = relay_id, .session = command.session}, command);
         });
         ask<msg::ChatSend>([](Chat& chat, msg::ChatSend message) { chat.on_chat(relay_id, std::move(message), Clock::now()); });
         ask<msg::AddonSend>([](Chat& chat, msg::AddonSend message) { chat.on_addon(relay_id, std::move(message), Clock::now()); });

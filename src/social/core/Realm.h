@@ -2,6 +2,7 @@
 // The people of one realm: who is there, their lists, their channels, what they say. Nothing goes from a realm to another.
 #pragma once
 
+#include "social/calendar/Calendar.h"
 #include "social/core/Accounts.h"
 #include "social/core/Channels.h"
 #include "social/core/Chat.h"
@@ -55,6 +56,7 @@ public:
     Groups groups;
     Guilds guilds;
     DungeonFinder finder;
+    Calendar calendar;
     Chat chat;
 };
 

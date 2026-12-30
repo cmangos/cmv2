@@ -10,7 +10,7 @@ Realm::Realm(RealmId id, Distributor& distributor, Accounts const& accounts, Rea
     : presence(limits.transit), people(id, distributor, accounts, presence, rules, limits.people),
       channels(distributor, accounts, presence, rules, limits.channels), mirrors(id, limits.mirrors),
       groups(id, distributor, accounts, presence, rules, people, mirrors, limits.groups), guilds(id, distributor, presence, rules, people, mirrors, limits.guilds),
-      finder(distributor, presence, rules, people, mirrors, limits.finder),
+      finder(distributor, presence, rules, people, mirrors, limits.finder), calendar(id, distributor, presence, rules),
       chat(distributor, accounts, presence, rules, people, channels, mirrors, groups, guilds, finder, limits.chat)
 {
     channels.set_ignores([this](Guid receiver, Guid sender) { return people.contacts().ignores(receiver, sender); });

@@ -70,11 +70,16 @@ BOOST_AUTO_TEST_CASE(the_rights_of_a_rank_go_and_come_back)
 {
     // Those of the bank have no place in the clients' numbers here.
     auto const known = msg::guild_right::all & ~(msg::guild_right::bank_withdraw_money | msg::guild_right::bank_repair);
-    for (std::uint32_t bit = 1; bit <= msg::guild_right::all; bit <<= 1U)
-        BOOST_TEST(link_rights(client_rights(bit)) == (bit & known));
-    BOOST_TEST(client_rights(msg::guild_right::promote) == 0x80u);
-    BOOST_TEST(client_rights(msg::guild_right::edit_info) == 0x10000u);
-    BOOST_TEST(link_rights(0xFFFFFFFF) == known);
+    for (auto const version : versions)
+    {
+        VersionOf const scope{version};
+        for (std::uint32_t bit = 1; bit <= msg::guild_right::all; bit <<= 1U)
+            BOOST_TEST(link_rights(client_rights(bit)) == (bit & known));
+        BOOST_TEST(client_rights(msg::guild_right::promote) == 0x80u);
+        // With it, in 3.3.5a, the events of the guild in the calendar.
+        BOOST_TEST(client_rights(msg::guild_right::edit_info) == (version == Expansion::wotlk ? 0x110000u : 0x10000u));
+        BOOST_TEST(link_rights(0xFFFFFFFF) == known);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(what_a_client_asks)

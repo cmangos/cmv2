@@ -158,6 +158,9 @@ std::uint32_t client_rights(std::uint32_t rights) noexcept
     std::uint32_t out = 0;
     for (auto const& one : rights_table)
         out |= (rights & one.link) != 0 ? one.client : 0;
+    // The events of the guild in the calendar: a right that the store does not keep. Who may change its information arranges them.
+    if (client::since(link::Expansion::wotlk) && (rights & ours::edit_info) != 0)
+        out |= its::events;
     return out;
 }
 
