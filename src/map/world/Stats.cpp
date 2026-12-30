@@ -1,0 +1,495 @@
+// SPDX-License-Identifier: MIT
+#include "map/world/Stats.h"
+
+#include "game/client/packets/Vitals.h"
+#include "map/world/Afar.h"
+#include "map/world/AuraRules.h"
+#include "map/world/Auras.h"
+#include "map/world/Book.h"
+#include "map/world/Chat.h"
+#include "map/world/Shared.h"
+#include "map/world/Sight.h"
+#include "map/world/StatFields.h"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+
+namespace cm::map::world
+{
+
+using client::Field;
+using client::Opcode;
+using namespace std::chrono_literals;
+
+namespace
+{
+
+constexpr auto comes_back_every = 2s;
+constexpr auto slowed_by_a_spell = 5s; // the mana
+constexpr std::uint32_t in_combat = 0x00080000; // UNIT_FIELD_FLAGS
+constexpr std::uint32_t defense = 95;
+constexpr std::uint32_t unarmed = 162;
+constexpr std::uint8_t every_attack = 7;
+constexpr std::uint8_t dual_wield = 40; // effects of what it knows
+constexpr std::uint8_t parry = 39;
+constexpr std::uint8_t block = 38;
+
+// What its outfit comes to.
+struct Gear
+{
+    std::vector<cm::stats::Contribution> lines;
+    cm::stats::Worn weapons;
+    std::array<std::uint16_t, 3> weapon_skills{162, 162, 162}; // of what is in each hand, and shoots; 162: unarmed
+    std::array<std::uint32_t, 3> weapon_kinds{};               // its subclass, a bit; 0: nothing there
+    std::uint32_t armour_kinds = 0;                            // likewise, all that is worn
+};
+
+struct Computed
+{
+    cm::stats::Stats stats;
+};
+
+struct Regen
+{
+    Clock::time_point last;
+    std::optional<Clock::time_point> spell; // that cost mana
+    double health = 0;                      // of a point, not given yet
+    double power = 0;
+};
+
+struct Pool
+{
+    Field now{};
+    Field most{};
+};
+std::optional<Pool> pool(std::uint8_t power)
+{
+    switch (power)
+    {
+    case 0: return Pool{Field::UNIT_FIELD_POWER1, Field::UNIT_FIELD_MAXPOWER1};
+    case 1: return Pool{Field::UNIT_FIELD_POWER2, Field::UNIT_FIELD_MAXPOWER2};
+    case 2: return Pool{Field::UNIT_FIELD_POWER3, Field::UNIT_FIELD_MAXPOWER3};
+    case 3: return Pool{Field::UNIT_FIELD_POWER4, Field::UNIT_FIELD_MAXPOWER4};
+    case 6: return Pool{Field::UNIT_FIELD_POWER7, Field::UNIT_FIELD_MAXPOWER7};
+    default: return std::nullopt;
+    }
+}
+
+void set_power(MapCopy& m, entt::entity who, std::uint8_t power, std::uint32_t value)
+{
+    auto const its = pool(power);
+    if (!its)
+        return;
+    auto const before = m.get(who, its->now);
+    m.set(who, its->now, value, m.by(who));
+    if (value < before && client::present(Opcode::SMSG_POWER_UPDATE))
+        m.send(watchers(m, who, true), Opcode::SMSG_POWER_UPDATE, client::write_power_update(m.ref(who).guid, power, value));
+}
+
+cm::stats::FightingForm fighting_form(std::uint8_t form)
+{
+    switch (form)
+    {
+    case 1: return {.attack_time_ms = 1000, .agility_attack_power = true, .feral = true};
+    case 5:
+    case 8: return {.attack_time_ms = 2500, .agility_attack_power = false, .feral = true};
+    default: return {};
+    }
+}
+
+cm::stats::Source source_of(Aura const& aura, std::uint8_t form)
+{
+    using Kind = cm::stats::Source::Kind;
+    switch (aura.origin)
+    {
+    case Aura::Origin::passive: return {Kind::passive, aura.spell};
+    case Aura::Origin::form: return {Kind::form, form};
+    case Aura::Origin::worn:
+        return aura.source >= set_source ? cm::stats::Source{Kind::set, aura.source - set_source} : cm::stats::Source{Kind::item, aura.source};
+    case Aura::Origin::cast: break;
+    }
+    return {Kind::aura, aura.id};
+}
+
+std::uint16_t with_bonus(MapCopy const& m, entt::entity who, std::uint32_t skill, std::vector<cm::stats::SkillBonus> const& bonuses)
+{
+    auto const value = skill_value(m, who, skill);
+    if (!value)
+        return 0;
+    std::int64_t out = *value;
+    if (auto const at = std::ranges::find(bonuses, skill, &cm::stats::SkillBonus::skill); at != bonuses.end())
+        out += std::int64_t{at->temporary} + at->lasting;
+    return static_cast<std::uint16_t>(std::clamp<std::int64_t>(out, 0, 0xFFFF));
+}
+
+void show_skill_bonuses(MapCopy& m, entt::entity who, std::vector<cm::stats::SkillBonus> const& bonuses)
+{
+    each_shown_skill(m.registry().get<Character>(who).rows, [&](std::uint16_t place, link::msg::gen::CharacterSkillRow const& row) {
+        auto const at = std::ranges::find(bonuses, static_cast<std::uint32_t>(row.skill_id), &cm::stats::SkillBonus::skill);
+        auto const word = at == bonuses.end() ? 0U
+                                              : std::uint32_t{static_cast<std::uint16_t>(at->temporary)} |
+                                                    std::uint32_t{static_cast<std::uint16_t>(at->lasting)} << 16U;
+        m.set(who, Field::PLAYER_SKILL_INFO_1_1, word, m.by(who), static_cast<std::uint16_t>((3 * place) + 2));
+    });
+}
+
+// What it is now; nothing: there is no base for it.
+std::optional<cm::stats::Stats> compute(MapCopy& m, entt::entity who)
+{
+    auto const& shared = m.shared();
+    auto const* const growth = shared.tables->growth(shared.version);
+    if (growth == nullptr)
+        return std::nullopt;
+    auto& r = m.registry();
+    auto const& identity = r.get<Character>(who).identity;
+    cm::stats::Character character;
+    character.class_id = identity.class_id;
+    character.level = std::min(level_of(m, who), growth->rates.max_level());
+    auto const base = growth->base.of(identity.race, identity.class_id, character.level);
+    if (!base)
+        return std::nullopt;
+    character.base = *base;
+
+    auto const* const gear = r.try_get<Gear>(who);
+    std::vector<cm::stats::Contribution> lines;
+    std::vector<cm::stats::SkillBonus> bonuses;
+    if (gear != nullptr)
+        lines = gear->lines;
+    auto const& auras = r.get<Auras>(who);
+    character.form = fighting_form(auras.form);
+    for (auto const& aura : auras.all)
+    {
+        auto const* const spell = spell_of(m, aura.spell);
+        if (spell == nullptr || !acts(m, who, aura, *spell))
+            continue;
+        for (std::uint8_t i = 0; i < 3; ++i)
+        {
+            if ((aura.effects >> i & 1U) == 0)
+                continue;
+            auto const amount = std::clamp<std::int64_t>(std::int64_t{aura.amounts.at(i)} * aura.stacks, INT32_MIN, INT32_MAX);
+            cm::stats::AuraEffect const effect{.spell = aura.spell, .effect = i, .type = spell->effect_aura.at(i), .misc = spell->effect_misc_value.at(i),
+                .misc_b = spell->effect_misc_value_b.at(i), .amount = static_cast<std::int32_t>(amount),
+                .asks_weapon = spell->equipped_item_class == static_cast<std::int8_t>(cm::stats::item_class::weapon), .attacks = attacks_for(m, who, *spell)};
+            if (!cm::stats::raise_skill(effect, bonuses))
+                cm::stats::aura_lines(shared.version, effect, source_of(aura, auras.form), lines);
+        }
+    }
+    for (auto const& row : r.get<Character>(who).rows.character_spell)
+        if (auto const* const spell = row.active && !row.disabled ? spell_of(m, static_cast<std::uint32_t>(row.spell_id)) : nullptr)
+            for (auto const effect : spell->effect)
+            {
+                character.can_dual_wield |= effect == dual_wield;
+                character.can_parry |= effect == parry;
+                character.can_block |= effect == block;
+            }
+    character.defense_skill = with_bonus(m, who, defense, bonuses);
+    for (std::size_t i = 0; i < character.weapon_skills.size(); ++i)
+        character.weapon_skills.at(i) = with_bonus(m, who, gear != nullptr ? gear->weapon_skills.at(i) : unarmed, bonuses);
+    if (character.form.attack_time_ms != 0) // its paws
+        character.weapon_skills[cm::stats::attack::main_hand] = static_cast<std::uint16_t>(5 * character.level);
+    show_skill_bonuses(m, who, bonuses);
+    cm::stats::Modifiers modifiers;
+    modifiers.add(lines);
+    return cm::stats::compute(growth->rates, character, modifiers, gear != nullptr ? gear->weapons : cm::stats::Worn{});
+}
+
+// What it has, within what it may have.
+void bound(MapCopy& m, entt::entity who)
+{
+    if (auto const most = m.get(who, Field::UNIT_FIELD_MAXHEALTH); m.get(who, Field::UNIT_FIELD_HEALTH) > most)
+        m.set(who, Field::UNIT_FIELD_HEALTH, most, m.by(who));
+    for (std::uint8_t const power : {std::uint8_t{0}, std::uint8_t{1}, std::uint8_t{3}, std::uint8_t{6}})
+        if (auto const most = power_most(m, who, power); power_now(m, who, power) > most)
+            set_power(m, who, power, most);
+}
+
+// --- What comes back ---
+
+// `now` moved by `amount`, within 0 and `most`; a part of a point is kept for the next time.
+std::uint32_t moved(std::uint32_t now, std::uint32_t most, double amount, double& kept)
+{
+    auto const sum = kept + amount;
+    auto const whole = std::trunc(sum);
+    auto const to = static_cast<double>(now) + whole;
+    if (!std::isfinite(sum) || to >= static_cast<double>(most) || to <= 0)
+    {
+        kept = 0;
+        return to <= 0 ? 0 : most;
+    }
+    kept = sum - whole;
+    return static_cast<std::uint32_t>(to);
+}
+
+void come_back(MapCopy& m, entt::entity who, Deadline const& /*deadline*/)
+{
+    m.later(m.now() + comes_back_every, who, &come_back);
+    auto& regen = m.registry().get<Regen>(who);
+    auto const seconds = std::chrono::duration<double>(m.now() - std::exchange(regen.last, m.now())).count();
+    auto const* const stats = stats_of(m, who);
+    auto const health = m.get(who, Field::UNIT_FIELD_HEALTH);
+    if (stats == nullptr || health == 0 || (m.get(who, Field::PLAYER_FLAGS) & player_flag::ghost) != 0)
+        return;
+    bool const fights = (m.get(who, Field::UNIT_FIELD_FLAGS) & in_combat) != 0;
+    if (auto const most = m.get(who, Field::UNIT_FIELD_MAXHEALTH); health < most)
+    {
+        auto const seat = static_cast<std::uint8_t>(m.get(who, Field::UNIT_FIELD_BYTES_1));
+        auto const rate = fights ? stats->health_regen_combat : seat != 0 ? stats->health_regen_seated : stats->health_regen;
+        m.set(who, Field::UNIT_FIELD_HEALTH, moved(health, most, static_cast<double>(rate) * seconds, regen.health), m.by(who));
+    }
+    auto const power = power_kind(m, who);
+    auto const now = power_now(m, who, power);
+    double rate = 0;
+    switch (power)
+    {
+    case 0: rate = regen.spell && m.now() - *regen.spell < slowed_by_a_spell ? stats->mana_regen_casting : stats->mana_regen; break;
+    case 3: rate = stats->energy_regen; break;
+    case 1:
+    case 6: rate = fights ? 0 : -stats->rage_decay; break;
+    default: break;
+    }
+    auto const most = power_most(m, who, power);
+    if (rate > 0 ? now < most : rate < 0 && now > 0)
+        set_power(m, who, power, moved(now, most, rate * seconds, regen.power));
+}
+
+// --- With its player ---
+
+void enter(MapCopy& m, entt::entity who)
+{
+    if (stats_of(m, who) == nullptr)
+        return; // what it begins with (Arrival.cpp)
+    auto const& character = m.registry().get<Character>(who);
+    auto const& sheet = character.rows.character_sheet;
+    auto const most = m.get(who, Field::UNIT_FIELD_MAXHEALTH);
+    auto const had = [](std::int64_t value, std::uint32_t at_most) { return static_cast<std::uint32_t>(std::clamp<std::int64_t>(value, 0, at_most)); };
+    // 0: none was ever written. The dead are another subject's.
+    m.set(who, Field::UNIT_FIELD_HEALTH, character.progress.health > 0 ? had(character.progress.health, most) : most, m.by(who));
+    auto const mana = power_most(m, who, 0);
+    m.set(who, Field::UNIT_FIELD_POWER1, sheet && sheet->mana ? had(*sheet->mana, mana) : mana, m.by(who));
+    // These are lost by who leaves.
+    for (auto const field : {Field::UNIT_FIELD_POWER2, Field::UNIT_FIELD_POWER4, Field::UNIT_FIELD_POWER7})
+        m.set(who, field, 0, m.by(who));
+}
+
+void land(MapCopy& m, entt::entity who)
+{
+    m.registry().emplace<Regen>(who, Regen{.last = m.now(), .spell = {}});
+    // Not all in the same turn.
+    m.later(m.now() + comes_back_every + std::chrono::milliseconds{m.ref(who).guid % 20 * 100}, who, &come_back);
+}
+
+void save(MapCopy const& m, entt::entity who, Character& to)
+{
+    auto& sheet = to.rows.character_sheet;
+    if (!sheet || stats_of(m, who) == nullptr)
+        return;
+    auto const keep = [&](std::optional<std::int32_t>& row, std::uint8_t power) {
+        if (power_most(m, who, power) != 0)
+            row = static_cast<std::int32_t>(std::min(power_now(m, who, power), 0x7FFFFFFFU));
+    };
+    keep(sheet->mana, 0);
+    auto const kind = power_kind(m, who);
+    if (kind == 1)
+        keep(sheet->rage, 1);
+    if (kind == 3)
+        keep(sheet->energy, 3);
+    if (kind == 6 && client::since(link::Expansion::wotlk))
+        keep(sheet->runic_power, 6);
+}
+
+// .level 20
+void on_level(MapCopy& m, entt::entity who, Arguments& words)
+{
+    auto const level = words.number<std::uint32_t>();
+    auto const last = gamedata::last_level(m.shared().version);
+    if (!level || !words.rest().empty() || *level < 1 || *level > last)
+        return system_line(m, who, std::format(".level a number from 1 to {}", last));
+    set_level(m, who, static_cast<std::uint8_t>(*level));
+    system_line(m, who, std::format("You are of level {}.", *level));
+}
+
+} // namespace
+
+std::uint8_t level_of(MapCopy const& m, entt::entity who)
+{
+    return static_cast<std::uint8_t>(std::clamp<std::int64_t>(m.registry().get<Character>(who).progress.level, 1, 255));
+}
+
+cm::stats::Stats const* stats_of(MapCopy const& m, entt::entity who)
+{
+    auto const* const computed = m.registry().try_get<Computed>(who);
+    return computed == nullptr ? nullptr : &computed->stats;
+}
+
+std::uint8_t attacks_for(MapCopy const& m, entt::entity who, gamedata::Spell const& spell)
+{
+    if (spell.equipped_item_class < 0 || (spell.equipped_item_class == 0 && spell.equipped_item_subclass == 0))
+        return every_attack;
+    auto const* const gear = m.registry().try_get<Gear>(who);
+    if (gear == nullptr)
+        return 0;
+    auto const asked = spell.equipped_item_subclass != 0 ? static_cast<std::uint32_t>(spell.equipped_item_subclass) : ~0U;
+    if (spell.equipped_item_class == static_cast<std::int8_t>(cm::stats::item_class::armor))
+        return (gear->armour_kinds & asked) != 0 ? every_attack : std::uint8_t{0};
+    std::uint8_t out = 0;
+    if (spell.equipped_item_class == static_cast<std::int8_t>(cm::stats::item_class::weapon))
+        for (std::size_t i = 0; i < gear->weapon_kinds.size(); ++i)
+            if ((gear->weapon_kinds.at(i) & asked) != 0)
+                out = static_cast<std::uint8_t>(out | 1U << i);
+    return out;
+}
+
+void recompute(MapCopy& m, entt::entity who, Outfit const& outfit)
+{
+    auto const& shared = m.shared();
+    auto const* const growth = shared.tables->growth(shared.version);
+    auto& r = m.registry();
+    Gear gear;
+    std::vector<WornSpell> given;
+    if (growth != nullptr)
+    {
+        gamedata::ItemBonuses none; // without the client's data, an item still gives what it says itself
+        none.version = shared.version;
+        auto const& book = growth->items ? *growth->items : none;
+        auto const level = level_of(m, who);
+        // An heirloom has the numbers of its wearer's level.
+        std::vector<cm::stats::Item> kinds;
+        kinds.reserve(outfit.items.size());
+        std::vector<cm::stats::WornItem> worn{outfit.items.begin(), outfit.items.end()};
+        for (auto& one : worn)
+            if (one.item != nullptr)
+                one.item = &kinds.emplace_back(cm::stats::at_level(book, *one.item, level));
+        auto const gems = cm::stats::gem_counts(book, worn);
+        std::vector<cm::stats::GivenSpell> spells;
+        for (auto const& one : worn)
+            cm::stats::item_lines(book, one, gems, gear.lines, spells);
+        for (auto const& one : spells)
+            given.push_back({.source = one.slot, .spell = one.spell, .amount = one.amount});
+        std::vector<cm::stats::SkillRank> ranks;
+        for (auto const& row : r.get<Character>(who).rows.character_skill)
+            ranks.push_back({static_cast<std::uint16_t>(row.skill_id), static_cast<std::uint16_t>(std::clamp(row.skill_value, 0, 0xFFFF))});
+        for (auto const& one : cm::stats::set_spells(book, worn, ranks))
+            given.push_back({.source = set_source + one.set, .spell = one.spell, .amount = 0});
+        gear.weapons = cm::stats::worn_weapons(worn, outfit.ammunition);
+        for (auto const& one : worn)
+        {
+            if (one.item == nullptr || one.broken || one.slot >= cm::stats::slot::equipment_end || one.item->item_subclass >= 32)
+                continue;
+            auto const kind = 1U << one.item->item_subclass;
+            if (one.item->item_class == cm::stats::item_class::armor)
+                gear.armour_kinds |= kind;
+            else if (one.item->item_class == cm::stats::item_class::weapon && one.slot >= cm::stats::slot::main_hand && one.slot <= cm::stats::slot::ranged)
+            {
+                auto const hand = static_cast<std::size_t>(one.slot - cm::stats::slot::main_hand);
+                gear.weapon_kinds.at(hand) = kind;
+                gear.weapon_skills.at(hand) = cm::stats::weapon_skill(*one.item);
+            }
+        }
+    }
+    r.emplace_or_replace<Gear>(who, std::move(gear));
+    wear_spells(m, who, given);
+    settle(m, who);
+}
+
+void refresh_stats(MapCopy& m, entt::entity who)
+{
+    auto const now = compute(m, who);
+    if (!now)
+        return;
+    show_stats(m, who, *now);
+    m.registry().emplace_or_replace<Computed>(who, *now);
+    bound(m, who);
+}
+
+void set_level(MapCopy& m, entt::entity who, std::uint8_t level)
+{
+    auto& character = m.registry().get<Character>(who);
+    auto& progress = character.progress;
+    level = std::clamp<std::uint8_t>(level, 1, gamedata::last_level(m.shared().version));
+    auto const before = level_of(m, who);
+    auto const* const had = stats_of(m, who);
+    auto const old = had == nullptr ? cm::stats::Stats{} : *had;
+    progress.level = level;
+    progress.xp = 0;
+    progress.played_level = 0;
+    m.set(who, Field::UNIT_FIELD_LEVEL, level, m.by(who));
+    m.set(who, Field::PLAYER_XP, 0, m.by(who));
+    if (auto const* const growth = m.shared().tables->growth(m.shared().version))
+        m.set(who, Field::PLAYER_NEXT_LEVEL_XP, growth->base.experience(level), m.by(who));
+    skills_at_level(m, who);
+    level_passives(m, who);
+    settle(m, who);
+    if (auto const* const now = stats_of(m, who))
+    {
+        m.set(who, Field::UNIT_FIELD_HEALTH, now->max_health, m.by(who));
+        m.set(who, Field::UNIT_FIELD_POWER1, now->max_mana, m.by(who));
+        if (level > before)
+        {
+            client::LevelUp won{.level = level, .health = now->max_health - std::min(old.max_health, now->max_health)};
+            won.powers[0] = now->max_mana - std::min(old.max_mana, now->max_mana);
+            for (std::size_t i = 0; i < won.attributes.size(); ++i)
+                won.attributes.at(i) = static_cast<std::uint32_t>(std::max(now->attributes.at(i) - old.attributes.at(i), 0));
+            m.send(who, Opcode::SMSG_LEVELUP_INFO, client::write_level_up(won));
+        }
+    }
+    changed(m, who);
+}
+
+std::uint8_t power_kind(MapCopy const& m, entt::entity who)
+{
+    return static_cast<std::uint8_t>(m.get(who, Field::UNIT_FIELD_BYTES_0) >> 24U);
+}
+
+std::uint32_t power_now(MapCopy const& m, entt::entity who, std::uint8_t power)
+{
+    auto const its = pool(power);
+    return its ? m.get(who, its->now) : 0;
+}
+
+std::uint32_t power_most(MapCopy const& m, entt::entity who, std::uint8_t power)
+{
+    auto const its = pool(power);
+    return its ? m.get(who, its->most) : 0;
+}
+
+std::int64_t change_power(MapCopy& m, entt::entity who, std::uint8_t power, std::int64_t by)
+{
+    std::int64_t const before = power_now(m, who, power);
+    auto const after = std::clamp<std::int64_t>(before + by, 0, power_most(m, who, power));
+    set_power(m, who, power, static_cast<std::uint32_t>(after));
+    return after - before;
+}
+
+std::int64_t change_health(MapCopy& m, entt::entity who, std::int64_t by)
+{
+    std::int64_t const before = m.get(who, Field::UNIT_FIELD_HEALTH);
+    if (before == 0)
+        return 0;
+    std::int64_t const most = std::max(m.get(who, Field::UNIT_FIELD_MAXHEALTH), 1U);
+    auto const after = std::clamp<std::int64_t>(before + by, 1, most);
+    m.set(who, Field::UNIT_FIELD_HEALTH, static_cast<std::uint32_t>(after), m.by(who));
+    return after - before;
+}
+
+void spent_mana(MapCopy& m, entt::entity who)
+{
+    if (auto* const regen = m.registry().try_get<Regen>(who))
+        regen->spell = m.now();
+}
+
+void stats(Subjects& to)
+{
+    to.carries<Computed>();
+    to.carries<Gear>();
+    to.lands(&land);
+    to.saves(&save);
+    to.command({"level", &on_level});
+}
+
+void vitals(Subjects& to)
+{
+    to.enters(&enter); // once its auras are there: they make its characteristics
+}
+
+} // namespace cm::map::world
