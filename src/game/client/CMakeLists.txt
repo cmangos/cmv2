@@ -17,6 +17,7 @@ add_library(cm_game_client STATIC
     packets/CharCreate.cpp
     packets/CharEnum.cpp
     packets/Chat.cpp
+    packets/Combat.cpp
     packets/Compress.cpp
     packets/Death.cpp
     packets/Frame.cpp
@@ -57,6 +58,7 @@ cm_add_test(cm_game_client_tests DOMAINS game
         tests/Main.cpp
         tests/AurasTests.cpp
         tests/ChatTests.cpp
+        tests/CombatTests.cpp
         tests/CreaturesTests.cpp
         tests/DeathTests.cpp
         tests/EnterTests.cpp

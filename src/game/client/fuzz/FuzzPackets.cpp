@@ -8,6 +8,7 @@
 #include "game/client/packets/CharCreate.h"
 #include "game/client/packets/CharEnum.h"
 #include "game/client/packets/Chat.h"
+#include "game/client/packets/Combat.h"
 #include "game/client/packets/Compress.h"
 #include "game/client/packets/Gossip.h"
 #include "game/client/packets/Group.h"
@@ -75,6 +76,12 @@ constexpr auto readers = std::to_array<Reader>({
     &only<read_cancel_spell>,
     &only<read_spell_start>,
     &only<read_spell_go>,
+    [](Body b) { return again(b, read_attack_swing, write_attack_swing); },
+    [](Body b) { return again(b, read_attack_start, write_attack_start); },
+    [](Body b) { return again(b, read_attack_stop, write_attack_stop); },
+    [](Body b) { return again(b, read_strike, [](Strike const& s) { return write_strike(s).value(); }); },
+    [](Body b) { return again(b, read_spell_damage, write_spell_damage); },
+    [](Body b) { return again(b, read_spell_log_miss, write_spell_log_miss); },
     &only<read_group_list>,
     &only<read_group_name>,
     &only<read_group_guid>,
