@@ -139,10 +139,12 @@ public:
 
     static std::string account_of(Expansion version, std::string const& name) { return name + std::to_string(realm_of(version)); }
     // Its character, made, and in the world.
-    Player& in_world(Expansion version, std::string const& name)
+    Player& in_world(Expansion version, std::string const& name, std::uint8_t class_id = 1)
     {
+        auto one = maria(name);
+        one.class_id = class_id;
         auto& player = *m_players.emplace_back(std::make_unique<Player>(at_screen(version, account_of(version, name))));
-        BOOST_REQUIRE((player.create(maria(name)) == ResponseCode::CHAR_CREATE_SUCCESS));
+        BOOST_REQUIRE((player.create(one) == ResponseCode::CHAR_CREATE_SUCCESS));
         enter(player);
         return player;
     }

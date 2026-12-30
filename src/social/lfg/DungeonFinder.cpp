@@ -346,6 +346,8 @@ void DungeonFinder::roles(Player const& asker, std::uint8_t roles)
     if (entry == nullptr || entry->state != State::checking)
         return;
     auto& its = *std::ranges::find(entry->members, asker.guid, &Member::guid);
+    if (its.answered)
+        return; // once: each answer is a line in the chat of them all
     its.roles = roles & roles_of_class(asker.facts.class_id);
     if ((its.roles & dungeon_role::fight) == 0)
         its.roles = 0;

@@ -64,6 +64,17 @@ inline Bench::Wanted with_social()
     return wanted;
 }
 
+// For the small levels of who has just been made.
+inline std::shared_ptr<gamedata::Dungeons const> some_dungeons()
+{
+    using Type = gamedata::Dungeons::Type;
+    return std::make_shared<gamedata::Dungeons const>(std::vector<gamedata::Dungeons::Dungeon>{
+        {.id = 258, .type = Type::random, .min_level = 1, .max_level = 58, .group = 1},
+        {.id = 4, .type = Type::dungeon, .map = 389, .min_level = 1, .max_level = 21, .group = 1},
+        {.id = 204, .type = Type::dungeon, .map = 601, .min_level = 70, .max_level = 80, .group = 4},
+    });
+}
+
 class SocialBench : public PlayBench
 {
 public:
@@ -87,6 +98,7 @@ public:
                 m_social = std::move(*opened);
             return m_social != nullptr;
         }));
+        m_social->set_dungeons(some_dungeons());
         m_thread = std::thread{[this] { m_io->run(); }};
         wait_until_linked();
     }

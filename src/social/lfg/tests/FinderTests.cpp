@@ -496,17 +496,19 @@ BOOST_AUTO_TEST_CASE(one_says_no)
     auto const id = w.proposed();
     w.answer(1, id);
     w.pass(1s);
+    for (Guid const later : {6U, 7U}) // while the others answer
+    {
+        w.come(later);
+        w.join(later, D);
+    }
+    w.pass(1s);
     (void)w.told(1);
     (void)w.told(3);
     w.answer(3, id, false);
     BOOST_TEST(lines(w.told(3)) == (Lines{"proposal 1 3+ 4? 8S- 8? 8?", "declined"}), each);
     BOOST_TEST(lines(w.told(1)) == (Lines{"proposal 1 3S+ 4? 8- 8? 8?", "waits 6.261 queued"}), each);
-    BOOST_TEST(w.realm->finder.waiting() == 4U);
-    // The others are where they were: before one who came later.
-    w.come(6);
-    w.come(7);
-    w.join(6, D);
-    w.join(7, D);
+    BOOST_TEST(w.realm->finder.waiting() == 6U);
+    // The others are where they were: before those who came later.
     w.pass(5s);
     BOOST_TEST(text(*w.last(6, DungeonEventKind::proposal)) == "proposal 0 3? 4? 8? 8? 8S?");
     BOOST_TEST(!w.last(7, DungeonEventKind::proposal));
@@ -613,6 +615,8 @@ BOOST_AUTO_TEST_CASE(a_group_is_asked_its_roles)
     BOOST_TEST(lines(w.told(3)) == (Lines{"asked 6.261", "check 2 begins 1+3 2-0 3-0"}), each);
     w.roles(3, T | D); // a mage: no tank
     BOOST_TEST(lines(w.told(1)) == (Lines{"chosen 3 8", "check 2 1+3 2-0 3+8"}), each);
+    w.roles(3, D); // it has answered
+    BOOST_TEST(w.told(1).empty());
     w.command(2, DungeonVerb::status); // its client comes back into the world
     BOOST_TEST(lines(w.told(2)).back() == "check 2 1+3 2-0 3+8");
     w.roles(2, H);

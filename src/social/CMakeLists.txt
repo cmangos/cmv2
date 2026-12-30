@@ -21,3 +21,5 @@ cm_add_test(cm_social_core_tests DOMAINS social LIBS cm::social_core
 # With real login, store, map and relay services, each on its thread, that fall and come back.
 cm_add_test(cm_social_play_tests DOMAINS social map relay SOURCES tests/PlayTests.cpp TIMEOUT 300
     LIBS cm::social cm::map cm::relay cm::crypto cm::link_testing cm::login_protocol cm::login_server cm::login_testing cm::paths cm::vault_server)
+cm_add_test(cm_social_finder_play_tests DOMAINS social relay SOURCES lfg/tests/FinderPlayTests.cpp TIMEOUT 300
+    LIBS cm::social cm::map cm::relay cm::crypto cm::link_testing cm::login_protocol cm::login_server cm::login_testing cm::paths cm::vault_server)

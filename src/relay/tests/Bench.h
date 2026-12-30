@@ -63,8 +63,8 @@ inline std::shared_ptr<Creation const> small_creation(std::string const& places 
         CharacterData one;
         one.version = version;
         one.races = Table<ChrRace>{{{.id = 1, .flags = 12}, {.id = 2, .flags = 12, .required_expansion = 1}}};
-        one.classes = Table<ChrClass>{{{.id = 1}, {.id = 8}}};
-        one.combinations = Table<CharBaseInfo>{{{0, 1, 1}, {1, 1, 8}, {2, 2, 1}}};
+        one.classes = Table<ChrClass>{{{.id = 1}, {.id = 2}, {.id = 8}}};
+        one.combinations = Table<CharBaseInfo>{{{0, 1, 1}, {1, 1, 8}, {2, 2, 1}, {3, 1, 2}}};
         auto const ours = static_cast<std::uint8_t>(version == Expansion::wotlk ? 17 : 0);
         std::vector<CharSection> sections;
         for (std::uint8_t const race : {std::uint8_t{1}, std::uint8_t{2}})

@@ -13,6 +13,7 @@
 #include "game/client/packets/Group.h"
 #include "game/client/packets/Inventory.h"
 #include "game/client/packets/Items.h"
+#include "game/client/packets/Lfg.h"
 #include "game/client/packets/MoveOrders.h"
 #include "game/client/packets/Movement.h"
 #include "game/client/packets/Objects.h"
@@ -63,7 +64,7 @@ std::size_t again(Body body, ReadIt read, WriteIt write)
     return 1;
 }
 
-constexpr std::array<Reader, 107> readers{
+constexpr std::array<Reader, 118> readers{
     &only<read_cast_spell>,
     &only<read_use_item>,
     &only<read_cancel_cast>,
@@ -192,6 +193,22 @@ constexpr std::array<Reader, 107> readers{
                    : 0;
     },
     [](Body b) -> std::size_t { return read_motd(b) || read_server_text(b) ? 1 : 0; },
+    [](Body b) { return again(b, lfg::read_join, lfg::write_join); },
+    [](Body b) { return again(b, lfg::read_join_answer, lfg::write_join_answer); },
+    [](Body b) { return again(b, [](Body c) { return lfg::read_update(c, false); }, [](lfg::Update const& u) { return lfg::write_update(u, false); }); },
+    [](Body b) { return again(b, [](Body c) { return lfg::read_update(c, true); }, [](lfg::Update const& u) { return lfg::write_update(u, true); }); },
+    [](Body b) { return again(b, lfg::read_queue_times, lfg::write_queue_times); },
+    [](Body b) -> std::size_t { // one without members is never written
+        auto const read = lfg::read_role_check(b);
+        return !read || read->members.empty() ? 0 : again(b, lfg::read_role_check, [](lfg::RoleCheck const& c) { return lfg::write_role_check(c).value(); });
+    },
+    [](Body b) { return again(b, lfg::read_proposal, lfg::write_proposal); },
+    [](Body b) { return again(b, lfg::read_boot_vote, lfg::write_boot_vote); },
+    [](Body b) { return again(b, lfg::read_player_info, lfg::write_player_info); },
+    [](Body b) { return again(b, lfg::read_party_info, lfg::write_party_info); },
+    [](Body b) -> std::size_t {
+        return lfg::read_answer(b) || lfg::read_byte(b) || lfg::read_dungeon(b) || lfg::read_role_chosen(b) || !read_uninvite_reason(b).empty() ? 1 : 0;
+    },
 };
 
 } // namespace
