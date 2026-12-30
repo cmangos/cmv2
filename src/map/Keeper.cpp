@@ -8,6 +8,7 @@
 #include <boost/asio/steady_timer.hpp>
 
 #include <algorithm>
+#include <iterator>
 #include <set>
 #include <utility>
 
@@ -342,11 +343,20 @@ bool Keeper::together(Guid a, Guid b, std::function<bool()> const& change, std::
             part.difference.changes.character_place = {gen::OneOp::put, *held.rows.character_place};
             part.difference.changes.character_progress = {gen::OneOp::put, *held.rows.character_progress};
         }
-        // What one has no more because the other has it is not destroyed.
+        // What one has no more because the other has it is not destroyed, nor what hangs on it.
         for (std::size_t i = 0; i < both.size(); ++i)
-            std::erase_if(out.writes.at(i).difference.changes.item.deleted, [&](auto const& key) {
-                return std::ranges::contains(out.writes.at(1 - i).difference.changes.item.put, key.item_id, &gen::ItemRow::item_id);
-            });
+        {
+            auto& its = out.writes.at(i).difference.changes;
+            auto const& put = out.writes.at(1 - i).difference.changes.item.put;
+            auto const forget = [&](auto& keys) {
+                std::erase_if(keys, [&](auto const& key) { return std::ranges::contains(put, key.item_id, &gen::ItemRow::item_id); });
+            };
+            forget(its.item.deleted);
+            forget(its.item_enchantment.replaced);
+            forget(its.item_spell_charge.replaced);
+            forget(its.item_loot.replaced);
+            forget(its.item_gift.deleted);
+        }
         return out;
     });
     if (!seqs) // it was changed: what the store has is what they come back with, not from within this call
@@ -495,21 +505,29 @@ void Keeper::acknowledged(msg::DurableAck const& ack)
         m_handlers.left(guid, why);
 }
 
-// Not ours any more: what was not written is lost, and nothing more is.
+// Not ours any more: what was not written is lost, and nothing more is. So is the other one of an exchange that the store said nothing of: as
+// a whole, it would have what it was given, and that may be written nowhere else as gone. Both are as the store has them.
 void Keeper::lose(Guid guid)
 {
-    m_outbox->drop(guid); // the other one of an exchange is lost there
+    std::vector<link::Numbered> others;
+    for (auto const& one : m_exchanges)
+        if (std::ranges::contains(one.parts, guid, &link::Numbered::entity))
+            std::ranges::copy_if(one.parts, std::back_inserter(others), [&](link::Numbered const& part) { return part.entity != guid; });
+    m_outbox->drop(guid);
     std::erase_if(m_exchanges, [&](Exchange const& one) { return std::ranges::contains(one.parts, guid, &link::Numbered::entity); });
-    auto const at = m_held.find(guid);
-    if (at == m_held.end())
-        return;
-    auto const done = std::move(at->second.done);
-    bool const was_in = at->second.in_world;
-    m_held.erase(at);
-    if (was_in)
-        m_handlers.left(guid, WorldLeftReason::lost);
-    else if (done)
-        done(cm::unexpected(WorldEnterResult::not_given));
+    if (auto const at = m_held.find(guid); at != m_held.end())
+    {
+        auto const done = std::move(at->second.done);
+        bool const was_in = at->second.in_world;
+        m_held.erase(at);
+        if (was_in)
+            m_handlers.left(guid, WorldLeftReason::lost);
+        else if (done)
+            done(cm::unexpected(WorldEnterResult::not_given));
+    }
+    for (auto const& other : others)
+        if (auto const at = m_held.find(static_cast<Guid>(other.entity)); at != m_held.end() && at->second.epoch == other.epoch)
+            lose(at->first);
 }
 
 } // namespace cm::map

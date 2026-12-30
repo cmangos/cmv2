@@ -51,7 +51,9 @@ public:
         options.again = 10ms;
         keeper = Keeper::open(io, log, "Realm", options,
             {.state =
-                    [this](Guid) -> std::optional<Character> {
+                    [this](Guid guid) -> std::optional<Character> {
+                        if (guid == 8)
+                            return other;
                         if (!here)
                             return std::nullopt;
                         auto out = *here;
@@ -63,7 +65,11 @@ public:
                         keeper->leave(guid, why);
                         here.reset();
                     },
-                .left = [this](Guid, WorldLeftReason why) { left.push_back(why); },
+                .left =
+                    [this](Guid guid, WorldLeftReason why) {
+                        left.push_back(why);
+                        gone.push_back(guid);
+                    },
                 .on_ready = [] {},
                 .named = [this](msg::CharacterName const& who) { names.push_back(who); },
                 .reserved =
@@ -126,13 +132,28 @@ public:
                         out.leases.push_back({lease.character, keeps ? msg::LeaseVerdict::keep : msg::LeaseVerdict::drop, 0, 0, last_applied});
                     (void)answer.reply(out);
                 });
-                connection->on<msg::LoadCharacter>([this](msg::LoadCharacter const&, link::Responder<msg::LoadCharacter> const& answer) {
-                    if (slow)
+                connection->on<msg::CharacterWrites>([this](msg::CharacterWrites const& several) {
+                    groups.push_back(several);
+                    order.push_back("both");
+                });
+                connection->on<msg::LoadCharacter>([this](msg::LoadCharacter const& wanted, link::Responder<msg::LoadCharacter> const& answer) {
+                    if (wanted.character == 8)
+                    {
+                        auto bob = image;
+                        bob.identity.guid = 8;
+                        bob.rows.item.clear();
+                        bob.rows.item_enchantment.clear();
+                        (void)answer.reply({msg::LoadResult::ok, bob});
+                    }
+                    else if (slow)
                         waiting.emplace(answer);
                     else
                         (void)answer.reply({msg::LoadResult::ok, image});
                 });
                 connection->on<msg::CharacterWrite>([this](msg::CharacterWrite const& write) {
+                    order.push_back(std::to_string(write.character));
+                    if (write.character == 8)
+                        return others.push_back(write);
                     writes.push_back(write);
                     if (acknowledges)
                         confirm();
@@ -180,6 +201,39 @@ public:
     std::shared_ptr<link::Listener> listener;
     std::shared_ptr<link::Connection> connection;
     std::shared_ptr<Keeper> keeper;
+
+    // Two of them, that give each other something.
+    void enter_both()
+    {
+        enter();
+        std::optional<bool> came;
+        keeper->load(8, 6, [&](cm::expected<Character, msg::WorldEnterResult> loaded) {
+            came = loaded.has_value();
+            if (loaded)
+                other = *loaded;
+        });
+        run([&] { return came.has_value(); });
+        acknowledges = false;
+        order.clear();
+    }
+    bool give()
+    {
+        return keeper->together(7, 8, [this] {
+            // The item 1023, with its enchantment; the others stay. 5 of money the other way.
+            other->rows.item.push_back(here->rows.item.front());
+            other->rows.item_enchantment = std::exchange(here->rows.item_enchantment, {});
+            here->rows.item.erase(here->rows.item.begin());
+            here->progress.money += 5;
+            other->progress.money -= 5;
+            return true;
+        }, [this] { ++kept; });
+    }
+    std::optional<Character> other;
+    std::vector<msg::CharacterWrite> others;
+    std::vector<msg::CharacterWrites> groups;
+    std::vector<std::string> order;
+    std::vector<Guid> gone;
+    int kept = 0;
 
     // The store's.
     msg::CharacterImage image;
@@ -564,4 +618,126 @@ BOOST_AUTO_TEST_CASE(one_without_a_sheet_is_given_one)
     BOOST_TEST(!given.row.outfit_given);
     BOOST_TEST(!given.row.spells_given);
     BOOST_TEST(stage.writes[1].difference.changes.character_sheet.empty());
+}
+
+// What each has goes first, by itself; then what changed hands, for the two in one message, and nothing else.
+BOOST_AUTO_TEST_CASE(two_are_written_together)
+{
+    Stage stage{10min};
+    stage.enter_both();
+    stage.here->progress.money += 100; // since the last write
+    BOOST_REQUIRE(stage.give());
+    stage.run([&] { return !stage.groups.empty(); });
+    BOOST_TEST(stage.order == (std::vector<std::string>{"7", "8", "both"}), boost::test_tools::per_element());
+    BOOST_TEST(stage.writes.back().difference.changes.character_progress.row.money == 125);
+    auto const& writes = stage.groups[0].writes;
+    BOOST_REQUIRE(writes.size() == 2U);
+    BOOST_TEST(stage.groups[0].consumed.empty());
+    BOOST_TEST(writes[0].character == 7U);
+    BOOST_TEST(writes[0].epoch == 5U);
+    BOOST_TEST(writes[0].seq == 2U);
+    BOOST_TEST(writes[1].character == 8U);
+    BOOST_TEST(writes[1].epoch == 6U);
+    BOOST_TEST(writes[1].seq == 2U);
+    BOOST_TEST(writes[0].difference.changes.character_progress.row.money == 130);
+    BOOST_TEST(writes[1].difference.changes.character_progress.row.money == 20);
+    BOOST_TEST(writes[0].difference.changes.item.deleted.empty()); // it is not destroyed: the other has it
+    BOOST_TEST(writes[0].difference.changes.item_enchantment.replaced.empty()); // nor is what hangs on it
+    BOOST_TEST(writes[0].difference.changes.item.put.empty());
+    BOOST_REQUIRE(writes[1].difference.changes.item.put.size() == 1U);
+    BOOST_TEST(writes[1].difference.changes.item.put[0].item_id == 1023);
+    BOOST_TEST(writes[1].difference.changes.item_enchantment.rows.size() == 1U);
+    BOOST_TEST(stage.kept == 0);
+    (void)stage.connection->notify(msg::DurableAck{{{7, 5, 1}, {8, 6, 1}}});
+    stage.run([&, until = std::chrono::steady_clock::now() + 100ms] { return std::chrono::steady_clock::now() > until; });
+    BOOST_TEST(stage.kept == 0);
+    (void)stage.connection->notify(msg::DurableAck{{{7, 5, 2}, {8, 6, 2}}});
+    stage.run([&] { return stage.kept != 0; });
+    // What they do then is written as before, from there.
+    stage.here->progress.money += 1;
+    stage.writes.clear();
+    stage.keeper->soon(7);
+    stage.run([&] { return !stage.writes.empty(); });
+    BOOST_TEST(stage.writes[0].seq == 3U);
+    BOOST_TEST(stage.writes[0].difference.changes.item.deleted.empty());
+    BOOST_TEST(stage.kept == 1);
+}
+
+BOOST_AUTO_TEST_CASE(two_are_not_written_when_nothing_changed)
+{
+    Stage stage{10min};
+    stage.enter_both();
+    BOOST_TEST(!stage.keeper->together(7, 8, [] { return false; }, [] {}));
+    BOOST_TEST(!stage.keeper->together(7, 9, [] { return true; }, [] {}));
+    BOOST_TEST(!stage.keeper->together(7, 7, [] { return true; }, [] {}));
+    stage.keeper->leave(8, WorldLeftReason::logout);
+    BOOST_TEST(!stage.give());
+    stage.connection->abort();
+    stage.connection.reset();
+    stage.run([&] { return !stage.keeper->ready(); });
+    BOOST_TEST(!stage.give());
+    stage.run([&] { return stage.keeper->ready(); });
+    BOOST_TEST(stage.groups.empty());
+}
+
+// It did not reach the store: written again as a whole, one would have what the other has still. Both are out instead, whoever the store
+// speaks of, and nothing more is written of them.
+BOOST_AUTO_TEST_CASE(an_exchange_that_is_lost_is_lost_for_the_two)
+{
+    using link::WriteRefusal;
+    for (auto const why : {WriteRefusal::gap, WriteRefusal::stale_epoch, WriteRefusal::invalid})
+        for (Guid const of : {7U, 8U})
+            for (bool const leaves : {false, true})
+            BOOST_TEST_CONTEXT(static_cast<int>(why) << ", of " << of << (leaves ? ", that leaves" : ""))
+            {
+                Stage stage{10min};
+                stage.enter_both();
+                BOOST_REQUIRE(stage.give());
+                if (leaves)
+                    stage.keeper->leave(7, WorldLeftReason::logout);
+                stage.run([&] { return !stage.groups.empty(); });
+                (void)stage.connection->notify(msg::DurableAck{{{7, 5, 1}, {8, 6, 1}}});
+                (void)stage.connection->notify(msg::WriteRefused{of, of == 7 ? 5U : 6U, 2, why, 1, {}});
+                stage.run([&] { return stage.gone.size() == 2; });
+                BOOST_TEST((std::ranges::count(stage.left, WorldLeftReason::lost) == 2));
+                BOOST_TEST(!stage.keeper->holds(7));
+                BOOST_TEST(!stage.keeper->holds(8));
+                BOOST_TEST(stage.kept == 0);
+                stage.writes.clear();
+                stage.others.clear();
+                stage.run([&, until = std::chrono::steady_clock::now() + 60ms] { return std::chrono::steady_clock::now() > until; });
+                BOOST_TEST(stage.writes.empty());
+                BOOST_TEST(stage.others.empty());
+            }
+}
+
+// It has it, whatever comes after: a later write that is missed is filled as ever.
+BOOST_AUTO_TEST_CASE(an_exchange_that_is_kept_is_not_undone)
+{
+    Stage stage{10min};
+    stage.enter_both();
+    BOOST_REQUIRE(stage.give());
+    stage.run([&] { return !stage.groups.empty(); });
+    (void)stage.connection->notify(msg::DurableAck{{{7, 5, 2}, {8, 6, 2}}});
+    stage.run([&] { return stage.kept == 1; });
+    stage.writes.clear();
+    stage.keeper->soon(7);
+    stage.run([&] { return !stage.writes.empty(); });
+    stage.writes.clear();
+    (void)stage.connection->notify(msg::WriteRefused{7, 5, 3, link::WriteRefusal::gap, 2, {}});
+    stage.run([&] { return !stage.writes.empty(); });
+    BOOST_TEST(stage.writes[0].difference.full_state);
+    BOOST_TEST(stage.writes[0].difference.state.item.size() == 2U);
+    BOOST_TEST(stage.left.empty());
+    // The link falls before the store answers, and it had it: the welcome says so.
+    BOOST_REQUIRE(stage.keeper->together(8, 7, [&] {
+        stage.other->progress.money -= 1;
+        stage.here->progress.money += 1;
+        return true;
+    }, [&] { ++stage.kept; }));
+    stage.run([&] { return stage.groups.size() == 2; });
+    stage.last_applied = 6;
+    stage.cut();
+    stage.run([&] { return stage.kept == 2; });
+    BOOST_TEST(stage.left.empty());
 }

@@ -37,10 +37,10 @@ inline void write_text(fs::path const& file, std::string const& text)
 class Process
 {
 public:
-    Process(fs::path const& dir, std::vector<std::string> arguments)
+    Process(fs::path const& dir, std::vector<std::string> arguments, fs::path const& program = CM_VAULT_PROGRAM)
     {
         supervise::LaunchSpec spec;
-        spec.program = CM_VAULT_PROGRAM;
+        spec.program = program;
         spec.arguments = std::move(arguments);
         spec.working_dir = dir;
         spec.output = dir / "output.txt";

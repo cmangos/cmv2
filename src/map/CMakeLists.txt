@@ -50,4 +50,19 @@ if(TARGET cm_map_world_tests)
     target_compile_definitions(cm_map_world_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data"
         CM_PAGE_TYPES="${PROJECT_SOURCE_DIR}/web/src/realms/types.ts")
 endif()
+# Players that trade, on real maps and a real store, killed at any moment.
+if(TARGET cm_vault_program)
+    add_executable(cm_map_trade_program tests/TradeProgram.cpp)
+    cm_program(cm_map_trade_program)
+    target_link_libraries(cm_map_trade_program PRIVATE cm::map EnTT::EnTT cm_warnings)
+    cm_add_test(cm_map_trade_kill_tests DOMAINS map vault SOURCES tests/TradeKillTests.cpp TIMEOUT 300 LIBS cm::vault_server cm::link_testing)
+    add_dependencies(cm_map_trade_kill_tests cm_vault_program cm_map_trade_program)
+    target_compile_definitions(cm_map_trade_kill_tests PRIVATE CM_VAULT_PROGRAM="$<TARGET_FILE:cm_vault_program>"
+        CM_TRADE_PROGRAM="$<TARGET_FILE:cm_map_trade_program>")
+    foreach(engine mysql postgresql) # skipped without the address of a server
+        add_test(NAME cm_map_trade_kill_tests_${engine} COMMAND cm_map_trade_kill_tests)
+        set_tests_properties(cm_map_trade_kill_tests_${engine} PROPERTIES TIMEOUT 400 LABELS "map;vault" SKIP_RETURN_CODE 77
+            ENVIRONMENT CM_TEST_ENGINE=${engine})
+    endforeach()
+endif()
 cm_add_fuzzer(cm_map_fuzz_world SOURCES fuzz/FuzzWorld.cpp LIBS cm::map)
