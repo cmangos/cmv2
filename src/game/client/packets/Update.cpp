@@ -28,6 +28,7 @@ constexpr std::uint8_t flag_low_guid = 0x08;
 constexpr std::uint8_t flag_high_guid = 0x10;
 constexpr std::uint8_t flag_living = 0x20;
 constexpr std::uint8_t flag_has_position = 0x40;
+constexpr std::uint16_t flag_position = 0x100; // 3.3.5a: carried or not
 constexpr std::size_t max_mask_blocks = 0x32;
 constexpr float pitch_speed = 3.1415927f; // 3.3.5a, rad/s: as every player has
 
@@ -384,7 +385,8 @@ cm::expected<UpdateBlocks, std::string> read_update_blocks(std::span<const std::
         o.guid = read_packed_guid(r);
         o.type_id = r.u8();
         o.flags = since(Expansion::wotlk) ? r.u16() : std::uint16_t{r.u8()};
-        if ((o.flags & ~(flag_self | flag_low_guid | flag_high_guid | flag_living | flag_has_position)) != 0)
+        bool const placed = since(Expansion::wotlk) && (o.flags & flag_position) != 0; // a corpse
+        if ((o.flags & ~(flag_self | flag_low_guid | flag_high_guid | flag_living | flag_has_position | (placed ? flag_position : 0))) != 0)
             return cm::unexpected(std::string{"SMSG_UPDATE_OBJECT: update flags of no player and no item"});
         if (o.flags & flag_living)
         {
@@ -405,10 +407,16 @@ cm::expected<UpdateBlocks, std::string> read_update_blocks(std::span<const std::
         }
         else if (o.flags & flag_has_position)
         {
+            if (placed && read_packed_guid(r) != 0)
+                return cm::unexpected(std::string{"SMSG_UPDATE_OBJECT: something carries it: not written here"});
+            if (placed)
+                r.skip(12); // its place, once more
             o.movement.x = r.f32();
             o.movement.y = r.f32();
             o.movement.z = r.f32();
             o.movement.orientation = r.f32();
+            if (placed)
+                r.f32();
         }
         if (o.flags & flag_low_guid)
             r.u32();
