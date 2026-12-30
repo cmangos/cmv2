@@ -168,6 +168,18 @@ void World::packet(Guid guid, std::uint16_t number, std::span<const std::uint8_t
 
 // --- A turn ---
 
+void World::release(Clock::time_point now)
+{
+    VersionOf const scope{m_shared->version};
+    m_shared->now = now;
+    world::release_due(*m_shared);
+}
+
+std::optional<Clock::time_point> World::next_release() const
+{
+    return world::next_due(*m_shared);
+}
+
 void World::turn(Clock::time_point now)
 {
     auto& shared = *m_shared;
@@ -177,6 +189,7 @@ void World::turn(Clock::time_point now)
         for (auto const system : shared.subjects.steps(step))
             system(m);
     };
+    world::release_due(shared);
     shared.holds = true;
     for (auto const& [key, m] : shared.maps)
     {

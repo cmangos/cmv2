@@ -7,6 +7,7 @@
 #include "map/world/Death.h"
 #include "map/world/Emotes.h"
 #include "map/world/Orders.h"
+#include "map/world/Retention.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
 #include "map/world/Travel.h"
@@ -34,14 +35,11 @@ struct Pace // of its movements
     std::uint32_t moves = 0;
 };
 
-void tell_moved(MapCopy& m, entt::entity who, MovementInfo const& info, Opcode opcode)
+void tell_moved(MapCopy& m, entt::entity who, MovementInfo const& info, Opcode opcode, bool departs = false)
 {
-    auto to = watchers(m, who, false);
-    if (to.empty())
-        return;
     Bytes body;
     in_version(m.shared().version, [&]<Expansion E>() { client::write_moved<E>(body, m.ref(who).guid, info); });
-    m.send(std::move(to), opcode, std::move(body));
+    tell_in_order(m, who, opcode, std::move(body), departs);
 }
 
 std::optional<MovementInfo> read_move(MapCopy& m, entt::entity who, std::span<const std::uint8_t> body)
@@ -84,12 +82,9 @@ void on_time_skipped(MapCopy& m, entt::entity who, Packet const& packet)
         return;
     auto const ms = std::min(skipped->ms, static_cast<std::uint32_t>(room));
     motion.told_ms += ms;
-    auto to = watchers(m, who, false);
-    if (to.empty())
-        return;
     Bytes told;
     client::write_time_skipped_told(told, {.guid = skipped->guid, .ms = ms});
-    m.send(std::move(to), Opcode::MSG_MOVE_TIME_SKIPPED, std::move(told));
+    tell_in_order(m, who, Opcode::MSG_MOVE_TIME_SKIPPED, std::move(told), false);
 }
 
 void land(MapCopy& m, entt::entity who)
@@ -161,9 +156,10 @@ void move(MapCopy& m, entt::entity who, MovementInfo info, Opcode told, bool rel
         m.set(who, client::Field::UNIT_NPC_EMOTESTATE, 0, m.by(who));
     }
 
-    // Its time on our clock. The difference is taken again only when it stood: changed on its way, its others would see it jump.
+    // Its time on our clock. The difference is taken again only when it stood, and for longer than the margin: changed on its way, or for a
+    // step right after another, its others would see it jump.
     auto const now = m.now_ms();
-    if (!motion.moved || motion.still)
+    if (!motion.moved || (motion.still && m.now() - motion.heard >= m.shared().rules.margin))
         motion.delta = measured_delta(m, who).value_or(now - info.time);
     auto time = info.time + motion.delta;
     if (static_cast<std::int32_t>(time - now) > most_ahead_ms)
@@ -173,11 +169,12 @@ void move(MapCopy& m, entt::entity who, MovementInfo info, Opcode told, bool rel
     motion.last = info;
     motion.moved = true;
     motion.told_ms = time;
+    motion.heard = m.now();
     if (!relayed)
         return;
-    motion.still = (info.flags & f::in_motion) == 0;
+    bool const stood = std::exchange(motion.still, (info.flags & f::in_motion) == 0);
     info.time = time;
-    tell_moved(m, who, info, told);
+    tell_moved(m, who, info, told, stood && !motion.still);
     if (told == Opcode::MSG_MOVE_FALL_LAND)
         fall(m, who, top - place.z);
 }
@@ -191,6 +188,7 @@ void halt(MapCopy& m, entt::entity who)
     motion.last.flags = info.flags;
     motion.told_ms = info.time;
     motion.still = true;
+    let_go(m, who);
     tell_moved(m, who, info, Opcode::MSG_MOVE_ROOT);
 }
 
@@ -213,6 +211,7 @@ MovementInfo set_down(MapCopy& m, entt::entity who, Place const& place)
     motion.ground = place;
     motion.top = place.z;
     m.put(who, place);
+    let_go(m, who);
     tell_moved(m, who, info, Opcode::MSG_MOVE_TELEPORT);
     return info;
 }

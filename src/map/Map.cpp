@@ -34,6 +34,7 @@ constexpr std::uint64_t items_low = 500; // numbers of items to come: more are a
 constexpr std::uint32_t items_asked = 1000;
 constexpr std::uint64_t corpses_low = 100; // numbers of corpses to come: more are asked below that
 constexpr std::uint32_t corpses_asked = 500;
+constexpr auto release_step = 10ms; // between two wakes for the movements that are held
 constexpr std::uint64_t relay_id = 1; // there is one: the social service names it so too
 
 msg::LeaveReason told_as(WorldLeftReason why)
@@ -67,7 +68,7 @@ struct Session
 struct Map::Impl : std::enable_shared_from_this<Impl>
 {
     Impl(asio::io_context& given_io, cm::log::Log& given_log, std::shared_ptr<Tables const> given_tables, MapOptions given)
-        : io(given_io), log(given_log), tables(std::move(given_tables)), options(std::move(given)), turn_timer(io), stop_timer(io)
+        : io(given_io), log(given_log), tables(std::move(given_tables)), options(std::move(given)), turn_timer(io), release_timer(io), stop_timer(io)
     {
     }
 
@@ -84,6 +85,9 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
     std::optional<msg::WorldsHosted> told;
     std::string last_error;
     asio::steady_timer turn_timer;
+    asio::steady_timer release_timer; // of the movements that are held (World::release): one for all
+    std::optional<Clock::time_point> release_at; // it is set
+    Clock::time_point released{};                // the last time it went off
     asio::steady_timer stop_timer;
     std::function<void()> stopped; // set: it stops
     Clock::time_point stop_until;
@@ -459,10 +463,37 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
         if (now >= next_stats)
             next_stats = now + stats_every;
         tell_worlds();
+        arm_release();
         turn_timer.expires_after(options.turn);
         turn_timer.async_wait([weak = weak_from_this()](boost::system::error_code const& error) {
             if (auto const self = weak.lock(); self && !error && !self->ended)
                 self->turn();
+        });
+    }
+
+    // Those that are due together go together: it goes off every 10 ms at the most, whatever how many there are.
+    void arm_release()
+    {
+        std::optional<Clock::time_point> next;
+        for (auto const& [id, realm] : realms)
+            if (auto const due = realm.world->next_release(); due && (!next || *due < *next))
+                next = due;
+        if (!next)
+            return;
+        auto const at = std::max(*next, released + release_step);
+        if (release_at && *release_at <= at)
+            return;
+        release_at = at;
+        release_timer.expires_at(at);
+        release_timer.async_wait([weak = weak_from_this()](boost::system::error_code const& error) {
+            auto const self = weak.lock();
+            if (!self || error || self->ended)
+                return;
+            self->release_at.reset();
+            self->released = Clock::now();
+            for (auto& [id, realm] : self->realms)
+                realm.world->release(self->released);
+            self->arm_release();
         });
     }
 
@@ -610,7 +641,10 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
         if (at == sessions.end() || !at->second.in_world)
             return;
         if (auto const realm = realms.find(at->second.realm); realm != realms.end())
+        {
             realm->second.world->packet(at->second.guid, packet.number, packet.body, Clock::now());
+            arm_release();
+        }
     }
 
     // Written for the last time, then nowhere in the world. Its client hears of it once that is on the disk.
@@ -701,6 +735,7 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
         if (std::exchange(ended, true))
             return;
         turn_timer.cancel();
+        release_timer.cancel();
         stop_timer.cancel();
         if (listener)
             listener->stop();

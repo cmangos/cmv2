@@ -64,7 +64,8 @@ struct Told
 class Play
 {
 public:
-    explicit Play(Expansion given, WorldRules rules = {}) : version(given), scope(given)
+    // Nothing is held but where a test asks for it: what is told is seen at once.
+    explicit Play(Expansion given, WorldRules rules = {.margin = 0ms}) : version(given), scope(given)
     {
         auto tables = std::make_shared<Tables>(gamedata::StartStats::parse("* * 1 60 0 400\n* * * 50 120 400").value());
         tables->set_emote(version, 101, {.emote = 3, .lasts = false}); // /wave
@@ -549,6 +550,102 @@ BOOST_DATA_TEST_CASE(a_movement_is_kept_and_told_at_once_to_those_who_see_it, bo
     BOOST_TEST(state.place.orientation == 1.5);
     BOOST_TEST(state.place.zone_id == 12);
     BOOST_TEST(state.progress.health == 60);
+}
+
+// The first movement after a stand waits, so that the others' clients have a margin for the whole run: Retention.h.
+BOOST_DATA_TEST_CASE(who_sets_off_is_told_a_moment_later_with_its_true_time, boost::unit_test::data::make(versions), version)
+{
+    Play play{version, WorldRules{}};
+    play.enter(1);
+    play.enter(2, home_x + 10);
+    play.turn();
+    play.told.clear();
+    auto const began = play.now;
+    play.move(1, Opcode::MSG_MOVE_START_FORWARD, home_x, 5000, f::forward);
+    BOOST_TEST(play.state(1)->place.pos_x == home_x);
+    BOOST_TEST((play.world->next_release() == began + 150ms));
+    play.now += 100ms;
+    play.move(1, Opcode::MSG_MOVE_HEARTBEAT, home_x + 0.7F, 5100, f::forward);
+    BOOST_TEST(play.state(1)->place.pos_x == home_x + 0.7F); // itself is there at once
+    play.world->release(began + 149ms);
+    BOOST_TEST(play.told.empty());
+    play.world->release(began + 150ms);
+    BOOST_TEST(!play.world->next_release().has_value());
+    auto const start = play.moves(2, Opcode::MSG_MOVE_START_FORWARD);
+    auto const beat = play.moves(2, Opcode::MSG_MOVE_HEARTBEAT);
+    BOOST_TEST_REQUIRE((start.size() == 1U && beat.size() == 1U)); // what followed goes with it, after it
+    BOOST_TEST((play.told.front().opcode == Opcode::MSG_MOVE_START_FORWARD));
+    BOOST_TEST(beat[0].time - start[0].time == 100U); // no pace is changed
+    // On its way nothing waits; a stop neither.
+    play.now = began + 300ms;
+    play.move(1, Opcode::MSG_MOVE_START_TURN_LEFT, home_x + 2, 5300, f::forward | f::turn_left);
+    BOOST_TEST(play.moves(2, Opcode::MSG_MOVE_START_TURN_LEFT).size() == 1U);
+    play.move(1, Opcode::MSG_MOVE_STOP, home_x + 2, 5310);
+    BOOST_TEST(play.moves(2, Opcode::MSG_MOVE_STOP).size() == 1U);
+    // Nor a look around while it stands.
+    play.move(1, Opcode::MSG_MOVE_SET_FACING, home_x + 2, 5320);
+    BOOST_TEST(play.moves(2, Opcode::MSG_MOVE_SET_FACING).size() == 1U);
+}
+
+BOOST_DATA_TEST_CASE(short_steps_are_held_each_and_stay_in_order, boost::unit_test::data::make(versions), version)
+{
+    Play play{version, WorldRules{}};
+    play.enter(1);
+    play.enter(2, home_x + 10);
+    play.turn();
+    play.told.clear();
+    auto const began = play.now;
+    std::uint32_t time = 5000;
+    for (int step = 0; step < 4; ++step) // a step of 30 ms every 60 ms
+    {
+        play.move(1, Opcode::MSG_MOVE_START_FORWARD, home_x + static_cast<float>(step), time, f::forward);
+        play.now += 30ms;
+        play.move(1, Opcode::MSG_MOVE_STOP, home_x + static_cast<float>(step) + 0.2F, time += 30);
+        play.now += 30ms;
+        time += 30;
+    }
+    std::vector<std::size_t> told;
+    for (int ms = 150; ms <= 330; ms += 60)
+    {
+        play.world->release(began + std::chrono::milliseconds{ms});
+        told.push_back(play.told.size());
+    }
+    BOOST_TEST(told == (std::vector<std::size_t>{2, 4, 6, 8}), boost::test_tools::per_element());
+    std::vector<Opcode> kinds;
+    for (auto const& one : play.told)
+        kinds.push_back(one.opcode);
+    for (std::size_t i = 0; i < kinds.size(); ++i)
+        BOOST_TEST((kinds[i] == (i % 2 == 0 ? Opcode::MSG_MOVE_START_FORWARD : Opcode::MSG_MOVE_STOP)));
+    auto const starts = play.moves(2, Opcode::MSG_MOVE_START_FORWARD);
+    for (std::size_t i = 1; i < starts.size(); ++i)
+        BOOST_TEST(starts[i].time - starts[i - 1].time == 60U); // one clock for steps that follow each other
+}
+
+BOOST_DATA_TEST_CASE(what_is_held_goes_to_who_still_sees_it, boost::unit_test::data::make(versions), version)
+{
+    Play play{version, WorldRules{}};
+    play.enter(1);
+    play.enter(2, home_x + 10);
+    play.enter(3, home_x + 20);
+    play.turn();
+    play.told.clear();
+    play.move(1, Opcode::MSG_MOVE_START_FORWARD, home_x, 5000, f::forward);
+    play.remove(2);
+    play.enter(4, home_x + 5); // its creation says it moves
+    play.now += 150ms;
+    play.world->release(play.now);
+    BOOST_TEST(play.heard(2, Opcode::MSG_MOVE_START_FORWARD).size() == 0U);
+    BOOST_TEST(play.heard(3, Opcode::MSG_MOVE_START_FORWARD).size() == 1U);
+    BOOST_TEST(play.heard(4, Opcode::MSG_MOVE_START_FORWARD).size() == 0U);
+    BOOST_TEST(play.known(4).there.at(1).motion.flags == f::forward);
+    // Who leaves takes what it held with it.
+    play.move(1, Opcode::MSG_MOVE_STOP, home_x + 1, 5150);
+    play.move(1, Opcode::MSG_MOVE_START_FORWARD, home_x + 1, 5200, f::forward);
+    play.remove(1);
+    play.now += 150ms;
+    play.world->release(play.now);
+    BOOST_TEST(play.heard(3, Opcode::MSG_MOVE_START_FORWARD).size() == 1U);
+    BOOST_TEST(!play.world->next_release().has_value());
 }
 
 BOOST_DATA_TEST_CASE(a_movement_that_cannot_be_is_ignored, boost::unit_test::data::make(versions), version)

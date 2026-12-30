@@ -312,7 +312,7 @@ BOOST_AUTO_TEST_CASE(several_come_and_go_in_one_turn)
     });
     realm.turn(m);
     BOOST_TEST((realm.sights(101) == Texts{"-10", "-11", "-12", "+20", "+22"}));
-    BOOST_TEST(realm.sent.size() == 1U);
+    BOOST_TEST(std::ranges::count(realm.sent, Opcode::SMSG_UPDATE_OBJECT, &Sent::opcode) == 1);
     BOOST_TEST(m.size() == 5U);
 }
 

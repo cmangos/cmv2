@@ -94,7 +94,8 @@ public:
                                 },
                 .logged_out = [this](Guid guid) { leave(out, guid); }, .flooded = [](Guid, std::string_view) {},
                 .changed = [this](Guid guid) { changed.push_back(guid); }, .moved = [this](Guid guid) { moved.push_back(guid); },
-                .lost = [this](Guid guid) { leave(lost, guid); }});
+                .lost = [this](Guid guid) { leave(lost, guid); }},
+            WorldRules{.margin = 0ms});
     }
     void leave(std::vector<Guid>& how, Guid guid)
     {
@@ -376,6 +377,33 @@ Texts lights(Play const& play, Guid guid, std::uint64_t whose)
 } // namespace
 
 // A light around who comes into the world, or from another map, and not around who is moved on its own. The others know the player first.
+BOOST_DATA_TEST_CASE(its_departures_are_held_there_too, each_version, version)
+{
+    Play play{version};
+    world::shared_of(*play.world).rules.margin = 150ms;
+    play.enter(1);
+    play.enter(2);
+    play.turn();
+    for (Guid const guid : {1U, 2U})
+    {
+        play.type(guid, ".go 100 200 30 1");
+        play.turn();
+        play.say(guid, Opcode::MSG_MOVE_WORLDPORT_ACK);
+        play.turn();
+    }
+    play.told.clear();
+    client::MovementInfo step;
+    step.flags = client::move_flag::forward;
+    step.time = 5000;
+    step.x = 101;
+    step.y = 200;
+    step.z = 30;
+    play.say(1, Opcode::MSG_MOVE_START_FORWARD, client::write_movement(step, 1));
+    BOOST_TEST(play.world->next_release().has_value());
+    play.turn(2);
+    BOOST_TEST(play.heard(2, Opcode::MSG_MOVE_START_FORWARD).size() == 1U);
+}
+
 BOOST_DATA_TEST_CASE(a_light_is_around_who_arrives, each_version, version)
 {
     Play play{version};

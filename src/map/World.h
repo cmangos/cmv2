@@ -46,6 +46,7 @@ struct WorldRules
     float look_again = 10;
     float say = 25;
     float yell = 300;
+    std::chrono::milliseconds margin{150}; // the first movement after a stand is told that much later: world/Retention.h
     std::chrono::milliseconds logout{20'000};
     std::chrono::milliseconds order{3'000}; // a client that does not say it obeyed
     std::chrono::milliseconds loading{120'000}; // one that does not say it is ready, on its way to another map
@@ -84,6 +85,9 @@ public:
     // A packet of its client.
     void packet(Guid guid, std::uint16_t number, std::span<const std::uint8_t> body, Clock::time_point now);
     void turn(Clock::time_point now);
+    // The movements that are held until now go; a turn does it too. When the next is due: nothing, none is held.
+    void release(Clock::time_point now);
+    [[nodiscard]] std::optional<Clock::time_point> next_release() const;
     // For the corpses to come, given by the store; how many are left. Without one, who is dead waits for it to be released.
     void give_corpse_numbers(std::uint64_t first, std::uint64_t last);
     [[nodiscard]] std::uint64_t corpse_numbers_left() const noexcept;

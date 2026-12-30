@@ -415,7 +415,7 @@ BOOST_AUTO_TEST_CASE(two_go_to_the_other_continent_and_come_back)
             BOOST_TEST(eventually([&] { return there(bench, version, "Anna") == "1 100.00 200.00 30.00"; })); // though it is not its hour
             BOOST_TEST(cross(two, ".go 104 200 30 1").movement.x == 104);
             BOOST_TEST((sees(one, bella) && sees(two, anna)));
-            PlayBench::move(one, anna, 101, 5000, Opcode::MSG_MOVE_START_FORWARD, f::forward);
+            one.move(anna, {.x = 101, .y = 200, .z = 30}, 5000, Opcode::MSG_MOVE_START_FORWARD, f::forward); // where it is: farther, it would be lost first
             BOOST_TEST(two.wait_for(Opcode::MSG_MOVE_START_FORWARD).has_value());
             auto const home = std::format(".go {} {} {} 0", PlayBench::start_x, PlayBench::start_y, PlayBench::start_z);
             cross(one, home);

@@ -339,7 +339,8 @@ public:
                                         for (auto const session : to)
                                             told.push_back({session, opcode, body});
                                 },
-                .logged_out = [this](Guid guid) { world->remove(guid); }, .flooded = [](Guid, std::string_view) {}, .changed = [this](Guid guid) { changed.push_back(guid); }});
+                .logged_out = [this](Guid guid) { world->remove(guid); }, .flooded = [](Guid, std::string_view) {}, .changed = [this](Guid guid) { changed.push_back(guid); }},
+            WorldRules{.margin = 0ms}); // the movements are told at once
     }
 
     static Character character(Guid guid, std::uint8_t class_id, std::vector<std::uint32_t> const& spells = {}, std::uint8_t level = 10, float x = home_x)

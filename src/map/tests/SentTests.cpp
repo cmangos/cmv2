@@ -94,7 +94,8 @@ public:
         world = std::make_unique<World>(version, tables, log,
             World::Handlers{.send = [this](std::span<const std::uint64_t> to, Opcode opcode, Bytes const& body) { sent(to, opcode, body); },
                 .logged_out = [this](Guid guid) { leave(guid); },
-                .flooded = [](Guid, std::string_view) {}});
+                .flooded = [](Guid, std::string_view) {}},
+            WorldRules{.margin = 0ms});
     }
 
     void sent(std::span<const std::uint64_t> to, Opcode opcode, Bytes const& body)

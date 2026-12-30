@@ -8,6 +8,7 @@
 #include "map/world/Death.h"
 #include "map/world/Inventory.h"
 #include "map/world/Moves.h"
+#include "map/world/Retention.h"
 #include "map/world/Shared.h"
 #include "map/world/Speeds.h"
 
@@ -38,6 +39,8 @@ void forget(MapCopy& m, Link const& who, Link const& what)
     auto& sight = m.registry().get<Sight>(who.entity);
     erase(sight.seen, what.guid);
     erase(m.registry().get<Seen>(what.entity).by, who.guid);
+    if (auto const* const client = m.registry().try_get<Client>(who.entity))
+        withhold(m, what.entity, client->session);
     if (std::erase_if(sight.appeared, [&](Link const& one) { return one.guid == what.guid; }) == 0) // else its client never knew
         sight.gone.push_back(what.guid);
 }
@@ -215,7 +218,11 @@ void forget_all(MapCopy& m, entt::entity entity)
         forget(m, one, self);
     if (auto const* const sight = r.try_get<Sight>(entity))
         for (auto const& one : sight->seen)
+        {
             erase(r.get<Seen>(one.entity).by, self.guid);
+            if (auto const* const client = r.try_get<Client>(entity))
+                withhold(m, one.entity, client->session);
+        }
 }
 
 void sight(Subjects& to)

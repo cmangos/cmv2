@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // How the players move. A movement is told to those who see it as soon as it is read, at the time its client gave, brought to our clock: the
 // others' clients replay the time between two movements, not the time they come. The difference between the two clocks is taken again only
-// while the player stands.
+// after a stand. The first movement after one is held a moment: Retention.h.
 #pragma once
 
 #include "game/client/packets/Movement.h"
@@ -17,6 +17,7 @@ struct Motion
     bool still = true;
     std::uint32_t delta = 0;   // our clock less its client's
     std::uint32_t told_ms = 0; // the time of the last one, as the others know it
+    Clock::time_point heard{}; // when it said the last one
     Place ground;              // where it last stood on it: it is saved there
     float top = 0;             // how high it was since
 };
