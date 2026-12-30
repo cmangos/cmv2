@@ -5,6 +5,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <random>
 
@@ -268,7 +269,7 @@ BOOST_AUTO_TEST_CASE(a_long_queue_costs_little)
 {
     DungeonQueue queue;
     for (EntryId id = 1; id <= 5'000; ++id)
-        queue.add(entry(id, {D}, DungeonSet{1U << (id % 16)}, std::chrono::seconds{id}));
+        queue.add(entry(id, {D}, DungeonSet{1ULL << (id % 16)}, std::chrono::seconds{id}));
     queue.add(entry(6'000, {H}, DungeonSet{0x2FFFF}, 0s));
     auto const before = Clock::now();
     BOOST_TEST(!queue.find_party());

@@ -23,13 +23,13 @@ using Corner = std::array<float, 3>;
 constexpr auto tbc = Expansion::tbc;
 
 // Two triangles; it faces where its corners turn to the left.
-void add_square(ModelSource::Group& to, Corner const& a, Corner const& b, Corner const& c, Corner const& d, bool see_through = false)
+void add_square(ModelSource::Group& to, Corner const& a, Corner const& b, Corner const& c, Corner const& d, bool glass = false)
 {
     auto const first = static_cast<std::uint16_t>(to.vertices.size());
     to.vertices.insert(to.vertices.end(), {a, b, c, d});
     auto const corner = [&](int i) { return static_cast<std::uint16_t>(first + i); };
-    to.triangles.push_back({{corner(0), corner(1), corner(2)}, see_through});
-    to.triangles.push_back({{corner(0), corner(2), corner(3)}, see_through});
+    to.triangles.push_back({{corner(0), corner(1), corner(2)}, glass});
+    to.triangles.push_back({{corner(0), corner(2), corner(3)}, glass});
 }
 void add_floor(ModelSource::Group& to, float side, float z)
 {

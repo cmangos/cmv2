@@ -59,11 +59,11 @@ void on_use(MapCopy& m, entt::entity who, Packet const& packet)
 
     auto const& spells = card->numbers.spells;
     auto const used = [](auto const& spell) { return spell.spell != 0 && (spell.trigger == when_used || spell.trigger == when_used_at_once); };
-    auto const* what = &spells.at(0);
+    auto what = spells.begin();
     if (client::since(link::Expansion::wotlk)) // its client names it
         what = std::ranges::find_if(spells, [&](auto const& spell) { return spell.spell == use->cast.spell; });
     else if (use->which < spells.size())
-        what = &spells.at(use->which);
+        what = spells.begin() + use->which;
     if (what == spells.end() || !used(*what))
         return refuse({Error::not_found, 0, 0});
     auto const* const spell = spell_of(m, what->spell);
