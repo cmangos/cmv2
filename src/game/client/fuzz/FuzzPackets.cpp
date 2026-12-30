@@ -19,6 +19,7 @@
 #include "game/client/packets/People.h"
 #include "game/client/packets/Ping.h"
 #include "game/client/packets/Queries.h"
+#include "game/client/packets/Speeds.h"
 #include "game/client/packets/Spells.h"
 #include "game/client/packets/Units.h"
 #include "game/client/packets/Update.h"
@@ -125,6 +126,7 @@ constexpr std::array<Reader, 107> readers{
     &only<read_time_skipped_told>,
     [](Body b) { return again(b, read_move_order, write_move_order); },
     &only<read_move_order_ack>,
+    &only<read_pace_ack>,
     [](Body b) { return again(b, read_teleport, [](Teleport const& t) { return write_teleport(t.order, t.to); }); },
     &only<read_teleport_ack>,
     &only<read_values_update>,

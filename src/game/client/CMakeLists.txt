@@ -30,12 +30,14 @@ add_library(cm_game_client STATIC
     packets/People.cpp
     packets/Ping.cpp
     packets/Queries.cpp
+    packets/Speeds.cpp
     packets/Spells.cpp
     packets/Texts.cpp
     packets/Transfer.cpp
     packets/Units.cpp
     packets/Update.cpp
     packets/Vendor.cpp
+    packets/Vitals.cpp
     packets/World.cpp
     packets/WorldInfo.cpp)
 add_library(cm::game_client ALIAS cm_game_client)
@@ -59,6 +61,7 @@ cm_add_test(cm_game_client_tests DOMAINS game
         tests/MovementTests.cpp
         tests/ObjectsTests.cpp
         tests/PeopleTests.cpp
+        tests/SpeedsTests.cpp
         tests/SpellsTests.cpp
         tests/TablesTests.cpp
         tests/TextsTests.cpp
