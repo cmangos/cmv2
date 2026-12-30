@@ -13,7 +13,7 @@ target_compile_features(cm_game_stats PUBLIC cxx_std_23)
 # characters read on the network, with the numbers of their items) add many more; they are no one's but their owner's.
 cm_add_test(cm_game_stats_tests DOMAINS stats game
     SOURCES tests/Main.cpp tests/RealCharactersTests.cpp tests/StatsTests.cpp
-    LIBS cm::game_stats cm::extract_manifest cm::paths)
+    LIBS cm::game_stats cm::game_spells cm::extract_manifest cm::paths)
 if(TARGET cm_game_stats_tests)
     target_compile_definitions(cm_game_stats_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data")
 endif()

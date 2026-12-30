@@ -4,9 +4,12 @@
 // are no one's but their owner's: without them, passed over. Every field is counted, and how many are found is said: the
 // spells are those of one version of the client, the characters of many.
 #include "extract/manifest/Manifest.h"
+#include "game/spells/ClassMasks.h"
+#include "game/spells/Formulas.h"
 #include "game/stats/Sources.h"
 #include "game/stats/Stats.h"
 #include "gamedata/BaseStats.h"
+#include "gamedata/Characters.h"
 #include "gamedata/Spells.h"
 
 #include <cm/paths/Paths.h>
@@ -14,6 +17,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <deque>
@@ -149,6 +153,8 @@ struct Client
     std::optional<gamedata::ItemBonuses> bonuses;
     std::optional<gamedata::BaseStats> bases;
     gamedata::Table<gamedata::Spell> spells;
+    gamedata::Table<gamedata::ChrClass> classes;
+    cm::spells::ClassMasks masks;
 };
 
 // The attacks whose weapon is one the spell asks, or nothing when what it asks is not worn.
@@ -178,8 +184,17 @@ std::optional<std::uint8_t> attacks_of(gamedata::Spell const& spell, Real const&
     return any ? std::optional<std::uint8_t>{7} : std::nullopt;
 }
 
-void add_spell(Client const& client, Real const& c, std::uint32_t id, Source source, std::int32_t amount, std::int32_t times,
-               std::vector<Contribution>& lines)
+// One of the spells that act on it.
+struct Acting
+{
+    gamedata::Spell const* spell = nullptr;
+    Source source;
+    std::int32_t amount = 0; // its item's; 0: its own
+    std::int32_t times = 1;
+    std::uint8_t attacks = 7;
+};
+
+void add_spell(Client const& client, Real const& c, std::uint32_t id, Source source, std::int32_t amount, std::int32_t times, std::vector<Acting>& all)
 {
     auto const* const spell = client.spells.find(id);
     if (spell == nullptr)
@@ -197,38 +212,53 @@ void add_spell(Client const& client, Real const& c, std::uint32_t id, Source sou
             attacks = *which;
         }
     }
-    static std::set<int> const puts_an_aura{6, 27, 35, 65, 119, 128, 129, 143};
-    for (std::size_t i = 0; i < 3; ++i)
+    all.push_back({spell, source, amount, times, attacks});
+}
+
+constexpr bool puts_an_aura(std::uint8_t effect)
+{
+    return std::ranges::contains(std::array{6, 27, 35, 65, 119, 128, 129, 143}, effect);
+}
+
+std::int32_t amount_of(Real const& c, Acting const& one, std::size_t effect, cm::spells::Modifiers const& talents)
+{
+    if (one.amount != 0)
+        return one.amount * one.times;
+    cm::spells::Caster caster;
+    caster.level = cm::spells::spell_level(*one.spell, c.character.level);
+    caster.modifiers = &talents;
+    return cm::spells::amount(*one.spell, effect, caster).at(0) * one.times;
+}
+
+// What its talents change of its spells: twice, for some change what others give.
+cm::spells::Modifiers talents_of(Client const& client, Real const& c, std::vector<Acting> const& all)
+{
+    auto const* const its_class = client.classes.find(c.character.class_id);
+    cm::spells::Modifiers out{static_cast<std::uint8_t>(its_class == nullptr ? 0 : its_class->spell_class_set)};
+    for (int again = 0; again < 2; ++again)
     {
-        if (!puts_an_aura.contains(spell->effect[i]))
-            continue;
-        auto points = static_cast<double>(spell->effect_base_points[i] + (spell->effect_die_sides[i] != 0 ? 1 : 0));
-        auto const level = spell->max_level != 0 ? std::min<std::uint32_t>(c.character.level, spell->max_level) : c.character.level;
-        if (level > spell->spell_level)
-            points += static_cast<double>(spell->effect_real_points_per_level[i]) * (level - spell->spell_level);
-        AuraEffect const effect{.spell = id,
-                                .effect = static_cast<std::uint8_t>(i),
-                                .type = spell->effect_aura[i],
-                                .misc = spell->effect_misc_value[i],
-                                .misc_b = spell->effect_misc_value_b[i],
-                                .amount = (amount != 0 ? amount : static_cast<std::int32_t>(points)) * times,
-                                .asks_weapon = source.kind != Source::Kind::aura && spell->equipped_item_class == item_class::weapon,
-                                .attacks = attacks};
-        aura_lines(c.version, effect, source, lines);
+        cm::spells::Modifiers now{static_cast<std::uint8_t>(its_class == nullptr ? 0 : its_class->spell_class_set)};
+        for (auto const& one : all)
+            for (std::size_t i = 0; i < 3; ++i)
+                if (auto const kind = one.spell->effect_aura[i]; puts_an_aura(one.spell->effect[i]) && (kind == 107 || kind == 108) && one.spell->effect_misc_value[i] >= 0)
+                    now.add(c.version, static_cast<cm::spells::Op>(one.spell->effect_misc_value[i]), kind == 108, client.masks.of(*one.spell, i), amount_of(c, one, i, out));
+        out = std::move(now);
     }
+    return out;
 }
 
 Modifiers modifiers_of(Client const& client, Real const& c)
 {
     std::vector<Contribution> lines;
     std::vector<GivenSpell> given;
+    std::vector<Acting> all;
     auto const gems = gem_counts(*client.bonuses, c.worn);
     for (auto const& item : c.worn)
         item_lines(*client.bonuses, item, gems, lines, given);
     for (auto const& spell : given)
-        add_spell(client, c, spell.spell, {Source::Kind::item, spell.slot}, spell.amount, 1, lines);
+        add_spell(client, c, spell.spell, {Source::Kind::item, spell.slot}, spell.amount, 1, all);
     for (auto const& [set, spell] : set_spells(*client.bonuses, c.worn, c.skills))
-        add_spell(client, c, spell, {Source::Kind::set, set}, 0, 1, lines);
+        add_spell(client, c, spell, {Source::Kind::set, set}, 0, 1, all);
     std::set<std::uint32_t> passives;
     for (auto const id : c.known)
         if (auto const* const spell = client.spells.find(id); spell != nullptr && (spell->attributes & 0x40U) != 0)
@@ -238,15 +268,26 @@ Modifiers modifiers_of(Client const& client, Real const& c)
     if (auto const found = of_forms.find(c.form); found != of_forms.end())
         passives.insert(found->second.begin(), found->second.end());
     for (auto const id : passives)
-        add_spell(client, c, id, {Source::Kind::passive, id}, 0, 1, lines);
+        add_spell(client, c, id, {Source::Kind::passive, id}, 0, 1, all);
     std::uint32_t number = 0;
     for (auto const& [id, times] : c.auras)
         if (!passives.contains(id))
         {
             auto const* const spell = client.spells.find(id);
             bool const passive = spell != nullptr && (spell->attributes & 0x40U) != 0;
-            add_spell(client, c, id, {passive ? Source::Kind::passive : Source::Kind::aura, ++number}, 0, times, lines);
+            bool const stacks = spell != nullptr && spell->cumulative_aura != 0; // else the number its client shows is that of its charges
+            add_spell(client, c, id, {passive ? Source::Kind::passive : Source::Kind::aura, ++number}, 0, stacks ? times : 1, all);
         }
+    // CM_REAL_WITHOUT_TALENTS: to see what they change.
+    auto const talents = std::getenv("CM_REAL_WITHOUT_TALENTS") != nullptr ? cm::spells::Modifiers{} : talents_of(client, c, all);
+    for (auto const& one : all)
+        for (std::size_t i = 0; i < 3; ++i)
+            if (puts_an_aura(one.spell->effect[i]))
+                aura_lines(c.version,
+                    {.spell = one.spell->id, .effect = static_cast<std::uint8_t>(i), .type = one.spell->effect_aura[i], .misc = one.spell->effect_misc_value[i],
+                        .misc_b = one.spell->effect_misc_value_b[i], .amount = amount_of(c, one, i, talents),
+                        .asks_weapon = one.source.kind != Source::Kind::aura && one.spell->equipped_item_class == item_class::weapon, .attacks = one.attacks},
+                    one.source, lines);
     Modifiers out;
     out.add(lines);
     return out;
@@ -320,7 +361,12 @@ BOOST_AUTO_TEST_CASE(real_characters)
         auto bonuses = gamedata::ItemBonuses::read(*data);
         auto spells = data->read<gamedata::Spell>();
         auto bases = gamedata::BaseStats::read(std::filesystem::path{CM_TABLES}, version);
-        BOOST_TEST_REQUIRE((rates && bonuses && spells && bases));
+        auto classes = data->read<gamedata::ChrClass>();
+        BOOST_TEST_REQUIRE((rates && bonuses && spells && bases && classes));
+        client.classes = std::move(*classes);
+        client.masks = cm::spells::ClassMasks{version};
+        if (auto const masks = root / "spell_masks.txt"; std::filesystem::exists(masks))
+            BOOST_TEST_REQUIRE(client.masks.add_from(masks).has_value());
         client.rates = std::move(*rates);
         client.bonuses = std::move(*bonuses);
         client.spells = std::move(*spells);
