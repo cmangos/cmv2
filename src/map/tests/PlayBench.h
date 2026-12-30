@@ -37,6 +37,7 @@ public:
         std::chrono::milliseconds logout{300};
         std::chrono::milliseconds loading{120'000};
         std::chrono::milliseconds turn{20};
+        bool items = false; // the cards of a few of them, and what a human warrior begins with
     };
 
     PlayBench() : PlayBench(Rules{}) {}
@@ -83,6 +84,16 @@ public:
         for (auto const version : versions)
             if (auto const* const its = m_names ? &m_names->at(static_cast<std::size_t>(version)) : nullptr; its != nullptr && *its)
                 tables->set_channels(version, **its);
+        if (m_rules.items)
+            for (auto const version : versions)
+            {
+                tables->set_item_cards(version, gamedata::ItemCards::parse("25\tA sword\t\titem_class=2 item_subclass=7 display_id=1542 inventory_type=21 max_durability=20\n"
+                                                                           "38\tA shirt\t\titem_class=4 display_id=9891 inventory_type=4\n"
+                                                                           "117\tJerky\t\tstackable=20 spell_1=433 spell_category_1=11\n").value());
+                gamedata::CharStartOutfit outfit{.id = 1, .race = 1, .class_id = 1, .sex = maria("").gender};
+                std::ranges::copy(std::array{38, 25, 117}, outfit.items.begin());
+                tables->set_outfits(version, gamedata::Table{std::vector{outfit}});
+            }
         auto opened = Map::open(*m_io, its_log(), std::move(tables), std::move(options));
         BOOST_REQUIRE_MESSAGE(opened, (opened ? "" : opened.error()));
         m_map = std::move(*opened);
@@ -157,7 +168,7 @@ public:
         auto const list = player.list();
         BOOST_REQUIRE((list && !list->empty()));
         auto const self = player.enter_world(list->front().guid);
-        BOOST_REQUIRE(self.has_value());
+        BOOST_REQUIRE_MESSAGE(self.has_value(), log());
         return *self;
     }
     static void move(Player& player, std::uint64_t guid, float x, std::uint32_t ms, Opcode opcode = Opcode::MSG_MOVE_HEARTBEAT, std::uint32_t flags = 0)

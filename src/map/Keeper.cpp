@@ -365,7 +365,7 @@ void Keeper::reserve_items(std::uint32_t count)
 {
     if (m_reserve.count != 0)
         return;
-    ++m_reserve.key;
+    m_reserve.key = m_keys.next();
     m_reserve.count = count;
 }
 

@@ -65,7 +65,8 @@ public:
                     },
                 .left = [this](Guid, WorldLeftReason why) { left.push_back(why); },
                 .on_ready = [] {},
-                .named = [this](msg::CharacterName const& who) { names.push_back(who); }})
+                .named = [this](msg::CharacterName const& who) { names.push_back(who); },
+                .item_ids = [this](std::uint64_t first, std::uint64_t last) { numbers.emplace_back(first, last); }})
                      .value();
         authority->pin_centre(keeper->key(), link::PeerRole::map, 101, "map");
         run([this] { return keeper->ready(); });
@@ -142,6 +143,12 @@ public:
                                                       : msg::CharacterName{.character = guid, .state = msg::NameState::unknown, .name = {}, .declined_names = {}, .race = 0, .class_id = 0, .gender = 0});
                     (void)answer.reply(out);
                 });
+                connection->on<msg::IdReserve>([this](msg::IdReserve const& wanted, link::Responder<msg::IdReserve> const& answer) {
+                    reserves.push_back(wanted);
+                    if (busy)
+                        return answer.fail(link::Errc::unavailable, "too much to do");
+                    (void)answer.reply({msg::IdResult::ok, 100, 99 + wanted.count});
+                });
                 connection->on<msg::CommandAck>([this](msg::CommandAck const& ack) { acks.push_back(ack.result); });
             })
                        .value();
@@ -157,6 +164,8 @@ public:
 
     std::vector<msg::CharacterName> names;
     int name_queries = 0;
+    std::vector<msg::IdReserve> reserves;
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> numbers;
     bool busy = false;
     boost::asio::io_context io{1};
     cm::log::Log log;
@@ -356,6 +365,32 @@ BOOST_AUTO_TEST_CASE(names_are_asked_until_the_store_knows)
 }
 
 // Its last write says whether its player quit the game, sent again as a whole too; and what comes after that is not listened to.
+// Asked again with the same key until they are given: the store gives them once for a key.
+BOOST_AUTO_TEST_CASE(numbers_for_the_items_to_come)
+{
+    Stage stage;
+    stage.busy = true;
+    stage.keeper->reserve_items(50);
+    stage.keeper->reserve_items(50); // it waits already
+    stage.run([&] { return stage.reserves.size() >= 3; });
+    BOOST_TEST(stage.numbers.empty());
+    stage.busy = false;
+    stage.run([&] { return !stage.numbers.empty(); });
+    BOOST_TEST((stage.numbers == std::vector<std::pair<std::uint64_t, std::uint64_t>>{{100, 149}}));
+    for (auto const& one : stage.reserves)
+    {
+        BOOST_TEST(one.key == stage.reserves.front().key);
+        BOOST_TEST(one.count == 50U);
+        BOOST_TEST((one.kind == msg::ReserveKind::item));
+    }
+    auto const asked = stage.reserves.size();
+    stage.keeper->reserve_items(20);
+    stage.cut();
+    stage.run([&] { return stage.numbers.size() == 2; });
+    BOOST_TEST(stage.reserves.size() > asked);
+    BOOST_TEST(stage.reserves.back().key != stage.reserves.front().key); // other ones
+}
+
 BOOST_AUTO_TEST_CASE(who_quits_says_so_and_nobody_else)
 {
     for (auto const why : {WorldLeftReason::logout, WorldLeftReason::returned, WorldLeftReason::lost, WorldLeftReason::stopping})

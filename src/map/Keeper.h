@@ -17,6 +17,7 @@
 
 #include <cm/link/Connection.h>
 #include <cm/link/DurableOutbox.h>
+#include <cm/link/Idempotent.h>
 #include <cm/link/Keys.h>
 #include <cm/link/Reconnector.h>
 #include <cm/link/msg/StoreMap.h>
@@ -134,6 +135,7 @@ private:
         std::chrono::steady_clock::time_point next;
     };
     Reserve m_reserve;
+    link::IdempotencyKeys m_keys; // never those of the process that was here before us: the store would give us its numbers again
     std::uint64_t m_era = 0;
     std::string m_last_error;
     bool m_ready = false;

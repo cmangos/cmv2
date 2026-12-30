@@ -508,6 +508,117 @@ BOOST_AUTO_TEST_CASE(the_map_is_killed_on_the_road)
 
 BOOST_AUTO_TEST_SUITE_END()
 
+BOOST_AUTO_TEST_SUITE(what_it_has)
+
+namespace
+{
+
+// Its items in the database, "slot entry count"; and whether it is said to have had what it begins with.
+struct Kept
+{
+    std::vector<std::string> items;
+    bool given = false;
+};
+Kept kept(PlayBench const& bench, std::uint64_t guid)
+{
+    auto db = store::Database::open(bench.store_file(), {}).value();
+    Kept out;
+    BOOST_REQUIRE(db.execute_script("BEGIN")); // both as of the same moment
+    BOOST_REQUIRE(store::each_row(db.query("SELECT slot, entry, stack_count FROM item WHERE holder_kind = 1 AND holder_id = ? ORDER BY slot", static_cast<std::int64_t>(guid)),
+        [&](store::Statement const& row) { out.items.push_back(std::format("{} {} {}", row.int64(0), row.int64(1), row.int64(2))); }));
+    BOOST_REQUIRE(store::each_row(
+        db.query("SELECT outfit_given FROM character_sheet WHERE character_id = ?", static_cast<std::int64_t>(guid)), [&](store::Statement const& row) { out.given = row.int64(0) != 0; }));
+    BOOST_REQUIRE(db.execute_script("COMMIT"));
+    return out;
+}
+std::vector<std::string> const begins{"3 38 1", "15 25 1", "23 117 4"};
+
+} // namespace
+
+BOOST_AUTO_TEST_CASE(what_it_begins_with_is_kept_and_given_once)
+{
+    PlayBench bench{{.saves = 100ms, .items = true}};
+    for (auto const version : versions)
+    {
+        auto& player = bench.master_in_world(version, "Maria");
+        auto const guid = bench.guid(version, "Maria");
+        BOOST_TEST(eventually([&] { return kept(bench, guid).items == begins; }));
+        BOOST_TEST(kept(bench, guid).given);
+        // The screen of its characters shows it.
+        PlayBench::log_out(player);
+        auto const list = player.list();
+        BOOST_REQUIRE((list && !list->empty()));
+        BOOST_TEST(list->front().items.at(3).display == 9891U);
+        BOOST_TEST(list->front().items.at(15).display == 1542U);
+        // It throws its shirt away: it does not come back.
+        bench.enter(player);
+        {
+            VersionOf const scope{version};
+            player.send(Opcode::CMSG_DESTROYITEM, {255, 3, 0, 0, 0, 0});
+        }
+        PlayBench::type(player, ".additem 117 20");
+        std::vector<std::string> const after{"15 25 1", "23 117 20", "24 117 4"};
+        BOOST_TEST(eventually([&] { return kept(bench, guid).items == after; }));
+        PlayBench::log_out(player);
+        bench.enter(player);
+        std::this_thread::sleep_for(300ms);
+        BOOST_TEST(kept(bench, guid).items == after, boost::test_tools::per_element());
+    }
+}
+
+// The map falls at any moment of its first entry: it had all of it, or nothing yet; and once it is back, all of it, once.
+BOOST_AUTO_TEST_CASE(a_fall_gives_it_neither_none_nor_twice)
+{
+    PlayBench bench{{.saves = 10ms, .items = true}};
+    int without = 0;
+    int with = 0;
+    for (int i = 0; i < 14; ++i)
+    {
+        auto const version = versions.at(static_cast<std::size_t>(i % 3));
+        std::string const name{"Mari", 4};
+        auto const its = name + static_cast<char>('a' + i);
+        BOOST_TEST_MESSAGE("fall " << i);
+        auto& player = bench.in_world(version, its);
+        auto const guid = bench.guid(version, its);
+        std::this_thread::sleep_for(std::chrono::milliseconds{i % 7 * 15});
+        bench.kill_map();
+        auto const then = kept(bench, guid);
+        BOOST_TEST(then.given == !then.items.empty());
+        BOOST_TEST((then.items.empty() || then.items == begins));
+        ++(then.given ? with : without);
+        BOOST_REQUIRE(player.comes_out());
+        bench.start_map();
+        bench.wait_for_worlds();
+        bench.enter(player);
+        BOOST_TEST(eventually([&] { return kept(bench, guid).given; }));
+        BOOST_TEST(kept(bench, guid).items == begins, boost::test_tools::per_element());
+        PlayBench::log_out(player);
+        BOOST_TEST(kept(bench, guid).items == begins, boost::test_tools::per_element());
+    }
+    BOOST_TEST_MESSAGE("the map fell " << without << " times before it was written, " << with << " times after");
+}
+
+// The store starts again: the numbers it gave us for the items to come are good still.
+BOOST_AUTO_TEST_CASE(items_are_made_after_the_store_came_back)
+{
+    PlayBench bench{{.saves = 50ms, .items = true}};
+    auto& player = bench.master_in_world(Expansion::tbc, "Maria");
+    auto const guid = bench.guid(Expansion::tbc, "Maria");
+    BOOST_REQUIRE(eventually([&] { return kept(bench, guid).given; }));
+    bench.stop_store();
+    bench.start_store();
+    BOOST_REQUIRE(player.comes_out());
+    BOOST_REQUIRE(eventually([&] { return bench.worlds() == 3; }));
+    bench.enter(player);
+    PlayBench::type(player, ".additem 25");
+    std::vector<std::string> const after{"3 38 1", "15 25 1", "23 117 4", "24 25 1"};
+    BOOST_TEST(eventually([&] { return kept(bench, guid).items == after; }));
+    PlayBench::log_out(player);
+    BOOST_TEST(kept(bench, guid).items == after, boost::test_tools::per_element());
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
 BOOST_AUTO_TEST_SUITE(falling)
 
 BOOST_AUTO_TEST_CASE(the_map_is_killed)
