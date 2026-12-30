@@ -79,10 +79,10 @@ BOOST_AUTO_TEST_CASE(what_a_text_stands_for)
         return Places::Named{.name = std::move(name), .map = map, .x = 0, .y = 0, .z = 0, .flight_master = flight_master};
     };
     Places const places{{}, {one("Stormwind, Elwynn", true), one("Booty Bay, Stranglethorn", true), one("Grom'gol, Stranglethorn", true),
-                                one("Area 52, Netherstorm", true, 530), one("The Stormspire, Netherstorm", true, 530), one("Elwynn Forest, Stormwind", false),
+                                one("Area 52, Netherstorm", true, 530), one("The Stormspire, Netherstorm", true, 530), one("Elwynn Forest, Stormwind", false), one("Stormwind", false),
                                 one("Elwynn Forest, Goldshire", false), one("Durotar, Razor Hill", false), one("Razor Hill", false)}};
     auto const is = [&](std::string_view text, Names const& wanted) { BOOST_TEST(found(places, text) == wanted, boost::test_tools::per_element()); };
-    is("stormwind", {"Stormwind, Elwynn"});      // the graveyard of that name is not looked at
+    is("stormwind", {"Stormwind, Elwynn"});      // the city, not the graveyard named so
     is(" STORMWIND ", {"Stormwind, Elwynn"});
     is("elwynn forest, stormwind", {"Elwynn Forest, Stormwind (graveyard)"});
     is("elwynn", {"Stormwind, Elwynn"});         // the part, before those that only begin so

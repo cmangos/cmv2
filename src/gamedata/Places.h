@@ -50,9 +50,9 @@ public:
 
     [[nodiscard]] Map map(std::uint32_t id) const;
     [[nodiscard]] std::vector<Named> const& named() const noexcept { return m_named; }
-    // Those a text stands for, whatever its case: the one named so in full; else those one part of whose name it is ("booty bay"); else those
-    // that begin with it, as a whole or in one part; else those that have it anywhere. Flight masters before graveyards: only when there is none
-    // of the first are the others looked at. Of several of the same name, one.
+    // Those a text stands for, whatever its case: those named so, in full or in one part ("booty bay"); else those that begin with it, as a
+    // whole or in one part; else those that have it anywhere. Each time the flight masters, and the graveyards only when there is none of them:
+    // "stormwind" is the city, not the graveyard at its gates. The one named so in full before the others. Of several of the same name, one.
     [[nodiscard]] std::vector<Named const*> find(std::string_view text) const;
 
 private:

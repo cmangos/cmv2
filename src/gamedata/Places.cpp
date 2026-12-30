@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <set>
+#include <tuple>
 #include <utility>
 
 namespace cm::gamedata
@@ -168,11 +169,12 @@ std::vector<Places::Named const*> Places::find(std::string_view text) const
     std::vector<Named const*> out;
     if (wanted.empty())
         return out;
-    auto best = std::pair{4U, false};
+    auto best = std::tuple{4U, false, 0U};
     for (auto const& one : m_named)
     {
-        std::pair const its{rank(link::fold_case(one.name), wanted), !one.flight_master};
-        if (its.first == 4 || its > best)
+        auto const how = rank(link::fold_case(one.name), wanted);
+        std::tuple const its{std::max(how, 1U), !one.flight_master, how};
+        if (how == 4 || its > best)
             continue;
         if (its < best)
             out.clear();
