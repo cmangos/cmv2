@@ -38,15 +38,19 @@ BOOST_AUTO_TEST_CASE(places_everybody_knows)
                 BOOST_TEST_MESSAGE("  " << line);
             if (terrains.maps() == 0)
                 continue;
-            // Farley, the innkeeper of the Lion's Pride Inn: in Goldshire (87), of Elwynn Forest (12), on the floor of a building.
+            // Farley, the innkeeper of the Lion's Pride Inn: in Goldshire (87), of Elwynn Forest (12), over its cellar.
             auto const farley = terrains.at(0, -9462.66F, 16.19F, 57.0F);
             BOOST_TEST(farley.area == 87U);
             BOOST_TEST(farley.zone == 12U);
-            BOOST_TEST((farley.ground == Ground::building));
-            // Crystal Lake, beside it: Elwynn's water.
-            auto const lake = terrains.at(0, -9380, -100, 57.0F);
-            BOOST_TEST_MESSAGE(std::format("  Crystal Lake: ground {:.2f}, water {:.2f}", lake.height, lake.water ? lake.water->level : -1.0F));
-            BOOST_TEST(lake.water.has_value());
+            BOOST_TEST((farley.ground == Ground::hole));
+            BOOST_TEST(farley.building);
+            // Crystal Lake, beside it.
+            auto const lake = terrains.at(0, -9450, -200, 57);
+            BOOST_TEST((lake.ground == Ground::known));
+            BOOST_TEST(std::abs(lake.height - 48.6F) < 0.1F);
+            BOOST_TEST_REQUIRE(lake.water.has_value());
+            BOOST_TEST((lake.water->kind == Liquid::water));
+            BOOST_TEST(std::abs(lake.water->level - 57.63F) < 0.01F);
             // The sea off Westfall.
             auto const sea = terrains.at(0, -10500, 2500, 5.0F);
             BOOST_TEST_REQUIRE(sea.water.has_value());

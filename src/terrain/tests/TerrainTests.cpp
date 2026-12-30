@@ -25,7 +25,7 @@ constexpr float tile_yards = 1600.0F / 3.0F;
 constexpr float square = tile_yards / 128;
 
 // The tile (31, 31), all of the area 12 but its first chunk (87) and its last (88); (32, 32) all of 40. No ground.
-Bytes small()
+Bytes two_tiles()
 {
     TerrainFile file{Expansion::tbc, 0};
     Tile tile;
@@ -76,7 +76,7 @@ Place at(Terrain const& terrain, double row, double column, float z)
     return terrain.at(static_cast<float>(-row * static_cast<double>(square)), static_cast<float>(-column * static_cast<double>(square)), z);
 }
 
-void near(float a, double b, double by = 0.002)
+void is_near(float a, double b, double by = 0.002)
 {
     BOOST_TEST(std::abs(static_cast<double>(a) - b) <= by, a << " is not " << b);
 }
@@ -101,8 +101,8 @@ BOOST_AUTO_TEST_CASE(the_grid)
     auto const spot = spot_of(-33.4F - square * 2.5F, -square * 7.25F).value();
     BOOST_TEST(spot.chunk == chunk_at(32, 32, 1, 0));
     BOOST_TEST(chunk_in_tile(spot.chunk) == 16U);
-    near(static_cast<float>(spot.row), 2.5 + (33.4 - 100.0 / 3) / static_cast<double>(square), 1e-4);
-    near(static_cast<float>(spot.column), 7.25, 1e-4);
+    is_near(static_cast<float>(spot.row), 2.5 + (33.4 - 100.0 / 3) / static_cast<double>(square), 1e-4);
+    is_near(static_cast<float>(spot.column), 7.25, 1e-4);
     // The world's edges, and beyond.
     BOOST_TEST(chunk_of(17066.0F, 17066.0F).value() == 0U);
     BOOST_TEST(chunk_of(-17066.0F, -17066.0F).value() == world_chunks * world_chunks - 1);
@@ -118,7 +118,7 @@ BOOST_AUTO_TEST_CASE(the_grid)
 BOOST_AUTO_TEST_CASE(written_then_read)
 {
     test::TempDir const dir{"cm_terrain"};
-    auto const bytes = small();
+    auto const bytes = two_tiles();
     auto const path = dir / file_name(0);
     std::ofstream{path, std::ios::binary}.write(reinterpret_cast<char const*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     for (auto const& read : {Terrain::open(path, Expansion::tbc, 0), Terrain::parse(bytes, Expansion::tbc, 0)})
@@ -137,14 +137,14 @@ BOOST_AUTO_TEST_CASE(written_then_read)
         BOOST_TEST(read->area(Chunk{0xFFFFFFFF}) == 0U);
         BOOST_TEST(!read->has_tile(Chunk{0xFFFFFFFF}));
     }
-    BOOST_TEST((small() == bytes));
+    BOOST_TEST((two_tiles() == bytes));
 }
 
 // As cm_extract does it: what is open stays as it was, and is there as long as someone has it.
 BOOST_AUTO_TEST_CASE(replaced_while_it_is_open)
 {
     test::TempDir const dir{"cm_terrain"};
-    auto const bytes = small();
+    auto const bytes = two_tiles();
     auto const path = dir / file_name(0);
     std::ofstream{path, std::ios::binary}.write(reinterpret_cast<char const*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     auto open = Terrain::open(path, Expansion::tbc, 0);
@@ -160,7 +160,7 @@ BOOST_AUTO_TEST_CASE(replaced_while_it_is_open)
 
 BOOST_AUTO_TEST_CASE(refused)
 {
-    auto const whole = small();
+    auto const whole = two_tiles();
     auto const error = [](Bytes bytes, Expansion e = Expansion::tbc, std::uint32_t map = 0) {
         auto const read = Terrain::parse(std::move(bytes), e, map);
         return read ? std::string{} : read.error();
@@ -285,17 +285,17 @@ BOOST_AUTO_TEST_CASE(the_ground)
         BOOST_TEST((place.ground == Ground::known));
         return place.height;
     };
-    near(height(0.001, 0.001), 104, 0.1);
-    near(height(0.001, 0.999), 108, 0.1);
-    near(height(0.999, 0.001), 100, 0.1);
-    near(height(0.999, 0.999), 116, 0.1);
-    near(height(0.5, 0.5), 120);
-    near(height(0.25, 0.5), (106 + 120) / 2.0);        // the side of the lesser rows
-    near(height(0.75, 0.5), (108 + 120) / 2.0);        // of the greater rows
-    near(height(0.5, 0.25), (102 + 120) / 2.0);        // of the lesser columns
-    near(height(0.5, 0.75), (112 + 120) / 2.0);        // of the greater columns
-    near(height(0.1, 0.3), 104 + 4 * 0.3 + (120 - 106) * 0.2);
-    near(height(0.6, 0.9), 108 + 8 * 0.6 + (120 - 112) * 0.2);
+    is_near(height(0.001, 0.001), 104, 0.1);
+    is_near(height(0.001, 0.999), 108, 0.1);
+    is_near(height(0.999, 0.001), 100, 0.1);
+    is_near(height(0.999, 0.999), 116, 0.1);
+    is_near(height(0.5, 0.5), 120);
+    is_near(height(0.25, 0.5), (106 + 120) / 2.0);        // the side of the lesser rows
+    is_near(height(0.75, 0.5), (108 + 120) / 2.0);        // of the greater rows
+    is_near(height(0.5, 0.25), (102 + 120) / 2.0);        // of the lesser columns
+    is_near(height(0.5, 0.75), (112 + 120) / 2.0);        // of the greater columns
+    is_near(height(0.1, 0.3), 104 + 4 * 0.3 + (120 - 106) * 0.2);
+    is_near(height(0.6, 0.9), 108 + 8 * 0.6 + (120 - 112) * 0.2);
     BOOST_TEST(at(terrain, 8 + 7.5, 16 + 3.5, 200).height == 100.0F);
     BOOST_TEST(at(terrain, 3, 3, 200).height == 100.0F);
     // Out of the tile, out of the world.
@@ -332,7 +332,7 @@ BOOST_AUTO_TEST_CASE(near_the_clients_heights)
             double const right = static_cast<double>(c % 16 * 8) + (centre ? static_cast<double>(column) - 9 + 0.5 : static_cast<double>(column) + 1e-5);
             auto const relief = std::ranges::max(tile.heights[c]) - std::ranges::min(tile.heights[c]);
             // What is not measured on the very corner, on a slope, and the coordinates of the point themselves.
-            near(at(terrain, down, right, 5000).height, static_cast<double>(tile.heights[c][h]), 0.0011 + static_cast<double>(relief) * 1e-4 + (relief > 100 ? 0.01 : 0));
+            is_near(at(terrain, down, right, 5000).height, static_cast<double>(tile.heights[c][h]), 0.0011 + static_cast<double>(relief) * 1e-4 + (relief > 100 ? 0.01 : 0));
         }
 }
 
@@ -445,8 +445,8 @@ BOOST_AUTO_TEST_CASE(water)
     for (auto const& [row, column] : {std::pair{2.5, 5.5}, {3.5, 4.5}, {1.5, 4.5}, {4.5, 5.5}, {2.5, 3.5}, {3.5, 6.5}})
         BOOST_TEST(!place(2, row, column, 11).has_value());
 
-    near(place(3, 0.25, 0.5, 11)->level, 13.25);
-    near(place(3, 0.75, 0.1, 11)->level, 12.95);
+    is_near(place(3, 0.25, 0.5, 11)->level, 13.25);
+    is_near(place(3, 0.75, 0.1, 11)->level, 12.95);
     BOOST_TEST(!place(4, 4, 4, 11).has_value());
 
     BOOST_TEST((place(5, 4, 4, 10.5F)->kind == Liquid::ocean)); // in both: the first

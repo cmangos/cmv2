@@ -49,24 +49,24 @@ BOOST_AUTO_TEST_CASE(any_bytes)
     for (std::size_t size = 0; size < wdt.size(); size += 97)
         BOOST_TEST(!read_wdt(std::span{wdt}.first(size)).has_value());
     auto const plain = make_adt(all_of(12));
-    auto far = plain; // the second word of the first chunk: its column
-    far[12 + 8 + 4] = 16;
-    BOOST_TEST(!read(far).has_value());
-    far = plain;
-    far[12 + 8 + 0x15] = 0xFF; // where its heights are
-    BOOST_TEST(read(far).error().contains("the ground of a chunk"));
+    auto other = plain; // the second word of the first chunk: its column
+    other[12 + 8 + 4] = 16;
+    BOOST_TEST(!read(other).has_value());
+    other = plain;
+    other[12 + 8 + 0x15] = 0xFF; // where its heights are
+    BOOST_TEST(read(other).error().contains("the ground of a chunk"));
     // Any byte wrong: refused or read, never out of them.
     std::uint32_t seed = 7;
     for (int i = 0; i < 300; ++i)
     {
-        auto other = adt;
+        auto broken = adt;
         for (int k = 0; k < 8; ++k)
         {
             seed = seed * 1664525 + 1013904223;
-            auto const reach = k % 2 == 0 ? std::size_t{4000} : other.size();
-            other[(seed >> 8) % reach] = static_cast<std::uint8_t>(seed >> 3);
+            auto const reach = k % 2 == 0 ? std::size_t{4000} : broken.size();
+            broken[(seed >> 8) % reach] = static_cast<std::uint8_t>(seed >> 3);
         }
-        static_cast<void>(read(other));
+        static_cast<void>(read(broken));
     }
 }
 
