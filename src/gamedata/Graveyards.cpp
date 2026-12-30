@@ -90,11 +90,11 @@ Graveyard const* Graveyards::nearest(std::uint32_t map, std::uint32_t zone, floa
         auto const dx = one.x - x;
         auto const dy = one.y - y;
         auto const dz = one.z - z;
-        auto const far = (dx * dx) + (dy * dy) + (dz * dz);
-        if (one.map == map && (best == nullptr || far < least))
+        auto const away = (dx * dx) + (dy * dy) + (dz * dz);
+        if (one.map == map && (best == nullptr || away < least))
         {
             best = &one;
-            least = far;
+            least = away;
         }
     };
     if (auto const at = m_zones.find(zone); at != m_zones.end())

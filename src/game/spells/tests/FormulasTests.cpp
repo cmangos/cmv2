@@ -350,7 +350,7 @@ BOOST_AUTO_TEST_CASE(how_far)
 
     spell.range_index = 2;
     BOOST_TEST(range(data, spell, caster, aim).most == 5); // 4.33 of arms: 5 at least
-    aim.target_reach = 4;
+    aim.target_reach = 4.0F;
     BOOST_TEST(range(data, spell, caster, aim).most == 5.5F + 4.0F / 3);
     BOOST_TEST(range_leeway(data, spell, range(data, spell, caster, aim)) == 0);
 

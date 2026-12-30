@@ -233,13 +233,13 @@ cm::expected<void, std::string> Scenery::check(link::Expansion expansion, std::u
     for (std::uint32_t p = 0; p < count; ++p)
     {
         auto const one = placement(p);
-        constexpr double far = 1e6;
+        constexpr double the_end = 1e6;
         double turned = 0;
         for (auto const part : one.turned)
             turned += static_cast<double>(part) * static_cast<double>(part);
         bool good = std::abs(turned - 1) < 1e-3 && one.scale > 0 && std::isfinite(one.scale); // a NaN fails
         for (std::size_t i = 0; i < 3; ++i)
-            good = good && std::abs(static_cast<double>(one.where[i])) < far && std::abs(static_cast<double>(one.box.min[i])) < far && std::abs(static_cast<double>(one.box.max[i])) < far;
+            good = good && std::abs(static_cast<double>(one.where[i])) < the_end && std::abs(static_cast<double>(one.box.min[i])) < the_end && std::abs(static_cast<double>(one.box.max[i])) < the_end;
         if (good && one.model != unknown)
             good = one.model < m_models->count() && (one.areas == unknown || one.areas + std::uint64_t{m_models->model(one.model).groups()} <= areas);
         if (!good)

@@ -463,8 +463,8 @@ void Terrain::under(Vec const& point, std::optional<double>& floor, Place& out) 
 
 bool Terrain::sees(Vec const& from, Vec const& to) const noexcept
 {
-    constexpr double far = 1e6;
-    auto const somewhere = [](Vec const& at) { return std::abs(at.x) < far && std::abs(at.y) < far && std::abs(at.z) < far; }; // a NaN is not
+    constexpr double the_end = 1e6;
+    auto const somewhere = [](Vec const& at) { return std::abs(at.x) < the_end && std::abs(at.y) < the_end && std::abs(at.z) < the_end; }; // a NaN is not
     if (!somewhere(from) || !somewhere(to))
         return true;
     return !(m_scenery && m_scenery->hides(from, to)) && !ground_hides(from, to);

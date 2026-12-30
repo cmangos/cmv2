@@ -63,7 +63,7 @@ BOOST_AUTO_TEST_SUITE(stat_tables)
 
 BOOST_AUTO_TEST_CASE(every_version)
 {
-    auto const near = boost::test_tools::tolerance(1.0e-6);
+    auto const close_enough = boost::test_tools::tolerance(1.0e-6);
     for (auto const version : versions)
         BOOST_TEST_CONTEXT(cm::link::to_string(version))
         {
@@ -90,12 +90,12 @@ BOOST_AUTO_TEST_CASE(every_version)
             }
             else
             {
-                BOOST_TEST(mage.melee_crit == 0.1, near);
-                BOOST_TEST(mage.spell_crit_base == 1.0, near);
-                BOOST_TEST(mage.health_regen_low == 0.3, near); // three quarters
-                BOOST_TEST(mage.ratings[rating::dodge] == 0.2, near);
+                BOOST_TEST(mage.melee_crit == 0.1, close_enough);
+                BOOST_TEST(mage.spell_crit_base == 1.0, close_enough);
+                BOOST_TEST(mage.health_regen_low == 0.3, close_enough); // three quarters
+                BOOST_TEST(mage.ratings[rating::dodge] == 0.2, close_enough);
                 // 2.4.3: it dodges as it strikes.
-                BOOST_TEST(mage.dodge_base == (version == Expansion::tbc ? 3.0 : 3.6587), near);
+                BOOST_TEST(mage.dodge_base == (version == Expansion::tbc ? 3.0 : 3.6587), close_enough);
                 BOOST_TEST((mage.ratings[rating::armor_penetration] != 0.0) == (version == Expansion::wotlk));
             }
             // A level or a class out of the version's: the nearest level, nothing.
@@ -113,21 +113,21 @@ BOOST_AUTO_TEST_CASE(a_class_makes_more_of_a_rating)
     put(data, Expansion::wotlk, "dbc_gt_oct_class_combat_rating_scalar", 32 + rating::haste_melee + 1, "1.3");
     auto const tables = read(data, Expansion::wotlk);
     BOOST_TEST_REQUIRE(tables.has_value(), (tables ? "" : tables.error()));
-    auto const near = boost::test_tools::tolerance(1.0e-6);
-    BOOST_TEST(tables->at(2, 80).ratings[rating::haste_melee] == 0.13, near);
-    BOOST_TEST(tables->at(2, 80).ratings[rating::haste_ranged] == 0.1, near);
-    BOOST_TEST(tables->at(1, 80).ratings[rating::haste_melee] == 0.1, near);
+    auto const close_enough = boost::test_tools::tolerance(1.0e-6);
+    BOOST_TEST(tables->at(2, 80).ratings[rating::haste_melee] == 0.13, close_enough);
+    BOOST_TEST(tables->at(2, 80).ratings[rating::haste_ranged] == 0.1, close_enough);
+    BOOST_TEST(tables->at(1, 80).ratings[rating::haste_melee] == 0.1, close_enough);
 }
 
 // What a point of agility gives of dodge, against its critical strikes: read on official characters.
 BOOST_AUTO_TEST_CASE(a_hunter_dodges_less_and_less)
 {
-    auto const near = boost::test_tools::tolerance(1.0e-6);
+    auto const close_enough = boost::test_tools::tolerance(1.0e-6);
     ClientRates const rates{.melee_crit = 0.001};
     for (auto const& [class_id, level, of_crit] :
          std::initializer_list<std::tuple<int, int, double>>{{3, 1, 1.6}, {3, 38, 1.318}, {3, 59, 1.214}, {3, 80, 1.11}, {9, 5, 1.246}, {9, 80, 0.97}, {4, 1, 2.0}, {4, 80, 2.0}})
-        BOOST_TEST(class_level(Expansion::wotlk, static_cast<std::uint8_t>(class_id), static_cast<std::uint8_t>(level), rates).dodge == 0.1 * of_crit / 1.15, near);
-    BOOST_TEST(class_level(Expansion::tbc, 3, 1, rates).dodge == 0.16, near);
+        BOOST_TEST(class_level(Expansion::wotlk, static_cast<std::uint8_t>(class_id), static_cast<std::uint8_t>(level), rates).dodge == 0.1 * of_crit / 1.15, close_enough);
+    BOOST_TEST(class_level(Expansion::tbc, 3, 1, rates).dodge == 0.16, close_enough);
     BOOST_TEST(class_level(Expansion::wotlk, 1, 80, rates).dodge_most > 88.0);
     BOOST_TEST(class_level(Expansion::tbc, 1, 70, rates).dodge_most == 0.0); // it has no such limit
     BOOST_TEST((class_level(Expansion::wotlk, 12, 80, rates) == ClassLevel{}));

@@ -187,7 +187,7 @@ cm::expected<BuildingGroup, std::string> read_building_group(View bytes, link::E
     {
         auto const name = r.u32();
         std::size_t const size = r.u32();
-        auto const* const its = std::ranges::find(wanted, name, [](auto const& one) { return one.first; });
+        auto const its = std::ranges::find(wanted, name, [](auto const& one) { return one.first; });
         if (its != wanted.end() && size > r.remaining())
             return fail("a group is cut");
         auto const body = r.bytes(std::min(size, r.remaining()));

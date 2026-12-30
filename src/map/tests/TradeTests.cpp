@@ -293,12 +293,12 @@ BOOST_AUTO_TEST_CASE(each_request_has_an_answer)
         t.set(2, Field::UNIT_FIELD_FLAGS, stunned);
         BOOST_TEST(answer() == Words{"16"});
         t.set(2, Field::UNIT_FIELD_FLAGS, 0);
-        auto const far = e == Expansion::wotlk ? 11.2F : 14.1F;
-        t.put_at(2, far);
+        auto const too_far = e == Expansion::wotlk ? 11.2F : 14.1F;
+        t.put_at(2, too_far);
         BOOST_TEST(answer() == Words{"10"});
-        t.put_at(2, 0, 10 + far); // above
+        t.put_at(2, 0, 10 + too_far); // above
         BOOST_TEST(answer() == Words{"10"});
-        t.put_at(2, far - 0.2F);
+        t.put_at(2, too_far - 0.2F);
         t.ask(1, 2);
         BOOST_TEST(t.take(2) == Words{"1 1"});
         // Its client has something else to do, or does not want to hear of it. It forgets who asked, without a word: a 0 says something to

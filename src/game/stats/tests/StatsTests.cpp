@@ -653,7 +653,7 @@ BOOST_AUTO_TEST_CASE(what_passes_is_no_part_of_the_character_s_own)
 
 BOOST_AUTO_TEST_CASE(dodge_and_parry_are_worth_less_and_less)
 {
-    auto const near = boost::test_tools::tolerance(0.0001F);
+    auto const close_enough = boost::test_tools::tolerance(0.0001F);
     for (auto const version : {Expansion::tbc, Expansion::wotlk})
     {
         Rules const rules{version};
@@ -673,13 +673,13 @@ BOOST_AUTO_TEST_CASE(dodge_and_parry_are_worth_less_and_less)
         };
         auto const plain = with(0, 0, 0, 0);
         bool const wotlk = version == Expansion::wotlk;
-        BOOST_TEST(with(0, 0, 0, 5).dodge.shown - plain.dodge.shown == 5.0F, near); // a talent's, whole
-        BOOST_TEST(with(200, 0, 0, 0).dodge.shown - plain.dodge.shown == (wotlk ? 16.9070F : 20.0F), near); // 1 / (1 / 88.129 + 0.956 / 20)
-        BOOST_TEST(with(0, 200, 0, 0).parry.shown == (wotlk ? 19.4770F : 25.0F), near); // 1 / (1 / 47.0035 + 0.956 / 20)
+        BOOST_TEST(with(0, 0, 0, 5).dodge.shown - plain.dodge.shown == 5.0F, close_enough); // a talent's, whole
+        BOOST_TEST(with(200, 0, 0, 0).dodge.shown - plain.dodge.shown == (wotlk ? 16.9070F : 20.0F), close_enough); // 1 / (1 / 88.129 + 0.956 / 20)
+        BOOST_TEST(with(0, 200, 0, 0).parry.shown == (wotlk ? 19.4770F : 25.0F), close_enough); // 1 / (1 / 47.0035 + 0.956 / 20)
         // 250 points of defense are 25 of skill, one percent: diminished with the rest, and nothing the fight counts again.
         auto const defended = with(200, 0, 250, 0);
-        BOOST_TEST(defended.dodge.shown - plain.dodge.shown == (wotlk ? 17.5837F : 21.0F), near);
-        BOOST_TEST(defended.dodge.shown - defended.dodge.value == 1.0F, near);
+        BOOST_TEST(defended.dodge.shown - plain.dodge.shown == (wotlk ? 17.5837F : 21.0F), close_enough);
+        BOOST_TEST(defended.dodge.shown - defended.dodge.value == 1.0F, close_enough);
     }
 }
 
@@ -806,19 +806,19 @@ BOOST_AUTO_TEST_CASE(an_heirloom_follows_the_level)
     BOOST_TEST(at_level(book, axe, 80).bonuses[0].amount == 99); // it is none
     axe.scaling = 9;
     axe.scaling_mask = 0x4 | 0x200;
-    auto const near = boost::test_tools::tolerance(0.0001F);
+    auto const close_enough = boost::test_tools::tolerance(0.0001F);
     auto const young = at_level(book, axe, 70);
     BOOST_TEST(int{young.bonuses[0].type} == 4);
     BOOST_TEST(young.bonuses[0].amount == 20); // 41 x 0.5
     BOOST_TEST(young.bonuses[1].amount == 30); // 41 x 0.75
     BOOST_TEST(young.bonuses[2].amount == 0);
-    BOOST_TEST(young.damages[0].min == 140.0F, near); // 100 a second, two seconds, three tenths less
-    BOOST_TEST(young.damages[0].max == 260.0F, near);
+    BOOST_TEST(young.damages[0].min == 140.0F, close_enough); // 100 a second, two seconds, three tenths less
+    BOOST_TEST(young.damages[0].max == 260.0F, close_enough);
     auto const old = at_level(book, axe, 200); // no more after 80
     BOOST_TEST(old.bonuses[0].amount == 28);
     axe.scaling_mask = 0x4 | 0x400 | 0x80 | 0x8000;
     auto const hammer = at_level(book, axe, 80);
-    BOOST_TEST(hammer.damages[0].min == 249.6F, near); // two hands: two tenths
+    BOOST_TEST(hammer.damages[0].min == 249.6F, close_enough); // two hands: two tenths
     BOOST_TEST(hammer.armor == 878U);
     BOOST_TEST(int{hammer.bonuses[2].type} == 45);
     BOOST_TEST(hammer.bonuses[2].amount == 343);
@@ -858,8 +858,8 @@ BOOST_AUTO_TEST_CASE(small_rules)
     aura_lines(Expansion::wotlk, {4, 0, 79, 16, 0, 50}, {Source::Kind::passive, 4}, lines);             // the frost's
     Modifiers modifiers;
     modifiers.add(lines);
-    auto const near = boost::test_tools::tolerance(0.0001F);
-    BOOST_TEST(rules.compute(priest, modifiers, worn).attacks[2].min == 100 * 1.05F * 1.1F * 1.25F, near);
+    auto const close_enough = boost::test_tools::tolerance(0.0001F);
+    BOOST_TEST(rules.compute(priest, modifiers, worn).attacks[2].min == 100 * 1.05F * 1.1F * 1.25F, close_enough);
 
     // A tauren's twentieth is in its own health, without its fraction: a druid of level 80 (3.3.5a).
     Character tauren;

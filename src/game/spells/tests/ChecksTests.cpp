@@ -348,9 +348,9 @@ BOOST_AUTO_TEST_CASE(exceptions)
     BOOST_TEST((why([](Scene& s) { s.spell.power_type = power::rune; s.spell.rune_cost = 7; for (auto& rune : s.state.runes) rune.ready = false; }) ==
                 CastResult::no_power));
     // On a place: how far it is, without anyone there.
-    BOOST_TEST((why([](Scene& s) { s.spell.implicit_target_a = {18, 0, 0}; s.request.target = nullptr; s.request.place_distance = 31; }) ==
+    BOOST_TEST((why([](Scene& s) { s.spell.implicit_target_a = {18, 0, 0}; s.request.target = nullptr; s.request.place_distance = 31.0F; }) ==
                 CastResult::out_of_range));
-    BOOST_TEST((why([](Scene& s) { s.spell.implicit_target_a = {18, 0, 0}; s.request.target = nullptr; s.request.place_distance = 29; }) ==
+    BOOST_TEST((why([](Scene& s) { s.spell.implicit_target_a = {18, 0, 0}; s.request.target = nullptr; s.request.place_distance = 29.0F; }) ==
                 CastResult::none));
 }
 
