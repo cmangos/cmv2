@@ -715,7 +715,13 @@ BOOST_AUTO_TEST_CASE(a_guild_and_its_life)
             SocialBench::ask(anna, Opcode::CMSG_GUILD_INVITE, SocialBench::name("Cora"));
             BOOST_TEST(anna.wait_for(Opcode::SMSG_NOTIFICATION).has_value());
             bench.start_social();
-            SocialBench::join_guild(bella, cora, "Cora");
+            BOOST_REQUIRE(eventually([&] {
+                SocialBench::ask(bella, Opcode::CMSG_GUILD_INVITE, SocialBench::name("Cora"));
+                return cora.wait_for(Opcode::SMSG_GUILD_INVITE, 1s).has_value();
+            }));
+            SocialBench::ask(cora, Opcode::CMSG_GUILD_ACCEPT);
+            BOOST_TEST(SocialBench::news(cora, GuildNews::motd).strings.at(0) == "Tea at five");
+            SocialBench::news(cora, GuildNews::joined);
             SocialBench::ask(bella, Opcode::CMSG_GUILD_REMOVE, SocialBench::name("Cora"));
             BOOST_TEST(SocialBench::news(cora, GuildNews::removed).strings.at(1) == "Bella");
             SocialBench::ask(bella, Opcode::CMSG_GUILD_LEAVE);

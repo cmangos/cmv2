@@ -221,10 +221,34 @@ BOOST_AUTO_TEST_CASE(an_invitation_is_checked_kept_and_accepted)
     change(joined);
     asked[0].done(msg::GuildEditResult{msg::GuildResult::ok, 8});
     BOOST_TEST(last(*a, 5, GuildEventKind::joined)->target.name == "Eva");
+    // To her alone, before that: the message of the day.
+    auto const hers = events(*a, 5);
+    auto const motd = std::ranges::find(hers, GuildEventKind::motd, &msg::GuildEvent::kind);
+    BOOST_REQUIRE((motd != hers.end()));
+    BOOST_TEST(motd->text == "Raid at nine");
+    BOOST_TEST((motd < std::ranges::find(hers, GuildEventKind::joined, &msg::GuildEvent::kind)));
+    BOOST_TEST(!last(*a, 2, GuildEventKind::motd).has_value());
     BOOST_TEST(last(*b, 3, GuildEventKind::joined).has_value());
     BOOST_TEST((last(*a, 5, GuildEventKind::result)->code == GuildCode::ok));
     command(eva, GuildVerb::accept); // used
     BOOST_TEST((last(*a, 5, GuildEventKind::result)->code == GuildCode::no_invitation));
+}
+
+// A guild that has no message of the day shows none: not an empty line.
+BOOST_AUTO_TEST_CASE(who_joins_a_guild_without_a_message_reads_none)
+{
+    msg::GuildChanged none;
+    none.change = msg::GuildChange::motd;
+    change(none);
+    a->sent.clear();
+    msg::GuildChanged joined;
+    joined.change = msg::GuildChange::joined;
+    joined.character = eva;
+    joined.rank = 4;
+    joined.member = member(eva, 4, "Eva");
+    change(joined);
+    BOOST_TEST(last(*a, 5, GuildEventKind::joined).has_value());
+    BOOST_TEST(!last(*a, 5, GuildEventKind::motd).has_value());
 }
 
 // Writes are checked on the mirror first (rights, ranks), then asked of the store at the mirror's version; a version that

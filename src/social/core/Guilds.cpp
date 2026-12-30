@@ -94,12 +94,17 @@ void Guilds::arrived(std::span<const Guid> guids)
         auto on = event_of(GuildEventKind::signed_on, guild->id);
         on.target = name_of(*guild, guid);
         send(on, present(*guild, guid));
-        if (guild->motd.empty())
-            continue;
-        auto motd = event_of(GuildEventKind::motd, guild->id);
-        motd.text = guild->motd;
-        send(motd, player->route);
+        show_motd(*guild, player->route);
     }
+}
+
+void Guilds::show_motd(GuildState const& guild, msg::Route const& to)
+{
+    if (guild.motd.empty())
+        return;
+    auto motd = event_of(GuildEventKind::motd, guild.id);
+    motd.text = guild.motd;
+    send(motd, to);
 }
 
 void Guilds::leaving(std::span<const Guid> guids)
@@ -544,6 +549,8 @@ void Guilds::changed(GuildState const* before, msg::GuildChanged const* change, 
     {
     case msg::GuildChange::joined:
         tell_map(change->character);
+        if (auto const* const player = m_presence.find(change->character)) // first
+            show_motd(*after, player->route);
         event.kind = GuildEventKind::joined;
         event.target = name_of(*after, change->character);
         break;

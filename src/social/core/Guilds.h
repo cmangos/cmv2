@@ -8,7 +8,8 @@
 //                for whom may read them
 //   the map      is told the guild and the rank of each player who comes, and each time they change: they are above its head, and its
 //                client looks at them before it asks anything
-//   coming       a member that comes or goes is told to the others; the message of the day to who comes
+//   coming       a member that comes or goes is told to the others; the message of the day to who comes,
+//                and to who joins
 //
 // One for each realm. One thread.
 #pragma once
@@ -106,6 +107,7 @@ private:
     void about_a_member(Player const& asker, GuildState const& guild, link::msg::GuildCommand const& command);
     void write_text(Player const& asker, GuildState const& guild, link::msg::GuildCommand const& command);
     void as_master(Player const& asker, GuildState const& guild, link::msg::GuildCommand const& command);
+    void show_motd(GuildState const& guild, link::msg::Route const& to); // none: nothing
     void roster(Player const& asker, GuildState const& guild);
     void info(Player const& asker, GuildState const& guild);
     void query(Player const& asker, std::uint32_t id, GuildState const* guild);
