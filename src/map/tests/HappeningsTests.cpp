@@ -176,8 +176,8 @@ BOOST_AUTO_TEST_CASE(listeners_that_add_stop_and_set_off_others)
 
 BOOST_AUTO_TEST_CASE(what_sets_itself_off_is_cut)
 {
+    std::string log; // before the log of the map, that may write in it as long as it is there
     Listening play;
-    std::string log;
     play.log.add_function({.call = [&](cm::log::Level, std::string_view line) { log += line; }});
     int died = 0;
     auto const again = listen<Died>(play.map(1), [&](MapCopy& m, Died const& it) {
