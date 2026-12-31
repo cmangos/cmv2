@@ -370,6 +370,44 @@ BOOST_DATA_TEST_CASE(what_it_casts_is_stopped, each_version, version)
     BOOST_TEST(play.flags(2) == unit::silenced);
 }
 
+// Who loses its duel while it casts: it begs, and that stuns it. Its bar stopped a second too late on its client, that was told besides that the blow put it back.
+BOOST_DATA_TEST_CASE(who_begs_casts_no_more, each_version, version)
+{
+    for (auto const cast : {id::prayer, id::whistle, id::litany})
+    {
+        Held play{version};
+        play.cast(2, cast);
+        play.wait(500ms);
+        BOOST_TEST_REQUIRE(world::is_casting(play.map(2), play.entity(2)));
+        play.told.clear();
+        auto const blow = world::strike(play.map(2), {.by = play.entity(1), .on = play.entity(2), .hit = {.kind = world::Hit::Kind::magic, .spell = id::fireball, .schools = 4, .damage = 100'000}});
+        BOOST_TEST_REQUIRE(blow.lost_the_duel);
+        // At once, not at the next turn.
+        BOOST_TEST(!world::is_casting(play.map(2), play.entity(2)));
+        BOOST_TEST(play.has(2, id::begs));
+        BOOST_TEST(play.channel(2) == 0U);
+        play.wait(12s); // longer than any of them
+        for (Guid const one : {2, 3})
+        {
+            BOOST_TEST(play.heard(one, Opcode::SMSG_SPELL_DELAYED).empty());
+            auto const names = play.names(one);
+            auto const begs = names.find("SMSG_SPELL_GO");
+            BOOST_TEST_REQUIRE(begs != std::string::npos, names);
+            if (cast == id::litany)
+            {
+                BOOST_TEST(play.heard(one, Opcode::MSG_CHANNEL_UPDATE).size() == (one == 3 && version == Expansion::classic ? 0U : 1U));
+                BOOST_TEST(!play.has(2, id::litany));
+                continue;
+            }
+            BOOST_TEST(play.heard(one, Opcode::SMSG_SPELL_FAILURE).size() == 1U);
+            BOOST_TEST(play.heard(one, Opcode::SMSG_SPELL_FAILED_OTHER).size() == 1U); // nothing fails a second time when it would have ended
+            BOOST_TEST(names.find("SMSG_SPELL_FAILURE") < begs, names);
+        }
+        // The one of its beg: nothing else went.
+        BOOST_TEST(play.heard(3, Opcode::SMSG_SPELL_GO).size() == 1U);
+    }
+}
+
 BOOST_DATA_TEST_CASE(it_strikes_no_more, each_version, version)
 {
     Held play{version};
