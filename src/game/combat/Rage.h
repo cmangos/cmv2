@@ -8,10 +8,11 @@
 //                      3.3.5a          1.25 x damage before the armour / c, the c of the level of who struck
 //
 // The damage: Damage::for_rage and Damage::raw. The seconds of the weapon are those written on it: haste gives more strikes, not less rage for each.
-// c grows with the level: 63 at 20, 141 at 40, 230 at 60, 275 at 70, then five hundredths more each level: 453 at 80, 527 at 83.
+// c grows with the level: 7.5 at 1, 72 at 20, 148 at 40, 230 at 60, 275 at 70. In 3.3.5a, less at the low levels (2.5 at 1, 63 at 20, 141 at 40), and five
+// hundredths more each level above 70: 453 at 80, 527 at 83.
 //
 // Read in 3.x, where each strike says the rage it gave: of 875,000 of creatures, 95 % within a tenth, levels 5 to 83; the rage of who is struck, on 400 only. 2.4.3: the same formula was
-// published for it; nothing seen shows it. 1.12.1: the one everyone uses.
+// published for it, with the c of all levels in one curve; nothing seen shows it. 1.12.1: the one everyone uses, with the same c.
 #pragma once
 
 #include <cm/link/Expansion.h>
@@ -23,7 +24,7 @@ namespace cm::combat
 
 using link::Expansion;
 
-[[nodiscard]] double rage_conversion(std::int32_t level) noexcept; // c
+[[nodiscard]] double rage_conversion(Expansion version, std::int32_t level) noexcept; // c
 
 struct RageStrike
 {

@@ -11,7 +11,7 @@ namespace cm::combat
 namespace
 {
 
-// Up to 46, read level by level: the curve of the higher ones is up to a third above. From 1 to 4, hardly seen.
+// 3.x, up to 46, read level by level: the curve of the higher ones is up to a third above. From 1 to 4, hardly seen.
 constexpr std::array<double, 46> low_levels{
     2.5,   5.0,   7.5,   10.0,  12.8,  14.9,  17.8,  20.2,  23.2,  27.5,  //  1 to 10
     31.7,  35.3,  38.8,  42.6,  46.2,  50.1,  52.8,  56.7,  60.1,  63.2,  // 11 to 20
@@ -27,10 +27,10 @@ std::uint32_t tenths(double rage) noexcept
 
 } // namespace
 
-double rage_conversion(std::int32_t level) noexcept
+double rage_conversion(Expansion version, std::int32_t level) noexcept
 {
     auto const at = std::max(level, 1);
-    if (static_cast<std::size_t>(at) <= low_levels.size())
+    if (version >= Expansion::wotlk && static_cast<std::size_t>(at) <= low_levels.size())
         return low_levels[static_cast<std::size_t>(at) - 1];
     auto const curve = [](double l) { return (0.0091107836 * l * l) + (3.225598133 * l) + 4.2652911; };
     constexpr double ten_levels = 1.65; // what ten levels multiply it by, above 70
@@ -39,7 +39,7 @@ double rage_conversion(std::int32_t level) noexcept
 
 std::uint32_t rage_of_striking(Expansion version, std::int32_t level, RageStrike const& strike) noexcept
 {
-    auto const by_damage = 7.5 * std::max(0.0, strike.damage) / rage_conversion(level);
+    auto const by_damage = 7.5 * std::max(0.0, strike.damage) / rage_conversion(version, level);
     if (version < Expansion::tbc)
         return tenths(by_damage);
     auto const by_time = strike.weapon_ms / 1000.0 * 3.5 * (strike.critical ? 2 : 1) * (strike.off_hand ? 0.5 : 1);
@@ -49,8 +49,8 @@ std::uint32_t rage_of_striking(Expansion version, std::int32_t level, RageStrike
 std::uint32_t rage_of_being_struck(Expansion version, std::int32_t own_level, std::int32_t striker_level, double damage) noexcept
 {
     if (version < Expansion::wotlk)
-        return tenths(2.5 * damage / rage_conversion(own_level));
-    return tenths(1.25 * damage / rage_conversion(striker_level));
+        return tenths(2.5 * damage / rage_conversion(version, own_level));
+    return tenths(1.25 * damage / rage_conversion(version, striker_level));
 }
 
 std::uint32_t after_a_parry(std::uint32_t left_ms, std::uint32_t swing_ms) noexcept

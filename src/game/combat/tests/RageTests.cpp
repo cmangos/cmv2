@@ -39,15 +39,29 @@ BOOST_AUTO_TEST_CASE(conversion_by_level)
     constexpr std::array seen{std::pair{8, 20.2}, std::pair{19, 60.1}, std::pair{34, 113.8}, std::pair{44, 162.5}, std::pair{50, 188.2}, std::pair{60, 230.4},
         std::pair{70, 274.6}, std::pair{71, 288.4}, std::pair{75, 352.6}, std::pair{80, 453.0}, std::pair{81, 476.6}, std::pair{82, 501.1}, std::pair{83, 527.1}};
     for (auto const& [level, c] : seen)
-        BOOST_TEST(rage_conversion(level) == c, boost::test_tools::tolerance(0.003));
+        BOOST_TEST(rage_conversion(Expansion::wotlk, level) == c, boost::test_tools::tolerance(0.003));
     for (std::int32_t level = 1; level < 100; ++level)
-        BOOST_TEST(rage_conversion(level + 1) > rage_conversion(level));
-    BOOST_TEST(rage_conversion(0) == rage_conversion(1));
+        BOOST_TEST(rage_conversion(Expansion::wotlk, level + 1) > rage_conversion(Expansion::wotlk, level));
+    BOOST_TEST(rage_conversion(Expansion::wotlk, 0) == rage_conversion(Expansion::wotlk, 1));
+}
+
+// A strike of 5 of a new warrior: 5 points before 3.x, as everywhere; three times that by the curve of 3.x.
+BOOST_AUTO_TEST_CASE(low_levels_before_wotlk)
+{
+    for (auto const version : {Expansion::classic, Expansion::tbc})
+    {
+        BOOST_TEST(rage_conversion(version, 1) == 7.5, boost::test_tools::tolerance(0.001));
+        BOOST_TEST(rage_conversion(version, 20) == 72.42, boost::test_tools::tolerance(0.001));
+        BOOST_TEST(rage_conversion(version, 60) == rage_conversion(Expansion::wotlk, 60));
+        BOOST_TEST(rage_of_being_struck(version, 1, 1, 6) == 20U);
+    }
+    BOOST_TEST(rage_of_striking(Expansion::classic, 1, {.damage = 5, .weapon_ms = 2900}) == 50U);
+    BOOST_TEST(rage_of_striking(Expansion::wotlk, 1, {.damage = 5, .weapon_ms = 2900}) == 126U);
 }
 
 BOOST_AUTO_TEST_CASE(the_versions)
 {
-    auto const damage = rage_conversion(60) * 2;
+    auto const damage = rage_conversion(Expansion::wotlk, 60) * 2;
     RageStrike const strike{.damage = damage, .weapon_ms = 2000};
     BOOST_TEST(rage_of_striking(Expansion::classic, 60, strike) == 150U); // the weapon's time counts for nothing
     BOOST_TEST(rage_of_striking(Expansion::tbc, 60, strike) == 110U);
@@ -55,10 +69,10 @@ BOOST_AUTO_TEST_CASE(the_versions)
     BOOST_TEST(rage_of_striking(Expansion::tbc, 60, {.damage = damage, .weapon_ms = 2000, .critical = true}) == 145U);
     BOOST_TEST(rage_of_striking(Expansion::tbc, 60, {.damage = damage, .weapon_ms = 2000, .off_hand = true}) == 93U); // 92.5
     // A small strike: 15 x damage / c at most.
-    BOOST_TEST(rage_of_striking(Expansion::tbc, 60, {.damage = rage_conversion(60) / 10, .weapon_ms = 3800}) == 15U);
+    BOOST_TEST(rage_of_striking(Expansion::tbc, 60, {.damage = rage_conversion(Expansion::wotlk, 60) / 10, .weapon_ms = 3800}) == 15U);
     BOOST_TEST(rage_of_striking(Expansion::tbc, 60, {.damage = 0, .weapon_ms = 3800}) == 0U);
-    BOOST_TEST(rage_of_being_struck(Expansion::classic, 60, 63, rage_conversion(60)) == 25U);
-    BOOST_TEST(rage_of_being_struck(Expansion::tbc, 60, 63, rage_conversion(60)) == 25U);
+    BOOST_TEST(rage_of_being_struck(Expansion::classic, 60, 63, rage_conversion(Expansion::wotlk, 60)) == 25U);
+    BOOST_TEST(rage_of_being_struck(Expansion::tbc, 60, 63, rage_conversion(Expansion::wotlk, 60)) == 25U);
     // 3.x, seen: 112 left of a strike of level 62 by 8,331 of armour (249 without): 13 tenths. 141 of level 58 (361): 21.
     BOOST_TEST(rage_of_being_struck(Expansion::wotlk, 70, 62, 249) == 13U);
     BOOST_TEST(std::abs(static_cast<int>(rage_of_being_struck(Expansion::wotlk, 70, 58, 361)) - 21) <= 1);
