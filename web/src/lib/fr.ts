@@ -338,6 +338,8 @@ export const fr: Record<Key, string> = {
   'rule.combat.leave_time': 'Fin du combat après',
   'rule.combat.control_time': 'Durée maximale d’un contrôle',
   'rule.combat.control_time.help': 'Entre joueurs : étourdi, apeuré, immobilisé… Sans effet en 1.12.1.',
+  'rule.combat.break_damage': 'Dégâts avant de rompre un contrôle',
+  'rule.combat.break_damage.help': 'Peur, racines, sommeil… Selon le niveau, avec une part de hasard. 0 : au premier coup.',
   'rule.combat.control_forget': 'Contrôle à nouveau entier après',
   'rule.combat.control_forget.help': 'Répété, il dure moitié moins, puis un quart, puis plus du tout, jusqu’à ce délai après la fin du dernier.',
   'rule.combat.leave_time.help': 'Depuis le dernier coup ou sort hostile ; jusqu’à 2 secondes de plus.',

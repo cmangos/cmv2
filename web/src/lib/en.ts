@@ -337,6 +337,8 @@ export const en = {
   'rule.combat.leave_time': 'Out of combat after',
   'rule.combat.control_time': 'Longest control',
   'rule.combat.control_time.help': 'Between players: stunned, afraid, rooted… Nothing in 1.12.1.',
+  'rule.combat.break_damage': 'Damage before a control breaks',
+  'rule.combat.break_damage.help': 'Fear, roots, sleep… By the level, with some chance in it. 0: at the first blow.',
   'rule.combat.control_forget': 'Control whole again after',
   'rule.combat.control_forget.help': 'Repeated, it lasts half as long, then a quarter, then not at all, until this long after the end of the last.',
   'rule.combat.leave_time.help': 'Since the last blow or hostile spell; up to 2 seconds more.',
