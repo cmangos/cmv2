@@ -55,6 +55,8 @@ struct Sailing // of the entity of a ship. With it: neither Player, nor Client, 
 };
 
 [[nodiscard]] Place place_of(movement::ShipPath::Ship const& at) noexcept;
+// The ground beside the nearest place where it stops on this map; Quays.cpp. Nothing: it stops at none that our terrain knows, or there is no terrain.
+[[nodiscard]] std::optional<Place> quay_near(MapCopy const& m, Ship const& ship, Place const& near);
 // Those that are on this map by now have their entity.
 void launch(MapCopy& m);
 // Which ones it sees from now on, and no more.

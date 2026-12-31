@@ -3,6 +3,7 @@
 #include "map/tests/ShipsPlay.h"
 
 #include "extract/manifest/Manifest.h"
+#include "terrain/TerrainFile.h"
 
 #include <cm/paths/Paths.h>
 
@@ -755,6 +756,52 @@ BOOST_DATA_TEST_CASE(the_clock_turns_over, each_version, version)
     }
 }
 
+// Put on its deck by a command, it never stood on the quay: when its ship is gone, it is on that quay all the same, not in the air.
+BOOST_DATA_TEST_CASE(straight_on_its_deck, each_version, version)
+{
+    Sailors play{version};
+    terrain::Tile tile;
+    tile.heights.resize(terrain::chunk_count);
+    for (auto& chunk : tile.heights)
+        chunk.fill(home_z);
+    terrain::TerrainFile file{version, 0};
+    for (std::uint32_t row = 47; row <= 49; ++row)
+        for (std::uint32_t column = 31; column <= 33; ++column)
+            file.tile(row, column, encode(tile));
+    terrain::Terrains all;
+    all.add(0, terrain::Terrain::parse(file.bytes(), version, 0).value());
+    play.shared_tables->set_terrain(version, std::move(all));
+    constexpr float in_the_air = home_z + 30;
+    world::Place const high{.x = 0, .y = 0, .z = deck + 30, .orientation = 0};
+    for (Guid const guid : {Guid{1}, Guid{2}})
+    {
+        play.arrive(guid, home_x + 2);
+        play.turn();
+        if (guid == 1) // the other one walks aboard
+        {
+            play.told.clear();
+            play.type(guid, std::format(".go {} {} {}", home_x + 2, home_y, in_the_air));
+            play.turn();
+            for (auto const& body : play.heard(guid, Opcode::MSG_MOVE_TELEPORT_ACK))
+                play.say(guid, Opcode::MSG_MOVE_TELEPORT_ACK, client::write_teleport_ack(client::read_teleport(body).value().order, 5000));
+            play.turn();
+            BOOST_TEST_REQUIRE(play.place(guid).z == in_the_air);
+        }
+        play.board(guid, high);
+        BOOST_TEST_REQUIRE(play.is_aboard(guid));
+    }
+    auto const kept = [&](Guid guid) { return play.state(guid).place; };
+    BOOST_TEST(kept(1).pos_z < home_z + 1);
+    BOOST_TEST(std::hypot(kept(1).pos_x - home_x, kept(1).pos_y - home_y) >= 15);
+    BOOST_TEST(std::hypot(kept(1).pos_x - home_x, kept(1).pos_y - home_y) <= 91);
+    BOOST_TEST(static_cast<float>(kept(2).pos_x) == home_x + 2);
+    // When its ship sails no more, there it is.
+    play.sail({});
+    play.turn(2);
+    BOOST_TEST(!play.is_aboard(1));
+    BOOST_TEST(play.place(1).z < home_z + 1);
+}
+
 BOOST_DATA_TEST_CASE(what_its_command_says, each_version, version)
 {
     Sailors play{version};
@@ -828,6 +875,12 @@ BOOST_DATA_TEST_CASE(on_the_ways_of_the_clients, each_version, version)
         };
         board();
         BOOST_TEST_REQUIRE(world::is_aboard(play.map(1), play.entity(1)), ship->kind.name);
+        if (has_terrain)
+        {
+            auto const& ashore = play.map(1).registry().get<world::Aboard>(play.entity(1)).ashore.place;
+            auto const floor = all->terrain(version)->at(at.map, ashore.x, ashore.y, ashore.z + 2);
+            BOOST_TEST((std::abs(floor.height - ashore.z) < 2 && (!floor.water || floor.water->level < ashore.z)), ship->kind.name << " leaves nobody ashore");
+        }
         std::set<std::uint32_t> maps;
         int crossed = 0;
         std::uint32_t const longest = 20 * 60 * 10; // turns: the slowest take twenty minutes and more

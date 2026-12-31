@@ -34,6 +34,35 @@ bool may_stand(float x, float y, float z) noexcept // no number: false
     return std::abs(x) <= farthest_aboard && std::abs(y) <= farthest_aboard && std::abs(z) <= farthest_aboard;
 }
 
+// On the ground, or in the water. Where nothing says it, it is believed.
+bool is_ashore(MapCopy const& m, Place const& at)
+{
+    constexpr float a_step = 4;
+    auto const* const terrain = m.shared().tables->terrain(m.shared().version);
+    if (terrain == nullptr)
+        return true;
+    auto const floor = terrain->at(m.key().map, at.x, at.y, at.z + a_step);
+    if (floor.ground == terrain::Ground::building || floor.ground == terrain::Ground::hole)
+        return true;
+    if (floor.water && at.z <= floor.water->level + 1)
+        return true;
+    return floor.ground == terrain::Ground::known && std::abs(at.z - floor.height) <= a_step;
+}
+
+// Where it goes back to if it loses its ship: where it last stood. Put on the deck at once (.go, brought back to life there), that was nowhere: the quay
+// of its ship then, or the nearest graveyard of this map, for those that fly and never land.
+Place shore_of(MapCopy const& m, entt::entity who, Ship const& ship)
+{
+    auto const from = m.registry().get<Motion>(who).ground;
+    if (is_ashore(m, from))
+        return from;
+    if (auto const quay = quay_near(m, ship, from))
+        return *quay;
+    auto const& player = m.registry().get<Player>(who);
+    auto const* const yard = m.shared().tables->graveyards(m.shared().version).nearest(m.key().map, player.zone, from.x, from.y, from.z, player.side);
+    return yard != nullptr && yard->map == m.key().map ? Place{.x = yard->x, .y = yard->y, .z = yard->z, .orientation = from.orientation} : from;
+}
+
 float turned(float angle) noexcept // as a client says its own
 {
     constexpr auto turn = 2 * std::numbers::pi_v<float>;
@@ -173,7 +202,7 @@ bool board(MapCopy& m, entt::entity who, client::MovementInfo& said)
     bool const boards = its == nullptr || its->ship != on.guid;
     if (its == nullptr)
     {
-        its = &r.emplace<Aboard>(who, Aboard{.ship = on.guid, .on = {}, .ashore = {.map = m.key().map, .place = r.get<Motion>(who).ground}, .zone = r.get<Player>(who).zone});
+        its = &r.emplace<Aboard>(who, Aboard{.ship = on.guid, .on = {}, .ashore = {.map = m.key().map, .place = shore_of(m, who, *sailing->ship)}, .zone = r.get<Player>(who).zone});
         if (std::ranges::none_of(r.view<Aboard>(), [&](entt::entity one) { return one != who && r.get<Aboard>(one).ship == on.guid; }))
             sailing->place = place_of(sailing->ship->path.at(m.now_ms())); // nobody was aboard: it is a second old
     }

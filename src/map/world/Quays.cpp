@@ -140,6 +140,19 @@ void ship(MapCopy& m, entt::entity who, Arguments& words)
 
 } // namespace
 
+std::optional<Place> quay_near(MapCopy const& m, Ship const& ship, Place const& near)
+{
+    std::vector<movement::ShipPath::Ship> all;
+    for (auto const& stop : ship.path.stops())
+        if (auto const at = ship.path.at(stop.arrives_ms); at.map == m.key().map)
+            all.push_back(at);
+    std::ranges::stable_sort(all, {}, [&](auto const& one) { return std::hypot(one.at.x - near.x, one.at.y - near.y); });
+    for (auto const& one : all)
+        if (auto out = quay_of(m, one))
+            return out;
+    return std::nullopt;
+}
+
 void quays(Subjects& to)
 {
     to.command({"ship", &ship});

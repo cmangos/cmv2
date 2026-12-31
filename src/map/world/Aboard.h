@@ -28,7 +28,7 @@ struct Aboard
 {
     std::uint64_t ship = 0; // its GUID, on any map
     Place on;               // from its middle
-    Destination ashore;     // where it last stood on the ground
+    Destination ashore;     // where it last stood on the ground; the quay of the ship, for who came on its deck through the air
     std::uint32_t zone = 0; // and in which zone that was
 };
 
