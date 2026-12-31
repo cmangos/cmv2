@@ -8,6 +8,7 @@
 #include "gamedata/Spells.h"
 #include "map/world/MapCopy.h"
 
+#include <array>
 #include <cstdint>
 #include <span>
 
@@ -31,6 +32,20 @@ void refresh_stats(MapCopy& m, entt::entity who);
 // The attacks (1 the main hand, 2 the other, 4 the ranged one) for which it holds the weapon the spell asks; all when it asks none, or a piece of
 // armour that is worn. 0: what it asks is not there.
 [[nodiscard]] std::uint8_t attacks_for(MapCopy const& m, entt::entity who, gamedata::Spell const& spell);
+// What it strikes, parries and blocks with, by attack (cm::stats::attack): whole, and as its form lets it.
+struct Armed
+{
+    struct Hand
+    {
+        bool held = false;             // a weapon; the main hand strikes without one too
+        std::uint32_t written_ms = 0;  // its speed before any haste, that of the bare hands without it
+        std::uint8_t school = 0;       // of what Stats::attacks says it strikes for
+        cm::stats::Item::Damage more{}; // of another school besides, neither the power nor the bonuses count in it
+    };
+    std::array<Hand, cm::stats::attack::count> hands{};
+    bool shield = false;
+};
+[[nodiscard]] Armed armed(MapCopy const& m, entt::entity who);
 // From 1 to the last of its version: its experience is that of its beginning.
 void set_level(MapCopy& m, entt::entity who, std::uint8_t level);
 

@@ -115,6 +115,9 @@ inline constexpr std::uint32_t holds = 60032;         // a channel: slower while
 inline constexpr std::uint32_t on_anyone = 60033;     // harms a unit of whatever side
 inline constexpr std::uint32_t stab = 60029;          // with a weapon
 inline constexpr std::uint32_t incinerate = 29722;    // has a rule that no row says
+inline constexpr std::uint32_t flurry = 60040;       // strikes 30 % faster
+inline constexpr std::uint32_t until_it_strikes = 60041; // an aura that ends when its player strikes
+inline constexpr std::uint32_t defends = 60042;      // a passive: it can parry and block
 inline constexpr std::uint32_t once_only = 60009; // makes the next spell quicker
 } // namespace id
 
@@ -369,6 +372,14 @@ inline Magic small_magic(Expansion version)
     steady.casting_time_index = 16;
     steady.interrupt_flags = 0x0F;
     steady.attributes_ex_f = 0x8000;
+    for (auto const number : {id::flurry, id::until_it_strikes})
+    {
+        auto& one = make(number, "Flurry", {{.effect = 6, .target = itself, .amount = number == id::flurry ? 30 : 0, .aura = 138}});
+        one.duration_index = 30;
+        one.start_recovery_time = 0;
+        one.aura_interrupt_flags = number == id::flurry ? 0U : 0x1000U;
+    }
+    make(id::defends, "Parry", {{.effect = 39, .target = itself}, {.effect = 38, .target = itself}}).attributes = 0x40;
     make(id::slow_fall, "Slow Fall", {{.effect = 6, .target = itself, .aura = 105}}).attributes = 0x40; // here, a passive
     make(id::safe_fall, "Safe Fall", {{.effect = 6, .target = itself, .amount = 17, .aura = 144}}).attributes = 0x40;
     make(id::presence, "Heroic Presence", {{.effect = 35, .target = itself, .amount = 1, .aura = 54}}).attributes = 0x40;

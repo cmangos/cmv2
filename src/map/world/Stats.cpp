@@ -14,6 +14,7 @@
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
 #include "map/world/StatFields.h"
+#include "map/world/Swings.h"
 #include "map/world/Talents.h"
 
 #include <algorithm>
@@ -48,6 +49,7 @@ struct Gear
     std::array<std::uint16_t, 3> weapon_skills{162, 162, 162}; // of what is in each hand, and shoots; 162: unarmed
     std::array<std::uint32_t, 3> weapon_kinds{};               // its subclass, a bit; 0: nothing there
     std::uint32_t armour_kinds = 0;                            // likewise, all that is worn
+    std::array<cm::stats::Item::Damage, 3> more{};             // the second damage of each weapon
 };
 
 struct Computed
@@ -350,6 +352,29 @@ std::uint8_t attacks_for(MapCopy const& m, entt::entity who, gamedata::Spell con
     return out;
 }
 
+Armed armed(MapCopy const& m, entt::entity who)
+{
+    namespace attack = cm::stats::attack;
+    constexpr std::uint32_t bare_hands_ms = 2000;
+    constexpr std::uint32_t shields = 1U << 6U;
+    Armed out;
+    out.hands[attack::main_hand].written_ms = bare_hands_ms;
+    auto const* const auras = m.registry().try_get<Auras>(who);
+    if (auto const paws = fighting_form(auras == nullptr ? std::uint8_t{0} : auras->form); paws.attack_time_ms != 0)
+    {
+        out.hands[attack::main_hand].written_ms = paws.attack_time_ms;
+        return out;
+    }
+    auto const* const gear = m.registry().try_get<Gear>(who);
+    if (gear == nullptr)
+        return out;
+    out.shield = (gear->armour_kinds & shields) != 0;
+    for (std::size_t i = 0; i < out.hands.size(); ++i)
+        if (auto const& weapon = gear->weapons.weapons.at(i); weapon.delay_ms != 0)
+            out.hands.at(i) = {.held = true, .written_ms = weapon.delay_ms, .school = weapon.school, .more = gear->more.at(i)};
+    return out;
+}
+
 void tell_what_its_level_takes(MapCopy& m, entt::entity who)
 {
     if (auto const* const base = m.shared().base_stats())
@@ -400,6 +425,7 @@ void recompute(MapCopy& m, entt::entity who, Outfit const& outfit)
                 auto const hand = static_cast<std::size_t>(one.slot - cm::stats::slot::main_hand);
                 gear.weapon_kinds.at(hand) = kind;
                 gear.weapon_skills.at(hand) = cm::stats::weapon_skill(*one.item);
+                gear.more.at(hand) = one.item->damages[1];
             }
         }
     }
@@ -416,6 +442,7 @@ void refresh_stats(MapCopy& m, entt::entity who)
     show_stats(m, who, *now);
     m.registry().emplace_or_replace<Computed>(who, *now);
     bound(m, who);
+    swing_times_changed(m, who);
 }
 
 void set_level(MapCopy& m, entt::entity who, std::uint8_t level)

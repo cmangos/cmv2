@@ -10,6 +10,7 @@
 #include "map/world/Sight.h"
 #include "map/world/Spells.h"
 #include "map/world/Subjects.h"
+#include "map/world/Swings.h"
 
 #include <algorithm>
 #include <chrono>
@@ -96,7 +97,7 @@ void end(MapCopy& m, entt::entity loser, End how, std::function<void()> const& t
         take_harm_of(m, winner, m.ref(loser).guid);
         stop_fighting(m, winner); // the other one stays in combat for the time it takes
         for (auto const one : both)
-            m.send(one, Opcode::SMSG_CANCEL_COMBAT, {});
+            cancel_attack(m, one);
         if (how == End::lost)
             cast_by_itself(m, loser, begs);
         if (the_blow)
