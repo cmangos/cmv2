@@ -396,6 +396,41 @@ BOOST_AUTO_TEST_CASE(it_rests)
     BOOST_TEST(bench.happen(swing).size() == 1U);
 }
 
+// Arcane Concentration and the five missiles of a channel.
+BOOST_AUTO_TEST_CASE(a_channel_has_one_chance)
+{
+    Bench bench;
+    for (std::uint32_t const id : {10U, 11U, 12U})
+        bench.aura(id, 0x10000).attributes_ex_b = 0x00800000;
+    bench.spells.back().attributes_ex_b = 0;
+    bench.write("wotlk 10 0 chance=10\nwotlk 11 0 chance=10 rest=1000\nwotlk 12 0 chance=10");
+    bench.read();
+    auto const missile = spell_of(1);
+    auto const shot = [&](std::uint32_t cast) { return ProcEvent{.shares = 5, .spell = &missile, .cast = cast, .damage = 5}; };
+    // Without a rest, each has its share of the chance.
+    bench.put(1, 10);
+    bench.roll = 0.021;
+    BOOST_TEST(bench.happen(shot(1)).empty());
+    BOOST_TEST(bench.thrown == 1);
+    bench.roll = 0.019;
+    BOOST_TEST(bench.happen(shot(1)).size() == 1U);
+    // With one, the first of them throws for all, though it has rested since.
+    bench.put(1, 11);
+    bench.roll = 0.5;
+    BOOST_TEST(bench.happen(shot(2)).empty());
+    BOOST_TEST(bench.thrown == 1);
+    bench.now += 2'000;
+    bench.roll = 0;
+    BOOST_TEST(bench.happen(shot(2)).empty());
+    BOOST_TEST(bench.thrown == 0);
+    BOOST_TEST(bench.happen(shot(3)).size() == 1U);
+    // Any other aura: each shot has the whole chance.
+    bench.put(1, 12);
+    bench.roll = 0.099;
+    BOOST_TEST(bench.happen(shot(4)).size() == 1U);
+    BOOST_TEST(bench.happen(shot(4)).size() == 1U);
+}
+
 BOOST_AUTO_TEST_CASE(the_charges)
 {
     Bench bench;

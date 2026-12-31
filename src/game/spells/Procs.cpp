@@ -17,10 +17,6 @@ namespace of_attributes
 {
 constexpr std::uint32_t miss_burns_charge = 0x00000001;
 }
-namespace of_ex_b
-{
-constexpr std::uint32_t miss_begins_rest = 0x00800000;
-}
 namespace of_ex_c
 {
 constexpr std::uint32_t whatever_is_worn = 0x00000002;
@@ -371,6 +367,10 @@ void Procs::happen(link::Expansion version, ProcSide side, ProcEvent const& even
             auto const amount = amount_of(line, entry.aura.amounts.at(line.effect), event, self, other);
             if (!amount)
                 continue;
+            // Of those a miss puts to rest, a whole cast throws the dice once, however far apart its shots are.
+            bool const one_throw = (spell.attributes_ex_b & proc_attribute::miss_begins_rest) != 0 && line.rest_ms != 0;
+            if (one_throw && !thrown && event.cast != 0 && event.cast == entry.last_throw)
+                continue;
             if (!thrown)
                 thrown = dice();
             rest = std::max(rest, line.rest_ms);
@@ -388,8 +388,9 @@ void Procs::happen(link::Expansion version, ProcSide side, ProcEvent const& even
         }
         if (!thrown)
             continue;
+        entry.last_throw = event.cast;
         bool const won = out.size() != before;
-        if (won || (spell.attributes_ex_b & of_ex_b::miss_begins_rest) != 0)
+        if (won || (spell.attributes_ex_b & proc_attribute::miss_begins_rest) != 0)
             entry.rests_until = rest != 0 ? now + rest : entry.rests_until;
         if (won)
             entry.last_cast = event.cast;

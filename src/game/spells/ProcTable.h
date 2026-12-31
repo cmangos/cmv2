@@ -97,6 +97,12 @@ inline constexpr std::uint16_t empty = 0x1000; // it landed, and has neither dam
 inline constexpr std::uint16_t cast = 0x2000;  // the end of a cast, before anything lands
 } // namespace proc_on
 
+// Of Spell::attributes_ex_b: a miss begins the rest too. Without any rest, its chance is that of a whole channel, shared between its shots.
+namespace proc_attribute
+{
+inline constexpr std::uint32_t miss_begins_rest = 0x00800000;
+}
+
 enum class ProcAct : std::uint8_t
 {
     nothing,

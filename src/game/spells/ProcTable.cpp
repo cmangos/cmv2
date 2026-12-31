@@ -406,7 +406,7 @@ ProcTable::ProcTable(gamedata::SpellData const& data, ClassMasks const& masks, P
             line.to = note.to.value_or(line.act == ProcAct::cast ? to_of(*cast) : line.act == ProcAct::strike ? ProcTo::other : ProcTo::self);
             if ((spell.attributes_ex_c & instant_target_procs) != 0)
                 line.flags |= ProcLine::instant;
-            if (note.shared.value_or(false))
+            if (note.shared.value_or((spell.attributes_ex_b & proc_attribute::miss_begins_rest) != 0 && line.rest_ms == 0))
                 line.flags |= ProcLine::shared;
             if (note.once.value_or(false))
                 line.flags |= ProcLine::once;

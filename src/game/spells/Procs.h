@@ -54,10 +54,10 @@ struct ProcEvent
     bool by_a_proc = false;
     bool rewarding = false; // of a kill: it gives experience or honour. Never in a duel
     std::uint8_t schools = 1;
-    std::uint8_t shares = 1; // how many such events the whole cast makes: the ticks of a channel
+    std::uint8_t shares = 1; // of a shot or a tick of a channel: how many of them the whole channel makes
     std::uint16_t on = proc_on::hit; // hit or crit, or why it did not land; what is blocked and absorbed is added from the numbers
     gamedata::Spell const* spell = nullptr;
-    std::uint32_t cast = 0; // a number for each cast, the same for all it does; 0: not told
+    std::uint32_t cast = 0; // a number for each cast, the same for all it does, all the shots of a channel; 0: not told
     std::uint32_t damage = 0; // what got through
     std::uint32_t absorbed = 0;
     std::uint32_t blocked = 0;
@@ -141,7 +141,8 @@ private:
     {
         Aura aura;
         std::uint32_t events = 0; // 0: its last charge is spent
-        std::uint32_t last_cast = 0;
+        std::uint32_t last_cast = 0;  // that set it off
+        std::uint32_t last_throw = 0; // for which the dice were thrown
         std::uint64_t rests_until = 0;
     };
     void count_events() noexcept;
