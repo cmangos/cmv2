@@ -161,7 +161,8 @@ std::vector<gamedata::Spell> own_spells(Expansion version)
         one.spell_level = static_cast<std::uint16_t>(level);
         one.attributes_ex_d = ex_d;
         one.spell_class_set = 6;
-        one.spell_class_mask = {0x100000, 0, 0};
+        one.name = "One Of A Rank";
+        one.rank = "Rank";
     }
     make(its::silences, {{.effect = 6, .target = itself, .aura = 27}}).mechanic = 9;
     make(its::stuns, {{.effect = 6, .target = itself, .aura = 12}});
@@ -198,6 +199,11 @@ Magic more_magic(Expansion version, std::vector<gamedata::Spell> more)
     auto const rows = out.spells.client.rows();
     more.insert(more.end(), rows.begin(), rows.end());
     out.spells.client = gamedata::Table<gamedata::Spell>{std::move(more)};
+    auto const abilities = out.spells.abilities.rows();
+    std::vector<gamedata::SkillLineAbility> lines{abilities.begin(), abilities.end()};
+    for (auto const number : {its::better, its::worse, its::worse_all_the_same}) // ranks are of a skill, and have one name
+        lines.push_back({.id = number, .skill = 613, .spell = number});
+    out.spells.abilities = gamedata::Table<gamedata::SkillLineAbility>{std::move(lines)};
     out.spells.index();
     return out;
 }

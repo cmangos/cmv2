@@ -37,6 +37,9 @@ inline constexpr std::uint32_t late = 60505;       // its recovery begins when i
 inline constexpr std::uint32_t later = 60506;
 inline constexpr std::uint32_t leads = 60507;      // passives for a group, in battle stance alone, and always
 inline constexpr std::uint32_t leads_too = 60508;
+inline constexpr std::uint32_t hex = 60509;        // two ranks of what harms
+inline constexpr std::uint32_t hex_2 = 60510;
+inline constexpr std::uint32_t sure_hex = 60511;   // as the first one, but nothing keeps it out beforehand
 } // namespace id
 
 inline Magic with_piles(Expansion version)
@@ -92,6 +95,12 @@ inline Magic with_piles(Expansion version)
         one.attributes = number == id::late ? 0x02000000U : 0U;
         one.recovery_time = number == id::late ? 10'000U : 0U;
     }
+    for (auto const number : {id::hex, id::hex_2, id::sure_hex})
+    {
+        auto& one = make(number, "Hex", {{.effect = 6, .target = a_friend, .amount = number == id::hex_2 ? -9 : -5, .aura = 29, .misc = 4}});
+        one.attributes = 0x04000000;
+        one.attributes_ex_d = number == id::sure_hex ? 0x100000U : 0U;
+    }
     for (auto const number : {id::leads, id::leads_too})
     {
         auto& one = make(number, "Leads", {{.effect = 35, .target = itself, .amount = number == id::leads ? 9 : 4, .aura = 29, .misc = 4}});
@@ -103,6 +112,8 @@ inline Magic with_piles(Expansion version)
     auto const abilities = magic.spells.abilities.rows();
     std::vector<gamedata::SkillLineAbility> lines{abilities.begin(), abilities.end()};
     lines.push_back({.id = 100, .skill = 26, .spell = id::late, .next_rank = id::later});
+    lines.push_back({.id = 101, .skill = 613, .spell = id::hex, .next_rank = id::hex_2});
+    lines.push_back({.id = 102, .skill = 613, .spell = id::sure_hex, .next_rank = id::hex_2});
     magic.spells.abilities = gamedata::Table<gamedata::SkillLineAbility>{std::move(lines)};
     magic.spells.index();
     return magic;
@@ -163,7 +174,7 @@ public:
     }
     void begin()
     {
-        std::vector<std::uint32_t> const known{id::horn, id::scroll, id::might, id::kings, id::fortitude, id::fortitude_2, id::renew, id::pile, id::own_pile, id::warm_pile, id::late, id::later};
+        std::vector<std::uint32_t> const known{id::horn, id::scroll, id::might, id::kings, id::fortitude, id::fortitude_2, id::renew, id::pile, id::own_pile, id::warm_pile, id::late, id::later, id::hex, id::hex_2, id::sure_hex};
         enter(1, priest, known, 60);
         enter(3, priest, known, 60, home_x - 2);
         enter(2, warrior, {id::battle_stance}, 60, home_x + 5);
@@ -336,6 +347,25 @@ BOOST_DATA_TEST_CASE(something_more_powerful_is_there, each_version, version)
     // On its way when the better one came: it comes to nothing, and nothing else is changed.
     BOOST_TEST(play.lay(1, id::scroll) == 0U);
     BOOST_TEST(play.on() == play.of_two("57330/3 x1: 3"));
+}
+
+BOOST_DATA_TEST_CASE(what_harms_is_refused_too, each_version, version)
+{
+    Stacked play{version};
+    play.put(1, id::hex_2);
+    BOOST_TEST(play.on() == "60510/1 x1: 1");
+    play.told.clear();
+    play.put(3, id::hex);
+    BOOST_TEST(play.refused(3) == play.number(spells::CastResult::aura_bounced));
+    play.told.clear();
+    play.put(3, id::sure_hex);
+    BOOST_TEST(play.refused(3) == -1); // it goes, and comes to nothing
+    BOOST_TEST(play.on() == "60510/1 x1: 1");
+    // On oneself, without a name.
+    play.put(1, id::later, 0);
+    play.told.clear();
+    play.put(1, id::late, 0);
+    BOOST_TEST(play.refused(1) == play.number(spells::CastResult::aura_bounced));
 }
 
 BOOST_DATA_TEST_CASE(what_would_come_to_nothing, each_version, version)

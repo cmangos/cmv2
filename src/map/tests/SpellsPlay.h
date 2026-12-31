@@ -295,8 +295,9 @@ inline Magic small_magic(Expansion version)
     swung.duration_index = 8;
     for (auto const number : {id::mine, id::mine_2})
     {
-        auto& one = make(number, "Mine", {{.effect = 6, .target = itself, .amount = 1, .aura = 29, .misc = 1}});
+        auto& one = make(number, "Mine", {{.effect = 6, .target = itself, .amount = number == id::mine ? 1 : 2, .aura = 29, .misc = 1}});
         one.spell_level = number == id::mine ? 1 : 10;
+        one.rank = number == id::mine ? "Rank 1" : "Rank 2";
         one.spell_class_set = 6;
         one.spell_class_mask = {0x200000, 0, 0};
         one.duration_index = 30;
@@ -508,7 +509,7 @@ inline Magic small_magic(Expansion version)
     data.ranges = gamedata::Table<gamedata::SpellRange>{{{.id = 1}, {.id = 4, .most = 30, .most_friend = 30}, {.id = 5, .most = 40, .most_friend = 40}}};
     data.abilities = gamedata::Table<gamedata::SkillLineAbility>{{{.id = 1, .skill = 26, .spell = id::strike, .next_rank = id::strike_2, .acquired = 2},
         {.id = 2, .skill = 26, .spell = id::battle_stance, .acquired = 2}, {.id = 3, .skill = 56, .spell = id::lesser_heal, .acquired = 2},
-        {.id = 4, .skill = 613, .spell = id::fortitude}}};
+        {.id = 4, .skill = 613, .spell = id::fortitude}, {.id = 5, .skill = 613, .spell = id::mine}, {.id = 6, .skill = 613, .spell = id::mine_2}}};
     data.index();
 
     gamedata::SkillData skills;

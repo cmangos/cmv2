@@ -99,8 +99,7 @@ Refusal refusal(MapCopy const& m, entt::entity who, gamedata::Spell const& spell
         if (spell.effect.at(i) == spell_effect::set_of_talents && spells::amount(spell, i, now.caster).at(0) > sets_of_talents(m, who))
             return {CastResult::spell_unavailable};
     // On whom its client names, the checks looked at it. What is for who casts names nobody.
-    if (!now.target && is_helpful(spell) && std::ranges::any_of(spell.effect, puts_an_aura) &&
-        (spell.attributes_ex_d & spells::attribute_ex_d::never_bounces) == 0 && has_a_better(m, who, spell, m.ref(who).guid))
+    if (!now.target && (spell.attributes_ex_d & spells::attribute_ex_d::never_bounces) == 0 && has_a_better(m, who, spell, m.ref(who).guid))
         return {CastResult::aura_bounced};
     return {};
 }

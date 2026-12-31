@@ -177,7 +177,7 @@ spells::TargetState target_state(MapCopy const& m, entt::entity who, entt::entit
     out.behind = itself || !is_in_front(there, here);
     if (std::ranges::any_of(spell.effect, takes_auras_away))
         out.to_dispel = would_take_away(m, who, on, spell);
-    out.better_aura = other != nullptr && is_helpful(spell) && std::ranges::any_of(spell.effect, puts_an_aura) && has_a_better(m, on, spell, m.ref(who).guid);
+    out.better_aura = other != nullptr && has_a_better(m, on, spell, m.ref(who).guid);
     out.distance = distance(here.x - there.x, here.y - there.y, here.z - there.z);
     out.aim.friendly = out.aimed.helpable;
     out.aim.target_is_player = out.player;
