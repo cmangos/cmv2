@@ -12,6 +12,7 @@
 #include "map/world/Death.h"
 #include "map/world/Fighting.h"
 #include "map/world/Shared.h"
+#include "map/world/Shots.h"
 #include "map/world/Sight.h"
 #include "map/world/StatFields.h"
 #include "map/world/Swings.h"
@@ -443,6 +444,7 @@ void refresh_stats(MapCopy& m, entt::entity who)
     m.registry().emplace_or_replace<Computed>(who, *now);
     bound(m, who);
     swing_times_changed(m, who);
+    shot_time_changed(m, who);
 }
 
 void set_level(MapCopy& m, entt::entity who, std::uint8_t level)

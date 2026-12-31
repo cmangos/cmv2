@@ -35,6 +35,7 @@ SUBJECT(duels)
 SUBJECT(death)
 SUBJECT(fighting) // after duels
 SUBJECT(swings)   // after item_effects and duels
+SUBJECT(shots)
 SUBJECT(chat)
 SUBJECT(emotes)
 SUBJECT(names)
