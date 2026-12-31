@@ -185,11 +185,10 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         hear<msg::SystemEvent>([](Impl& self, msg::SystemEvent const& event) { self.show_system(event); });
         hear<msg::ContactEvent>([](Impl& self, msg::ContactEvent const& event) {
             for (auto const id : event.sessions)
-                if (auto* const session = self.in_world(id))
+                if (auto* const session = self.in_world(id)) // else its lists are asked once it is in, and say it
                 {
                     VersionOf const scope{session->version};
-                    for (auto const& packet : render(event, session->contacts))
-                        self.to_client(id, packet.opcode, packet.body);
+                    self.show_or_hold(id, *session, render(event, session->contacts));
                 }
         });
         hear<msg::GroupEvent>([](Impl& self, msg::GroupEvent const& event) {
@@ -299,6 +298,17 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
     using Rendered = cm::expected<std::optional<ChatPacket>, std::string>;
     [[nodiscard]] static Rendered shown(ChatPacket packet) { return std::optional{std::move(packet)}; }
 
+    // Not before its client has its own character. Its map tells it, on another link, that it has no friends just before that: a list
+    // that came first would be wiped, and it is given once.
+    void show_or_hold(std::uint64_t id, Session& session, std::vector<ChatPacket> packets) const
+    {
+        for (auto& packet : packets)
+            if (session.in_world && session.shown)
+                to_client(id, packet.opcode, packet.body);
+            else if (session.held.size() < max_held)
+                session.held.push_back(std::move(packet));
+    }
+
     // What is not the same for each; for those who come in too, as soon as they can see it.
     template <class F>
     void show_each(std::vector<std::uint64_t> const& to, F make)
@@ -310,11 +320,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
                 continue;
             auto& session = at->second;
             VersionOf const scope{session.version};
-            for (auto& packet : make(session))
-                if (session.in_world && session.shown)
-                    to_client(id, packet.opcode, packet.body);
-                else if (session.held.size() < max_held)
-                    session.held.push_back(std::move(packet));
+            show_or_hold(id, session, make(session));
         }
     }
 

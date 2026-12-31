@@ -68,7 +68,7 @@ public:
     void comes(std::uint64_t session, link::Expansion version, std::uint8_t realm, std::uint32_t character, link::msg::AccountFact const& account);
     void is_in(std::uint64_t session);
     // Its client was given its own character: what came for it before that is shown now. A list of its group, or the message of the day of its
-    // guild, may be here before the map has said that it is in, and its client would forget them.
+    // guild, may be here before the map has said that it is in, and its client would forget them; its friends, before the empty lists of its map.
     void is_shown(std::uint64_t session);
     // Out of it, or never in. `epoch`: that of its character, 0 when it was given to no map; `quit`: its map says that its player left.
     void goes(std::uint64_t session, std::uint64_t epoch, bool quit = false);
