@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MIT
 // Every spell of the real clients, when CM_REAL_CLIENT_DATA says where cm_extract wrote them: all are read, all have their
-// numbers, and some that everyone knows have those everyone knows. Without it, passed over.
+// numbers, and some that everyone knows have those everyone knows. Without it, passed over. With spell_masks.txt beside them, the talents whose
+// spells the clients do not say are looked at too.
 #include "extract/manifest/Manifest.h"
 #include "game/spells/Attributes.h"
 #include "game/spells/Checks.h"
+#include "game/spells/ClassMasks.h"
 
 #include <cm/paths/Paths.h>
 
 #include <boost/test/unit_test.hpp>
 
 #include <cstdlib>
+#include <filesystem>
 #include <format>
 #include <string>
 
@@ -17,6 +20,76 @@ using namespace cm::spells;
 using cm::gamedata::ClientData;
 using cm::gamedata::SpellData;
 using cm::link::Expansion;
+
+namespace
+{
+
+// What one has with these talents, each at its last rank.
+Modifiers talents_of(SpellData const& data, ClassMasks const& masks, std::uint8_t family, std::initializer_list<std::uint32_t> talents)
+{
+    Modifiers out{data.version, family};
+    for (auto const id : talents)
+    {
+        auto const& talent = *data.find(id);
+        for (std::size_t i = 0; i < 3; ++i)
+            if (talent.effect_aura.at(i) == 107 || talent.effect_aura.at(i) == 108)
+                out.add(static_cast<Op>(talent.effect_misc_value.at(i)), talent.effect_aura.at(i) == 108, masks.of(talent, i), amount(talent, i, {}).at(0));
+    }
+    return out;
+}
+
+// Some talents, on the spells their texts name.
+void known_talents(SpellData const& data, ClassMasks const& masks, bool all_masks)
+{
+    auto const version = data.version;
+    bool const vanilla = version == Expansion::classic;
+    bool const wotlk = version == Expansion::wotlk;
+    auto const of = [&](std::uint32_t id, std::size_t effect, Modifiers const* with) {
+        Caster caster;
+        caster.level = 60;
+        caster.modifiers = with;
+        return amount(*data.find(id), effect, caster);
+    };
+    constexpr std::uint32_t frostbolt = 10181;
+    if (vanilla || wotlk || all_masks)
+    {
+        auto const permafrost = talents_of(data, masks, 3, {12571});
+        BOOST_TEST(of(frostbolt, 0, nullptr).at(0) == -40);
+        BOOST_TEST(of(frostbolt, 0, &permafrost).at(0) == -50);
+        BOOST_TEST(of(frostbolt, 1, &permafrost).least == of(frostbolt, 1, nullptr).least);
+        BOOST_TEST(of(frostbolt, 1, &permafrost).most == of(frostbolt, 1, nullptr).most);
+        auto const quiet = talents_of(data, masks, 6, {15320}); // Shadow Affinity makes Fade weaker too
+        if (!wotlk)
+            BOOST_TEST(of(586, 0, &quiet).least == of(586, 0, nullptr).least * 0.75);
+    }
+    if (vanilla)
+    {
+        auto const demons = talents_of(data, masks, 5, {18825});
+        BOOST_TEST(of(1098, 1, nullptr).at(0) == -40);
+        BOOST_TEST(of(1098, 1, &demons).at(0) == -30); // its blows
+        BOOST_TEST(of(1098, 2, &demons).at(0) == of(1098, 2, nullptr).at(0) + 10); // its casts
+        auto const shield = talents_of(data, masks, 4, {12945});
+        Caster warrior;
+        warrior.modifiers = &shield;
+        BOOST_TEST(charges(*data.find(2565), {}) == 1U);
+        BOOST_TEST(charges(*data.find(2565), warrior) == 2U);
+    }
+    if (version == Expansion::tbc && all_masks)
+    {
+        // It shares two bits with the bolt; its text says 3%.
+        auto const precision = talents_of(data, masks, 3, {29440});
+        BOOST_TEST(precision.apply(*data.find(frostbolt), Op::resisted, 0) == 3);
+        BOOST_TEST(precision.apply(*data.find(133), Op::resisted, 0) == 3);
+    }
+    auto const& flash = *data.find(2061);
+    auto const healing = talents_of(data, masks, 6, {15356}); // 10%
+    if (wotlk) // told to the client by the operation of the damage, for the heals too
+        BOOST_TEST(healing.apply(flash, Op::damage, of(2061, 0, &healing).least) == of(2061, 0, nullptr).least * 1.1, boost::test_tools::tolerance(1e-9));
+    else
+        BOOST_TEST(healing.sum(flash, Op::damage).nothing());
+}
+
+} // namespace
 
 BOOST_AUTO_TEST_CASE(real_spells)
 {
@@ -94,6 +167,15 @@ BOOST_AUTO_TEST_CASE(real_spells)
         BOOST_TEST(!rids_of(*data.find(133), {.spell = data.find(853), .effect = 0}));
         BOOST_TEST(skill_of(data, 133, 1, 8).value() == 8U); // Fire
         BOOST_TEST(!skill_of(data, 133, 1, 1).has_value());  // no warrior's
+
+        ClassMasks masks{version};
+        auto const file = root / "spell_masks.txt";
+        bool const written = std::filesystem::exists(file);
+        if (written)
+            BOOST_TEST(masks.add_from(file).has_value());
+        else
+            BOOST_TEST_MESSAGE("spell_masks.txt is not there: only what the clients say");
+        known_talents(data, masks, written);
     }
     BOOST_TEST(versions > 0U);
 }

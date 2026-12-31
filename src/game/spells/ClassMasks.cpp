@@ -62,4 +62,9 @@ ClassMask ClassMasks::of(gamedata::Spell const& spell, std::size_t effect) const
     return {spell.effect_item_type.at(effect), 0, 0};
 }
 
+bool ClassMasks::aims_at(gamedata::Spell const& aura, std::size_t effect, gamedata::Spell const& spell) const
+{
+    return is_aimed_at(aura.spell_class_set, of(aura, effect), spell);
+}
+
 } // namespace cm::spells

@@ -45,3 +45,39 @@ BOOST_AUTO_TEST_CASE(a_line_that_is_wrong_is_named)
     BOOST_TEST((masks.of(spell, 0) == ClassMask{0xff, 0, 0})); // as before
     BOOST_TEST(!masks.add_from("there is no such file").has_value());
 }
+
+// Not as a modifier does: by the family of the aura, whoever has it, and with the spells that no modifier touches.
+BOOST_AUTO_TEST_CASE(whether_an_aura_is_for_a_spell)
+{
+    cm::gamedata::Spell aura;
+    aura.id = 7;
+    aura.spell_class_set = 8;
+    aura.effect_aura = {109, 112, 0};
+    aura.effect_item_type = {0x2, 0, 0};
+    aura.effect_spell_class_mask_a = {0x2, 0, 0};
+    aura.effect_spell_class_mask_b = {0, 0, 0x10};
+    cm::gamedata::Spell strike;
+    strike.spell_class_set = 8;
+    strike.spell_class_mask = {0x6, 0x100, 0x10};
+    strike.attributes_ex_c = attribute_ex_c::no_modifiers;
+    for (auto const version : {Expansion::classic, Expansion::tbc, Expansion::wotlk})
+    {
+        ClassMasks masks{version};
+        BOOST_TEST(masks.aims_at(aura, 0, strike));
+        BOOST_TEST(masks.aims_at(aura, 1, strike) == (version == Expansion::wotlk));
+        BOOST_TEST(!masks.aims_at(aura, 2, strike));
+        BOOST_TEST(masks.add("vanilla,tbc 7 1 10000000000").has_value());
+        BOOST_TEST(masks.aims_at(aura, 1, strike)); // the second word
+        auto other = strike;
+        other.spell_class_set = 9;
+        BOOST_TEST(!masks.aims_at(aura, 0, other));
+        other = strike;
+        other.spell_class_mask = {0x4, 0, 0};
+        BOOST_TEST(!masks.aims_at(aura, 0, other));
+        auto nobody = aura;
+        nobody.spell_class_set = 0;
+        other = strike;
+        other.spell_class_set = 0;
+        BOOST_TEST(!masks.aims_at(nobody, 0, other));
+    }
+}
