@@ -119,8 +119,10 @@ BOOST_DATA_TEST_CASE(every_request_has_one_answer, each_version, version)
     BOOST_TEST(refused(id::lesser_heal, 2) == play.number(CastResult::out_of_range));
     play.move(2, home_x + 5, 0, Opcode::MSG_MOVE_STOP);
     play.turn();
+    auto const mana = play.mana();
     play.map(1).set(play.entity(1), Field::UNIT_FIELD_POWER1, 29, {});
     BOOST_TEST(refused(id::lesser_heal, 2) == play.number(CastResult::no_power));
+    play.map(1).set(play.entity(1), Field::UNIT_FIELD_POWER1, mana, {});
     play.say(1, Opcode::CMSG_STANDSTATECHANGE, {1, 0, 0, 0});
     BOOST_TEST(refused(id::lesser_heal, 2) == play.number(CastResult::not_standing));
     play.map(1).set(play.entity(1), Field::UNIT_FIELD_HEALTH, 0, {});

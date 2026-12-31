@@ -2,6 +2,7 @@
 // Every spell of the real clients, when CM_REAL_CLIENT_DATA says where cm_extract wrote them: all are read, all have their
 // numbers, and some that everyone knows have those everyone knows. Without it, passed over.
 #include "extract/manifest/Manifest.h"
+#include "game/spells/Attributes.h"
 #include "game/spells/Checks.h"
 
 #include <cm/paths/Paths.h>
@@ -80,6 +81,17 @@ BOOST_AUTO_TEST_CASE(real_spells)
         BOOST_TEST(cast_time(data, polymorph, level_60) == 1500U);
         auto const& kidney = *data.find(8643);
         BOOST_TEST(duration(data, kidney, {.level = 60, .combo_points = 5}).value() == 6000U);
+        // Behind its target or not, as each version describes it.
+        auto const behind = [&](std::uint32_t id) { return is_from_behind(*data.find(id), version); };
+        BOOST_TEST(behind(53));                                  // Backstab
+        BOOST_TEST(behind(5221));                                // Shred
+        BOOST_TEST(behind(9005) == (version == Expansion::classic)); // Pounce
+        BOOST_TEST(behind(1329) == (version == Expansion::tbc)); // Mutilate, another spell in 1.12.1
+        BOOST_TEST(!behind(2764));                               // Throw
+        BOOST_TEST(!behind(1752));                               // Sinister Strike
+        // Blink frees who is stunned, and who is held by a hammer.
+        BOOST_TEST(rids_of(*data.find(1953), {.spell = data.find(853), .effect = 0}));
+        BOOST_TEST(!rids_of(*data.find(133), {.spell = data.find(853), .effect = 0}));
         BOOST_TEST(skill_of(data, 133, 1, 8).value() == 8U); // Fire
         BOOST_TEST(!skill_of(data, 133, 1, 1).has_value());  // no warrior's
     }

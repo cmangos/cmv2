@@ -5,6 +5,8 @@
 
 #include "gamedata/Spells.h"
 
+#include <cm/link/Expansion.h>
+
 #include <algorithm>
 #include <cstdint>
 
@@ -35,6 +37,7 @@ inline constexpr std::uint32_t recovery_on_event = 0x02000000; // it recovers fr
 inline constexpr std::uint32_t is_debuff = 0x04000000;
 inline constexpr std::uint32_t while_sitting = 0x08000000;
 inline constexpr std::uint32_t out_of_combat = 0x10000000;
+inline constexpr std::uint32_t no_immunities = 0x20000000; // nothing makes one immune to it, nor rids one of it
 inline constexpr std::uint32_t not_cancelable = 0x80000000;
 } // namespace attribute
 
@@ -46,6 +49,7 @@ inline constexpr std::uint32_t channelled = 0x00000004;
 inline constexpr std::uint32_t self_channelled = 0x00000040;
 inline constexpr std::uint32_t peaceful_target = 0x00000100; // one that does not fight
 inline constexpr std::uint32_t starts_attack = 0x00000200;
+inline constexpr std::uint32_t immunity_purges = 0x00008000; // the immunity it gives also takes away what is there already
 inline constexpr std::uint32_t not_on_caster = 0x00080000;
 inline constexpr std::uint32_t finishing_damage = 0x00100000;
 inline constexpr std::uint32_t finishing_duration = 0x00400000;
@@ -63,6 +67,7 @@ inline constexpr std::uint32_t quiet_failure = 0x00000080;
 inline constexpr std::uint32_t keeps_attack_timers = 0x00020000;
 inline constexpr std::uint32_t without_its_form = 0x00080000; // its forms bind only who is in one
 inline constexpr std::uint32_t attack_after_cast = 0x00100000;
+inline constexpr std::uint32_t no_school_immunities = 0x04000000;
 } // namespace attribute_ex_b
 
 // Spell::attributes_ex_c
@@ -71,9 +76,10 @@ namespace attribute_ex_c
 inline constexpr std::uint32_t before_the_delay = 0x00000010; // who is raised need not wait for its corpse
 inline constexpr std::uint32_t on_player = 0x00000100;
 inline constexpr std::uint32_t main_hand_weapon = 0x00000400;
-inline constexpr std::uint32_t battleground = 0x00000800;
+inline constexpr std::uint32_t battleground = 0x00000800; // only there
 inline constexpr std::uint32_t on_ghost = 0x00001000;
 inline constexpr std::uint32_t lasts_in_death = 0x00100000; // its aura
+inline constexpr std::uint32_t stops_auto_repeat = 0x00400000; // a wand's shots: another cast and they stop
 inline constexpr std::uint32_t off_hand_weapon = 0x01000000;
 inline constexpr std::uint32_t as_a_tick = 0x02000000;      // its damage disturbs no cast
 inline constexpr std::uint32_t any_condition = 0x10000000;  // neither its caster's state nor its target's counts
@@ -83,13 +89,19 @@ inline constexpr std::uint32_t no_modifiers = 0x20000000;   // neither talents n
 // Spell::attributes_ex_d
 namespace attribute_ex_d
 {
+inline constexpr std::uint32_t while_casting = 0x00000080; // beside another spell, neither stopping the other
 inline constexpr std::uint32_t weapon_speed_cost = 0x00000400;
 inline constexpr std::uint32_t not_in_arena = 0x00010000;
+inline constexpr std::uint32_t never_bounces = 0x00100000; // a stronger aura of its kind does not keep it out
+inline constexpr std::uint32_t flying_area = 0x04000000;   // only where one may fly
+// Of its first effect, the two next bits of the others: when this effect finds nothing to dispel the spell is refused, whatever else it does.
+inline constexpr std::uint32_t fails_with_nothing_to_dispel = 0x20000000;
 } // namespace attribute_ex_d
 
 // Spell::attributes_ex_e: since 2.4.3
 namespace attribute_ex_e
 {
+inline constexpr std::uint32_t acts_during_channel = 0x00000001; // a channel that goes on whatever one does
 inline constexpr std::uint32_t while_stunned = 0x00000008;
 inline constexpr std::uint32_t not_on_player = 0x00000080;
 inline constexpr std::uint32_t hasted_duration = 0x00002000;
@@ -97,12 +109,14 @@ inline constexpr std::uint32_t while_fleeing = 0x00020000;
 inline constexpr std::uint32_t while_confused = 0x00040000;
 inline constexpr std::uint32_t any_target_state = 0x00200000;
 inline constexpr std::uint32_t any_caster_state = 0x01000000;
+inline constexpr std::uint32_t always_in_sight = 0x02000000; // no wall between, even when another spell casts it
 } // namespace attribute_ex_e
 
 // Spell::attributes_ex_f: 3.3.5a
 namespace attribute_ex_f
 {
 inline constexpr std::uint32_t no_attack = 0x00000004;
+inline constexpr std::uint32_t not_in_raid = 0x00000800;
 inline constexpr std::uint32_t never_put_back = 0x00008000; // by a blow, while it is cast
 inline constexpr std::uint32_t category_not_modified = 0x80000000;
 } // namespace attribute_ex_f
@@ -127,6 +141,8 @@ namespace aura_interrupt
 inline constexpr std::uint32_t damage = 0x00000002; // a tick too
 inline constexpr std::uint32_t moving = 0x00000008;
 inline constexpr std::uint32_t turning = 0x00000010;
+inline constexpr std::uint32_t swimming = 0x00000080;     // it is of the dry land: a horse
+inline constexpr std::uint32_t not_swimming = 0x00000100; // it is of the water: a seal
 inline constexpr std::uint32_t standing = 0x00040000; // food and drink: it ends with the seat
 inline constexpr std::uint32_t direct_damage = 0x01000000; // not that of a tick
 } // namespace aura_interrupt
@@ -175,6 +191,22 @@ inline constexpr std::uint8_t pacify = 2;
 [[nodiscard]] constexpr bool has_aura(gamedata::Spell const& spell, std::uint16_t aura) noexcept
 {
     return std::ranges::find(spell.effect_aura, aura) != spell.effect_aura.end();
+}
+// It asks to stand behind its target, by what the descriptions of each version say: two bits together, and a few that have them without asking.
+[[nodiscard]] constexpr bool is_from_behind(gamedata::Spell const& spell, link::Expansion version) noexcept
+{
+    constexpr std::uint8_t rogue = 8; // of Spell::spell_class_set
+    constexpr std::uint8_t druid = 7;
+    constexpr std::uint32_t pounce = 0x00020000;   // of the first word of its class mask
+    constexpr std::uint32_t mutilate = 0x00200000; // of the second
+    constexpr std::uint32_t a_throw = 2764;        // by its number: its class mask is that of other spells too
+    if ((spell.attributes_ex & attribute_ex::starts_attack) == 0 || (spell.attributes_ex_b & attribute_ex_b::attack_after_cast) == 0)
+        return false;
+    if (version >= link::Expansion::tbc && spell.spell_class_set == druid && (spell.spell_class_mask[0] & pounce) != 0)
+        return false;
+    if (version >= link::Expansion::wotlk && spell.spell_class_set == rogue && (spell.spell_class_mask[1] & mutilate) != 0)
+        return false;
+    return spell.id != a_throw;
 }
 // The schools it is of, a bit each: 1.12.1 has one, by its number.
 [[nodiscard]] constexpr std::uint8_t schools_of(gamedata::Spell const& spell) noexcept
