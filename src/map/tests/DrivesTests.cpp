@@ -185,8 +185,8 @@ BOOST_DATA_TEST_CASE(a_wall_stops_it, each_version, version)
 
 BOOST_DATA_TEST_CASE(without_a_ground_it_stays, each_version, version)
 {
+    std::string said; // before the log, that writes in it from another thread until it ends
     Afraid play{version, {}};
-    std::string said;
     play.log.add_function({.pattern = "%v", .channels = {}, .call = [&said](cm::log::Level, std::string_view line) { said += line; }});
     play.lay(id::fear, 2);
     play.wait(3s);
