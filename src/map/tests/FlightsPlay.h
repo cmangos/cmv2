@@ -81,10 +81,7 @@ public:
         shared_tables->set_places(version, Places{{{0, {.kind = Places::Kind::world}}, {1, {.kind = Places::Kind::world}}}, std::move(named)});
         shared_tables->set_flights(version, flights);
         shared_tables->set_magic(version, with_an_end(version));
-        keep_flights();
     }
-    // As if the store had tables for what a flight leaves.
-    void keep_flights() { world::shared_of(*world).rules.flights_kept = true; }
     void arrive(Guid guid, float x = home_x, std::int64_t money = 10'000, std::vector<std::uint32_t> const& spells = {})
     {
         auto who = character(guid, priest, spells, 10, x);

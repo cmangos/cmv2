@@ -232,6 +232,26 @@ BOOST_DATA_TEST_CASE(who_sees_it_on_its_way, each_version, version)
     BOOST_TEST(again->path.passed_ms > seen->path.passed_ms + 19'000);
 }
 
+// As the official servers do it: the zones it flies over are its zones at once. By them its channels change on the way, and the weather, not at the end.
+BOOST_DATA_TEST_CASE(the_zones_it_flies_over_are_its_own, each_version, version)
+{
+    Flying play{version};
+    play.arrive(1);
+    play.turn();
+    play.type(1, ".taxi darkshire");
+    play.wait(2s);
+    for (std::uint8_t const zone : {std::uint8_t{40}, std::uint8_t{10}})
+    {
+        play.told.clear();
+        play.say(1, Opcode::CMSG_ZONEUPDATE, {zone, 0, 0, 0});
+        BOOST_TEST_REQUIRE(play.flies(1));
+        std::uint32_t told = 0; // to the social service, among others
+        play.world->each([&](World::Present const& one) { told = one.zone; });
+        BOOST_TEST(told == zone);
+        BOOST_TEST(play.heard(1, Opcode::SMSG_INIT_WORLD_STATES).size() == 1U);
+    }
+}
+
 BOOST_DATA_TEST_CASE(what_is_refused_in_flight, each_version, version)
 {
     Flying play{version};
@@ -509,35 +529,6 @@ BOOST_DATA_TEST_CASE(it_comes_back_before_the_crossing, each_version, version)
     BOOST_TEST((play.place(1).x == 100 && play.map(1).key().map == 1U));
 }
 
-// As it is without tables for it at the store: nothing of its way is written, that would be refused with all the rest. It comes back at the next node.
-BOOST_DATA_TEST_CASE(where_its_way_is_not_kept, each_version, version)
-{
-    Flying play{version};
-    world::shared_of(*play.world).rules.flights_kept = false;
-    play.arrive(1);
-    play.turn();
-    play.type(1, ".taxi learn all");
-    BOOST_TEST(world::knows_node(play.map(1), play.entity(1), darkshire));
-    play.type(1, ".taxi ashenvale");
-    play.wait(5s);
-    auto const kept = play.state(1);
-    BOOST_TEST(kept.rows.character_taxi_path.empty());
-    BOOST_TEST(kept.rows.character_taxi_node.empty());
-    BOOST_TEST((kept.place.map_id == 0 && kept.place.pos_x == home_x + 600 && kept.place.pos_z == home_z));
-    BOOST_TEST(play.flies(1));
-    while (play.heard(1, Opcode::SMSG_NEW_WORLD).empty() && play.flies(1))
-        play.turn();
-    BOOST_TEST((play.state(1).place.map_id == 1 && play.state(1).place.pos_x == 100)); // behind the loading screen
-    play.world->remove(1);
-    play.told.clear();
-    play.enter(kept);
-    BOOST_TEST(!play.flies(1));
-    BOOST_TEST(play.control(1).empty());
-    BOOST_TEST(play.gone(1) == 600);
-    BOOST_TEST(world::knows_node(play.map(1), play.entity(1), stormwind));
-    BOOST_TEST(!world::knows_node(play.map(1), play.entity(1), darkshire));
-}
-
 // The client's data went, or changed: it must not fall from there.
 BOOST_DATA_TEST_CASE(nobody_knows_its_way_any_more, each_version, version)
 {
@@ -664,7 +655,6 @@ BOOST_DATA_TEST_CASE(on_the_paths_of_the_clients, each_version, version)
     Flying play{version};
     play.shared_tables = tables;
     play.open();
-    play.keep_flights();
     play.arrive(1);
     play.type(1, ".go -4821.26 -1155.07 502.21"); // Ironforge
     play.turn();

@@ -9,6 +9,7 @@
 #include "game/client/Languages.h"
 #include "game/client/packets/AccountData.h"
 #include "game/client/packets/Gossip.h"
+#include "game/client/packets/Paths.h"
 #include "game/client/packets/Trade.h"
 #include "game/client/packets/Transfer.h"
 #include "game/client/packets/Update.h"
@@ -591,7 +592,78 @@ BOOST_AUTO_TEST_CASE(the_map_is_killed_on_the_road)
     BOOST_TEST(bench.enter(player).movement.x == 100);
 }
 
-// The store keeps nothing of its way yet, and must be given nothing of it: it comes back at the next node.
+namespace
+{
+
+// "0:2 1:4", the way that the store keeps of the only character that has one; and the nodes it knows.
+std::string way_kept(PlayBench const& bench)
+{
+    auto db = store::Database::open(bench.store_file(), {}).value();
+    std::string out;
+    BOOST_REQUIRE(store::each_row(db.query("SELECT step, node_id FROM character_taxi_path ORDER BY step"),
+        [&](store::Statement const& row) { out += std::format("{}{}:{}", out.empty() ? "" : " ", row.int64(0), row.int64(1)); }));
+    return out;
+}
+std::vector<std::int64_t> nodes_kept(PlayBench const& bench, std::uint64_t guid)
+{
+    auto db = store::Database::open(bench.store_file(), {}).value();
+    std::vector<std::int64_t> out;
+    BOOST_REQUIRE(store::each_row(db.query("SELECT node_id FROM character_taxi_node WHERE character_id = ? ORDER BY node_id", static_cast<std::int64_t>(guid)),
+        [&](store::Statement const& row) { out.push_back(row.int64(0)); }));
+    return out;
+}
+client::UnitMove flies_on(Player& player)
+{
+    auto const body = player.wait_for(Opcode::SMSG_MONSTER_MOVE, 10s);
+    BOOST_REQUIRE(body.has_value());
+    VersionOf const scope{player.version()};
+    return client::read_unit_move(*body).value();
+}
+void refused_nothing(PlayBench const& bench)
+{
+    auto db = store::Database::open(bench.store_file(), {}).value();
+    BOOST_TEST(db.scalar_int64("SELECT count(*) FROM character_lease WHERE set_aside_at IS NOT NULL")->value_or(-1) == 0);
+}
+
+} // namespace
+
+// All of it by the store's disk: the nodes it knows, the way ahead of it, its place in the air.
+BOOST_AUTO_TEST_CASE(it_logs_out_in_flight_and_flies_on)
+{
+    PlayBench bench{{.taxis = true}};
+    bench.ok("rule.set", {{"name", "flight.speed"}, {"value", "50"}}); // the test waits less
+    for (auto const version : versions)
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& player = bench.master_in_world(version, "Maria");
+            auto const guid = bench.guid(version, "Maria");
+            PlayBench::type(player, ".taxi learn 12");
+            PlayBench::type(player, ".taxi 12");
+            BOOST_TEST(flies_on(player).points.back().x == PlayBench::start_x + 1200);
+            std::this_thread::sleep_for(1500ms);
+            PlayBench::log_out(player);
+            refused_nothing(bench);
+            BOOST_TEST(way_kept(bench) == "0:2 1:4 2:12");
+            BOOST_TEST(nodes_kept(bench, guid) == (std::vector<std::int64_t>{2, 12}), boost::test_tools::per_element());
+
+            auto const in_the_air = there(bench, version, "Maria");
+            auto const self = bench.enter(player);
+            BOOST_TEST(std::format("0 {:.2f} {:.2f} {:.2f}", self.movement.x, self.movement.y, self.movement.z) == in_the_air);
+            BOOST_TEST(self.movement.x < PlayBench::start_x + 590);
+            BOOST_TEST(self.movement.z > PlayBench::start_z + 10);
+            auto const rest = flies_on(player);
+            BOOST_TEST(rest.from.x == self.movement.x);
+            BOOST_TEST(rest.points.back().x == PlayBench::start_x + 600); // the next node, and no farther
+            BOOST_REQUIRE(player.wait_for(Opcode::MSG_MOVE_TELEPORT_ACK, 30s).has_value());
+            PlayBench::log_out(player);
+            BOOST_TEST(there(bench, version, "Maria") == "0 " + place_of(PlayBench::start_x + 600));
+            BOOST_TEST(way_kept(bench).empty());
+            BOOST_TEST(nodes_kept(bench, guid) == (std::vector<std::int64_t>{2, 12}), boost::test_tools::per_element());
+            refused_nothing(bench);
+        }
+}
+
+// What the last write said of its way: it flies on from there.
 BOOST_AUTO_TEST_CASE(the_map_is_killed_while_it_flies)
 {
     for (auto const version : versions)
@@ -600,15 +672,55 @@ BOOST_AUTO_TEST_CASE(the_map_is_killed_while_it_flies)
         auto& player = bench.master_in_world(version, "Maria");
         PlayBench::type(player, ".taxi learn all");
         PlayBench::type(player, ".taxi 12");
-        BOOST_REQUIRE(player.wait_for(Opcode::SMSG_MONSTER_MOVE).has_value());
-        auto const next = "0 " + place_of(PlayBench::start_x + 600);
-        BOOST_TEST(eventually([&] { return there(bench, version, "Maria") == next; }));
+        flies_on(player);
+        BOOST_TEST(eventually([&] { return way_kept(bench) == "0:2 1:4 2:12"; }));
         BOOST_TEST(eventually([&] { return bench.stored(version, "Maria").at("played").as_int64() >= 1; })); // and its writes go on
         bench.kill_map();
+        refused_nothing(bench);
         BOOST_REQUIRE(player.comes_out());
         bench.start_map();
         bench.wait_for_worlds();
-        BOOST_TEST(bench.enter(player).movement.x == PlayBench::start_x + 600);
+        auto const self = bench.enter(player);
+        BOOST_TEST(self.movement.x > PlayBench::start_x);
+        BOOST_TEST(self.movement.x < PlayBench::start_x + 590);
+        BOOST_TEST(self.movement.z > PlayBench::start_z);
+        BOOST_TEST(flies_on(player).points.back().x == PlayBench::start_x + 600);
+    }
+}
+
+// Rows that no map wrote: whoever has them comes in all the same, stands on the ground, and they go.
+BOOST_AUTO_TEST_CASE(rows_of_a_flight_that_mean_nothing)
+{
+    PlayBench bench{{.taxis = true}};
+    for (auto const version : versions)
+    {
+        auto& player = bench.master_in_world(version, "Maria");
+        auto const guid = bench.guid(version, "Maria");
+        PlayBench::log_out(player);
+        for (auto const* const path : {"(-7, 2)", "(0, 2), (1, 99999)", "(3, -1), (32767, -2147483648)", "(0, 12), (1, 2)", "(32766, 2), (32767, 4)", "(0, 2), (1, 4000000000000)"})
+            BOOST_TEST_CONTEXT(link::to_string(version) << " " << path)
+            {
+                bench.stop_store();
+                {
+                    auto db = store::Database::open(bench.store_file(), {}).value();
+                    std::string rows{path};
+                    for (std::size_t at = 0; (at = rows.find('(', at)) != std::string::npos; at += 2)
+                        rows.insert(at + 1, std::format("{}, ", guid));
+                    auto const done = db.execute_script(std::format("DELETE FROM character_taxi_path; DELETE FROM character_taxi_node;"
+                                                                    "INSERT INTO character_taxi_path (character_id, step, node_id) VALUES {0};"
+                                                                    "INSERT INTO character_taxi_node (character_id, node_id) VALUES ({1}, -5), ({1}, 0), ({1}, 4), ({1}, 2147483647);",
+                        rows, guid));
+                    BOOST_REQUIRE_MESSAGE(done, (done ? std::string{} : store::describe(done.error())));
+                }
+                bench.start_store();
+                BOOST_REQUIRE(eventually([&] { return bench.worlds() == 3; }));
+                bench.enter(player);
+                PlayBench::type(player, ".taxi stop"); // one of them is a way that exists
+                std::this_thread::sleep_for(100ms);
+                PlayBench::log_out(player);
+                BOOST_TEST(way_kept(bench).empty());
+                refused_nothing(bench);
+            }
     }
 }
 

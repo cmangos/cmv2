@@ -10,7 +10,6 @@
 //   it lands      when the server's clock says so: its client never has to. The control is given back, it stops, it is put where the node is
 //   broken off    it dies, it is nailed down, it is sent elsewhere: it is where it was in the air, or where it is sent, and leads itself
 //   it logs out   at once. It is kept where it is, with the nodes ahead of it: when it comes back it flies on from there, but to the next node only.
-//                 As long as these are not kept (WorldRules::flights_kept), it comes back at that node
 //
 // Meanwhile what its client says of its movements is not heard, it casts nothing (Situation.cpp reads the mark), trades with nobody, is asked for no
 // duel, and nobody strikes it.

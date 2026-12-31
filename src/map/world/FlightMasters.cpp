@@ -85,12 +85,6 @@ void enter(MapCopy& m, entt::entity who)
             learn_node(m, who, node);
 }
 
-void save(MapCopy const& m, entt::entity /*who*/, Character& rows)
-{
-    if (!m.shared().rules.flights_kept)
-        rows.rows.character_taxi_node.clear();
-}
-
 client::TaxiNodes all_known(MapCopy const& m, entt::entity who)
 {
     client::TaxiNodes out;
@@ -305,7 +299,6 @@ bool learn_node(MapCopy& m, entt::entity who, std::uint32_t node)
 void flight_masters(Subjects& to)
 {
     to.enters(&enter);
-    to.saves(&save);
     to.packet(Opcode::CMSG_TAXINODE_STATUS_QUERY, &on_status);
     to.packet(Opcode::CMSG_TAXIQUERYAVAILABLENODES, &on_map);
     to.packet(Opcode::CMSG_ENABLETAXI, &on_map);

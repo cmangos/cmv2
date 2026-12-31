@@ -328,23 +328,11 @@ void arrive(MapCopy& m, entt::entity who)
         fly_the_leg(m, who, *its, false);
 }
 
-// Its place is where it is in the air (Moves.cpp); but where its way is not kept, there where it would land first: else it would fall.
+// Its place is where it is in the air (Moves.cpp).
 void save(MapCopy const& m, entt::entity who, Character& rows)
 {
     auto& path = rows.rows.character_taxi_path;
     auto const* const its = m.registry().try_get<Flight>(who);
-    if (!m.shared().rules.flights_kept)
-    {
-        path.clear();
-        if (auto const* const next = its == nullptr ? nullptr : flights_of(m).node(its->nodes.at(its->stage + 1)))
-        {
-            rows.place.map_id = static_cast<std::int32_t>(next->map);
-            rows.place.pos_x = next->at.x;
-            rows.place.pos_y = next->at.y;
-            rows.place.pos_z = next->at.z;
-        }
-        return;
-    }
     if (its == nullptr)
     {
         if (!m.registry().all_of<Stranded>(who))
