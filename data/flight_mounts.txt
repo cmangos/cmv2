@@ -1,0 +1,74 @@
+# What carries a player in flight: the clients say which creature, not what it looks like nor how fast it goes. In the program; the realms may have it
+# otherwise (rules/Tables.h, flight_mount).
+#
+# game: classic (1.12.1), tbc (2.4.3), wotlk (3.3.5a), several between commas, or *
+# creature: that of the clients' TaxiNodes table
+# display: a number of the clients' CreatureDisplayInfo table
+# speed: in yards a second, 50 at most; 0: that of the rule flight.speed
+#
+# The displays are those of CMaNGOS; the speeds were measured on official servers of 1.8 to 3.3.5a. 0 stands also for what was never seen to fly.
+#
+# game          creature  display  speed
+*                  308     2402     0  # Black Stallion
+*                  541     6852     0  # Riding Gryphon
+*                 2224     6851     0  # Wind Rider
+*                 3574     1566     0  # Riding Bat
+*                 3837     1936     0  # Riding Hippogryph
+tbc,wotlk         5403     2410     0  # Riding White Stallion
+wotlk            11195    10718     0  # Deathcharger
+wotlk            12374     2786     0  # White Riding Ram Mount
+tbc,wotlk        13161     1149     0  # Aerie Gryphon
+*                15665    15902     0  # Mounted Reindeer
+tbc,wotlk        16081    20070     0  # Spectral Gryphon
+classic          17660    17328     0  # Skeletal Gryphon
+tbc,wotlk        17972    17657     0  # Invisible Mount Speed 30
+tbc,wotlk        18167    17549     0  # Elekk, Ground Taxi
+tbc,wotlk        18345    17675     0  # Riding Wyvern (Nagrand PvP Event)
+tbc,wotlk        18376    17718     0  # Swift Red Gryphon
+tbc,wotlk        18392    17743     0  # Invisible Man Mount 30
+tbc,wotlk        18543    17888    25  # Nethrandamus Taxi
+tbc,wotlk        18768    18164    25  # Brazen Taxi
+tbc,wotlk        19275    18712     0  # Armored Wyvern Destroyer
+tbc,wotlk        19324    18736    20  # Armored Gryphon Destroyer
+tbc,wotlk        19917    19259     0  # Riding Dragonhawk
+tbc,wotlk        20903    19891     0  # Protectorate Nether Drake
+tbc,wotlk        21396    20264    20  # Invisible Mount Speed 20
+tbc              22360    21006     0  # Karynaku Taxi
+wotlk            22360    20811    24  # Karynaku Taxi
+tbc,wotlk        23289    11686     0  # Mine Car
+tbc,wotlk        23372    21439     0  # Mine Cart (Taxi)
+tbc,wotlk        23422    21486     0  # Riding Nether Ray
+tbc,wotlk        23468    20811    24  # Yarzill Dragon Form
+wotlk            23518    21602     0  # Tauren Canoe (Northrend)
+tbc,wotlk        24489    22474     0  # White Armored Hippogryph
+wotlk            24716    22601     0  # Flying Machine Taxi
+tbc,wotlk        25044    22840    20  # Dragonhawk (Bombing Run)
+wotlk            25695    23522    45  # Red Drake (Speed Mount)
+wotlk            25968    23486     0  # Lunchbox
+wotlk            26088    23524     0  # Red Drake Courier
+wotlk            26128    23581     0  # Warsong Worg (Taxi)
+wotlk            26263    23746     0  # Red Dragon Mount
+wotlk            26404    10718     0  # Black Skeletal Warhorse
+wotlk            26899    23522    45  # Riding Drake, Red
+wotlk            27127    24324     0  # Hippogryph Taxi (Dragonblight)
+wotlk            27179    24377     0  # Bat Taxi (Howling Fjord)
+wotlk            27491    24665     0  # Gryphon Taxi (Howling Fjord -> Dragonblight - DND)
+wotlk            27764    24784     0  # Wintergarde Gryphon (Taxi)
+wotlk            28172    25174     0  # Kunz's Warhorse
+wotlk            28360    25333     0  # Riding Fizzcrank Flyer Taxi
+wotlk            28361    19259     0  # Riding Dragonhawk (A)
+wotlk            28625    25587    20  # Riding Gyrocopter (Taxi)
+wotlk            28901    25678     0  # Acherus Deathcharger
+wotlk            29488    26308    45  # Scourge Gryphon
+wotlk            29501    26308    45  # Scourge Gryphon
+wotlk            29878    26609     0  # Log Ride (Log A)
+wotlk            29879    26610     0  # Log Ride (Log B)
+wotlk            31315    27561     0  # Riding Hippogryph (Armored)
+wotlk            32585    28081     0  # Riding Protodrake, Blue
+wotlk            32586    28083     0  # Riding Protodrake, Bronze
+wotlk            32942    28400     0  # Riding Spectral Gryphon (Taxi)
+wotlk            32981    28421     0  # Riding Scourge Gryphon (Taxi)
+wotlk            33857    22471     0  # Argent Hippogryph
+wotlk            34709    29362     0  # Silver Riding Dragonhawk
+wotlk            35146    29627     0  # Argent Hippogryph (Bombing Run)
+wotlk            40203    31725     0  # Recon Bat
