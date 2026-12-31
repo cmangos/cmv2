@@ -197,7 +197,7 @@ struct Request
 [[nodiscard]] Refusal item_refusal(gamedata::SpellData const& data, gamedata::Spell const& spell, Belongings const& belongings);
 [[nodiscard]] Refusal range_refusal(gamedata::SpellData const& data, gamedata::Spell const& spell, Range const& range,
                                     float distance, bool finishing);
-// The aura would go with the immunity this spell gives its caster.
+// The aura would go with the immunity this spell gives its caster (Immunities.h).
 [[nodiscard]] bool rids_of(gamedata::Spell const& spell, Hold const& hold) noexcept;
 // It helps, and its rank is too high for someone of this level.
 [[nodiscard]] bool too_high_for(gamedata::Spell const& spell, std::uint32_t level) noexcept;

@@ -2,6 +2,7 @@
 #include "game/spells/Checks.h"
 
 #include "game/spells/Attributes.h"
+#include "game/spells/Immunities.h"
 
 #include <algorithm>
 
@@ -35,14 +36,9 @@ constexpr std::uint16_t fears = 7;
 constexpr std::uint16_t stunned = 12;
 constexpr std::uint16_t pacified = 25;
 constexpr std::uint16_t silenced = 27;
-constexpr std::uint16_t immune_to_aura = 38;
-constexpr std::uint16_t immune_to_school = 39;
-constexpr std::uint16_t immune_to_dispel_type = 41;
 constexpr std::uint16_t pacified_and_silenced = 60;
-constexpr std::uint16_t immune_to_mechanic = 77;
 constexpr std::uint16_t mounted = 78;
 constexpr std::uint16_t charmed_around = 177;
-constexpr std::uint16_t immune_to_school_auras = 267;
 } // namespace aura
 
 bool has(std::uint32_t mask, std::uint32_t bit) noexcept
@@ -426,38 +422,7 @@ Refusal range_refusal(gamedata::SpellData const& data, gamedata::Spell const& sp
 
 bool rids_of(gamedata::Spell const& spell, Hold const& hold) noexcept
 {
-    auto const* const held = hold.spell;
-    if (held == nullptr || hold.effect >= held->effect_aura.size() || !has(spell.attributes_ex, attribute_ex::immunity_purges) ||
-        has(held->attributes, attribute::no_immunities))
-        return false;
-    for (std::size_t i = 0; i < spell.effect.size(); ++i)
-    {
-        if (spell.effect[i] != effect_puts_aura)
-            continue;
-        auto const what = static_cast<std::uint32_t>(spell.effect_misc_value[i]);
-        switch (spell.effect_aura[i])
-        {
-        case aura::immune_to_aura:
-            if (what == held->effect_aura[hold.effect])
-                return true;
-            break;
-        case aura::immune_to_school:
-        case aura::immune_to_school_auras:
-            if (!has(held->attributes_ex_b, attribute_ex_b::no_school_immunities) && has(what, schools_of(*held)))
-                return true;
-            break;
-        case aura::immune_to_dispel_type:
-            if (what == held->dispel_type)
-                return true;
-            break;
-        case aura::immune_to_mechanic:
-            if (what != 0 && (what == held->mechanic || what == held->effect_mechanic[hold.effect]))
-                return true;
-            break;
-        default: break;
-        }
-    }
-    return false;
+    return hold.spell != nullptr && hold.effect < hold.spell->effect_aura.size() && rids_of(spell, *hold.spell, static_cast<std::uint8_t>(1U << hold.effect));
 }
 
 bool too_high_for(gamedata::Spell const& spell, std::uint32_t level) noexcept
