@@ -11,7 +11,8 @@
 //
 // The final value is made from the original, in this order: the mods, the administrators, the events. In each, what is set, then what multiplies:
 // an administrator sets 1.5, an event multiplies by 2, it is 3; the event ends, it is 1.5 again. Of two of a kind that set it, the last has it; all
-// those that multiply do. Of the same author, what is for that realm takes the place of what is for all. At the end, the bounds of the rule.
+// those that multiply do. Of the same author, what is for that realm takes the place of what is for all; the
+// administrators are one author. At the end, the bounds of the rule.
 //
 // Who plays by them has the originals in the program, and is told what is changed of them for its realm (Wire.h): it opens no database.
 #pragma once

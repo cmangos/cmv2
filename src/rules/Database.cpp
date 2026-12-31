@@ -290,12 +290,14 @@ cm::expected<AllRows, store::Error> original_rows(store::Database& db)
 namespace
 {
 
-// Those that count for a realm: the same author may have something for it alone, which takes the place of what it has for all.
+// Those that count for a realm: the same author may have something for it alone, which takes the place of what it has for all. The administrators are
+// one author, whoever they are: what one says of all the realms never takes the place of what another said of this one.
 std::vector<Change const*> of_realm(std::vector<Change> const& changed, std::int64_t realm)
 {
     std::set<std::tuple<std::string_view, std::string_view, std::string_view, Who, std::string_view>> its_own;
     auto const name = [](Change const& one) {
-        return std::tuple<std::string_view, std::string_view, std::string_view, Who, std::string_view>{one.cell.table, one.cell.row, one.cell.column, one.by.who, one.by.name};
+        auto const who = one.by.who == Who::administrator ? std::string_view{} : std::string_view{one.by.name};
+        return std::tuple{std::string_view{one.cell.table}, std::string_view{one.cell.row}, std::string_view{one.cell.column}, one.by.who, who};
     };
     if (realm != every_realm)
         for (auto const& one : changed)

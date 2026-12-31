@@ -168,6 +168,18 @@ BOOST_AUTO_TEST_CASE(for_one_realm_or_for_all)
     BOOST_TEST(distance(2) == 61);
 }
 
+// Two people who run the same server: what one says of a realm holds, whatever the other says of all of them afterwards.
+BOOST_AUTO_TEST_CASE(for_one_realm_whoever_the_administrator)
+{
+    Author const other{.who = Who::administrator, .name = "somebody else"};
+    set(70, admin, 2);
+    set(60, other);
+    BOOST_TEST(distance(2) == 70);
+    BOOST_TEST(distance(1) == 60);
+    set(61, admin);
+    BOOST_TEST(distance(2) == 70);
+}
+
 BOOST_AUTO_TEST_CASE(a_mod_goes_with_all_it_changed)
 {
     set(60, mod);
