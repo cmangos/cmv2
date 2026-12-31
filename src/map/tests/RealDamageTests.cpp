@@ -13,6 +13,36 @@ using namespace cm;
 using namespace cm::map;
 using namespace cm::map::test;
 
+namespace
+{
+
+// The spell is cast by one of this class, of level 60, on a priest beside it: both asked for the duel by its real spell.
+std::unique_ptr<Play> in_a_duel(std::shared_ptr<Tables const> const& tables, Expansion version, std::uint8_t class_id, std::uint32_t spell)
+{
+    auto out = std::make_unique<Play>(version);
+    auto& play = *out;
+    play.shared_tables = std::const_pointer_cast<Tables>(tables);
+    play.open();
+    play.enter(1, class_id, {spell, id::duel}, 60);
+    play.enter(2, priest, {}, 60, home_x + 10);
+    play.turn(2);
+    std::string said;
+    auto const listener = play.log.add_function({.call = [&said](cm::log::Level, std::string_view line) { said += line; }});
+    play.cast(1, id::duel, 2);
+    play.turn();
+    BOOST_TEST_REQUIRE(play.refused(1) == -1, said);
+    auto const flag = play.field(1, Field::PLAYER_DUEL_ARBITER) | std::uint64_t{play.word(1, Field::PLAYER_DUEL_ARBITER, 1)} << 32U;
+    play.say(2, Opcode::CMSG_DUEL_ACCEPTED, client::write_object_guid(flag));
+    play.wait(3100ms);
+    play.told.clear();
+    play.cast(1, spell, 2);
+    play.log.remove(listener);
+    BOOST_TEST_REQUIRE(play.refused(1) == -1, said);
+    return out;
+}
+
+} // namespace
+
 BOOST_AUTO_TEST_SUITE(damage_of_real_spells)
 
 BOOST_DATA_TEST_CASE(of_the_classes, each_version, version)
@@ -65,36 +95,63 @@ BOOST_DATA_TEST_CASE(of_the_classes, each_version, version)
     auto const refused = [&](std::uint32_t spell) { return !world::not_done_here(*magic->spells.client.find(spell), version, true, true).empty(); };
     for (std::uint32_t const spell : {116U, 403U, 686U, 585U, 8092U, 8056U}) // frostbolt, lightning bolt, shadow bolt, smite, mind blast, frost shock
         BOOST_TEST(!refused(spell), spell);
-    for (std::uint32_t const spell : {17U, 1752U, 100U}) // power word: shield, sinister strike, charge
+    for (std::uint32_t const spell : {589U, 172U, 348U, 133U, 8050U, 8921U, 689U}) // shadow word: pain, corruption, immolate, fireball, flame shock, moonfire, drain life
+        BOOST_TEST(!refused(spell), spell);
+    for (std::uint32_t const spell : {17U, 1752U, 100U, 980U, 603U, 772U}) // power word: shield, sinister strike, charge, curse of agony, curse of doom, rend
         BOOST_TEST(refused(spell), spell);
 
     // A frostbolt of the first rank, from a mage of level 60.
-    Play play{version};
-    play.shared_tables = std::const_pointer_cast<Tables>(tables);
-    play.open();
     constexpr std::uint8_t mage = 8;
-    play.enter(1, mage, {116, id::duel}, 60);
-    play.enter(2, priest, {}, 60, home_x + 10);
-    play.turn(2);
-    std::string said;
-    auto const listener = play.log.add_function({.call = [&said](cm::log::Level, std::string_view line) { said += line; }});
-    play.cast(1, id::duel, 2);
-    play.turn();
-    play.log.remove(listener);
-    BOOST_TEST_REQUIRE(play.refused(1) == -1, said);
-    auto const flag = play.field(1, Field::PLAYER_DUEL_ARBITER) | std::uint64_t{play.word(1, Field::PLAYER_DUEL_ARBITER, 1)} << 32U;
-    play.say(2, Opcode::CMSG_DUEL_ACCEPTED, client::write_object_guid(flag));
-    play.wait(3100ms);
-    play.told.clear();
-    play.cast(1, 116, 2);
-    play.wait(3s);
-    auto const told_of = play.heard(2, Opcode::SMSG_SPELLNONMELEEDAMAGELOG);
-    BOOST_TEST_REQUIRE(told_of.size() == 1U);
-    auto const damage = client::read_spell_damage(told_of[0]).value();
-    BOOST_TEST(damage.damage >= 18U);
-    BOOST_TEST(damage.damage <= 40U); // of rank 1: 18 to 20 and little more
-    BOOST_TEST(int{damage.schools} == 16);
-    BOOST_TEST(world::has_aura(play.map(2), play.entity(2), 116));
+    constexpr std::uint8_t warlock = 9;
+    {
+        auto const play = in_a_duel(tables, version, mage, 116);
+        play->wait(3s);
+        auto const told_of = play->heard(2, Opcode::SMSG_SPELLNONMELEEDAMAGELOG);
+        BOOST_TEST_REQUIRE(told_of.size() == 1U);
+        auto const damage = client::read_spell_damage(told_of[0]).value();
+        BOOST_TEST(damage.damage >= 18U);
+        BOOST_TEST(damage.damage <= 40U); // of rank 1: 18 to 20 and little more
+        BOOST_TEST(int{damage.schools} == 16);
+        BOOST_TEST(world::has_aura(play->map(2), play->entity(2), 116));
+    }
+
+    // Those that harm for a time, of the first rank: as many ticks and as much as their own words say.
+    struct Lasting
+    {
+        std::uint8_t class_id = 0;
+        std::uint32_t spell = 0;
+        std::size_t ticks = 0;
+        std::uint32_t each = 0;
+        std::uint8_t school = 0;
+        bool strikes_too = false;
+    };
+    for (auto const& it : {Lasting{warlock, 172, 4, 10, 32, false}, Lasting{priest, 589, 6, 5, 32, false}, Lasting{warlock, 348, 5, 4, 4, true}, Lasting{mage, 133, 2, 1, 4, true}})
+    {
+        auto const play = in_a_duel(tables, version, it.class_id, it.spell);
+        play->wait(25s);
+        auto const told_of = play->heard(2, Opcode::SMSG_PERIODICAURALOG);
+        BOOST_TEST(told_of.size() == it.ticks, it.spell);
+        for (auto const& body : told_of)
+        {
+            auto const tick = client::read_periodic_damage_log(body).value().damage;
+            BOOST_TEST(tick.spell == it.spell);
+            BOOST_TEST(tick.damage == it.each, it.spell);
+            BOOST_TEST(int{tick.schools} == int{it.school}, it.spell);
+        }
+        BOOST_TEST(play->heard(2, Opcode::SMSG_SPELLNONMELEEDAMAGELOG).size() == (it.strikes_too ? 1U : 0U), it.spell);
+        BOOST_TEST(!world::has_aura(play->map(2), play->entity(2), it.spell));
+    }
+    // One that a priest holds, before 3.3.5a: three ticks. A warlock's drain: five, each for itself too.
+    if (version != Expansion::wotlk)
+    {
+        auto const play = in_a_duel(tables, version, priest, 15407);
+        play->wait(10s);
+        BOOST_TEST(play->heard(2, Opcode::SMSG_PERIODICAURALOG).size() == 3U);
+    }
+    auto const play = in_a_duel(tables, version, warlock, 689);
+    play->wait(10s);
+    BOOST_TEST(play->heard(2, Opcode::SMSG_SPELLNONMELEEDAMAGELOG).size() == 5U);
+    BOOST_TEST(play->heard(2, Opcode::SMSG_SPELLHEALLOG).size() == 5U);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

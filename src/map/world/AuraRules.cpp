@@ -39,7 +39,7 @@ bool among(gamedata::Spell const& spell, OneAtATime const& these) noexcept
 bool comes_back(gamedata::Spell const& spell) noexcept // every few seconds
 {
     return std::ranges::any_of(spell.effect_aura, [](std::uint16_t kind) {
-        return kind == 3 || kind == aura_kind::heals || kind == 23 || kind == aura_kind::gives_power || kind == 53 || kind == 64;
+        return harms_by_ticks(kind) || kind == aura_kind::heals || kind == 23 || kind == aura_kind::gives_power || kind == 64;
     });
 }
 
@@ -90,6 +90,11 @@ constexpr std::uint8_t tauren = 6;
 
 } // namespace
 
+bool harms_by_ticks(std::uint16_t kind) noexcept
+{
+    return kind == aura_kind::harms || kind == aura_kind::harms_a_part || kind == aura_kind::drains;
+}
+
 bool puts_an_aura(std::uint8_t effect) noexcept
 {
     // On a unit; then on a group, a raid, one's pet, friends, enemies, an owner, around who casts.
@@ -112,6 +117,10 @@ bool is_handled(link::Expansion version, std::uint16_t aura) noexcept
 {
     switch (aura)
     {
+    case aura_kind::harms:
+    case aura_kind::harms_a_part:
+    case aura_kind::drains:
+    case aura_kind::critical_ticks:
     case aura_kind::heals:
     case aura_kind::heals_a_part:
     case aura_kind::gives_a_part_of_mana:
@@ -143,6 +152,10 @@ bool is_helpful(gamedata::Spell const& spell) noexcept
     constexpr std::uint32_t is_debuff = 0x04000000;
     if ((spell.attributes & is_debuff) != 0)
         return false;
+    constexpr std::uint8_t itself = 1;
+    for (std::size_t i = 0; i < 3; ++i)
+        if (harms_by_ticks(spell.effect_aura.at(i)) && spell.implicit_target_a.at(i) != itself)
+            return false;
     // Cast on an enemy, it harms.
     return std::ranges::none_of(spell.implicit_target_a, [](std::uint8_t target) { return target == 6 || target == 15 || target == 16 || target == 24; });
 }

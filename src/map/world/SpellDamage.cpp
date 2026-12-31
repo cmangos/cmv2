@@ -9,6 +9,7 @@
 #include "map/world/AuraRules.h"
 #include "map/world/Auras.h"
 #include "map/world/Book.h"
+#include "map/world/Casts.h"
 #include "map/world/Effects.h"
 #include "map/world/Fighting.h"
 #include "map/world/Resisting.h"
@@ -170,6 +171,17 @@ bool is_critical(MapCopy& m, entt::entity caster, entt::entity on, gamedata::Spe
     return static_cast<double>(roll(m)) * 100 < combat::magic_critical_chance(true, static_cast<float>(own), static_cast<float>(-less));
 }
 
+bool is_critical_tick(MapCopy& m, entt::entity caster, entt::entity on, gamedata::Spell const& spell)
+{
+    if (caster == entt::null || m.shared().version < link::Expansion::wotlk)
+        return false;
+    bool may_be = false;
+    each_effect(m, caster, aura_kind::critical_ticks, [&](std::int64_t, std::uint32_t, gamedata::Spell const& its, Aura const&, std::size_t i) {
+        may_be = may_be || magic(m)->masks.aims_at(its, i, spell);
+    });
+    return may_be && is_critical(m, caster, on, spell, caster_of(m, caster, spell));
+}
+
 Taken harm(MapCopy& m, Harm const& harm, TellHarm const& tell)
 {
     auto const& spell = harm.spell;
@@ -218,6 +230,16 @@ double healing_taken(MapCopy const& m, entt::entity on, double amount)
     return amount * percent(static_cast<double>(least)) * percent(static_cast<double>(most));
 }
 
+bool does_nothing(gamedata::Spell const& spell, std::size_t effect) noexcept
+{
+    constexpr std::uint8_t dummy = 3;
+    constexpr std::uint8_t warlock = 5;
+    if (spell.spell_class_set != warlock || !spells::has_aura(spell, aura_kind::harms))
+        return false;
+    return (spell.effect.at(effect) == dummy && (spell.spell_class_mask[0] & 0x02U) != 0) ||              // Corruption, of some ranks
+           (spell.effect.at(effect) == spell_effect::script && (spell.spell_class_mask[0] & 0x04U) != 0); // Immolate
+}
+
 std::string_view left_to_a_script(gamedata::Spell const& spell) noexcept
 {
     struct Line // spells of a family, by their bits
@@ -235,13 +257,16 @@ std::string_view left_to_a_script(gamedata::Spell const& spell) noexcept
         Line{mage, {0x00020000, 0, 0}, "it does more to who is frozen"},                   // Ice Lance
         Line{warlock, {0x00000200, 0x00800000, 0}, "it takes another spell away"},         // Conflagrate
         Line{warlock, {0, 0x00000040, 0}, "it does more to who burns"},                    // Incinerate
+        Line{warlock, {0x00000400, 0, 0}, "it harms more and more"},                       // Curse of Agony
+        Line{warlock, {0, 0x00000002, 0}, "it may not be for a player, and calls a demon"}, // Curse of Doom
+        Line{warlock, {0, 0x00000100, 0}, "it strikes who takes it away"},                 // Unstable Affliction
         Line{priest, {0, 0x00000002, 0}, "it strikes back who casts it"},                  // Shadow Word: Death
         Line{priest, {0x00000001, 0, 0}, "whom it protects may not be for a while after"}, // Power Word: Shield
         Line{paladin, {0, 0x00000008, 0}, "it counts the stacks of another spell"},        // Judgement of Vengeance
         Line{shaman, {0, 0x00001000, 0}, "it is critical on who burns"},                   // Lava Burst
     };
     // The bits alone are not enough: the same are on what goes with these spells.
-    if (!spells::has_effect(spell, spell_effect::damage) && !spells::has_aura(spell, aura_kind::absorbs))
+    if (!spells::has_effect(spell, spell_effect::damage) && !spells::has_aura(spell, aura_kind::absorbs) && !spells::has_aura(spell, aura_kind::harms))
         return {};
     for (auto const& line : lines)
         if (line.family == spell.spell_class_set && ((line.mask[0] & spell.spell_class_mask[0]) | (line.mask[1] & spell.spell_class_mask[1]) | (line.mask[2] & spell.spell_class_mask[2])) != 0)

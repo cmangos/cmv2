@@ -16,6 +16,7 @@
 #include "map/world/SpellDamage.h"
 #include "map/world/SpellModifiers.h"
 #include "map/world/Stats.h"
+#include "map/world/Ticks.h"
 #include "map/world/Travel.h"
 
 #include <algorithm>
@@ -29,6 +30,7 @@ namespace gen = link::msg::gen;
 using client::Field;
 using client::Opcode;
 using std::chrono::milliseconds;
+using namespace std::chrono_literals;
 
 namespace
 {
@@ -71,13 +73,35 @@ std::uint8_t free_slot(Auras const& auras, bool harmful)
 
 void wake(MapCopy& m, entt::entity who, Deadline const& deadline);
 
-void set_clocks(MapCopy& m, entt::entity who, Aura const& aura)
+// The nearest of its ticks and of its ends: one deadline is enough. One set before that comes sooner does as well: it looks again then.
+void wake_in_time(MapCopy& m, entt::entity who)
 {
-    for (std::size_t i = 0; i < 3; ++i)
-        if (aura.periods.at(i) != 0)
-            m.later(aura.next.at(i), who, &wake);
-    if (aura.lasts)
-        m.later(aura.until, who, &wake);
+    auto& auras = auras_of(m, who);
+    std::optional<Clock::time_point> nearest;
+    auto const look = [&](Clock::time_point at) { nearest = nearest ? std::min(*nearest, at) : at; };
+    for (auto const& aura : auras.all)
+    {
+        for (std::size_t i = 0; i < 3; ++i)
+            if (aura.periods.at(i) != 0 && (!aura.lasts || aura.next.at(i) <= aura.until))
+                look(aura.next.at(i));
+        if (aura.lasts)
+            look(aura.until);
+    }
+    if (!nearest || (!auras.wakes.empty() && auras.wakes.back() <= *nearest))
+        return;
+    auras.wakes.push_back(*nearest);
+    m.later(*nearest, who, &wake);
+}
+
+// Shorter with haste, its time and that between two ticks are each rounded: as many ticks as there would have been, the last one before the end.
+std::uint32_t fitted(std::uint32_t period, std::optional<milliseconds> lasts)
+{
+    if (period == 0 || !lasts || lasts->count() < period)
+        return period;
+    auto const all = lasts->count();
+    auto const ticks = (all + period / 2) / period;
+    auto const over = ticks * period - all;
+    return over > 0 && over <= ticks ? static_cast<std::uint32_t>(all / ticks) : period;
 }
 
 void leave_form(MapCopy& m, entt::entity who, Ending why)
@@ -152,38 +176,11 @@ void take_form(MapCopy& m, entt::entity who, std::uint8_t form, std::uint32_t au
             add_own(m, who, *passive, Aura::Origin::form);
 }
 
-// A tick: what comes back every few seconds.
-void tick(MapCopy& m, entt::entity who, Aura const& aura, gamedata::Spell const& spell, std::size_t effect)
-{
-    if (m.get(who, Field::UNIT_FIELD_HEALTH) == 0)
-        return;
-    auto const kind = spell.effect_aura.at(effect);
-    auto const amount = std::int64_t{aura.amounts.at(effect)} * aura.stacks;
-    client::Gain gain{.target = m.ref(who).guid, .caster = aura.caster, .spell = aura.spell};
-    auto const part = [&](std::uint32_t most) { return static_cast<std::int64_t>(most) * amount / 100; };
-    if (kind == aura_kind::heals || kind == aura_kind::heals_a_part)
-    {
-        auto const whole = std::max<std::int64_t>(kind == aura_kind::heals ? amount : part(m.get(who, Field::UNIT_FIELD_MAXHEALTH)), 0);
-        auto const heal = static_cast<std::int64_t>(healing_taken(m, who, static_cast<double>(whole)));
-        gain.amount = static_cast<std::uint32_t>(heal);
-        gain.too_much = static_cast<std::uint32_t>(heal - give_health(m, who, heal));
-        return m.send(watchers(m, who, true), Opcode::SMSG_PERIODICAURALOG, client::write_periodic_heal_log(gain, kind));
-    }
-    if (kind != aura_kind::gives_power && kind != aura_kind::gives_a_part_of_mana)
-        return;
-    auto const power = static_cast<std::uint8_t>(kind == aura_kind::gives_power ? std::clamp(spell.effect_misc_value.at(effect), 0, 6) : 0);
-    if (power_most(m, who, power) == 0)
-        return;
-    auto const given = std::max<std::int64_t>(kind == aura_kind::gives_power ? amount : part(power_most(m, who, power)), 0);
-    change_power(m, who, power, given);
-    gain.amount = static_cast<std::uint32_t>(given);
-    m.send(watchers(m, who, true), Opcode::SMSG_PERIODICAURALOG, client::write_periodic_energize_log(gain, kind, power));
-}
-
 // The ticks due, then those that end.
 void wake(MapCopy& m, entt::entity who, Deadline const& /*deadline*/)
 {
     auto const now = m.now();
+    std::erase_if(auras_of(m, who).wakes, [&](Clock::time_point at) { return at <= now; });
     // By their numbers: a tick may change the list.
     std::vector<std::uint32_t> ids;
     for (auto const& aura : auras_of(m, who).all)
@@ -202,7 +199,6 @@ void wake(MapCopy& m, entt::entity who, Deadline const& /*deadline*/)
                  aura = find())
             {
                 aura->next.at(i) += milliseconds{aura->periods.at(i)};
-                m.later(aura->next.at(i), who, &wake);
                 auto const copy = *aura;
                 if (auto const* const spell = spell_of(m, copy.spell))
                     tick(m, who, copy, *spell, i);
@@ -212,6 +208,7 @@ void wake(MapCopy& m, entt::entity who, Deadline const& /*deadline*/)
     }
     if (ended)
         settle(m, who);
+    wake_in_time(m, who);
 }
 
 // --- With its player ---
@@ -266,11 +263,16 @@ void load(MapCopy& m, entt::entity who)
             aura.periods.at(i) = static_cast<std::uint32_t>(std::max(effect.periodic_time_ms, 0));
             if (aura.periods.at(i) == 0)
                 continue;
-            // As it would have ticked: the last one falls on its end.
+            // As it would have ticked: from its end back.
             milliseconds const period{aura.periods.at(i)};
-            aura.next.at(i) = now + (ends ? std::chrono::duration_cast<milliseconds>(aura.until - now) % period : period);
-            if (aura.next.at(i) == now)
-                aura.next.at(i) += period;
+            aura.next.at(i) = now + period;
+            if (ends)
+            {
+                auto const after = *aura.lasts % period; // the last one
+                auto const left = std::chrono::duration_cast<milliseconds>(aura.until - now) - after;
+                if (left > 0ms && left % period != 0ms)
+                    aura.next.at(i) = now + left % period;
+            }
         }
         if (aura.effects == 0)
             continue;
@@ -307,8 +309,9 @@ void land(MapCopy& m, entt::entity who)
         aura.until += away;
         for (auto& next : aura.next)
             next += away;
-        set_clocks(m, who, aura);
     }
+    auras_of(m, who).wakes.clear(); // those of the map it left stayed there
+    wake_in_time(m, who);
 }
 
 void depart(MapCopy& m, entt::entity who)
@@ -386,6 +389,8 @@ void put_aura(MapCopy& m, entt::entity on, AuraCast const& cast)
         {
             aura.id = other.id;
             aura.slot = other.slot;
+            aura.periods = other.periods;
+            aura.next = other.next;
             aura.stacks = static_cast<std::uint8_t>(std::min<unsigned>(other.stacks + 1U, std::clamp<unsigned>(cast.spell.cumulative_aura, 1, 255)));
         }
         gone.push_back(other.id);
@@ -394,6 +399,8 @@ void put_aura(MapCopy& m, entt::entity on, AuraCast const& cast)
     }
     std::erase_if(auras.all, [&](Aura const& other) { return std::ranges::contains(gone, other.id); });
     bool const again = aura.id != 0;
+    bool const keeps_its_pace = again && cast.spell.cumulative_aura != 0;
+    bool const at_once = client::since(link::Expansion::tbc) && (cast.spell.attributes_ex_e & spells::attribute_ex_e::ticks_at_once) != 0;
     if (!again)
     {
         aura.id = ++auras.last_id;
@@ -405,14 +412,21 @@ void put_aura(MapCopy& m, entt::entity on, AuraCast const& cast)
     aura.level = cast.level;
     aura.harmful = cast.harmful;
     aura.amounts = cast.amounts;
-    aura.periods = cast.periods;
     aura.lasts = cast.lasts;
     if (cast.lasts)
         aura.until = now + *cast.lasts;
     for (std::size_t i = 0; i < 3; ++i)
-        aura.next.at(i) = now + milliseconds{aura.periods.at(i)};
+    {
+        auto const period = fitted(cast.periods.at(i), cast.lasts);
+        auto const whole = now + milliseconds{period};
+        if (keeps_its_pace && aura.periods.at(i) != 0)
+            aura.next.at(i) = std::min(aura.next.at(i), whole);
+        else
+            aura.next.at(i) = at_once ? now : whole;
+        aura.periods.at(i) = period;
+    }
     auras.all.push_back(aura);
-    set_clocks(m, on, aura);
+    wake_in_time(m, on);
     if (form != 0)
     {
         take_form(m, on, form, aura.id);
@@ -501,6 +515,21 @@ void remove_its_own(MapCopy& m, entt::entity who, std::uint32_t spell)
             out.push_back(aura.id);
     for (auto const id : out)
         remove_aura(m, who, id);
+}
+
+void shorten_aura(MapCopy& m, entt::entity who, std::uint32_t spell, std::uint64_t caster, milliseconds less)
+{
+    bool some = false;
+    for (auto& aura : auras_of(m, who).all)
+        if (aura.origin == Aura::Origin::cast && aura.spell == spell && aura.caster == caster && aura.lasts)
+        {
+            aura.until = std::max(aura.until - less, m.now());
+            some = true;
+        }
+    if (!some)
+        return;
+    show_auras(m, who);
+    wake_in_time(m, who);
 }
 
 void settle(MapCopy& m, entt::entity who)

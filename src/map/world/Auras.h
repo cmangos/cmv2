@@ -9,7 +9,9 @@
 //              of fortitude), takes its place; not one that comes back every few seconds, when another cast it: two priests' both heal.
 //              Of some families one caster has one at a time: a paladin's blessings, a mage's armours...
 //   the form   one at a time. A warrior is never without a stance
-//   in time    each keeps the hour it ends, and that of its next tick. On the road between two maps no time goes by for it
+//   in time    each keeps the hour it ends, and that of its next tick (Ticks.h). One deadline for all of them, the nearest. On the road between two
+//              maps no time goes by for it
+//   again      its time is whole again. Its ticks too: the one under way is lost; but one that stacks keeps their pace
 //   kept       those that were cast, with what is left of them. The time a character was away is not known: nothing went by
 //
 // Whoever adds or takes away several calls settle() once, after: its fields, its characteristics, its speed are made again there.
@@ -62,6 +64,7 @@ struct Auras
     std::uint32_t last_id = 0;
     std::uint8_t form = 0;
     std::uint32_t form_aura = 0;
+    std::vector<Clock::time_point> wakes; // its deadlines to come on its map, each before those that were set before it
     // Kept, of spells that are not known here: given back as they came.
     std::vector<link::msg::gen::CharacterAuraRow> unknown;
     std::vector<link::msg::gen::CharacterAuraEffectRow> unknown_effects;
@@ -101,6 +104,8 @@ void wear_spells(MapCopy& m, entt::entity who, std::vector<WornSpell> spells);
 bool remove_aura(MapCopy& m, entt::entity who, std::uint32_t id, Ending why = Ending::removed);
 void remove_auras_of(MapCopy& m, entt::entity who, std::uint32_t spell); // that were cast
 void remove_its_own(MapCopy& m, entt::entity who, std::uint32_t spell);  // likewise, by itself
+// So much less of it, for the channel that holds it.
+void shorten_aura(MapCopy& m, entt::entity who, std::uint32_t spell, std::uint64_t caster, std::chrono::milliseconds less);
 // After any of these, once.
 void settle(MapCopy& m, entt::entity who);
 // To be watched, when one of them ends by a step: settle() calls it.

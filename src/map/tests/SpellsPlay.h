@@ -125,6 +125,19 @@ inline constexpr std::uint32_t incinerate = 29722;    // has a rule that no row 
 inline constexpr std::uint32_t flurry = 60040;       // strikes 30 % faster
 inline constexpr std::uint32_t until_it_strikes = 60041; // an aura that ends when its player strikes
 inline constexpr std::uint32_t defends = 60042;      // a passive: it can parry and block
+inline constexpr std::uint32_t pain = 589;            // every 3 s, for 15 s
+inline constexpr std::uint32_t immolate = 348;        // it too, then harmed at once
+inline constexpr std::uint32_t venom = 60200;         // up to three times on someone
+inline constexpr std::uint32_t withers = 60201;       // a twentieth of its health
+inline constexpr std::uint32_t at_once = 60202;       // and when it is put, since 2.4.3
+inline constexpr std::uint32_t drain_life = 689;      // a channel, every second
+inline constexpr std::uint32_t shadow_power = 60203;  // passives
+inline constexpr std::uint32_t resists_shadow = 60204;
+inline constexpr std::uint32_t shadow_shield = 60205;
+inline constexpr std::uint32_t critical_pains = 60206; // 3.3.5a: the ticks of that spell may be
+inline constexpr std::uint32_t agony = 980;            // a script's
+inline constexpr std::uint32_t bleeds = 60207;         // of a weapon
+inline constexpr std::uint32_t no_shadow = 60208;      // no damage of it
 inline constexpr std::uint32_t once_only = 60009; // makes the next spell quicker
 } // namespace id
 
@@ -178,7 +191,7 @@ inline Magic small_magic(Expansion version)
             add(out, one);
         return out;
     };
-    all.reserve(128);
+    all.reserve(256);
 
     auto& heal = make(id::lesser_heal, "Lesser Heal", {{.effect = 10, .target = a_friend, .amount = 50}});
     heal.casting_time_index = 16;
@@ -276,6 +289,49 @@ inline Magic small_magic(Expansion version)
     incinerate.defense_type = 1;
     incinerate.spell_class_set = 5;
     incinerate.spell_class_mask = {0, 0x40, 0};
+    auto& pain = make(id::pain, "Pain", {{.effect = 6, .target = an_enemy, .amount = 10, .aura = 3, .period = 3000}});
+    pain.effect_bonus_coefficient[0] = 0.18F;
+    pain.spell_class_set = 6;
+    pain.spell_class_mask = {0x8000, 0, 0};
+    auto& immolate = make(id::immolate, "Immolate", {{.effect = 6, .target = an_enemy, .amount = 4, .aura = 3, .period = 3000}, {.effect = 2, .target = an_enemy, .amount = 8}});
+    immolate.spell_class_set = 5;
+    immolate.spell_class_mask = {4, 0, 0};
+    if (version == Expansion::wotlk)
+        add(immolate, {.effect = 77, .target = an_enemy});
+    make(id::venom, "Venom", {{.effect = 6, .target = an_enemy, .amount = 5, .aura = 3, .period = 3000}}).cumulative_aura = 3;
+    make(id::withers, "Withers", {{.effect = 6, .target = an_enemy, .amount = 5, .aura = 89, .period = 3000}});
+    make(id::at_once, "At Once", {{.effect = 6, .target = an_enemy, .amount = 5, .aura = 3, .period = 3000}}).attributes_ex_e = 0x200;
+    auto& agony = make(id::agony, "Agony", {{.effect = 6, .target = an_enemy, .amount = 5, .aura = 3, .period = 3000}});
+    agony.spell_class_set = 5;
+    agony.spell_class_mask = {0x400, 0, 0};
+    make(id::bleeds, "Bleeds", {{.effect = 6, .target = an_enemy, .amount = 5, .aura = 3, .period = 3000}});
+    auto& drain = make(id::drain_life, "Drain Life", {{.effect = 6, .target = an_enemy, .amount = 10, .aura = 53, .period = 1000}});
+    drain.effect_amplitude[0] = 0.5F;
+    drain.attributes_ex = 4;
+    drain.channel_interrupt_flags = 0x4000;
+    for (auto const number : {id::pain, id::immolate, id::venom, id::withers, id::at_once, id::agony, id::bleeds, id::drain_life})
+    {
+        auto& one = *std::ranges::find(all, number, &gamedata::Spell::id);
+        one.range_index = 5;
+        one.defense_type = number == id::bleeds ? 2 : 1;
+        one.school_mask = 32;
+        one.duration_index = number == id::drain_life ? 31 : 8;
+        one.start_recovery_time = 0;
+    }
+    make(id::shadow_power, "Shadow Power", {{.effect = 6, .target = itself, .amount = 100, .aura = 13, .misc = 32}}).attributes = 0x40;
+    make(id::resists_shadow, "Resists Shadow", {{.effect = 6, .target = itself, .amount = 150, .aura = 22, .misc = 32}}).attributes = 0x40;
+    auto& of_shadow = make(id::shadow_shield, "Shadow Shield", {{.effect = 6, .target = itself, .amount = 12, .aura = 69, .misc = 32}});
+    auto& no_shadow = make(id::no_shadow, "No Shadow", {{.effect = 6, .target = itself, .aura = 40, .misc = 32}});
+    for (auto* const one : {&of_shadow, &no_shadow})
+    {
+        one->duration_index = 30;
+        one->start_recovery_time = 0;
+    }
+    auto& critical_pains = make(id::critical_pains, "Critical Pains", {{.effect = 6, .target = itself, .aura = 286}});
+    critical_pains.attributes = 0x40;
+    critical_pains.spell_class_set = 6;
+    critical_pains.effect_item_type[0] = 0x8040;
+    critical_pains.effect_spell_class_mask_a = {0x8040, 0, 0};
     auto& barrier = make(id::barrier, "Barrier", {{.effect = 6, .target = itself, .amount = 15, .aura = 69, .misc = 127}});
     auto& costly = make(id::mana_barrier, "Mana Barrier", {{.effect = 6, .target = itself, .amount = 10, .aura = 97, .misc = 127}});
     costly.effect_amplitude[0] = 2;
@@ -422,7 +478,7 @@ inline Magic small_magic(Expansion version)
     if (version == Expansion::classic)
         for (auto& one : all)
         {
-            one.school = one.school_mask == 4 ? 2 : one.school_mask == 16 ? 4 : 1;
+            one.school = one.school_mask == 4 ? 2 : one.school_mask == 16 ? 4 : one.school_mask == 32 ? 5 : 1;
             one.school_mask = 0;
         }
     gamedata::SpellData data;

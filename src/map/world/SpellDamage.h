@@ -59,6 +59,11 @@ Taken harm(MapCopy& m, Harm const& harm, TellHarm const& tell = {});
 // What is left of a heal: of its auras, the one that takes the most and the one that adds the most.
 [[nodiscard]] double healing_taken(MapCopy const& m, entt::entity on, double amount);
 
+// Whether its ticks may be critical, in 3.3.5a: an aura of who cast it says so of the spell. `on`: as is_critical().
+[[nodiscard]] bool is_critical_tick(MapCopy& m, entt::entity caster, entt::entity on, gamedata::Spell const& spell);
+
+// This effect is a script, and it does nothing: what the client says of the spell is all in its other ones.
+[[nodiscard]] bool does_nothing(gamedata::Spell const& spell, std::size_t effect) noexcept;
 // Something of the spell is in no row, and is for a script: why, for the log. Empty: its rows say it all.
 [[nodiscard]] std::string_view left_to_a_script(gamedata::Spell const& spell) noexcept;
 

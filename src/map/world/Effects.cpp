@@ -205,6 +205,8 @@ SentSpell settled(MapCopy& m, Leaving const& leaving)
         }
         else if (spell.effect.at(i) == spell_effect::aura && spell.effect_aura.at(i) == aura_kind::heals)
             amount = modified(spell, how, Op::periodic_damage, amount + added_by_power(m, caster, spell, i, how, PowerOf::healing));
+        else if (spell.effect.at(i) == spell_effect::aura && (spell.effect_aura.at(i) == aura_kind::harms || spell.effect_aura.at(i) == aura_kind::drains))
+            amount = damage_of(m, caster, spell, i, how, amount, true);
         else if (spell.effect.at(i) == spell_effect::aura && (spell.effect_aura.at(i) == aura_kind::absorbs || spell.effect_aura.at(i) == aura_kind::absorbs_for_mana))
             amount += added_by_power(m, caster, spell, i, how, PowerOf::damage);
         out.amounts.at(i) = static_cast<std::int32_t>(std::lround(amount));

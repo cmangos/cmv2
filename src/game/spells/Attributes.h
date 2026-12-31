@@ -104,6 +104,7 @@ namespace attribute_ex_e
 inline constexpr std::uint32_t acts_during_channel = 0x00000001; // a channel that goes on whatever one does
 inline constexpr std::uint32_t while_stunned = 0x00000008;
 inline constexpr std::uint32_t not_on_player = 0x00000080;
+inline constexpr std::uint32_t ticks_at_once = 0x00000200; // when it is put too
 inline constexpr std::uint32_t hasted_duration = 0x00002000;
 inline constexpr std::uint32_t while_fleeing = 0x00020000;
 inline constexpr std::uint32_t while_confused = 0x00040000;

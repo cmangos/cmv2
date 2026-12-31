@@ -466,10 +466,13 @@ std::string not_done_here(gamedata::Spell const& spell, Expansion version, bool 
         auto const effect = spell.effect.at(i);
         if (effect == 0)
             continue;
-        if (effect == spell_effect::damage && spell.defense_type > of_magic)
+        bool const harms = effect == spell_effect::damage || (effect == spell_effect::aura && harms_by_ticks(spell.effect_aura.at(i)));
+        if (harms && spell.defense_type > of_magic)
             return "it strikes as a weapon does, and none does yet";
-        if (effect == spell_effect::damage && ((spell.attributes_ex & spells::attribute_ex::finishing) != 0 || spell.effect_points_per_combo.at(i) != 0))
+        if (harms && ((spell.attributes_ex & spells::attribute_ex::finishing) != 0 || spell.effect_points_per_combo.at(i) != 0))
             return "nobody has combo points yet";
+        if (does_nothing(spell, i))
+            continue;
         if (!is_done_here(spell, i))
             return std::format("nothing does its effect {} yet", effect);
         auto const kind = spell.effect_aura.at(i);

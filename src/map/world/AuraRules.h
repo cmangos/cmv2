@@ -16,6 +16,7 @@ namespace cm::map::world
 // Spell::effect_aura, the clients' numbers: those that are more than a characteristic (game/stats/Sources.h knows these).
 namespace aura_kind
 {
+inline constexpr std::uint16_t harms = 3;              // every few seconds, as the three below
 inline constexpr std::uint16_t heals = 8;
 inline constexpr std::uint16_t heals_a_part = 20;
 inline constexpr std::uint16_t gives_a_part_of_mana = 21;
@@ -23,9 +24,11 @@ inline constexpr std::uint16_t gives_power = 24;
 inline constexpr std::uint16_t faster = 31;
 inline constexpr std::uint16_t slower = 33;
 inline constexpr std::uint16_t form = 36;
+inline constexpr std::uint16_t drains = 53;            // health, for who cast it
 inline constexpr std::uint16_t swims_faster = 58;
 inline constexpr std::uint16_t absorbs = 69;           // damage of its schools
 inline constexpr std::uint16_t damage_taken = 87;      // percent, of its schools
+inline constexpr std::uint16_t harms_a_part = 89;      // of all the health of who has it, every few seconds
 inline constexpr std::uint16_t absorbs_for_mana = 97;
 inline constexpr std::uint16_t modifies = 107;         // more or less of a value of its spells
 inline constexpr std::uint16_t modifies_a_part = 108;  // a part of it
@@ -39,7 +42,10 @@ inline constexpr std::uint16_t shorter_mechanic_alone = 234; // the most of them
 inline constexpr std::uint16_t resists_dispels = 235;        // of its enemies
 inline constexpr std::uint16_t shorter_defense_type = 245;   // 3.3.5a
 inline constexpr std::uint16_t shorter_dispel_type = 246;    // 3.3.5a
+inline constexpr std::uint16_t critical_ticks = 286;   // of the spells it names, those of who has it may be
 } // namespace aura_kind
+
+[[nodiscard]] bool harms_by_ticks(std::uint16_t kind) noexcept;
 
 inline constexpr std::int32_t last_form = 64;
 

@@ -103,6 +103,10 @@ void push_channel_back(MapCopy& m, entt::entity who)
     auto const less = client::since(Expansion::wotlk) ? all / 4 : milliseconds{blow_before_wotlk(cast.pushed)};
     ++cast.pushed;
     cast.until = std::max(cast.until - less, m.now());
+    // What it holds ends with it.
+    shorten_aura(m, who, cast.spell, m.ref(who).guid, less);
+    if (auto const on = cast.on ? m.find(cast.on) : entt::null; on != entt::null && on != who)
+        shorten_aura(m, on, cast.spell, m.ref(who).guid, less);
     cast.deadline = m.later(cast.until, who, &channel_over);
     auto const left = static_cast<std::uint32_t>(std::chrono::duration_cast<milliseconds>(cast.until - m.now()).count());
     tell_channel(m, who, Opcode::MSG_CHANNEL_UPDATE, client::write_channel_update(m.ref(who).guid, left));
