@@ -141,7 +141,7 @@ inline constexpr std::uint32_t no_shadow = 60208;      // no damage of it
 inline constexpr std::uint32_t with_the_swing = 60480; // mud, in place of the next swing
 inline constexpr std::uint32_t mine = 60481;           // two ranks of what one puts on oneself
 inline constexpr std::uint32_t mine_2 = 60482;
-inline constexpr std::uint32_t once_only = 60009; // makes the next spell quicker
+inline constexpr std::uint32_t once_only = 60009; // makes the next spell quicker, and stacks: nothing counts its charges
 inline constexpr std::uint32_t sinister = 60300;   // with a weapon: as much as it for a normal speed and 68, and a point of combo
 inline constexpr std::uint32_t backstab = 60301;   // as much and 150, then half as much again of all that, and a point
 inline constexpr std::uint32_t eviscerate = 60302; // finishes: 54, and 170 for each point
@@ -453,6 +453,7 @@ inline Magic small_magic(Expansion version)
     make(id::strike_2, "Heroic Strike", {{.effect = 58, .target = itself}}).attributes = 0x400;
     auto& once = make(id::once_only, "Presence", {{.effect = 6, .target = itself, .amount = -100, .aura = 108, .misc = 10}});
     once.proc_charges = 1;
+    once.cumulative_aura = 3;
 
     for (auto const& [number, percent] : {std::pair{id::ghost, 25}, std::pair{id::wisp, 50}})
     {

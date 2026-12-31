@@ -475,33 +475,6 @@ void look(MapCopy& m, entt::entity who, Deadline const& deadline)
 
 // --- With its player ---
 
-// What is left of their charges, in the rows of its auras.
-void enter(MapCopy& m, entt::entity who)
-{
-    if (magic(m) == nullptr)
-        return;
-    auto const& rows = m.registry().get<Character>(who).rows.character_aura;
-    for (auto& aura : m.registry().get<Auras>(who).all)
-    {
-        auto const* const spell = aura.origin == Aura::Origin::cast ? spell_of(m, aura.spell) : nullptr;
-        if (spell == nullptr || spell->proc_charges == 0)
-            continue;
-        auto const row = std::ranges::find_if(rows, [&](auto const& one) { return static_cast<std::uint32_t>(one.spell_id) == aura.spell && one.caster_guid == aura.caster; });
-        auto const kept = row == rows.end() ? 0 : std::int64_t{row->charges};
-        aura.charges = static_cast<std::uint16_t>(std::clamp<std::int64_t>(kept > 0 ? kept : std::int64_t{spell->proc_charges}, 0, UINT16_MAX)); // all of them, when none was written
-    }
-    its_auras_changed(m, who);
-}
-
-void save(MapCopy const& m, entt::entity who, Character& to)
-{
-    for (auto const& aura : m.registry().get<Auras>(who).all)
-        if (aura.origin == Aura::Origin::cast && aura.charges != 0)
-            for (auto& row : to.rows.character_aura)
-                if (static_cast<std::uint32_t>(row.spell_id) == aura.spell && row.caster_guid == aura.caster)
-                    row.charges = static_cast<decltype(row.charges)>(std::min<std::int64_t>(aura.charges, INT16_MAX));
-}
-
 void land(MapCopy& m, entt::entity who)
 {
     if (auto* const its = m.registry().try_get<Listening>(who))
@@ -550,12 +523,10 @@ bool spend_a_charge(MapCopy& m, entt::entity who, std::uint32_t id)
 void procs(Subjects& to)
 {
     to.carries<Listening>();
-    to.enters(&enter);
     to.lands(&land);
     to.dresses(&its_auras_changed);
     to.departs(&leave);
     to.leaves(&leave);
-    to.saves(&save);
     to.strikes(&before_a_blow);
     to.hears<SpellLanded>(&after_a_spell);
     to.hears<SpellGone>(&at_a_departure);

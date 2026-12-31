@@ -189,7 +189,7 @@ struct SpellData
     link::Expansion version = link::Expansion::classic;
     Table<Spell> client; // as the client has them, always
     // Those the server changes, whole, over the client's: a layer apart, so that both can be compared, and the layer changed
-    // without the client's data. Empty for now: correct() is where it will be filled.
+    // without the client's data. correct() gives none yet; whoever plays the spells may add some: game/spells/Charges.h.
     Table<Spell> corrected;
     Table<SpellCastTime> cast_times;
     Table<SpellDuration> durations;

@@ -7,6 +7,7 @@
 #include "game/spells/Targets.h"
 #include "map/world/AuraRules.h"
 #include "map/world/Book.h"
+#include "map/world/Charges.h"
 #include "map/world/Effects.h"
 #include "map/world/Shared.h"
 #include "map/world/SpellDamage.h"
@@ -122,16 +123,14 @@ std::string whole(gamedata::Spell const& spell, bool on_unit, Asked const& asked
             continue;
         if (!is_done_here(spell, i))
             return std::format("nothing does its effect {} yet", effect);
-        auto const kind = spell.effect_aura.at(i);
         if (effect == spell_effect::aura || effect == spell_effect::ground || is_lent(effect))
             if (auto why = why_not_put(spell, i, asked); !why.empty())
                 return why;
         if (effect == spell_effect::trigger)
             if (auto why = why_not_cast(spell, i, asked); !why.empty())
                 return why;
-        if (effect == spell_effect::aura && spell.proc_charges != 0 &&
-            (kind == aura_kind::modifies || kind == aura_kind::modifies_a_part || kind == aura_kind::damage_taken))
-            return "nothing counts its charges yet";
+        if (auto why = why_never_spent(spell, asked.version, asked.tables); !why.empty())
+            return why;
         // Those two know the place that their second target speaks of: one's home, that of the flag of a duel.
         if (effect != spell_effect::teleport && effect != spell_effect::duel && ((reach.pet | reach.world | reach.unknown) >> i & 1U) != 0)
             return std::format("whom its effect {} is for is not known here ({}, {})", effect, spell.implicit_target_a.at(i), spell.implicit_target_b.at(i));

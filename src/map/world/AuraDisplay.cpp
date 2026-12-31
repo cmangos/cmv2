@@ -7,6 +7,7 @@
 #include "map/world/AuraRules.h"
 #include "map/world/Auras.h"
 #include "map/world/Book.h"
+#include "map/world/Charges.h"
 #include "map/world/Sight.h"
 #include "map/world/Stats.h"
 #include "map/world/Subjects.h"
@@ -36,6 +37,7 @@ struct Told
         std::uint64_t caster = 0;
         Clock::time_point until{};
         std::uint8_t effects = 0; // that act
+        std::uint8_t count = 0;   // shown on it
         friend bool operator==(One const&, One const&) = default;
     };
     std::vector<One> all;
@@ -54,7 +56,7 @@ client::ShownAura shown_as(MapCopy const& m, Aura const& aura, gamedata::Spell c
     out.spell = aura.spell;
     out.effects = aura.effects;
     out.level = aura.level;
-    out.stacks = spell.cumulative_aura != 0 ? aura.stacks : 0;
+    out.stacks = shown_count(m, aura, spell);
     out.cancelable = !aura.harmful && (spell.attributes & spells::attribute::not_cancelable) == 0;
     out.harmful = aura.harmful;
     out.caster = aura.caster;
@@ -63,7 +65,6 @@ client::ShownAura shown_as(MapCopy const& m, Aura const& aura, gamedata::Spell c
         out.max_ms = static_cast<std::int32_t>(aura.lasts->count());
         out.left_ms = static_cast<std::int32_t>(left->count());
     }
-    (void)m;
     return out;
 }
 
@@ -111,12 +112,12 @@ void show_slots(MapCopy& m, entt::entity who)
     set(Field::UNIT_FIELD_AURAAPPLICATIONS, std::span{applications}.first(slots / 4));
 }
 
-std::vector<Told::One> told_now(Auras const& auras)
+std::vector<Told::One> told_now(MapCopy const& m, Auras const& auras)
 {
     std::vector<Told::One> out;
     for (auto const& aura : auras.all)
-        if (aura.slot != Aura::no_slot)
-            out.push_back({aura.slot, aura.id, aura.spell, aura.stacks, aura.caster, aura.until, aura.effects});
+        if (auto const* const spell = aura.slot != Aura::no_slot ? spell_of(m, aura.spell) : nullptr)
+            out.push_back({aura.slot, aura.id, aura.spell, aura.stacks, aura.caster, aura.until, aura.effects, shown_count(m, aura, *spell)});
     std::ranges::sort(out, {}, &Told::One::slot);
     return out;
 }
@@ -143,7 +144,7 @@ void tell_changes(MapCopy& m, entt::entity who)
     auto* const told = m.registry().try_get<Told>(who);
     if (told == nullptr)
         return; // its arrival tells them all
-    auto now = told_now(auras_of(m, who));
+    auto now = told_now(m, auras_of(m, who));
     if (now == told->all)
         return;
     auto const shown = all_shown(m, who);
@@ -162,8 +163,9 @@ void tell_changes(MapCopy& m, entt::entity who)
         {
             auto as_before = one;
             as_before.effects = before->effects;
+            as_before.count = before->count;
             if (as_before == *before)
-                continue; // put out, or acting again: its time is what it was
+                continue; // put out, or acting again, or a charge less: its time is what it was
         }
         tell_time(m, who, aura, before != told->all.end() && before->id == one.id && before->stacks == one.stacks);
     }
@@ -176,7 +178,7 @@ void tell_changes(MapCopy& m, entt::entity who)
 void arrive(MapCopy& m, entt::entity who)
 {
     auto const& auras = auras_of(m, who);
-    m.registry().emplace<Told>(who, told_now(auras));
+    m.registry().emplace<Told>(who, told_now(m, auras));
     auto const shown = all_shown(m, who);
     // Told when there is none too, as the official servers do. 3.3.5a's client clears there its table of the kinds of auras a unit has; until
     // then it holds what was in its memory, and one bit of it (the aura 273) takes the clothes off all the others it sees.

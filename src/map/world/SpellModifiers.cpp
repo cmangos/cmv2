@@ -2,6 +2,7 @@
 #include "map/world/SpellModifiers.h"
 
 #include "game/client/packets/Spells.h"
+#include "game/spells/Charges.h"
 #include "map/world/AuraRules.h"
 #include "map/world/Auras.h"
 #include "map/world/Book.h"
@@ -79,7 +80,7 @@ void refresh_modifiers(MapCopy& m, entt::entity who)
                 spell->effect_misc_value.at(i) >= spells::modifier_ops(version))
                 continue;
             now.add(static_cast<spells::Op>(spell->effect_misc_value.at(i)), kind == aura_kind::modifies_a_part, magic(m)->masks.of(*spell, i),
-                aura.amounts.at(i) * aura.stacks);
+                aura.amounts.at(i) * aura.stacks, aura.charges != 0 && spells::spent_by_casts(*spell) ? aura.id : 0);
         }
     }
     r.emplace_or_replace<Changing>(who, Changing{std::move(now)});

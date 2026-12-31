@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "map/Tables.h"
 
+#include "game/spells/Charges.h"
 #include "gamedata/Characters.h"
 #include "gamedata/ClientData.h"
 
@@ -165,12 +166,13 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
                 if (auto const added = masks.add_from(file); !added)
                     say(added.error());
             game.magic.emplace(std::move(*skills), std::move(*spells), std::move(*talents), std::move(masks));
-            if (auto const wrong = settle_stacking(*game.magic, game.stacking); !wrong.empty())
-                say(wrong);
             auto notes = spells::ProcNotes::own(version);
             if (auto const file = client_data / procs_file; std::filesystem::exists(file, error))
                 if (auto const added = notes.add_from(file); !added)
                     say(added.error());
+            spells::give_charges(game.magic->spells, notes);
+            if (auto const wrong = settle_stacking(*game.magic, game.stacking); !wrong.empty())
+                say(wrong);
             game.procs.emplace(game.magic->spells, game.magic->masks, notes);
         }
         else
@@ -289,10 +291,11 @@ void Tables::set_magic(Expansion version, Magic magic, std::string_view procs)
 {
     auto& its = game(version);
     its.magic = std::move(magic);
-    its.why_not += settle_stacking(*its.magic, its.stacking);
     auto notes = spells::ProcNotes::own(version);
     if (auto const added = notes.add(procs); !added)
         its.why_not += added.error();
+    spells::give_charges(its.magic->spells, notes);
+    its.why_not += settle_stacking(*its.magic, its.stacking);
     its.procs.emplace(its.magic->spells, its.magic->masks, notes);
 }
 

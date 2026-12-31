@@ -9,6 +9,7 @@
 #include "map/world/Bodies.h"
 #include "map/world/Book.h"
 #include "map/world/Casts.h"
+#include "map/world/Charges.h"
 #include "map/world/ComboPoints.h"
 #include "map/world/Death.h"
 #include "map/world/Duels.h"
@@ -271,6 +272,7 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
         m.send(who, Opcode::SMSG_CAST_RESULT, *done);
     if (auto const body = client::write_spell_go(go))
         m.send(watchers(m, who, true), Opcode::SMSG_SPELL_GO, *body);
+    spend_charges(m, who, cast, spell);
     happened(m, SpellGone{.by = m.ref(who), .on = m.ref(on_unit ? on : who), .spell = spell.id, .harmful = hostile || (!on_unit && !is_helpful(spell)), .by_a_proc = cast.by_a_proc,
                        .from = from});
     if (is_finishing(spell) && !missed)

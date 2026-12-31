@@ -187,6 +187,8 @@ void load(MapCopy& m, entt::entity who)
         aura.level = level_of(m, who); // its caster's is not kept
         aura.harmful = !is_helpful(*spell);
         aura.bears = damage_it_bears(m, who, *spell); // what it had borne is not kept
+        if (spell->proc_charges != 0) // all of them, when none was written
+            aura.charges = static_cast<std::uint16_t>(std::clamp<std::int64_t>(row.charges > 0 ? std::int64_t{row.charges} : std::int64_t{spell->proc_charges}, 1, UINT16_MAX));
         if (ends)
         {
             aura.lasts = milliseconds{std::min(row.max_duration_ms, longest_kept)};
@@ -293,7 +295,7 @@ void save(MapCopy const& m, entt::entity who, Character& to)
         while (std::ranges::contains(rows.character_aura, index, &gen::CharacterAuraRow::aura_index))
             ++index;
         rows.character_aura.push_back({.aura_index = index, .spell_id = static_cast<std::int32_t>(aura.spell), .caster_guid = aura.caster, .item_id = {},
-            .stack_count = aura.stacks, .charges = 0, .max_duration_ms = left ? aura.lasts->count() : -1, .remaining_ms = left ? left->count() : -1});
+            .stack_count = aura.stacks, .charges = static_cast<std::int16_t>(std::min<int>(aura.charges, INT16_MAX)), .max_duration_ms = left ? aura.lasts->count() : -1, .remaining_ms = left ? left->count() : -1});
         for (std::int16_t i = 0; i < 3; ++i)
             if ((aura.laid >> i & 1U) != 0)
                 rows.character_aura_effect.push_back({.aura_index = index, .effect_index = i, .base_points = aura.amounts.at(static_cast<std::size_t>(i)),
