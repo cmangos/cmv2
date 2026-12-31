@@ -141,12 +141,13 @@ Recovery recovery(gamedata::SpellData const& data, gamedata::Spell const& spell,
     if (global > 0)
     {
         bool const normal = out.global_category == global_category && global == global_ms;
-        global = modified(spell, caster, Op::global_recovery, global);
         // Haste makes it shorter, for spells alone, down to a second. Not in 1.12.1, which has no haste rating.
         if (normal && data.version >= link::Expansion::tbc &&
             (spell.attributes & (attribute::ranged_slot | attribute::ability)) == 0 && spell.defense_type != defense_melee &&
             spell.defense_type != defense_ranged)
             global = std::clamp(static_cast<std::int32_t>(static_cast<float>(global) * caster.cast_speed), global_least_ms, global_ms);
+        // After it, as the client counts: a talent may go under the second.
+        global = modified(spell, caster, Op::global_recovery, global);
     }
     out.global_ms = static_cast<std::uint32_t>(std::max(global, 0));
     return out;

@@ -246,7 +246,7 @@ BOOST_AUTO_TEST_CASE(talents_change_them)
     auto again = recovery(data, spell, mage);
     BOOST_TEST(again.spell_ms == 6000U);
     BOOST_TEST(again.category_ms == 6000U);
-    BOOST_TEST(again.global_ms == 1260U);
+    BOOST_TEST(again.global_ms == 1250U); // the haste, then the talent
     auto fixed = spell;
     fixed.attributes_ex_f = attribute_ex_f::category_not_modified;
     BOOST_TEST(recovery(data, fixed, mage).category_ms == 8000U);
