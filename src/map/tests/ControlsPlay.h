@@ -42,7 +42,8 @@ inline constexpr std::uint32_t slow_roots = 60712; // roots, that harm too, as t
 inline constexpr std::uint32_t fear = 60713;       // 15 s
 inline constexpr std::uint32_t blind = 60714;      // 15 s: it wanders
 inline constexpr std::uint32_t sheep = 60715;      // likewise, in this shape
-inline constexpr std::uint32_t last_of_these = sheep;
+inline constexpr std::uint32_t parade = 60716;     // asks for a sword in hand
+inline constexpr std::uint32_t last_of_these = parade;
 } // namespace id
 
 namespace unit
@@ -92,6 +93,9 @@ inline Magic with_controls(Expansion version)
     fear.proc_type_mask = 0x000A02A8;
     make(id::blind, {{.effect = 6, .target = an_enemy, .aura = 5}});
     make(id::sheep, {{.effect = 6, .target = an_enemy, .aura = 5}, {.effect = 6, .target = an_enemy, .aura = 56, .misc = 16372}});
+    auto& parade = make(id::parade, {{.effect = 10, .target = itself, .amount = 5}});
+    parade.equipped_item_class = 2;
+    parade.equipped_item_subclass = 1 << 7;
     make(id::silence, {{.effect = 6, .target = an_enemy, .aura = 27}}).mechanic = 9;
     make(id::both, {{.effect = 6, .target = an_enemy, .aura = 60}});
     make(id::pacifies, {{.effect = 6, .target = an_enemy, .aura = 25}});

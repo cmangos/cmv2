@@ -225,7 +225,11 @@ BOOST_DATA_TEST_CASE(disarmed, each_version, version)
     BOOST_TEST_REQUIRE(before.attacks[stats::attack::main_hand].time_ms == 3500U);
     BOOST_TEST(before.parry.value > 0.0F);
     BOOST_TEST(int{world::disarmed_hands(m, who)} == 0);
+    play.cast(2, id::parade);
+    BOOST_TEST(play.refused(2) == -1);
     play.put(1, id::disarms, 2);
+    play.cast(2, id::parade);
+    BOOST_TEST(play.refused(2) == play.number(spells::CastResult::equipped_item_class));
     BOOST_TEST(play.flags(2) == unit::disarmed);
     bool const wotlk = version == Expansion::wotlk;
     BOOST_TEST(int{world::disarmed_hands(m, who)} == (wotlk ? 5 : 1));

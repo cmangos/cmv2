@@ -8,6 +8,7 @@
 #include "map/world/Bodies.h"
 #include "map/world/Book.h"
 #include "map/world/Casts.h"
+#include "map/world/Controls.h"
 #include "map/world/ComboPoints.h"
 #include "map/world/Death.h"
 #include "map/world/Dispels.h"
@@ -79,8 +80,10 @@ class Things final : public spells::Belongings
 public:
     Things(MapCopy& m, entt::entity who) : m_all(holdings(m, who))
     {
+        constexpr std::uint8_t main_hand = 15; // then the other one, and what shoots
+        auto const disarmed = static_cast<std::uint32_t>(disarmed_hands(m, who)) << main_hand;
         for (auto const& one : world::worn(m, who).items)
-            if (!one.broken && one.item != nullptr && one.slot < visible_slots)
+            if (!one.broken && one.item != nullptr && one.slot < visible_slots && (disarmed >> one.slot & 1U) == 0)
                 m_worn.push_back({.slot = one.slot, .item_class = one.item->item_class, .subclass = one.item->item_subclass});
         for (auto const& item : m_all.items())
             if (auto const card = at_hand(m_all, item) ? m.shared().tables->item_cards(m.shared().version)->find(item.kind->entry) : std::nullopt;
