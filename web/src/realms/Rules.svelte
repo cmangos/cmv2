@@ -23,6 +23,8 @@
   let wrong = $state('');
   let turn = 0;
   const timers = new Map<string, number>();
+  const busy = new Set<string>(); // the rules whose order is under way: one at a time for each
+  const again = new Set<string>(); // of these, those to be sent once more behind it
 
   const where = $derived(realm ? (realms.find((one) => one.realm === realm)?.name ?? String(realm)) : t('rules.all'));
   const groups = $derived([...new Set((rules ?? []).map(groupOf))].sort((a, b) => rank(a) - rank(b)));
@@ -59,10 +61,10 @@
       wrong = '';
       void read();
     });
-    const again = () => { if (!document.hidden) void read(); };
-    document.addEventListener('visibilitychange', again);
+    const back = () => { if (!document.hidden) void read(); };
+    document.addEventListener('visibilitychange', back);
     return () => {
-      document.removeEventListener('visibilitychange', again);
+      document.removeEventListener('visibilitychange', back);
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
       turn++;
@@ -74,35 +76,39 @@
     drafts[rule.name] = text;
     wrong = '';
     clearTimeout(timers.get(rule.name));
-    timers.set(rule.name, window.setTimeout(() => void send(rule), wait));
+    timers.set(rule.name, window.setTimeout(() => void send(rule.name), wait));
   }
   function step(rule: Rule, way: number) {
     const from = typed(drafts[rule.name] ?? '');
     const next = (Number.isNaN(from) ? mine(rule, realm) : from) + way * stepOf(rule);
     type(rule, shown(Math.min(Number(rule.max), Math.max(Number(rule.min), next))), 600);
   }
-  async function send(rule: Rule) {
-    clearTimeout(timers.get(rule.name));
-    const text = drafts[rule.name];
-    if (text === undefined) return;
+  function reset(rule: Rule) {
+    drafts[rule.name] = String(inherited(rule, realm));
+    void send(rule.name);
+  }
+  // What changes while the answer is awaited stays in its box, and is sent behind it. By its name: the rules are read again meanwhile.
+  async function send(name: string) {
+    clearTimeout(timers.get(name));
+    if (busy.has(name)) return void again.add(name);
+    const rule = rules?.find((one) => one.name === name);
+    const text = drafts[name];
+    if (!rule || text === undefined) return;
     const value = typed(text);
     if (!(value >= Number(rule.min) && value <= Number(rule.max))) {
-      wrong = rule.name;
+      wrong = name;
       return say(t('rules.wrong', { name: titleOf(rule), min: shown(rule.min), max: shown(rule.max) }), 'bad');
     }
-    if (value === mine(rule, realm)) {
-      delete drafts[rule.name];
-      return;
+    const like_the_others = value === inherited(rule, realm);
+    if (like_the_others ? setOn(rule, realm) : value !== mine(rule, realm)) {
+      busy.add(name);
+      const done = await order(like_the_others ? 'rule.reset' : 'rule.set', { name, ...(like_the_others ? {} : { value: String(value) }), ...(realm ? { realm: String(realm) } : {}) },
+        'rules.done', { name: titleOf(rule), value: `${shown(value)} ${unitOf(rule)}`, where });
+      if (done) await read();
+      busy.delete(name);
     }
-    if (value === inherited(rule, realm)) return reset(rule);
-    await change('rule.set', rule, { value: String(value) }, value);
-  }
-  const reset = (rule: Rule) => change('rule.reset', rule, {}, inherited(rule, realm));
-  async function change(name: string, rule: Rule, args: Record<string, string>, value: number) {
-    const done = await order(name, { name: rule.name, ...args, ...(realm ? { realm: String(realm) } : {}) }, 'rules.done',
-      { name: titleOf(rule), value: `${shown(value)} ${unitOf(rule)}`, where });
-    if (done) await read();
-    delete drafts[rule.name];
+    if (drafts[name] === text) delete drafts[name];
+    if (again.delete(name)) await send(name);
   }
 </script>
 
@@ -151,8 +157,8 @@
                   <div class="number">
                     <button aria-label={t('rules.less')} disabled={!can} onclick={() => step(rule, -1)}>−</button>
                     <input inputmode="decimal" autocomplete="off" aria-label={titleOf(rule)} disabled={!can} value={drafts[rule.name] ?? shown(mine(rule, realm))}
-                      oninput={(event) => type(rule, event.currentTarget.value, 60_000)} onblur={() => void send(rule)}
-                      onkeydown={(event) => { if (event.key === 'Enter') void send(rule); else if (event.key === 'Escape') { clearTimeout(timers.get(rule.name)); delete drafts[rule.name]; wrong = ''; } }} />
+                      oninput={(event) => type(rule, event.currentTarget.value, 60_000)} onblur={() => void send(rule.name)}
+                      onkeydown={(event) => { if (event.key === 'Enter') void send(rule.name); else if (event.key === 'Escape') { clearTimeout(timers.get(rule.name)); delete drafts[rule.name]; wrong = ''; } }} />
                     <span>{unitOf(rule)}</span>
                     <button aria-label={t('rules.more')} disabled={!can} onclick={() => step(rule, 1)}>+</button>
                   </div>
