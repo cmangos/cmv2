@@ -63,7 +63,7 @@ BOOST_AUTO_TEST_CASE(a_new_database_gets_the_latest_schema)
         BOOST_TEST(opened->migration.to == latest);
         BOOST_TEST(!opened->migration.backup.has_value());
         for (auto const* table : {"setting", "secret", "account", "account_ban", "ip_ban", "account_logon", "realm",
-                 "realm_build", "rule", "rule_change", "experience", "start_place", "quest_experience", "quest_money", "spell_power"})
+                 "realm_build", "rule", "rule_change", "experience", "start_place", "quest_experience", "quest_money", "spell_power", "weather"})
             BOOST_TEST(opened->db.table_exists(table).value_or(false), table);
     }
     // Reopened: nothing to do.
@@ -225,6 +225,31 @@ BOOST_AUTO_TEST_CASE(the_shares_of_the_power_come_with_the_eighth_version)
                      "attack_share_5, attack_dice) VALUES (1, 27085, 1, 0.119, 0, 0, 0, 0, 0, 0, 0)";
     BOOST_TEST(old->exec(add).has_value());
     BOOST_TEST(refused(old->exec(add))); // one row for each effect
+}
+
+// The ninth: what the weather is like. The table of the quests, the changes: still there.
+BOOST_AUTO_TEST_CASE(the_weather_comes_with_the_ninth_version)
+{
+    auto eighth = db::schema();
+    eighth.migrations.resize(8);
+    auto ninth = db::schema();
+    ninth.migrations.resize(9);
+    BOOST_TEST(store::model_of(ninth).value().tables.size() == store::model_of(eighth).value().tables.size() + 1);
+
+    TestDatabase old{false};
+    BOOST_REQUIRE(store::migrate(*old, eighth, {.binary_version = "test", .now = 1, .backup = false}).has_value());
+    BOOST_REQUIRE(!old->table_exists("weather").value());
+    BOOST_REQUIRE(old->exec("INSERT INTO rule_change (realm_id, table_name, row_key, column_name, multiplies, new_value, author_kind, author, changed_at) VALUES "
+                            "(3, 'quest_money', '1/30/2', 'money', 0, '46', 0, 'mod', 9)").has_value());
+    auto const done = store::migrate(*old, ninth, {.binary_version = "test", .now = 2, .backup = false});
+    if (!done)
+        BOOST_FAIL(store::describe(done.error()));
+    BOOST_TEST(done->from == 8u);
+    BOOST_TEST(done->to == 9u);
+    BOOST_TEST(old->scalar_int64("SELECT COUNT(*) FROM rule_change WHERE new_value = '46'")->value_or(0) == 1);
+    auto const add = "INSERT INTO weather (game_id, area_id, kind, spring, summer, autumn, winter) VALUES (1, 3521, 87, 100, 100, 100, 12.5)";
+    BOOST_TEST(old->exec(add).has_value());
+    BOOST_TEST(refused(old->exec(add))); // one row for each area
 }
 
 BOOST_AUTO_TEST_CASE(the_database_of_another_program_is_refused)

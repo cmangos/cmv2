@@ -9,6 +9,7 @@
 #include "gamedata/StartBars.h"
 #include "gamedata/StartPlaces.h"
 #include "gamedata/StartStats.h"
+#include "rules/Climates.h"
 #include "rules/Database.h"
 
 #include <cm/bytes/Expected.h>
@@ -33,6 +34,7 @@ struct Game // of a realm, all changes made
     gamedata::StartBars bars;
     rewards::QuestTables quests; // empty in the original: the program does not have them
     combat::PowerShares powers;  // of the spells
+    Climates climates;           // by area: what the weather is like
 };
 [[nodiscard]] AllRows const& the_originals(); // read once
 [[nodiscard]] Game const& original_game(link::Expansion version); // nothing changed; made once

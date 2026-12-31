@@ -18,6 +18,7 @@ extern const std::string_view power_shares;
 extern const std::string_view start_bars;
 extern const std::string_view start_places;
 extern const std::string_view start_stats;
+extern const std::string_view weather;
 } // namespace cm::rules::text
 
 namespace cm::rules
@@ -71,6 +72,9 @@ cm::expected<AllRows, std::string> originals()
     auto const powers = combat::read_power_shares(text::power_shares);
     if (!powers)
         return cm::unexpected("power_shares: " + powers.error());
+    auto const climates = read_climates(text::weather);
+    if (!climates)
+        return cm::unexpected("weather: " + climates.error());
     AllRows out;
     auto const rows = [&](Table table) -> Rows& { return out.at(static_cast<std::size_t>(table)); };
     for (auto const version : versions)
@@ -99,6 +103,12 @@ cm::expected<AllRows, std::string> originals()
             values.push_back(row.dice);
             rows(Table::spell_power)[{game, spell, static_cast<std::int64_t>(effect) + 1}] = std::move(values);
         });
+        for (auto const& [area, one] : climates->at(static_cast<std::size_t>(version)))
+        {
+            std::vector<double> values{static_cast<double>(one.state)};
+            values.insert(values.end(), one.chances.begin(), one.chances.end());
+            rows(Table::weather)[{game, area}] = std::move(values);
+        }
         each_kind([&](std::uint8_t race, std::uint8_t of_class) {
             Key const key{game, race, of_class};
             if (auto const at = places->of(version, race, of_class))
@@ -167,6 +177,9 @@ Game game_of(AllRows const& originals, std::vector<Change> const& changed, std::
             row.with_points.at(i) = v[2 + i];
         out.powers.set(static_cast<std::uint32_t>(key[1]), static_cast<std::size_t>(key[2]) - 1, row);
     }
+    for (auto const& [key, v] : final_rows(Table::weather, originals, changed, realm))
+        if (key[0] == game && key[1] <= 0xFFFFFFFF)
+            out.climates[static_cast<std::uint32_t>(key[1])] = {.state = whole<std::uint32_t>(v[0]), .chances = {v[1], v[2], v[3], v[4]}};
     return out;
 }
 

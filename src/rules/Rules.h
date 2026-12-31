@@ -49,6 +49,9 @@ enum class Rule : std::uint8_t
     xp_rate_kill,
     xp_rate_quest,
     xp_rate_explore,
+    weather_enabled,
+    weather_interval,
+    weather_rate,
 };
 
 struct RuleDef
@@ -62,7 +65,7 @@ struct RuleDef
     std::string_view description;
 };
 
-inline constexpr std::array<RuleDef, 34> all{{
+inline constexpr std::array<RuleDef, 37> all{{
     {Rule::duel_countdown, "duel.countdown", 3, 1, 60, "seconds", "Between the moment a duel is accepted and its beginning"}, // below 1, the clients count for ever
     {Rule::duel_leave_distance, "duel.leave_distance", 50, 5, 500, "yards", "Who goes farther than this from the flag of its duel is told to come back"},
     {Rule::duel_return_distance, "duel.return_distance", 40, 5, 500, "yards", "How near the flag it must come back"},
@@ -97,6 +100,9 @@ inline constexpr std::array<RuleDef, 34> all{{
     {Rule::xp_rate_kill, "xp.rate_kill", 1, 0, 1000, "times", "That of the monsters, on top of xp.rate"},
     {Rule::xp_rate_quest, "xp.rate_quest", 1, 0, 1000, "times", "That of the quests, on top of xp.rate"},
     {Rule::xp_rate_explore, "xp.rate_explore", 1, 0, 1000, "times", "That of the places one discovers, on top of xp.rate"},
+    {Rule::weather_enabled, "weather.enabled", 1, 0, 1, "on/off", "Whether it rains, snows and blows; 0: fine everywhere, but where a game master says otherwise"},
+    {Rule::weather_interval, "weather.interval", 1800, 10, 86400, "seconds", "How often the weather of a place may change, by one degree at a time"},
+    {Rule::weather_rate, "weather.rate", 1, 0, 100, "times", "How much of the time it rains, snows or blows, as many times what the table weather says, all of it at most; a place where it always does is left alone"},
 }};
 
 [[nodiscard]] constexpr bool in_order() noexcept

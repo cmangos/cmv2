@@ -66,7 +66,7 @@ struct Base
         auto opened = file != nullptr ? store::Database::open(*file) : store::Database::connect(std::get<store::ServerOptions>(place));
         BOOST_REQUIRE_MESSAGE(opened, (opened ? std::string{} : store::describe(opened.error())));
         db = std::make_unique<store::Database>(std::move(*opened));
-        auto const made = store::migrate(*db, {0x54455354, {{1, "the rules", make_tables()}, {2, "the quests", {make_table(Table::quest_experience), make_table(Table::quest_money)}}, {3, "the spells", {make_table(Table::spell_power)}}}}, {.binary_version = "test", .now = 100, .backup = false});
+        auto const made = store::migrate(*db, {0x54455354, {{1, "the rules", make_tables()}, {2, "the quests", {make_table(Table::quest_experience), make_table(Table::quest_money)}}, {3, "the spells", {make_table(Table::spell_power)}}, {4, "the weather", {make_table(Table::weather)}}}}, {.binary_version = "test", .now = 100, .backup = false});
         BOOST_REQUIRE_MESSAGE(made, (made ? std::string{} : store::describe(made.error())));
         auto const written = write_originals(*db, whole);
         BOOST_REQUIRE_MESSAGE(written, (written ? std::string{} : store::describe(written.error())));
@@ -387,6 +387,50 @@ BOOST_AUTO_TEST_CASE(what_power_adds_to_the_spells)
     BOOST_TEST((of(now, Expansion::tbc, 27019, 1, 2) == PowerShare{0, 0.15, 0.15}));
     BOOST_TEST((game_of(whole, heard, every_realm, Expansion::classic).powers == original_game(Expansion::classic).powers));
     BOOST_TEST(!makes_sense({"spell_power", "1/42208/1", "spell_share"}, How::sets, 11));
+}
+
+// What the weather is like: read from its text, a row for each area of each version, changed like any other table.
+BOOST_AUTO_TEST_CASE(what_the_weather_is_like)
+{
+    using link::Expansion;
+    auto const text = "# nothing\nclassic,tbc 12 2 20 15 20 12.5 # Elwynn Forest\nwotlk 12 3 0 0 0 100\n";
+    auto const read = read_climates(text);
+    BOOST_TEST_REQUIRE(read.has_value());
+    BOOST_TEST((read->at(0) == Climates{{12, {.state = 2, .chances = {20, 15, 20, 12.5}}}}));
+    BOOST_TEST((read->at(1) == read->at(0)));
+    BOOST_TEST(read->at(2).at(12).chances.at(static_cast<std::size_t>(Season::winter)) == 100);
+    for (std::string const wrong : {"tbc 12 2 20 15 20", "tbc 12 2 20 15 20 101", "tbc 12 2 20 15 20 -1", "tbc 12 2 20 15 20 5 5", "tbc 0 2 20 15 20 5", "retail 12 2 20 15 20 5",
+             "tbc 12 2 20 15 20 5\n* 12 2 20 15 20 5"})
+        BOOST_TEST(!read_climates(wrong).has_value(), wrong);
+
+    auto const& classic = original_game(Expansion::classic).climates;
+    auto const& tbc = original_game(Expansion::tbc).climates;
+    auto const& wotlk = original_game(Expansion::wotlk).climates;
+    BOOST_TEST((classic.size() == 37U && tbc.size() == 43U && wotlk.size() == 51U));
+    BOOST_TEST((classic.at(12) == Climate{.state = 2, .chances = {20, 15, 20, 20}}));
+    BOOST_TEST((tbc.at(3521) == Climate{.state = 87, .chances = {100, 100, 100, 100}}));
+    BOOST_TEST((tbc.at(3648) == Climate{})); // The Dead Mire, in it
+    BOOST_TEST((!classic.contains(3521) && !tbc.contains(4440) && wotlk.at(4440).state == 6U));
+
+    auto const set_cell = [&](std::string const& row, std::string const& column, double value, Author const& by, How how = How::sets) {
+        Cell const cell{"weather", row, column};
+        BOOST_REQUIRE(makes_sense(cell, how, value));
+        BOOST_REQUIRE(change(*db, cell, realm, how, value, by, 200).has_value());
+    };
+    set_cell("1/12", "winter", 60, admin);
+    set_cell("1/12", "winter", 2, event, How::multiplies); // a hundred at most
+    set_cell("1/3521", "*", 0, admin);
+    for (auto const column : {"kind", "spring", "summer", "autumn"})
+        set_cell("1/65535", column, 3, mod);
+    auto now = game_of(whole, from_wire(to_wire(changes(*db).value(), realm)), every_realm, Expansion::tbc).climates;
+    BOOST_TEST((now.at(12) == Climate{.state = 2, .chances = {20, 20, 20, 100}}));
+    BOOST_TEST(!now.contains(3521));
+    BOOST_TEST(!now.contains(65535)); // a value is missing
+    set_cell("1/65535", "winter", 4.5, mod);
+    now = game_of(whole, from_wire(to_wire(changes(*db).value(), realm)), every_realm, Expansion::tbc).climates;
+    BOOST_TEST((now.at(65535) == Climate{.state = 3, .chances = {3, 3, 3, 4.5}}));
+    BOOST_TEST((game_of(whole, changes(*db).value(), realm, Expansion::wotlk).climates == wotlk));
+    BOOST_TEST(!makes_sense({"weather", "1/12", "winter"}, How::sets, 101));
 }
 
 // What a realm is told makes there what it makes here, to the last bit; and nothing of the others.

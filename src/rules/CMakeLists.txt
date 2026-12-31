@@ -4,6 +4,7 @@
 #   Tables.h      the rules that are tables: what a level takes, what a new character begins with
 #   Database.h    the original and the changes, apart, in the database of the realms
 #   Wire.h        what is changed for a realm, as it is told to who plays by it
+#   Climates.h    what the weather is like, place by place
 #   Game.h        their originals, from the texts of data/, and what the maps make of them
 add_library(cm_rules STATIC Database.cpp Tables.cpp)
 add_library(cm::rules ALIAS cm_rules)
@@ -12,11 +13,11 @@ target_compile_features(cm_rules PUBLIC cxx_std_23)
 target_link_libraries(cm_rules PUBLIC cm::bytes cm::store PRIVATE cm_warnings)
 
 include("${PROJECT_SOURCE_DIR}/cmake/CmEmbed.cmake")
-set(CM_RULE_TEXTS base_attributes base_pools experience power_shares start_bars start_places start_stats)
+set(CM_RULE_TEXTS base_attributes base_pools experience power_shares start_bars start_places start_stats weather)
 list(TRANSFORM CM_RULE_TEXTS PREPEND "${PROJECT_SOURCE_DIR}/data/")
 list(TRANSFORM CM_RULE_TEXTS APPEND ".txt")
 cm_embed("${CMAKE_CURRENT_BINARY_DIR}/Texts.cpp" cm::rules::text ${CM_RULE_TEXTS})
-add_library(cm_rules_game STATIC Game.cpp Wire.cpp "${CMAKE_CURRENT_BINARY_DIR}/Texts.cpp")
+add_library(cm_rules_game STATIC Climates.cpp Game.cpp Wire.cpp "${CMAKE_CURRENT_BINARY_DIR}/Texts.cpp")
 add_library(cm::rules_game ALIAS cm_rules_game)
 target_link_libraries(cm_rules_game PUBLIC cm::game_combat cm::game_rewards cm::gamedata cm::link cm::rules PRIVATE cm_warnings)
 

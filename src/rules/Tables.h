@@ -30,8 +30,9 @@ enum class Table : std::uint8_t
     quest_experience, // what a quest gives, by its level and its difficulty, from 1 to 8
     quest_money,      // the same, in copper; its difficulty may be another
     spell_power,      // what the power of its caster adds to an effect of a spell, from 1 to 3 (game/combat/PowerShares.h)
+    weather,          // what the weather of a place is like (rules/Climates.h)
 };
-inline constexpr std::size_t table_count = 9;
+inline constexpr std::size_t table_count = 10;
 
 struct ColumnDef
 {
@@ -60,6 +61,7 @@ inline constexpr std::array<std::string_view, 3> by_race_class{"game", "race", "
 inline constexpr std::array<std::string_view, 4> by_button{"game", "race", "class", "button"};
 inline constexpr std::array<std::string_view, 3> by_difficulty{"game", "level", "difficulty"};
 inline constexpr std::array<std::string_view, 3> by_effect{"game", "spell", "effect"};
+inline constexpr std::array<std::string_view, 2> by_area{"game", "area"};
 inline constexpr std::array experience{ColumnDef{"experience", 1, many}};
 inline constexpr std::array class_level{ColumnDef{"strength", 1, 10'000}, ColumnDef{"agility", 1, 10'000}, ColumnDef{"stamina", 1, 10'000}, ColumnDef{"intellect", 1, 10'000},
     ColumnDef{"spirit", 1, 10'000}, ColumnDef{"health", 1, 1'000'000}, ColumnDef{"mana", 0, 1'000'000}};
@@ -75,6 +77,9 @@ inline constexpr std::array quest_money{ColumnDef{"money", 0, many}};
 inline constexpr std::array spell_power{ColumnDef{"spell_share", 0, 10, true}, ColumnDef{"attack_share", 0, 10, true}, ColumnDef{"attack_share_1", 0, 10, true},
     ColumnDef{"attack_share_2", 0, 10, true}, ColumnDef{"attack_share_3", 0, 10, true}, ColumnDef{"attack_share_4", 0, 10, true}, ColumnDef{"attack_share_5", 0, 10, true},
     ColumnDef{"attack_dice", 0, 10, true}};
+// The kind: a number of the clients' Weather table. The rest: of a hundred.
+inline constexpr std::array weather{ColumnDef{"kind", 0, 0xFFFF}, ColumnDef{"spring", 0, 100, true}, ColumnDef{"summer", 0, 100, true}, ColumnDef{"autumn", 0, 100, true},
+    ColumnDef{"winter", 0, 100, true}};
 } // namespace detail
 
 inline constexpr std::array<TableDef, table_count> tables{{
@@ -87,6 +92,7 @@ inline constexpr std::array<TableDef, table_count> tables{{
     {Table::quest_experience, "quest_experience", detail::by_difficulty, detail::quest_experience},
     {Table::quest_money, "quest_money", detail::by_difficulty, detail::quest_money},
     {Table::spell_power, "spell_power", detail::by_effect, detail::spell_power},
+    {Table::weather, "weather", detail::by_area, detail::weather},
 }};
 
 inline constexpr std::size_t most_keys = 4;
