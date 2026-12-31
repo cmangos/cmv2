@@ -33,7 +33,7 @@ struct Player
     Guid guid = 0;
     AccountId account = 0;
     ProcessId map = 0; // the map process that announced it last
-    link::msg::Route route;
+    Route route;
     Epoch epoch = 0;
     link::msg::GameFacts facts;
     std::string key; // name_key(facts.name)

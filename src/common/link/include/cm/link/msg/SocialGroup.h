@@ -488,13 +488,13 @@ struct RaidIcon
     friend bool operator==(RaidIcon const&, RaidIcon const&) = default;
 };
 
-// the social service → relay (stream, 0x2086): one group event for `sessions` (one copy per relay).
+// the social service → relay (stream, 0x2086): one group event, a copy for each relay.
 struct GroupEvent
 {
     static constexpr Opcode opcode{0x2086};
     static constexpr MessageClass message_class = MessageClass::stream;
 
-    std::vector<std::uint64_t> sessions;
+    std::vector<Recipient> to;
     GroupEventKind kind = GroupEventKind::result;
     GroupVerb verb = GroupVerb::list; // result
     GroupCode code = GroupCode::ok;   // result, invited
@@ -517,7 +517,7 @@ struct GroupEvent
 
     static void fields(auto& self, auto& io)
     {
-        io.list(self.sessions, max_recipients);
+        io.list(self.to, max_recipients);
         io.enumeration(self.kind, GroupEventKind::ping);
         io.enumeration(self.verb, GroupVerb::list);
         io.enumeration(self.code, GroupCode::unavailable);

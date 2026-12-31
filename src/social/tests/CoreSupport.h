@@ -54,6 +54,15 @@ inline std::vector<std::uint8_t> raw(std::string_view text)
     return {text.begin(), text.end()};
 }
 
+// The sessions of those an event is for.
+inline std::vector<std::uint64_t> sessions_of(auto const& event)
+{
+    std::vector<std::uint64_t> out;
+    for (auto const& one : event.to)
+        out.push_back(one.session);
+    return out;
+}
+
 inline msg::PlayerPresence player(std::uint32_t guid, std::uint32_t account, std::string name, msg::Route route,
                                   std::uint64_t epoch = 1)
 {

@@ -50,7 +50,8 @@ namespace
 constexpr std::size_t asks_per_turn = 100;
 constexpr std::chrono::milliseconds asks_every{100};
 constexpr std::chrono::seconds look_every{1};
-constexpr std::size_t max_held = 100; // for one who comes in
+constexpr std::size_t max_held = 100;     // for one who comes in
+constexpr std::size_t max_held_talk = 50; // what is said takes no more of it: its group and its friends are told once
 
 struct Session
 {
@@ -135,11 +136,11 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
                 return;
             self->log.warning("the social service is gone: {}. Those who play go on, but talk only around them", error.message);
             self->link.reset();
-            std::vector<std::uint64_t> all;
+            std::vector<msg::Recipient> all;
             for (auto& [id, session] : self->sessions)
             {
                 session.contacts.unlinked();
-                all.push_back(id);
+                all.push_back({.session = id, .character = session.character});
             }
             self->show_each(all, [](Session& session) {
                 auto out = forgotten(session.dungeon, session.group.grouped());
@@ -178,38 +179,39 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         hear<msg::ChatEvent>([](Impl& self, msg::ChatEvent const& event) {
             if (event.type == msg::ChatEventType::channel)
                 return self.show_channel_line(event);
-            self.show(event.sessions, [&] { return render(event); });
+            self.show(event.to, [&] { return render(event); }, max_held_talk);
         });
-        hear<msg::AddonEvent>([](Impl& self, msg::AddonEvent const& event) { self.show(event.sessions, [&] { return render(event); }); });
+        hear<msg::AddonEvent>([](Impl& self, msg::AddonEvent const& event) { self.show(event.to, [&] { return render(event); }, max_held_talk); });
         hear<msg::ChannelEvent>([](Impl& self, msg::ChannelEvent const& event) { self.show_channel(event); });
         hear<msg::SystemEvent>([](Impl& self, msg::SystemEvent const& event) { self.show_system(event); });
         hear<msg::ContactEvent>([](Impl& self, msg::ContactEvent const& event) {
-            for (auto const id : event.sessions)
-                if (auto* const session = self.in_world(id)) // else its lists are asked once it is in, and say it
+            for (auto const& one : event.to)
+                if (auto* const session = self.addressee(one); session != nullptr && session->in_world) // else its lists are asked once it is in, and say it
                 {
                     VersionOf const scope{session->version};
-                    self.show_or_hold(id, *session, render(event, session->contacts));
+                    for (auto const& packet : render(event, session->contacts))
+                        self.show_or_hold(one.session, *session, packet);
                 }
         });
         hear<msg::GroupEvent>([](Impl& self, msg::GroupEvent const& event) {
-            self.show_each(event.sessions, [&](Session& session) { return render(event, session.character, session.group); });
+            self.show_each(event.to, [&](Session& session) { return render(event, session.character, session.group); });
         });
         hear<msg::GuildEvent>([](Impl& self, msg::GuildEvent const& event) {
-            self.show_each(event.sessions, [&](Session& session) { return render(event, session.character, session.guild); });
+            self.show_each(event.to, [&](Session& session) { return render(event, session.character, session.guild); });
         });
         hear<msg::DungeonEvent>([](Impl& self, msg::DungeonEvent const& event) {
-            self.show_each(event.sessions, [&](Session& session) { return render(event, session.group.grouped(), session.dungeon); });
+            self.show_each(event.to, [&](Session& session) { return render(event, session.group.grouped(), session.dungeon); });
         });
         hear<msg::CalendarEvent>([](Impl& self, msg::CalendarEvent const& event) {
-            self.show_each(event.sessions, [&](Session& session) {
+            self.show_each(event.to, [&](Session& session) {
                 if (event.news.answer)
                     session.calendar.answered();
                 return render(event, session.character, std::chrono::system_clock::now());
             });
         });
-        hear<msg::WhoResult>([](Impl& self, msg::WhoResult const& result) { self.show(result.sessions, [&] { return shown(render(result)); }); });
-        hear<msg::WhoisResult>([](Impl& self, msg::WhoisResult const& result) { self.show(result.sessions, [&] { return shown(render(result)); }); });
-        hear<msg::AnnounceEvent>([](Impl& self, msg::AnnounceEvent const& event) { self.show(event.sessions, [&] { return Rendered{render(event)}; }); });
+        hear<msg::WhoResult>([](Impl& self, msg::WhoResult const& result) { self.show(result.to, [&] { return shown(render(result)); }); });
+        hear<msg::WhoisResult>([](Impl& self, msg::WhoisResult const& result) { self.show(result.to, [&] { return shown(render(result)); }); });
+        hear<msg::AnnounceEvent>([](Impl& self, msg::AnnounceEvent const& event) { self.show(event.to, [&] { return Rendered{render(event)}; }); });
 
         msg::SocialPlayers all{.full = true, .players = {}};
         for (auto const& [id, session] : sessions)
@@ -287,6 +289,12 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         auto const at = sessions.find(id);
         return at != sessions.end() && at->second.in_world ? &at->second : nullptr;
     }
+    // Who an event names, on its way into the world too; nobody when that character is gone, though its client may be back with another.
+    [[nodiscard]] Session* addressee(msg::Recipient const& to)
+    {
+        auto const at = sessions.find(to.session);
+        return at != sessions.end() && !at->second.gone && at->second.character == to.character ? &at->second : nullptr;
+    }
     [[nodiscard]] gamedata::GameChannels const* names_of(Session const& session) const
     {
         auto const& its = names->at(static_cast<std::size_t>(session.version));
@@ -299,39 +307,36 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
     [[nodiscard]] static Rendered shown(ChatPacket packet) { return std::optional{std::move(packet)}; }
 
     // Not before its client has its own character. Its map tells it, on another link, that it has no friends just before that: a list
-    // that came first would be wiped, and it is given once.
-    void show_or_hold(std::uint64_t id, Session& session, std::vector<ChatPacket> packets) const
+    // that came first would be wiped, and it is given once. What waits goes away with its character.
+    void show_or_hold(std::uint64_t id, Session& session, ChatPacket const& packet, std::size_t most = max_held) const
     {
-        for (auto& packet : packets)
-            if (session.in_world && session.shown)
-                to_client(id, packet.opcode, packet.body);
-            else if (session.held.size() < max_held)
-                session.held.push_back(std::move(packet));
+        if (session.in_world && session.shown)
+            to_client(id, packet.opcode, packet.body);
+        else if (session.held.size() < most)
+            session.held.push_back(packet);
     }
 
-    // What is not the same for each; for those who come in too, as soon as they can see it.
+    // What is not the same for each.
     template <class F>
-    void show_each(std::vector<std::uint64_t> const& to, F make)
+    void show_each(std::vector<msg::Recipient> const& to, F make)
     {
-        for (auto const id : to)
-        {
-            auto const at = sessions.find(id);
-            if (at == sessions.end() || at->second.gone)
-                continue;
-            auto& session = at->second;
-            VersionOf const scope{session.version};
-            show_or_hold(id, session, make(session));
-        }
+        for (auto const& one : to)
+            if (auto* const session = addressee(one))
+            {
+                VersionOf const scope{session->version};
+                for (auto const& packet : make(*session))
+                    show_or_hold(one.session, *session, packet);
+            }
     }
 
     // Those of one event are in the same realm: one version, one packet.
     template <class F>
-    void show(std::vector<std::uint64_t> const& to, F make)
+    void show(std::vector<msg::Recipient> const& to, F make, std::size_t most = max_held)
     {
         std::optional<Rendered> packet;
-        for (auto const id : to)
+        for (auto const& one : to)
         {
-            auto const* const session = in_world(id);
+            auto* const session = addressee(one);
             if (session == nullptr)
                 continue; // just gone
             VersionOf const scope{session->version};
@@ -340,7 +345,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
             if (!*packet)
                 return log.debug("an event of the social service is not shown: {}", packet->error());
             if (auto const& made = **packet; made.has_value())
-                to_client(id, made->opcode, made->body);
+                show_or_hold(one.session, *session, *made, most);
         }
     }
 
@@ -349,9 +354,9 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
     {
         std::optional<std::string> written_for;
         Rendered packet;
-        for (auto const id : event.sessions)
+        for (auto const& one : event.to)
         {
-            auto* const session = in_world(id);
+            auto* const session = addressee(one);
             auto const name = session != nullptr ? session->channels.name(event.channel) : std::nullopt;
             if (!name)
                 continue;
@@ -364,7 +369,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
             if (!packet)
                 return log.debug("an event of the social service is not shown: {}", packet.error());
             if (auto const& made = *packet; made.has_value())
-                to_client(id, made->opcode, made->body);
+                show_or_hold(one.session, *session, *made, max_held_talk);
         }
     }
 
@@ -372,9 +377,9 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
     {
         std::optional<std::string> written_for;
         std::optional<ChatPacket> packet;
-        for (auto const id : event.sessions)
+        for (auto const& one : event.to)
         {
-            auto* const session = in_world(id);
+            auto* const session = addressee(one);
             if (session == nullptr)
                 continue;
             VersionOf const scope{session->version};
@@ -389,14 +394,14 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
                 written_for = *name;
             }
             if (packet)
-                to_client(id, packet->opcode, packet->body);
+                show_or_hold(one.session, *session, *packet);
             if (closes) // it does not free the place its client keeps for its join
             {
                 msg::ChannelEvent left;
                 left.kind = msg::ChannelEventKind::you_left;
                 left.channel = event.channel;
                 if (auto const out = render(left, *name, data))
-                    to_client(id, out->opcode, out->body);
+                    show_or_hold(one.session, *session, *out);
                 session->channels.apply(left, data);
             }
         }
@@ -404,21 +409,21 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
 
     void show_system(msg::SystemEvent const& event)
     {
-        auto to = event.sessions;
+        auto to = event.to;
         auto const now = Clock::now();
         if (event.kind == msg::SystemKind::chat_unavailable)
         {
             // It does not say of what. Its player is told only when it asked for something itself.
-            std::erase_if(to, [&](std::uint64_t id) {
-                auto const* const session = in_world(id);
+            std::erase_if(to, [&](msg::Recipient const& one) {
+                auto const* const session = addressee(one);
                 return session == nullptr || ((session->channels.requested_lately(now) || session->contacts.list_requested_lately(now)) &&
                                                  now - session->asked > join_answer_timeout);
             });
-            for (auto const id : event.sessions)
-                if (auto* const session = in_world(id))
+            for (auto const& one : event.to)
+                if (auto* const session = addressee(one))
                 {
                     VersionOf const scope{session->version};
-                    close_joins(id, *session, now - presence_wait);
+                    close_joins(one.session, *session, now - presence_wait);
                     session->channels.unavailable(now);
                     session->contacts.unavailable(now);
                 }

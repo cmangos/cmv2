@@ -71,7 +71,7 @@ msg::ChannelEvent event(msg::ChannelEventKind kind, std::uint32_t number, std::u
 
 msg::ContactEvent result(msg::ContactResult what, std::string name = {}, std::vector<msg::Contact> contacts = {})
 {
-    return {{1}, msg::ContactEventKind::result, what, std::move(name), std::move(contacts)};
+    return {{}, msg::ContactEventKind::result, what, std::move(name), std::move(contacts)};
 }
 
 constexpr std::uint8_t voiced = client::member_flags::voiced;
@@ -116,7 +116,7 @@ BOOST_AUTO_TEST_CASE(an_add_on_is_given_the_bytes_that_another_sent)
     for (auto const version : {Expansion::classic, Expansion::tbc, Expansion::wotlk})
     {
         VersionOf const scope{version};
-        auto const sent = link::encode(msg::AddonEvent{{1}, msg::ChatType::party, {4211, "Ana"}, kept});
+        auto const sent = link::encode(msg::AddonEvent{{}, msg::ChatType::party, {4211, "Ana"}, kept});
         BOOST_REQUIRE(sent.has_value());
         auto const packet = render(link::decode<msg::AddonEvent>(*sent).value()).value().value();
         auto const line = client::read_chat_line(packet.opcode, packet.body).value();
@@ -196,7 +196,7 @@ BOOST_AUTO_TEST_CASE(the_services_events_as_the_client_shows_them)
     VersionOf const scope{Expansion::tbc};
     msg::Speaker const ana{4211, "Ana", false, false, true}; // busy
     // A whisper: language 0, its sender's GUID, the DND tag.
-    auto whisper = render(msg::ChatEvent{{1}, msg::ChatEventType::whisper, 0, ana, "salut", {}});
+    auto whisper = render(msg::ChatEvent{{}, msg::ChatEventType::whisper, 0, ana, "salut", {}});
     BOOST_TEST_REQUIRE(whisper.has_value());
     BOOST_TEST_REQUIRE(whisper->has_value());
     BOOST_TEST(((*whisper)->opcode == Opcode::SMSG_MESSAGECHAT));
@@ -207,55 +207,55 @@ BOOST_AUTO_TEST_CASE(the_services_events_as_the_client_shows_them)
     BOOST_TEST(line->text == "salut");
     BOOST_TEST(line->tag == client::chat_tag::dnd);
     // Its inform: no tag.
-    auto inform = render(msg::ChatEvent{{2}, msg::ChatEventType::whisper_inform, 0, ana, "salut", {}});
+    auto inform = render(msg::ChatEvent{{}, msg::ChatEventType::whisper_inform, 0, ana, "salut", {}});
     line = client::read_chat_line((**inform).opcode, (**inform).body);
     BOOST_TEST_REQUIRE(line.has_value());
     BOOST_TEST((line->type == ChatType::CHAT_MSG_WHISPER_INFORM));
     BOOST_TEST(line->tag == 0U);
     // The away message.
-    auto away = render(msg::ChatEvent{{2}, msg::ChatEventType::dnd, 0, ana, "busy", {}});
+    auto away = render(msg::ChatEvent{{}, msg::ChatEventType::dnd, 0, ana, "busy", {}});
     line = client::read_chat_line((**away).opcode, (**away).body);
     BOOST_TEST_REQUIRE(line.has_value());
     BOOST_TEST((line->type == ChatType::CHAT_MSG_DND));
     BOOST_TEST(line->text == "busy");
     // A game master's guild line: its own packet, with its name.
     msg::Speaker const momo{4212, "Momo", true, false, false};
-    auto guild = render(msg::ChatEvent{{1}, msg::ChatEventType::guild, 0, momo, "hello", {}});
+    auto guild = render(msg::ChatEvent{{}, msg::ChatEventType::guild, 0, momo, "hello", {}});
     BOOST_TEST(((**guild).opcode == Opcode::SMSG_GM_MESSAGECHAT));
     line = client::read_chat_line((**guild).opcode, (**guild).body);
     BOOST_TEST_REQUIRE(line.has_value());
     BOOST_TEST(line->gm_name == "Momo");
     BOOST_TEST(line->tag == client::chat_tag::gm);
     // A channel's is not written here: each client has its own name of it.
-    auto channel = render(msg::ChatEvent{{1}, msg::ChatEventType::channel, 7, ana, "x", {0, 0, "rp"}});
+    auto channel = render(msg::ChatEvent{{}, msg::ChatEventType::channel, 7, ana, "x", {0, 0, "rp"}});
     BOOST_TEST_REQUIRE(channel.has_value());
     BOOST_TEST(!channel->has_value());
     // An add-on's: language −1, "prefix TAB text", never the game master's packet.
-    auto addon = render(msg::AddonEvent{{1}, msg::ChatType::whisper, momo, addon_text("DBM\tpull 10")});
+    auto addon = render(msg::AddonEvent{{}, msg::ChatType::whisper, momo, addon_text("DBM\tpull 10")});
     BOOST_TEST(((**addon).opcode == Opcode::SMSG_MESSAGECHAT));
     line = client::read_chat_line((**addon).opcode, (**addon).body);
     BOOST_TEST_REQUIRE(line.has_value());
     BOOST_TEST(line->language == client::language_addon);
     BOOST_TEST(line->text == "DBM\tpull 10");
     // The notices: the client's texts where it has them.
-    auto const not_found = render(msg::SystemEvent{{1}, msg::SystemKind::player_not_found, "Nobody", 0});
+    auto const not_found = render(msg::SystemEvent{{}, msg::SystemKind::player_not_found, "Nobody", 0});
     BOOST_TEST((not_found->opcode == Opcode::SMSG_CHAT_PLAYER_NOT_FOUND));
     BOOST_TEST(*client::read_chat_player_not_found(not_found->body) == "Nobody");
-    BOOST_TEST((render(msg::SystemEvent{{1}, msg::SystemKind::wrong_faction, {}, 0})->opcode ==
+    BOOST_TEST((render(msg::SystemEvent{{}, msg::SystemKind::wrong_faction, {}, 0})->opcode ==
                 Opcode::SMSG_CHAT_WRONG_FACTION));
-    auto const muted = render(msg::SystemEvent{{1}, msg::SystemKind::muted, {}, 60000});
+    auto const muted = render(msg::SystemEvent{{}, msg::SystemKind::muted, {}, 60000});
     BOOST_TEST((muted->opcode == Opcode::SMSG_CHAT_RESTRICTED));
     BOOST_TEST((*client::read_chat_restricted(muted->body) == client::ChatRestriction::squelched));
-    auto const unavailable = render(msg::SystemEvent{{1}, msg::SystemKind::chat_unavailable, {}, 0});
+    auto const unavailable = render(msg::SystemEvent{{}, msg::SystemKind::chat_unavailable, {}, 0});
     BOOST_TEST((*client::read_chat_restricted(unavailable->body) == client::ChatRestriction::throttled));
-    auto const language = render(msg::SystemEvent{{1}, msg::SystemKind::language_not_known, {}, 0});
+    auto const language = render(msg::SystemEvent{{}, msg::SystemKind::language_not_known, {}, 0});
     BOOST_TEST((language->opcode == Opcode::SMSG_NOTIFICATION));
 }
 
 BOOST_AUTO_TEST_CASE(who_is_in_no_group_is_told_so_in_3_3_5a)
 {
     using Bytes = std::vector<std::uint8_t>;
-    auto const told = [](msg::ChatType type) { return render(msg::SystemEvent{{1}, msg::SystemKind::not_in_group, {}, 0, type}); };
+    auto const told = [](msg::ChatType type) { return render(msg::SystemEvent{{}, msg::SystemKind::not_in_group, {}, 0, type}); };
     for (auto const version : {Expansion::classic, Expansion::tbc})
     {
         VersionOf const scope{version};
@@ -278,10 +278,10 @@ BOOST_AUTO_TEST_CASE(who_is_not_heard_by_a_guild_is_told_why)
         VersionOf const scope{version};
         for (auto const type : {msg::ChatType::guild, msg::ChatType::officer})
         {
-            auto const none = render(msg::SystemEvent{{1}, msg::SystemKind::not_in_group, {}, 0, type}).value();
+            auto const none = render(msg::SystemEvent{{}, msg::SystemKind::not_in_group, {}, 0, type}).value();
             BOOST_TEST((none.opcode == Opcode::SMSG_GUILD_COMMAND_RESULT));
             BOOST_TEST((none.body == Bytes{13, 0, 0, 0, 0, 9, 0, 0, 0}));
-            auto const mute = render(msg::SystemEvent{{1}, msg::SystemKind::not_in_group, "Tea", 0, type}).value();
+            auto const mute = render(msg::SystemEvent{{}, msg::SystemKind::not_in_group, "Tea", 0, type}).value();
             BOOST_TEST((mute.opcode == Opcode::SMSG_GUILD_COMMAND_RESULT));
             BOOST_TEST((mute.body == Bytes{13, 0, 0, 0, 'T', 'e', 'a', 0, 8, 0, 0, 0}));
         }
@@ -294,7 +294,7 @@ BOOST_AUTO_TEST_CASE(what_each_client_is_told_of_a_refusal)
     for (auto const version : {Expansion::classic, Expansion::tbc, Expansion::wotlk})
     {
         VersionOf const scope{version};
-        auto const muted = render(msg::SystemEvent{{1}, msg::SystemKind::muted, {}, 60000}).value();
+        auto const muted = render(msg::SystemEvent{{}, msg::SystemKind::muted, {}, 60000}).value();
         auto const wait = chat_unavailable();
         BOOST_TEST((muted.opcode == (version == Expansion::classic ? Opcode::SMSG_NOTIFICATION : Opcode::SMSG_CHAT_RESTRICTED)));
         BOOST_TEST((muted.body != wait.body));
@@ -380,7 +380,7 @@ BOOST_AUTO_TEST_CASE(a_friend_s_news_as_3_3_5a_shows_them)
     bob.zone = 4613;
     auto const told = [&](K kind) {
         ContactSession session;
-        return render(msg::ContactEvent{{1}, kind, {}, {}, {bob}}, session);
+        return render(msg::ContactEvent{{}, kind, {}, {}, {bob}}, session);
     };
     for (auto const version : {Expansion::classic, Expansion::tbc})
     {
@@ -482,7 +482,7 @@ BOOST_AUTO_TEST_CASE(the_services_results_as_the_client_shows_them)
     session.asked({msg::ContactVerb::list, 0, lists::friends, {}});
     for (auto const expected : {lists::all, lists::friends})
     {
-        auto const packets = render(msg::ContactEvent{{1}, msg::ContactEventKind::list, {}, {}, {bob}}, session);
+        auto const packets = render(msg::ContactEvent{{}, msg::ContactEventKind::list, {}, {}, {bob}}, session);
         BOOST_TEST_REQUIRE(packets.size() == 1U);
         BOOST_TEST(client::read_contact_list(packets[0].body)->lists == expected);
     }
@@ -517,7 +517,7 @@ BOOST_AUTO_TEST_CASE(the_services_results_as_the_client_shows_them)
     // 1.12.1: a list is two packets.
     VersionOf const classic{Expansion::classic};
     ContactSession old;
-    auto const both = render(msg::ContactEvent{{1}, msg::ContactEventKind::list, {}, {}, {bob}}, old);
+    auto const both = render(msg::ContactEvent{{}, msg::ContactEventKind::list, {}, {}, {bob}}, old);
     BOOST_TEST_REQUIRE(both.size() == 2U);
     BOOST_TEST((both[0].opcode == Opcode::SMSG_FRIEND_LIST));
     BOOST_TEST((both[1].opcode == Opcode::SMSG_IGNORE_LIST));

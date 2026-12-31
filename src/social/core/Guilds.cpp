@@ -105,7 +105,7 @@ void Guilds::arrived(std::span<const Guid> guids)
     }
 }
 
-void Guilds::show_motd(GuildState const& guild, msg::Route const& to)
+void Guilds::show_motd(GuildState const& guild, Route const& to)
 {
     if (guild.motd.empty())
         return;
@@ -161,13 +161,13 @@ std::string Guilds::name_for(Guid guid) const
 
 // --- What is sent ---
 
-void Guilds::send(msg::GuildEvent const& event, std::span<const msg::Route> to)
+void Guilds::send(msg::GuildEvent const& event, std::span<const Route> to)
 {
     if (!to.empty())
         m_distributor.deliver(Level::group, event, to);
 }
 
-void Guilds::result(msg::Route const& to, GuildVerb verb, GuildCode code, std::string_view name)
+void Guilds::result(Route const& to, GuildVerb verb, GuildCode code, std::string_view name)
 {
     if (code != GuildCode::ok)
         ++m_counters.refused;
@@ -178,7 +178,7 @@ void Guilds::result(msg::Route const& to, GuildVerb verb, GuildCode code, std::s
     send(event, to);
 }
 
-void Guilds::unavailable(msg::Route const& to, GuildVerb verb)
+void Guilds::unavailable(Route const& to, GuildVerb verb)
 {
     result(to, verb, GuildCode::unavailable);
 }
@@ -406,7 +406,7 @@ msg::GuildEdit Guilds::request(GuildState const& guild, GuildOp op, Guid actor) 
     return out;
 }
 
-void Guilds::edit(msg::Route const& to, GuildVerb verb, msg::GuildEdit request, std::string name, int tries)
+void Guilds::edit(Route const& to, GuildVerb verb, msg::GuildEdit request, std::string name, int tries)
 {
     request.key = m_next_key; // another each time: the store answers a key once
     m_next_key += 256; // the low bits are the realm's

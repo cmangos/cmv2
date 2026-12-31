@@ -420,7 +420,7 @@ BOOST_FIXTURE_TEST_CASE(moderators_mutes_kicks_and_bans, Fixture)
     command(4211, Verb::moderator, {0, 0, "raid"}, "bob");
     auto to_b = events(*b);
     BOOST_REQUIRE(to_b.size() == 1u); // one copy for Bob and Cid
-    BOOST_TEST(to_b[0].sessions.size() == 2u);
+    BOOST_TEST(to_b[0].to.size() == 2u);
     BOOST_TEST((to_b[0].kind == Kind::mode_change));
     BOOST_TEST(to_b[0].player.flags == msg::channel_flag::moderator);
 
@@ -431,7 +431,7 @@ BOOST_FIXTURE_TEST_CASE(moderators_mutes_kicks_and_bans, Fixture)
     to_b = events(*b);
     BOOST_REQUIRE(to_b.size() == 1u);
     BOOST_TEST((to_b[0].kind == Kind::muted));
-    BOOST_TEST(to_b[0].sessions == std::vector<std::uint64_t>{14});
+    BOOST_TEST(sessions_of(to_b[0]) == std::vector<std::uint64_t>{14});
     command(4212, Verb::kick, {0, 0, "raid"}, "maria"); // the owner: only the owner may
     BOOST_TEST((events(*b).at(0).kind == Kind::not_owner));
 
@@ -442,7 +442,7 @@ BOOST_FIXTURE_TEST_CASE(moderators_mutes_kicks_and_bans, Fixture)
     BOOST_TEST(to_b[0].player.guid == 4213u);
     BOOST_TEST(to_b[0].other.guid == 4212u);
     BOOST_TEST((to_b[1].kind == Kind::you_left)); // the slot of the banned is freed
-    BOOST_TEST(to_b[1].sessions == std::vector<std::uint64_t>{14});
+    BOOST_TEST(sessions_of(to_b[1]) == std::vector<std::uint64_t>{14});
     BOOST_TEST(channels->members(1, 0, 0, "raid") == (std::vector<Guid>{4211, 4212}));
     join(4213, "raid");
     BOOST_TEST((events(*b).at(0).kind == Kind::banned));
@@ -453,7 +453,7 @@ BOOST_FIXTURE_TEST_CASE(moderators_mutes_kicks_and_bans, Fixture)
     to_b = events(*b);
     BOOST_TEST((to_b.at(0).kind == Kind::joined)); // to Bob
     BOOST_TEST((to_b.back().kind == Kind::you_joined));
-    BOOST_TEST(to_b.back().sessions == std::vector<std::uint64_t>{14});
+    BOOST_TEST(sessions_of(to_b.back()) == std::vector<std::uint64_t>{14});
 
     clear();
     command(4211, Verb::moderate, {0, 0, "raid"});
@@ -534,7 +534,7 @@ BOOST_FIXTURE_TEST_CASE(a_game_master_is_never_banned_and_enters_past_an_old_ban
     auto const refused_b = events(*b);
     BOOST_REQUIRE(refused_b.size() == 1u);
     BOOST_TEST((refused_b[0].kind == Kind::not_moderator));
-    BOOST_TEST(refused_b[0].sessions == std::vector<std::uint64_t>{12});
+    BOOST_TEST(sessions_of(refused_b[0]) == std::vector<std::uint64_t>{12});
     BOOST_TEST(events(*a).empty());
     BOOST_TEST(channels->members(1, 0, 0, "raid") == (std::vector<Guid>{4211, 4212, 4213}));
     command(4211, Verb::kick, {0, 0, "raid"}, "gm"); // kicked, it may be

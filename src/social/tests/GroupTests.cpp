@@ -172,7 +172,7 @@ struct Raid : World
         distributor.pump();
         std::vector<msg::GroupEvent> out;
         for (auto const& e : port.all<msg::GroupEvent>())
-            if (std::ranges::find(e.sessions, session) != e.sessions.end())
+            if (std::ranges::contains(e.to, session, &msg::Recipient::session))
                 out.push_back(e);
         return out;
     }
@@ -306,7 +306,7 @@ BOOST_AUTO_TEST_CASE(changes_become_the_members_events)
     BOOST_REQUIRE(list.has_value());
     BOOST_TEST(last(*a, 5, GroupEventKind::list).has_value()); // Eva too, on relay A
     BOOST_TEST(list->group.members.size() == 5u);
-    BOOST_TEST(std::ranges::count(list->sessions, 3u) == 1); // Bob, on relay B
+    BOOST_TEST(std::ranges::count(list->to, 3u, &msg::Recipient::session) == 1); // Bob, on relay B
     auto const offline = std::ranges::find(list->group.members, cid, &msg::GroupViewMember::character);
     BOOST_TEST(!offline->online);
     BOOST_TEST(offline->name == "Cid"); // offline: its name from the store's mirror
@@ -656,7 +656,7 @@ BOOST_AUTO_TEST_CASE(who_ignores_a_member_does_not_hear_it)
     distributor.pump();
     auto const heard = a->all<msg::ChatEvent>();
     BOOST_REQUIRE(heard.size() == 1u);
-    BOOST_TEST((heard[0].sessions == std::vector<std::uint64_t>{1})); // Lea alone, of those on relay A
+    BOOST_TEST((sessions_of(heard[0]) == std::vector<std::uint64_t>{1})); // Lea alone, of those on relay A
     BOOST_TEST(b->all<msg::ChatEvent>().size() == 1u);
 }
 

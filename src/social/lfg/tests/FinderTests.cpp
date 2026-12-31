@@ -316,7 +316,7 @@ struct Realm335 : World
         distributor.pump();
         std::vector<msg::DungeonEvent> out;
         for (auto& at = read[guid]; at < a->sent.size(); ++at)
-            if (auto const* const event = std::get_if<msg::DungeonEvent>(&a->sent[at]); event != nullptr && std::ranges::contains(event->sessions, guid))
+            if (auto const* const event = std::get_if<msg::DungeonEvent>(&a->sent[at]); event != nullptr && std::ranges::contains(event->to, guid, &msg::Recipient::session))
                 out.push_back(*event);
         return out;
     }
@@ -325,7 +325,7 @@ struct Realm335 : World
         distributor.pump();
         std::optional<msg::DungeonEvent> out;
         for (auto const& one : a->sent)
-            if (auto const* const event = std::get_if<msg::DungeonEvent>(&one); event != nullptr && event->kind == kind && std::ranges::contains(event->sessions, guid))
+            if (auto const* const event = std::get_if<msg::DungeonEvent>(&one); event != nullptr && event->kind == kind && std::ranges::contains(event->to, guid, &msg::Recipient::session))
                 out = *event;
         return out;
     }
@@ -335,7 +335,7 @@ struct Realm335 : World
         std::optional<msg::GroupView> out;
         for (auto const& one : a->sent)
             if (auto const* const event = std::get_if<msg::GroupEvent>(&one);
-                event != nullptr && event->kind == msg::GroupEventKind::list && std::ranges::contains(event->sessions, guid))
+                event != nullptr && event->kind == msg::GroupEventKind::list && std::ranges::contains(event->to, guid, &msg::Recipient::session))
                 out = event->group;
         return out;
     }

@@ -41,7 +41,7 @@ BOOST_FIXTURE_TEST_CASE(a_whisper_reaches_its_receiver_and_informs_its_sender, F
     auto const to_bob = b->all<msg::ChatEvent>();
     BOOST_REQUIRE(to_bob.size() == 1u);
     BOOST_TEST((to_bob[0].type == msg::ChatEventType::whisper));
-    BOOST_TEST(to_bob[0].sessions == std::vector<std::uint64_t>{12});
+    BOOST_TEST(sessions_of(to_bob[0]) == std::vector<std::uint64_t>{12});
     BOOST_TEST(to_bob[0].sender.guid == 4211u);
     BOOST_TEST(to_bob[0].sender.name == "Maria");
     BOOST_TEST(to_bob[0].text == "hello");
@@ -49,7 +49,7 @@ BOOST_FIXTURE_TEST_CASE(a_whisper_reaches_its_receiver_and_informs_its_sender, F
     auto const to_maria = a->all<msg::ChatEvent>();
     BOOST_REQUIRE(to_maria.size() == 1u);
     BOOST_TEST((to_maria[0].type == msg::ChatEventType::whisper_inform));
-    BOOST_TEST(to_maria[0].sessions == std::vector<std::uint64_t>{77});
+    BOOST_TEST(sessions_of(to_maria[0]) == std::vector<std::uint64_t>{77});
     BOOST_TEST(to_maria[0].sender.guid == 4212u);
     BOOST_TEST(to_maria[0].text == "hello");
     BOOST_TEST(chat.counters().whispers == 1u);
@@ -191,7 +191,7 @@ BOOST_FIXTURE_TEST_CASE(a_relay_speaks_only_for_its_own_sessions, Fixture)
     auto const to_b = b->all<msg::SystemEvent>();
     BOOST_REQUIRE(to_b.size() == 1u);
     BOOST_TEST((to_b[0].kind == msg::SystemKind::chat_unavailable));
-    BOOST_TEST(to_b[0].sessions == std::vector<std::uint64_t>{77});
+    BOOST_TEST(sessions_of(to_b[0]) == std::vector<std::uint64_t>{77});
 }
 
 BOOST_FIXTURE_TEST_CASE(a_message_before_its_entry_waits_for_it, Fixture)

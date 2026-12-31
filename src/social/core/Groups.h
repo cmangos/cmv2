@@ -94,7 +94,7 @@ public:
 
     // From its session, checked, and its group known (Chat).
     void command(Player const& asker, link::msg::GroupCommand const& command, Clock::time_point now);
-    void unavailable(link::msg::Route const& to, link::msg::GroupVerb verb);
+    void unavailable(Route const& to, link::msg::GroupVerb verb);
     void stats(ProcessId map, link::msg::GroupMemberStats const& stats);
     // Those of them whose group is known, and whose session was not told of it.
     void arrived(std::span<const Guid> guids, Clock::time_point now);
@@ -130,7 +130,7 @@ private:
         std::set<Guid> answered;
     };
     using Icons = std::array<std::uint64_t, link::msg::raid_icon_count>;
-    using Routes = std::vector<link::msg::Route>;
+    using Routes = std::vector<Route>;
 
     void invite(Player const& asker, GroupState const* group, link::msg::GroupCommand const& command, Clock::time_point now);
     void accept(Player const& asker, Clock::time_point now);
@@ -166,8 +166,8 @@ private:
     [[nodiscard]] Routes answer_routes(GroupState const& group) const;
     // Who leads when `leaving` does no more, among those who play. 0: none.
     [[nodiscard]] Guid successor(GroupState const& group, Guid leaving) const;
-    void send(link::msg::GroupEvent const& event, std::span<const link::msg::Route> to);
-    void send(link::msg::GroupEvent const& event, link::msg::Route const& to) { send(event, std::span{&to, 1}); }
+    void send(link::msg::GroupEvent const& event, std::span<const Route> to);
+    void send(link::msg::GroupEvent const& event, Route const& to) { send(event, std::span{&to, 1}); }
 
     RealmId m_realm;
     Distributor& m_distributor;

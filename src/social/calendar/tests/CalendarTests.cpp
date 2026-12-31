@@ -61,11 +61,11 @@ BOOST_FIXTURE_TEST_CASE(those_who_play_hear_it, Desk)
     auto const mine = a->all<msg::CalendarEvent>();
     BOOST_REQUIRE(mine.size() == 2U); // in the order of the store; nothing for who does not play
     BOOST_TEST((mine[0].news.kind == Kind::alert));
-    BOOST_TEST(mine[0].sessions == Sessions{11});
+    BOOST_TEST(sessions_of(mine[0]) == Sessions{11});
     BOOST_TEST((mine[1].news.kind == Kind::removed));
     auto const hers = b->all<msg::CalendarEvent>();
     BOOST_REQUIRE(hers.size() == 1U);
-    BOOST_TEST(hers[0].sessions == Sessions{22});
+    BOOST_TEST(sessions_of(hers[0]) == Sessions{22});
 }
 
 BOOST_FIXTURE_TEST_CASE(there_is_always_an_answer, Desk)

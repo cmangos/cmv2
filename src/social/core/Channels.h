@@ -160,7 +160,7 @@ private:
     [[nodiscard]] link::msg::ChannelMember member_of(Channel const& channel, Guid guid) const;
     [[nodiscard]] std::string name_of(Guid guid) const;
     [[nodiscard]] Player const* online(Guid guid) const;
-    [[nodiscard]] std::vector<link::msg::Route> routes(Channel const& channel, Guid but = 0) const;
+    [[nodiscard]] std::vector<Route> routes(Channel const& channel, Guid but = 0) const;
 
     Channel& game_channel(Key const& key);
     Channel* custom_channel(Key const& key);

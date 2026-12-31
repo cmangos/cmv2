@@ -16,7 +16,7 @@ constexpr std::size_t max_waiting = 5; // of a session: its client asks for one 
 
 } // namespace
 
-void Calendar::command(msg::Route const& from, msg::CalendarCommand const& command)
+void Calendar::command(Route const& from, msg::CalendarCommand const& command)
 {
     auto& waiting = (*m_waiting)[from.session];
     if (waiting >= max_waiting)
@@ -39,22 +39,22 @@ void Calendar::command(msg::Route const& from, msg::CalendarCommand const& comma
         done(std::nullopt);
 }
 
-void Calendar::answered(msg::Route const& from, Guid asker, msg::CalendarDone const& done)
+void Calendar::answered(Route const& from, Guid asker, msg::CalendarDone const& done)
 {
     for (auto const& notice : done.notices)
     {
-        std::vector<msg::Route> to;
+        std::vector<Route> to;
         for (auto const guid : notice.to)
             if (guid == asker)
                 to.push_back(from);
             else if (auto const* const player = m_presence.find(guid); player != nullptr)
                 to.push_back(player->route);
         if (!to.empty())
-            m_distributor.deliver(Level::group, Event{msg::CalendarEvent{.sessions = {}, .news = notice.news}}, to);
+            m_distributor.deliver(Level::group, Event{msg::CalendarEvent{.to = {}, .news = notice.news}}, to);
     }
 }
 
-void Calendar::failed(msg::Route const& from)
+void Calendar::failed(Route const& from)
 {
     msg::CalendarEvent out;
     out.news.kind = msg::CalendarNewsKind::error;

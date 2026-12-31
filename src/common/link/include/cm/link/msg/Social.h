@@ -48,10 +48,25 @@ inline constexpr std::size_t max_channel_password = 128;
 inline constexpr std::size_t max_channel_members = 0xFFFF;
 // An add-on's message, its prefix with it, in bytes: the official servers never passed on a longer one.
 inline constexpr std::size_t max_addon_text = 255;
-// The sessions of one relay that receive one event.
+// Those of one relay that receive one event.
 inline constexpr std::size_t max_recipients = 0xFFFF;
 // The longest text of a chat message, in characters (code points): longer texts are cut.
 inline constexpr std::size_t chat_characters = 255;
+
+// Who an event is for. A session may have another character by the time it is there: the relay gives it to nobody then; and what comes
+// before its character is in the world is given as soon as it is.
+struct Recipient
+{
+    std::uint64_t session = 1;
+    std::uint32_t character = limits::min_character;
+
+    static void fields(auto& self, auto& io)
+    {
+        io.u64(self.session, limits::min_key, limits::max_key);
+        io.u32(self.character, limits::min_character, limits::max_character);
+    }
+    friend bool operator==(Recipient const&, Recipient const&) = default;
+};
 
 // Someone who plays through the relay.
 struct SocialPlayer
@@ -233,13 +248,13 @@ struct AddonSend
     friend bool operator==(AddonSend const&, AddonSend const&) = default;
 };
 
-// the social service → relay (stream): a chat event, once per relay, for `sessions` (this relay's recipients).
+// the social service → relay (stream): a chat event, once per relay.
 struct ChatEvent
 {
     static constexpr Opcode opcode{0x2081};
     static constexpr MessageClass message_class = MessageClass::stream;
 
-    std::vector<std::uint64_t> sessions;
+    std::vector<Recipient> to;
     ChatEventType type = ChatEventType::whisper;
     std::uint32_t language = 0; // whispers: always 0 (universal: every receiver reads them)
     Speaker sender;
@@ -248,7 +263,7 @@ struct ChatEvent
 
     static void fields(auto& self, auto& io)
     {
-        io.list(self.sessions, max_recipients);
+        io.list(self.to, max_recipients);
         io.enumeration(self.type, ChatEventType::party_leader);
         io.u32(self.language);
         io.object(self.sender);
@@ -258,21 +273,21 @@ struct ChatEvent
     friend bool operator==(ChatEvent const&, ChatEvent const&) = default;
 };
 
-// the social service → relay (stream): an addon message, for `sessions`.
+// the social service → relay (stream): an addon message.
 struct AddonEvent
 {
     static constexpr Opcode opcode{0x208B};
     static constexpr MessageClass message_class = MessageClass::stream;
     static constexpr Priority message_priority = Priority::p3;
 
-    std::vector<std::uint64_t> sessions;
+    std::vector<Recipient> to;
     ChatType type = ChatType::whisper;
     Speaker sender;
     std::vector<std::uint8_t> text; // as it was sent
 
     static void fields(auto& self, auto& io)
     {
-        io.list(self.sessions, max_recipients);
+        io.list(self.to, max_recipients);
         io.enumeration(self.type, ChatType::channel);
         io.object(self.sender);
         io.blob(self.text, max_addon_text);
@@ -293,13 +308,13 @@ enum class SystemKind : std::uint8_t
     not_in_group,
 };
 
-// the social service → relay (stream): a notice for `sessions`.
+// the social service → relay (stream): a notice.
 struct SystemEvent
 {
     static constexpr Opcode opcode{0x2083};
     static constexpr MessageClass message_class = MessageClass::stream;
 
-    std::vector<std::uint64_t> sessions;
+    std::vector<Recipient> to;
     SystemKind kind = SystemKind::player_not_found;
     std::string name;               // player_not_found: the name asked; not_in_group: the guild's
     std::uint32_t remaining_ms = 0; // muted: how long (a duration)
@@ -307,7 +322,7 @@ struct SystemEvent
 
     static void fields(auto& self, auto& io)
     {
-        io.list(self.sessions, max_recipients);
+        io.list(self.to, max_recipients);
         io.enumeration(self.kind, SystemKind::not_in_group);
         io.string(self.name, max_chat_target);
         io.u32(self.remaining_ms);
@@ -397,7 +412,7 @@ struct ChannelMember
     friend bool operator==(ChannelMember const&, ChannelMember const&) = default;
 };
 
-// What happened in a channel, for the sessions named. The kinds follow the game's channel notices (every version has
+// What happened in a channel, for those named. The kinds follow the game's channel notices (every version has
 // them), in the contract's own terms.
 enum class ChannelEventKind : std::uint8_t
 {
@@ -439,13 +454,13 @@ enum class ChannelEventKind : std::uint8_t
     member_count,          // `count`
 };
 
-// the social service → relay (stream): a channel event, once per relay, for `sessions`.
+// the social service → relay (stream): a channel event, once per relay.
 struct ChannelEvent
 {
     static constexpr Opcode opcode{0x2082};
     static constexpr MessageClass message_class = MessageClass::stream;
 
-    std::vector<std::uint64_t> sessions;
+    std::vector<Recipient> to;
     ChannelEventKind kind = ChannelEventKind::you_joined;
     ChannelRef channel;
     ChannelMember player;    // who it is about
@@ -459,7 +474,7 @@ struct ChannelEvent
 
     static void fields(auto& self, auto& io)
     {
-        io.list(self.sessions, max_recipients);
+        io.list(self.to, max_recipients);
         io.enumeration(self.kind, ChannelEventKind::member_count);
         io.object(self.channel);
         io.object(self.player);
@@ -475,7 +490,7 @@ struct ChannelEvent
 };
 
 // The family, for Registry.h.
-using SocialRelayFamily = TypeList<SocialPlayer, SocialPlayers, SocialPlayerGone, Speaker, ChannelRef, ChannelMember, ChatSend, AddonSend, ChannelCommand, ChatEvent,
+using SocialRelayFamily = TypeList<Recipient, SocialPlayer, SocialPlayers, SocialPlayerGone, Speaker, ChannelRef, ChannelMember, ChatSend, AddonSend, ChannelCommand, ChatEvent,
                                    AddonEvent, SystemEvent, ChannelEvent>;
 
 } // namespace msg

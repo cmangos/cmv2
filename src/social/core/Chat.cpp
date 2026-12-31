@@ -464,7 +464,7 @@ void Chat::addon_to_group(Player const& sender, msg::AddonSend const& message)
     m_counters.group_deliveries += to.size();
 }
 
-std::vector<msg::Route> Chat::hearers_in_guild(Player const& sender, msg::ChatType type)
+std::vector<Route> Chat::hearers_in_guild(Player const& sender, msg::ChatType type)
 {
     bool const officers = type == msg::ChatType::officer;
     auto const* const guild = m_mirrors.guild_of(sender.guid);
@@ -483,7 +483,7 @@ std::vector<msg::Route> Chat::hearers_in_guild(Player const& sender, msg::ChatTy
         not_heard(guild->name);
         return {};
     }
-    std::vector<msg::Route> out;
+    std::vector<Route> out;
     for (auto const& [guid, rank] : guild->members)
     {
         auto const* const member = m_presence.find(guid);
@@ -497,7 +497,7 @@ std::vector<msg::Route> Chat::hearers_in_guild(Player const& sender, msg::ChatTy
     return out;
 }
 
-std::vector<msg::Route> Chat::hearers_in_group(Player const& sender, msg::ChatType type)
+std::vector<Route> Chat::hearers_in_group(Player const& sender, msg::ChatType type)
 {
     auto const* const group = m_mirrors.group_of(sender.guid);
     auto const* const self = group != nullptr ? group->member(sender.guid) : nullptr;
@@ -521,7 +521,7 @@ std::vector<msg::Route> Chat::hearers_in_group(Player const& sender, msg::ChatTy
         ++m_counters.refused;
         return {};
     }
-    std::vector<msg::Route> out;
+    std::vector<Route> out;
     for (auto const& member : group->members)
     {
         // In a raid, what is said to the party stays in the subgroup.
@@ -541,7 +541,7 @@ std::vector<msg::Route> Chat::hearers_in_group(Player const& sender, msg::ChatTy
     return out;
 }
 
-void Chat::notice(msg::Route const& to, msg::SystemKind kind, std::string name, std::uint32_t remaining_ms)
+void Chat::notice(Route const& to, msg::SystemKind kind, std::string name, std::uint32_t remaining_ms)
 {
     m_distributor.deliver(Level::system, msg::SystemEvent{{}, kind, std::move(name), remaining_ms, {}}, to);
 }
@@ -551,12 +551,12 @@ void Chat::unavailable(ProcessId relay, Message const& message)
     if (auto const* const command = std::get_if<msg::ChannelCommand>(&message); command != nullptr && command->verb == msg::ChannelVerb::resume)
         return; // its player asked for nothing
     if (auto const* const group = std::get_if<msg::GroupCommand>(&message))
-        return m_groups.unavailable({relay, session_of(message)}, group->verb);
+        return m_groups.unavailable({relay, session_of(message), character_of(message)}, group->verb);
     if (auto const* const guild = std::get_if<msg::GuildCommand>(&message))
-        return m_guilds.unavailable({relay, session_of(message)}, guild->verb);
+        return m_guilds.unavailable({relay, session_of(message), character_of(message)}, guild->verb);
     if (auto const* const dungeon = std::get_if<msg::DungeonCommand>(&message))
-        return m_finder.unavailable({relay, session_of(message)}, dungeon->verb);
-    notice(msg::Route{relay, session_of(message)}, msg::SystemKind::chat_unavailable);
+        return m_finder.unavailable({relay, session_of(message), character_of(message)}, dungeon->verb);
+    notice(Route{relay, session_of(message), character_of(message)}, msg::SystemKind::chat_unavailable);
 }
 
 } // namespace cm::social

@@ -155,7 +155,7 @@ struct Veilleurs : World
         distributor.pump();
         std::vector<msg::GuildEvent> out;
         for (auto const& e : port.all<msg::GuildEvent>())
-            if (std::ranges::find(e.sessions, session) != e.sessions.end())
+            if (std::ranges::contains(e.to, session, &msg::Recipient::session))
                 out.push_back(e);
         return out;
     }

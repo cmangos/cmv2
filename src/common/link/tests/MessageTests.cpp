@@ -995,6 +995,24 @@ BOOST_AUTO_TEST_CASE(the_group_of_a_player)
     BOOST_TEST(!encode(msg::PlayerGroup{.character = 7, .group = 21, .subgroup = 8}).has_value()); // a raid has eight
 }
 
+// What the social service says is for a character, not for whoever has its session.
+BOOST_AUTO_TEST_CASE(an_event_names_its_characters)
+{
+    msg::ChatEvent line;
+    line.to = {{.session = 7, .character = 11}, {.session = 9, .character = 12}};
+    line.text = "hello";
+    auto const bytes = encode(line);
+    BOOST_REQUIRE(bytes.has_value());
+    BOOST_TEST(bytes->size() == encoded_size(line));
+    auto const back = decode<msg::ChatEvent>(*bytes);
+    BOOST_REQUIRE(back.has_value());
+    BOOST_TEST((*back == line));
+    line.to[1].character = 0;
+    BOOST_TEST(!encode(line).has_value());
+    line.to[1] = {.session = 0, .character = 12};
+    BOOST_TEST(!encode(line).has_value());
+}
+
 BOOST_AUTO_TEST_CASE(one_version)
 {
     BOOST_TEST(protocol_version == 27);

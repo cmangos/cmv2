@@ -264,7 +264,7 @@ void Groups::tick(Clock::time_point now)
 
 // --- What is sent ---
 
-void Groups::send(msg::GroupEvent const& event, std::span<const msg::Route> to)
+void Groups::send(msg::GroupEvent const& event, std::span<const Route> to)
 {
     if (!to.empty())
         m_distributor.deliver(Level::group, event, to);
@@ -279,7 +279,7 @@ void Groups::result(Player const& asker, GroupVerb verb, GroupCode code, std::st
     send(event, asker.route);
 }
 
-void Groups::unavailable(msg::Route const& to, GroupVerb verb)
+void Groups::unavailable(Route const& to, GroupVerb verb)
 {
     ++m_counters.refused;
     send(result_event(verb, GroupCode::unavailable), to);

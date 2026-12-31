@@ -161,9 +161,9 @@ msg::ChannelMember Channels::member_of(Channel const& channel, Guid guid) const
     return msg::ChannelMember{guid, name_of(guid), flags(channel, guid)};
 }
 
-std::vector<msg::Route> Channels::routes(Channel const& channel, Guid but) const
+std::vector<Route> Channels::routes(Channel const& channel, Guid but) const
 {
-    std::vector<msg::Route> out;
+    std::vector<Route> out;
     out.reserve(channel.members.size());
     for (auto const& [guid, member] : channel.members)
     {
@@ -575,7 +575,7 @@ void Channels::say(Player const& sender, msg::ChatSend const& message, std::stri
     if (m_ignores && m_accounts.get(sender.account).security == 0)
     {
         // The members that ignore the sender do not hear it (a game master's account is never ignored).
-        std::vector<msg::Route> heard;
+        std::vector<Route> heard;
         heard.reserve(to.size());
         for (auto const& [guid, seat] : channel->members)
         {

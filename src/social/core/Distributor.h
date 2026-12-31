@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // What goes to the relays, and in what order.
 //
-//   one copy     for each relay, with the list of its sessions that hear it
+//   one copy     for each relay, with the list of those of its players that hear it, session and character
 //   the order    system, whispers, groups and guilds, channels, add-ons. A queue for each, for each relay: what one author says, or
 //                one channel hears, stays in order
 //   too much     the link is given a little at a time, so that it never drops anything; the rest waits here, bounded. When that is full
@@ -90,7 +90,7 @@ struct DistributorLimits
 struct RelayCounters
 {
     std::uint64_t messages = 0;   // events handed to the link
-    std::uint64_t recipients = 0; // the sessions they named
+    std::uint64_t recipients = 0; // those they named
     std::uint64_t failed = 0;     // refused by the link
     std::array<std::uint64_t, level_count> sent{};
     std::array<std::uint64_t, level_count> dropped{}; // the queue was full
@@ -108,10 +108,10 @@ public:
     void detach(ProcessId relay);
     [[nodiscard]] bool attached(ProcessId relay) const { return m_relays.contains(relay); }
 
-    // `event` for these recipients: one copy per relay with its sessions (its `sessions` is replaced). Recipients on a
+    // `event` for these recipients: one copy per relay with its own (its `to` is replaced). Recipients on a
     // relay that is not attached are counted (`unroutable`).
-    void deliver(Level level, Event const& event, std::span<const link::msg::Route> recipients);
-    void deliver(Level level, Event const& event, link::msg::Route const& recipient);
+    void deliver(Level level, Event const& event, std::span<const Route> recipients);
+    void deliver(Level level, Event const& event, Route const& recipient);
 
     // Hands what fits to every relay's link. True when something still waits: pump again soon.
     bool pump();

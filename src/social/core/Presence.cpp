@@ -49,7 +49,7 @@ PresenceResult Presence::enter(ProcessId map, msg::PlayerPresence const& player,
         fresh.guid = guid;
         fresh.account = player.account;
         fresh.map = map;
-        fresh.route = player.route;
+        fresh.route = {player.route.relay, player.route.session, guid};
         fresh.epoch = player.epoch;
         fresh.facts = player.facts;
         auto& added = m_players.emplace(guid, std::move(fresh)).first->second;
@@ -79,7 +79,7 @@ PresenceResult Presence::enter(ProcessId map, msg::PlayerPresence const& player,
         }
         known.account = player.account;
         auto const old_facts = std::move(known.facts);
-        known.route = player.route;
+        known.route = {player.route.relay, player.route.session, guid};
         known.epoch = player.epoch;
         known.facts = player.facts;
         end_transit(known);

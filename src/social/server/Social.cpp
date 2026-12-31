@@ -241,7 +241,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
         });
         hear<msg::CalendarCommand>(relay, &Impl::relay, [](Impl& self, msg::CalendarCommand const& command) {
             if (auto const at = self.sessions.find(command.session); at != self.sessions.end() && at->second.guid == command.character)
-                self.realm(at->second.realm).calendar.command({.relay = relay_id, .session = command.session}, command);
+                self.realm(at->second.realm).calendar.command({.relay = relay_id, .session = command.session, .character = command.character}, command);
         });
         ask<msg::ChatSend>([](Chat& chat, msg::ChatSend message) { chat.on_chat(relay_id, std::move(message), Clock::now()); });
         ask<msg::AddonSend>([](Chat& chat, msg::AddonSend message) { chat.on_addon(relay_id, std::move(message), Clock::now()); });

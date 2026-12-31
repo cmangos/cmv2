@@ -188,13 +188,13 @@ struct GuildName
     friend bool operator==(GuildName const&, GuildName const&) = default;
 };
 
-// the social service → relay (stream): one guild event for `sessions` (one copy per relay).
+// the social service → relay (stream): one guild event, a copy for each relay.
 struct GuildEvent
 {
     static constexpr Opcode opcode{0x2087};
     static constexpr MessageClass message_class = MessageClass::stream;
 
-    std::vector<std::uint64_t> sessions;
+    std::vector<Recipient> to;
     GuildEventKind kind = GuildEventKind::result;
     GuildVerb verb = GuildVerb::roster;  // result
     GuildCode code = GuildCode::ok;      // result
@@ -214,7 +214,7 @@ struct GuildEvent
 
     static void fields(auto& self, auto& io)
     {
-        io.list(self.sessions, max_recipients);
+        io.list(self.to, max_recipients);
         io.enumeration(self.kind, GuildEventKind::permissions);
         io.enumeration(self.verb, GuildVerb::permissions);
         io.enumeration(self.code, GuildCode::ignoring_you);

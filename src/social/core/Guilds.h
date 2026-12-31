@@ -75,7 +75,7 @@ public:
 
     // From its session, checked, and its guild known (Chat).
     void command(Player const& asker, link::msg::GuildCommand const& command, Clock::time_point now);
-    void unavailable(link::msg::Route const& to, link::msg::GuildVerb verb);
+    void unavailable(Route const& to, link::msg::GuildVerb verb);
     // They have just come into the world: this is told to their guilds, once these are known.
     void logged_in(std::span<const Guid> guids) { m_coming.insert(guids.begin(), guids.end()); }
     // Those of them whose guild is known, and whose session was not told of it.
@@ -101,7 +101,7 @@ private:
         Guid inviter = 0;
         Clock::time_point until{};
     };
-    using Routes = std::vector<link::msg::Route>;
+    using Routes = std::vector<Route>;
 
     void invite(Player const& asker, GuildState const& guild, link::msg::GuildCommand const& command, Clock::time_point now);
     void accept(Player const& asker, Clock::time_point now);
@@ -109,18 +109,18 @@ private:
     void about_a_member(Player const& asker, GuildState const& guild, link::msg::GuildCommand const& command);
     void write_text(Player const& asker, GuildState const& guild, link::msg::GuildCommand const& command);
     void as_master(Player const& asker, GuildState const& guild, link::msg::GuildCommand const& command);
-    void show_motd(GuildState const& guild, link::msg::Route const& to); // none: nothing
+    void show_motd(GuildState const& guild, Route const& to); // none: nothing
     void roster(Player const& asker, GuildState const& guild);
     void info(Player const& asker, GuildState const& guild);
     void query(Player const& asker, std::uint32_t id, GuildState const* guild);
     void permissions(Player const& asker, GuildState const& guild);
     void event_log(Player const& asker, GuildState const& guild);
 
-    void result(link::msg::Route const& to, link::msg::GuildVerb verb, link::msg::GuildCode code, std::string_view name = {});
+    void result(Route const& to, link::msg::GuildVerb verb, link::msg::GuildCode code, std::string_view name = {});
     // Asks the store, and answers `to`. When another change came first, asks again on the guild as it is then: the store decides on it anew.
     // Each time one more change is done, so many tries let as many come at once.
     static constexpr int edit_tries = 8;
-    void edit(link::msg::Route const& to, link::msg::GuildVerb verb, link::msg::GuildEdit request, std::string name, int tries = edit_tries);
+    void edit(Route const& to, link::msg::GuildVerb verb, link::msg::GuildEdit request, std::string name, int tries = edit_tries);
     [[nodiscard]] link::msg::GuildEdit request(GuildState const& guild, link::msg::GuildOp op, Guid actor) const;
     void tell_map(Guid guid) const;
 
@@ -128,8 +128,8 @@ private:
     [[nodiscard]] static Guid member_named(GuildState const& guild, std::string_view name);
     [[nodiscard]] link::msg::GuildName name_of(GuildState const& guild, Guid guid) const;
     [[nodiscard]] Routes present(GuildState const& guild, Guid except = 0) const;
-    void send(link::msg::GuildEvent const& event, std::span<const link::msg::Route> to);
-    void send(link::msg::GuildEvent const& event, link::msg::Route const& to) { send(event, std::span{&to, 1}); }
+    void send(link::msg::GuildEvent const& event, std::span<const Route> to);
+    void send(link::msg::GuildEvent const& event, Route const& to) { send(event, std::span{&to, 1}); }
 
     RealmId m_realm;
     Distributor& m_distributor;

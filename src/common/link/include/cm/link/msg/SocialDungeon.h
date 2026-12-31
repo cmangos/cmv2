@@ -293,7 +293,7 @@ struct DungeonEvent
     static constexpr Opcode opcode{0x2088};
     static constexpr MessageClass message_class = MessageClass::stream;
 
-    std::vector<std::uint64_t> sessions;
+    std::vector<Recipient> to;
     DungeonEventKind kind = DungeonEventKind::status;
     DungeonJoin join = DungeonJoin::ok;
     DungeonCheck check = DungeonCheck::none;
@@ -312,7 +312,7 @@ struct DungeonEvent
 
     static void fields(auto& self, auto& io)
     {
-        io.list(self.sessions, max_recipients);
+        io.list(self.to, max_recipients);
         io.enumeration(self.kind, DungeonEventKind::notice);
         io.enumeration(self.join, DungeonJoin::unavailable);
         io.enumeration(self.check, DungeonCheck::refused);

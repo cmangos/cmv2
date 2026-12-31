@@ -88,7 +88,7 @@ public:
 
     // From its session, checked, and its group known (Chat).
     void command(Player const& asker, link::msg::DungeonCommand const& command, Clock::time_point now);
-    void unavailable(link::msg::Route const& to, link::msg::DungeonVerb verb);
+    void unavailable(Route const& to, link::msg::DungeonVerb verb);
     // They do not play any more: said before the mirrors forget them.
     void leaving(std::span<const Guid> guids, Clock::time_point now);
     // From the mirrors, before the groups tell of it: a client reads what follows as one of the group it still has.

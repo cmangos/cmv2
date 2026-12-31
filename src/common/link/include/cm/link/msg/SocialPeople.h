@@ -170,13 +170,13 @@ enum class ContactResult : std::uint8_t
     unavailable,       // the store cannot be reached, or the list is not loaded yet: try again
 };
 
-// the social service → relay (stream): a contact event for `sessions` (one session: the list's holder).
+// the social service → relay (stream): a contact event, for the holder of the list.
 struct ContactEvent
 {
     static constexpr Opcode opcode{0x2084};
     static constexpr MessageClass message_class = MessageClass::stream;
 
-    std::vector<std::uint64_t> sessions;
+    std::vector<Recipient> to;
     ContactEventKind kind = ContactEventKind::list;
     ContactResult result = ContactResult::friend_added;
     std::string name;
@@ -184,7 +184,7 @@ struct ContactEvent
 
     static void fields(auto& self, auto& io)
     {
-        io.list(self.sessions, max_recipients);
+        io.list(self.to, max_recipients);
         io.enumeration(self.kind, ContactEventKind::away);
         io.enumeration(self.result, ContactResult::unavailable);
         io.string(self.name, max_chat_target);
@@ -279,13 +279,13 @@ struct WhoResult
     static constexpr Opcode opcode{0x2085};
     static constexpr MessageClass message_class = MessageClass::stream;
 
-    std::vector<std::uint64_t> sessions;
+    std::vector<Recipient> to;
     std::vector<WhoRow> rows;
     std::uint32_t total = 0; // every player that matched (the rows stop at the realm's limit)
 
     static void fields(auto& self, auto& io)
     {
-        io.list(self.sessions, max_recipients);
+        io.list(self.to, max_recipients);
         io.list(self.rows, max_who_rows);
         io.u32(self.total);
     }
@@ -299,7 +299,7 @@ struct WhoisResult
     static constexpr Opcode opcode{0x208D};
     static constexpr MessageClass message_class = MessageClass::stream;
 
-    std::vector<std::uint64_t> sessions;
+    std::vector<Recipient> to;
     bool found = false;
     std::string name; // as asked, when not found
     WhoRow player;
@@ -309,7 +309,7 @@ struct WhoisResult
 
     static void fields(auto& self, auto& io)
     {
-        io.list(self.sessions, max_recipients);
+        io.list(self.to, max_recipients);
         io.boolean(self.found);
         io.string(self.name, max_chat_target);
         io.object(self.player);
@@ -343,14 +343,14 @@ enum class AnnounceScope : std::uint8_t
     gm,      // the accounts of security `min_security` or more
 };
 
-// the social service → relay (stream): an announcement for `sessions`: a text of the game side's catalogue by its id and its
+// the social service → relay (stream): an announcement: a text of the game side's catalogue by its id and its
 // arguments (the relay renders it in the session's language), or a free text (`text_id` 0).
 struct AnnounceEvent
 {
     static constexpr Opcode opcode{0x208C};
     static constexpr MessageClass message_class = MessageClass::stream;
 
-    std::vector<std::uint64_t> sessions;
+    std::vector<Recipient> to;
     AnnounceKind kind = AnnounceKind::system;
     std::uint32_t text_id = 0;
     std::vector<std::string> arguments;
@@ -359,7 +359,7 @@ struct AnnounceEvent
 
     static void fields(auto& self, auto& io)
     {
-        io.list(self.sessions, max_recipients);
+        io.list(self.to, max_recipients);
         io.enumeration(self.kind, AnnounceKind::ticket);
         io.u32(self.text_id);
         io.strings(self.arguments, max_announce_arguments, max_announce_argument);

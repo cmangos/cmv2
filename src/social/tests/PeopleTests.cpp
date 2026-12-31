@@ -339,7 +339,7 @@ BOOST_FIXTURE_TEST_CASE(friends_hear_of_a_new_zone_and_of_who_is_away_in_3_3_5a,
     auto told = news();
     BOOST_REQUIRE(told.size() == 1u);
     BOOST_TEST((told[0].kind == msg::ContactEventKind::moved));
-    BOOST_TEST(told[0].sessions == std::vector<std::uint64_t>{77});
+    BOOST_TEST(sessions_of(told[0]) == std::vector<std::uint64_t>{77});
     BOOST_TEST(told[0].contacts.at(0).guid == 4212u);
     BOOST_TEST(told[0].contacts.at(0).zone == 40u);
     for (auto const& [afk, dnd] : {std::pair{true, false}, {false, true}, {false, false}})
@@ -573,7 +573,7 @@ BOOST_FIXTURE_TEST_CASE(a_game_master_who_hides_is_offline_for_its_friends, Fixt
     enter(bob);
     BOOST_TEST(a->all<msg::ContactEvent>().empty());
     BOOST_REQUIRE(b->all<msg::ContactEvent>().size() == 1u);
-    BOOST_TEST(b->all<msg::ContactEvent>()[0].sessions == std::vector<std::uint64_t>{14});
+    BOOST_TEST(sessions_of(b->all<msg::ContactEvent>()[0]) == std::vector<std::uint64_t>{14});
     contact(relay_a, 77, 12, 4211, msg::ContactVerb::list, {});
     BOOST_TEST(!last_contact(*a).contacts.at(0).online);
     BOOST_TEST(last_contact(*a).contacts.at(0).zone == 0u);
@@ -632,8 +632,8 @@ BOOST_FIXTURE_TEST_CASE(announcements_reach_their_scope_once_per_relay, Fixture)
     whole.arguments = {"5"};
     people.announce(whole);
     BOOST_REQUIRE(a->all<msg::AnnounceEvent>().size() == 1u);
-    BOOST_TEST(a->all<msg::AnnounceEvent>()[0].sessions.size() == 2u);
-    BOOST_TEST(b->all<msg::AnnounceEvent>()[0].sessions.size() == 2u);
+    BOOST_TEST(a->all<msg::AnnounceEvent>()[0].to.size() == 2u);
+    BOOST_TEST(b->all<msg::AnnounceEvent>()[0].to.size() == 2u);
     BOOST_TEST(a->all<msg::AnnounceEvent>()[0].arguments == std::vector<std::string>{"5"});
 
     msg::Announce defense;
@@ -650,7 +650,7 @@ BOOST_FIXTURE_TEST_CASE(announcements_reach_their_scope_once_per_relay, Fixture)
     zone.zone = 14;
     people.announce(zone);
     BOOST_TEST(b->all<msg::AnnounceEvent>().size() == 2u);
-    BOOST_TEST(b->all<msg::AnnounceEvent>().back().sessions == std::vector<std::uint64_t>{13});
+    BOOST_TEST(sessions_of(b->all<msg::AnnounceEvent>().back()) == std::vector<std::uint64_t>{13});
 
     msg::Announce gms;
     gms.scope = msg::AnnounceScope::gm;
@@ -658,7 +658,7 @@ BOOST_FIXTURE_TEST_CASE(announcements_reach_their_scope_once_per_relay, Fixture)
     gms.kind = msg::AnnounceKind::gm;
     gms.text = "restart soon";
     people.announce(gms);
-    BOOST_TEST(a->all<msg::AnnounceEvent>().back().sessions == std::vector<std::uint64_t>{78});
+    BOOST_TEST(sessions_of(a->all<msg::AnnounceEvent>().back()) == std::vector<std::uint64_t>{78});
     BOOST_TEST(a->all<msg::AnnounceEvent>().back().text == "restart soon");
 }
 

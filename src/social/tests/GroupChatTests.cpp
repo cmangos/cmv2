@@ -395,14 +395,14 @@ struct Fixture : World
             if (e.text == text)
             {
                 ++out.copies_a;
-                out.a.insert(out.a.end(), e.sessions.begin(), e.sessions.end());
+                std::ranges::copy(sessions_of(e), std::back_inserter(out.a));
                 out.event = e;
             }
         for (auto const& e : b->all<msg::ChatEvent>())
             if (e.text == text)
             {
                 ++out.copies_b;
-                out.b.insert(out.b.end(), e.sessions.begin(), e.sessions.end());
+                std::ranges::copy(sessions_of(e), std::back_inserter(out.b));
                 out.event = e;
             }
         std::ranges::sort(out.a);
@@ -487,7 +487,7 @@ BOOST_FIXTURE_TEST_CASE(who_speaks_to_a_group_it_is_not_in, Fixture)
         for (auto const& one : a->all<msg::SystemEvent>())
         {
             BOOST_TEST((one.kind == msg::SystemKind::not_in_group));
-            BOOST_TEST(one.sessions == Sessions{7});
+            BOOST_TEST(sessions_of(one) == Sessions{7});
             out.push_back(one.chat);
         }
         return out;
@@ -557,8 +557,8 @@ BOOST_FIXTURE_TEST_CASE(who_is_not_heard_by_a_guild_is_told_why, Fixture)
             for (auto const& one : port.all<msg::SystemEvent>())
             {
                 BOOST_TEST((one.kind == msg::SystemKind::not_in_group));
-                BOOST_REQUIRE(one.sessions.size() == 1u);
-                out.push_back({one.sessions[0], one.chat, one.name});
+                BOOST_REQUIRE(one.to.size() == 1u);
+                out.push_back({one.to[0].session, one.chat, one.name});
             }
             port.sent.clear();
         };
@@ -627,7 +627,7 @@ BOOST_FIXTURE_TEST_CASE(a_muted_member_is_told_and_an_addon_message_goes_to_the_
     chat().on_addon(relay_a, msg::AddonSend{3, 100 + bob, bob, msg::ChatType::guild, {}, raw("DBM\t\xFFpull")}, now);
     auto const addons = b->all<msg::AddonEvent>();
     BOOST_REQUIRE(addons.size() == 1u);
-    auto sessions = addons[0].sessions;
+    auto sessions = sessions_of(addons[0]);
     std::ranges::sort(sessions);
     BOOST_TEST(sessions == (Sessions{2, 4}));
     BOOST_TEST((addons[0].text == raw("DBM\t\xFFpull")));
@@ -682,7 +682,7 @@ BOOST_FIXTURE_TEST_CASE(a_message_waits_for_its_sender_s_mirrors, Fixture)
     auto const notices = b->all<msg::SystemEvent>();
     BOOST_REQUIRE(!notices.empty());
     BOOST_TEST((notices.back().kind == msg::SystemKind::chat_unavailable));
-    BOOST_TEST(notices.back().sessions == Sessions{8});
+    BOOST_TEST(sessions_of(notices.back()) == Sessions{8});
 }
 
 BOOST_AUTO_TEST_SUITE_END()

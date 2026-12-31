@@ -330,12 +330,12 @@ struct CalendarEvent
     static constexpr Opcode opcode{0x2089};
     static constexpr MessageClass message_class = MessageClass::stream;
 
-    std::vector<std::uint64_t> sessions;
+    std::vector<Recipient> to;
     CalendarNews news;
 
     static void fields(auto& self, auto& io)
     {
-        io.list(self.sessions, max_recipients);
+        io.list(self.to, max_recipients);
         io.object(self.news);
     }
     friend bool operator==(CalendarEvent const&, CalendarEvent const&) = default;

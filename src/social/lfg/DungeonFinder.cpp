@@ -69,7 +69,7 @@ void DungeonFinder::send(Event const& event, Guid to)
 
 void DungeonFinder::send(Event const& event, Entry const& to)
 {
-    std::vector<msg::Route> routes;
+    std::vector<Route> routes;
     for (auto const& member : to.members)
         if (auto const* const player = m_presence.find(member.guid))
             routes.push_back(player->route);
@@ -131,7 +131,7 @@ void DungeonFinder::command(Player const& asker, msg::DungeonCommand const& comm
     }
 }
 
-void DungeonFinder::unavailable(msg::Route const& to, DungeonVerb verb)
+void DungeonFinder::unavailable(Route const& to, DungeonVerb verb)
 {
     if (verb != DungeonVerb::join)
         return;

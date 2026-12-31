@@ -134,14 +134,14 @@ private:
     void say_to_group(Player const& sender, link::msg::ChatSend const& message, Clock::time_point now);
     void addon_to_group(Player const& sender, link::msg::AddonSend const& message);
     // Who hears it, its author too; nobody when it may not say it.
-    [[nodiscard]] std::vector<link::msg::Route> hearers_in_group(Player const& sender, link::msg::ChatType type);
-    [[nodiscard]] std::vector<link::msg::Route> hearers_in_guild(Player const& sender, link::msg::ChatType type);
+    [[nodiscard]] std::vector<Route> hearers_in_group(Player const& sender, link::msg::ChatType type);
+    [[nodiscard]] std::vector<Route> hearers_in_guild(Player const& sender, link::msg::ChatType type);
     // Whether the message may go on now: what is about friends, a group or a guild waits for them to be known.
     [[nodiscard]] std::chrono::milliseconds wait_of(Message const& message) const;
     [[nodiscard]] bool ready(Player const& sender, Message const& message) const;
     // The receiver of a whisper from `sender`, or the notice that answers it (already sent).
     [[nodiscard]] Player const* receiver(Player const& sender, std::string const& target);
-    void notice(link::msg::Route const& to, link::msg::SystemKind kind, std::string name = {},
+    void notice(Route const& to, link::msg::SystemKind kind, std::string name = {},
                 std::uint32_t remaining_ms = 0);
     void unavailable(ProcessId relay, Message const& message);
 

@@ -34,11 +34,11 @@ public:
 
     void set_store(Store store) { m_store = std::move(store); }
     // `from`: where who asks is. His map may not have said yet that he is in the world: his client asks as soon as it is.
-    void command(link::msg::Route const& from, link::msg::CalendarCommand const& command);
+    void command(Route const& from, link::msg::CalendarCommand const& command);
 
 private:
-    void answered(link::msg::Route const& from, Guid asker, link::msg::CalendarDone const& done);
-    void failed(link::msg::Route const& from);
+    void answered(Route const& from, Guid asker, link::msg::CalendarDone const& done);
+    void failed(Route const& from);
 
     RealmId m_realm;
     Distributor& m_distributor;

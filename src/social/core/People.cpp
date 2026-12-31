@@ -366,7 +366,7 @@ void People::tell_friends(Guid guid, msg::ContactEventKind what, bool online, st
         about.level = player->facts.level;
         about.class_id = player->facts.class_id;
     }
-    std::vector<msg::Route> to;
+    std::vector<Route> to;
     for (auto const holder : holders)
     {
         auto const* list = m_contacts.list(holder);
@@ -476,7 +476,7 @@ void People::who(Player const& sender, msg::WhoQuery const& query)
 
 void People::announce(msg::Announce const& announce)
 {
-    std::vector<msg::Route> to;
+    std::vector<Route> to;
     auto const take = [&](Player const& player) {
         switch (announce.scope)
         {

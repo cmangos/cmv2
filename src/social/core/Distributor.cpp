@@ -25,14 +25,14 @@ std::size_t size_of(Event const& event)
                       event);
 }
 
-std::vector<std::uint64_t>& sessions_of(Event& event)
+std::vector<msg::Recipient>& recipients_of(Event& event)
 {
-    return std::visit([](auto& message) -> std::vector<std::uint64_t>& { return message.sessions; }, event);
+    return std::visit([](auto& message) -> std::vector<msg::Recipient>& { return message.to; }, event);
 }
 
-std::size_t sessions_in(Event const& event)
+std::size_t recipients_in(Event const& event)
 {
-    return std::visit([](auto const& message) { return message.sessions.size(); }, event);
+    return std::visit([](auto const& message) { return message.to.size(); }, event);
 }
 
 } // namespace
@@ -76,30 +76,30 @@ void Distributor::detach(ProcessId relay)
     m_relays.erase(it);
 }
 
-void Distributor::deliver(Level level, Event const& event, msg::Route const& recipient)
+void Distributor::deliver(Level level, Event const& event, Route const& recipient)
 {
-    deliver(level, event, std::span<const msg::Route>{&recipient, 1});
+    deliver(level, event, std::span<const Route>{&recipient, 1});
 }
 
-void Distributor::deliver(Level level, Event const& event, std::span<const msg::Route> recipients)
+void Distributor::deliver(Level level, Event const& event, std::span<const Route> recipients)
 {
-    std::map<ProcessId, std::vector<std::uint64_t>> by_relay;
+    std::map<ProcessId, std::vector<msg::Recipient>> by_relay;
     for (auto const& route : recipients)
-        by_relay[route.relay].push_back(route.session);
-    for (auto const& [relay, sessions] : by_relay)
+        by_relay[route.relay].push_back({.session = route.session, .character = route.character});
+    for (auto const& [relay, its] : by_relay)
     {
         auto const it = m_relays.find(relay);
         if (it == m_relays.end())
         {
-            m_unroutable += sessions.size();
+            m_unroutable += its.size();
             continue;
         }
         // A list is bounded (max_recipients): a larger audience on one relay leaves in several copies.
-        for (std::size_t first = 0; first < sessions.size(); first += msg::max_recipients)
+        for (std::size_t first = 0; first < its.size(); first += msg::max_recipients)
         {
-            auto const some = std::span{sessions}.subspan(first).first(std::min(sessions.size() - first, msg::max_recipients));
+            auto const some = std::span{its}.subspan(first).first(std::min(its.size() - first, msg::max_recipients));
             auto copy = event;
-            sessions_of(copy).assign(some.begin(), some.end());
+            recipients_of(copy).assign(some.begin(), some.end());
             push(it->second, level, std::move(copy));
         }
         pump(it->second);
@@ -163,7 +163,7 @@ bool Distributor::pump(Relay& relay)
             if (relay.port->send(item.event))
             {
                 ++counters.messages;
-                counters.recipients += sessions_in(item.event);
+                counters.recipients += recipients_in(item.event);
                 ++counters.sent[index];
             }
             else

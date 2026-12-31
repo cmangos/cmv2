@@ -51,10 +51,10 @@ BOOST_AUTO_TEST_CASE(one_copy_per_relay)
                                                         std::make_shared<RecordingPort>()};
     for (std::size_t r = 0; r < ports.size(); ++r)
         distributor.attach(3001 + r, ports[r]);
-    std::vector<msg::Route> recipients;
+    std::vector<Route> recipients;
     for (std::uint64_t i = 0; i < 1000; ++i)
-        recipients.push_back({3001 + i % 3, 100 + i});
-    recipients.push_back({3999, 1}); // a relay that is not there
+        recipients.push_back({3001 + i % 3, 100 + i, static_cast<Guid>(5000 + i)});
+    recipients.push_back({3999, 1, 1}); // a relay that is not there
     distributor.deliver(Level::channel, chat("hello"), recipients);
     std::size_t sessions = 0;
     for (auto const& port : ports)
@@ -62,7 +62,9 @@ BOOST_AUTO_TEST_CASE(one_copy_per_relay)
         BOOST_REQUIRE(port->sent.size() == 1u);
         auto const& event = std::get<msg::ChatEvent>(port->sent[0]);
         BOOST_TEST(event.text == "hello");
-        sessions += event.sessions.size();
+        sessions += event.to.size();
+        for (auto const& one : event.to) // each session with its own character
+            BOOST_TEST(one.character == one.session + 4900);
     }
     BOOST_TEST(sessions == 1000u);
     BOOST_TEST(distributor.unroutable() == 1u);
@@ -77,7 +79,7 @@ BOOST_AUTO_TEST_CASE(priorities_and_order_once_the_link_has_room)
     auto port = std::make_shared<RecordingPort>();
     distributor.attach(3001, port);
     port->queued_bytes = 4096; // the link is full: everything waits here
-    msg::Route const to{3001, 7};
+    Route const to{3001, 7, 1};
     distributor.deliver(Level::addon, addon("a1"), to);
     distributor.deliver(Level::channel, chat("c1"), to);
     distributor.deliver(Level::addon, addon("a2"), to);
@@ -97,7 +99,7 @@ BOOST_AUTO_TEST_CASE(priorities_and_order_once_the_link_has_room)
 BOOST_AUTO_TEST_CASE(a_window_at_a_time)
 {
     auto sized = chat("c0");
-    sized.sessions = {7};
+    sized.to = {{7, 1}};
     // A window of one message: one at a time is handed to the link.
     Distributor distributor{DistributorLimits{link::encoded_size(sized) + link::frame_header_size, 1 << 20}};
     auto port = std::make_shared<RecordingPort>();
@@ -117,7 +119,7 @@ BOOST_AUTO_TEST_CASE(a_window_at_a_time)
     filling->inner = port;
     distributor.attach(3001, filling);
     for (int i = 0; i < 5; ++i)
-        distributor.deliver(Level::channel, chat("c" + std::to_string(i)), msg::Route{3001, 7});
+        distributor.deliver(Level::channel, chat("c" + std::to_string(i)), Route{3001, 7, 1});
     BOOST_TEST(port->sent.size() == 1u);
     BOOST_TEST(distributor.counters().at(3001).waiting[static_cast<std::size_t>(Level::channel)] == 4u);
     filling->bytes = 0;
@@ -128,13 +130,13 @@ BOOST_AUTO_TEST_CASE(a_window_at_a_time)
 BOOST_AUTO_TEST_CASE(a_full_queue_drops_addons_first)
 {
     auto sized = addon("x");
-    sized.sessions = {7};
+    sized.to = {{7, 1}};
     auto const one = link::encoded_size(sized) + link::frame_header_size;
     Distributor distributor{DistributorLimits{1024, one * 4}};
     auto port = std::make_shared<RecordingPort>();
     port->queued_bytes = 1 << 20; // the link never has room
     distributor.attach(3001, port);
-    msg::Route const to{3001, 7};
+    Route const to{3001, 7, 1};
     for (int i = 0; i < 4; ++i)
         distributor.deliver(Level::addon, addon("x"), to);
     // A fifth addon finds only addons: it is dropped itself.
@@ -161,7 +163,7 @@ BOOST_AUTO_TEST_CASE(a_refused_send_is_counted)
     auto port = std::make_shared<RecordingPort>();
     port->refuse = true;
     distributor.attach(3001, port);
-    distributor.deliver(Level::whisper, chat("w"), msg::Route{3001, 7});
+    distributor.deliver(Level::whisper, chat("w"), Route{3001, 7, 1});
     BOOST_TEST(distributor.counters().at(3001).failed == 1u);
     BOOST_TEST(!distributor.backlog());
 }
