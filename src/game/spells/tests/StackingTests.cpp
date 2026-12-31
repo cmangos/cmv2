@@ -446,6 +446,143 @@ BOOST_AUTO_TEST_CASE(a_line_of_the_text_that_is_wrong_is_named)
     BOOST_TEST(!Stacking::make(data, {}, many).has_value());
 }
 
+// The table that comes with the server.
+
+namespace
+{
+
+struct Pair
+{
+    std::uint32_t one;
+    std::size_t effect;
+    std::uint32_t other;
+    std::size_t its;
+};
+Stacking of_ours(Expansion version, std::vector<Pair> const& pairs) // spells that do everything
+{
+    std::map<std::uint32_t, Spell> spells;
+    for (auto const& pair : pairs)
+        for (auto const id : {pair.one, pair.other})
+            spells.emplace(id, aura(id, {{29, 0}, {99, 0}, {22, 1}}));
+    SpellData data;
+    data.version = version;
+    std::vector<Spell> rows;
+    for (auto const& [id, spell] : spells)
+        rows.push_back(spell);
+    data.client = cm::gamedata::Table<Spell>{std::move(rows)};
+    data.index();
+    auto out = Stacking::make(data, {}, exclusive_auras());
+    BOOST_TEST_REQUIRE(out.has_value(), (out ? "" : out.error()));
+    return std::move(*out);
+}
+
+} // namespace
+
+BOOST_AUTO_TEST_CASE(the_groups_of_our_table)
+{
+    std::vector<Pair> const together{
+        {8162, 0, 57330, 0},   // strength: a totem, a horn of winter
+        {8162, 1, 57330, 1},   // agility
+        {8118, 0, 57330, 0},   // a scroll of strength
+        {48932, 0, 47436, 0},  // attack power: a blessing of might, a battle shout
+        {53138, 0, 19506, 1},  // a part of it: an abomination's might, a trueshot aura
+        {53138, 0, 30809, 1},  // an unleashed rage
+        {58655, 0, 57662, 0},  // the power of spells: a flametongue totem, a totem of wrath
+        {58655, 0, 48090, 0},  // a demonic pact
+        {63531, 1, 75447, 0},  // damage: a sanctified retribution, a ferocious inspiration
+        {31583, 1, 75447, 0},  // an arcane empowerment
+        {24932, 0, 29801, 0},  // critical hits: a leader of the pack, a rampage
+        {24907, 0, 51470, 0},  // of spells: a moonkin, an elemental oath
+        {8515, 0, 55610, 0},   // haste: a windfury totem, icy talons
+        {43002, 0, 57567, 0},  // intellect: arcane brilliance, a felhunter
+        {48074, 0, 57567, 1},  // spirit
+        {48936, 0, 5677, 0},   // mana that comes back: a blessing of wisdom, a mana spring totem
+        {34123, 0, 63514, 1},  // healing taken: a tree of life, a devotion aura
+        {47440, 0, 47982, 0},  // health: a commanding shout, a blood pact
+        {1243, 0, 8099, 0},    // stamina: a word of fortitude, a scroll
+        {15359, 0, 16237, 0},  // less physical damage: inspiration, ancestral fortitude
+        {30070, 0, 58684, 0},  // more of it: blood frenzy, savage combat
+        {47865, 1, 60433, 0},  // more damage of spells: a curse of the elements, earth and moon
+        {48566, 1, 46857, 0},  // more bleeding: a mangle, a trauma
+        {12579, 0, 17800, 0},  // more critical spells: a winter's chill, a shadow mastery
+        {54499, 0, 30708, 0},  // more critical hits: a heart of the crusader, a totem of wrath
+        {47486, 0, 49050, 1},  // less healing: a mortal strike, an aimed shot
+        {47502, 1, 55095, 1},  // slower blows: a thunder clap, a frost fever
+        {58181, 1, 68055, 1},  // infected wounds, judgements of the just
+        {48468, 1, 3043, 0},   // fewer hits: an insect swarm, a scorpid sting
+        {58567, 0, 8647, 0},   // armour, much of it: a sunder, an expose
+        {770, 0, 16857, 0},    // a little of it: a faerie fire, a feral one
+        {47437, 0, 48560, 0},  // less attack power: a demoralizing shout, a roar
+        {47437, 0, 26017, 0},  // a vindication
+    };
+    auto const ours = of_ours(Expansion::wotlk, together);
+    for (auto const& pair : together)
+    {
+        auto const group = ours.find(pair.one)->groups.at(pair.effect);
+        BOOST_TEST((group != 0 && group == ours.find(pair.other)->groups.at(pair.its)), std::format("{} and {}", pair.one, pair.other));
+    }
+    // A faerie fire adds to a sunder armour, agility to strength.
+    BOOST_TEST(ours.find(770)->groups.at(0) != ours.find(58567)->groups.at(0));
+    BOOST_TEST(ours.find(57330)->groups.at(0) != ours.find(57330)->groups.at(1));
+}
+
+BOOST_DATA_TEST_CASE(the_families_of_our_table, each_version, version)
+{
+    std::vector<Pair> const pairs{{20164, 0, 20165, 0}, {19740, 0, 20217, 0}, {465, 0, 7294, 0}, {980, 0, 702, 0}, {1978, 0, 3034, 0}, {13163, 0, 13165, 0}, {1494, 0, 2383, 0}};
+    std::vector<Pair> const in_all{{168, 0, 6117, 0}, {324, 0, 8134, 0}, {433, 0, 1127, 0}, {430, 0, 1133, 0}, {19705, 0, 19706, 0}};
+    auto const ours = of_ours(version, pairs);
+    for (auto const& pair : pairs)
+        BOOST_TEST((ours.find(pair.one)->one_of_caster & ours.find(pair.other)->one_of_caster) != 0U, std::format("{} and {}", pair.one, pair.other));
+    auto const others = of_ours(version, in_all);
+    for (auto const& pair : in_all)
+        BOOST_TEST((others.find(pair.one)->one_on_target & others.find(pair.other)->one_on_target) != 0U, std::format("{} and {}", pair.one, pair.other));
+    BOOST_TEST((others.find(433)->one_on_target & others.find(430)->one_on_target) == 0U); // one eats and drinks
+}
+
+BOOST_DATA_TEST_CASE(ranks_that_only_their_name_ties, each_version, version)
+{
+    auto const renew = [](std::uint32_t id) {
+        return aura(id, {{8, 0}}, [](Spell& s) {
+            s.name = "Renew";
+            s.rank = "Rank";
+            s.spell_class_set = 6;
+        });
+    };
+    auto sleeps = renew(3); // of the same name, but it does something else first
+    sleeps.effect_aura = {12, 0, 0};
+    auto another = renew(4); // of another class
+    another.spell_class_set = 7;
+    auto const stoneskin = [](std::uint32_t id) {
+        return aura(id, {{22, 1, group}}, [](Spell& s) {
+            s.name = "Stoneskin";
+            s.spell_class_set = 11;
+        });
+    };
+    // The rows of skills have all but the last three: 5 is some monster's; 6 and 7 are what a totem gives.
+    Someone one{version, {renew(1), renew(2), sleeps, another, renew(5), stoneskin(6), stoneskin(7)}, "", {{1, 0}, {2, 0}, {3, 0}, {4, 0}}};
+    one.put(1, ann, {9, 0, 0});
+    one.put(3, ann, {9, 0, 0});
+    one.put(4, ann, {9, 0, 0});
+    one.put(5, ann, {9, 0, 0});
+    BOOST_TEST(one.size() == 4U);
+    BOOST_TEST((one.put(2, ann, {20, 0, 0}) == Coming::enters));
+    BOOST_TEST(one.acting(1, ann) == -1);
+    BOOST_TEST(one.size() == 4U);
+    BOOST_TEST((one.put(1, ann, {9, 0, 0}) == Coming::refused));
+    one.put(6, ann, {10, 0, 0});
+    one.put(7, bob, {20, 0, 0}); // of two shamans: the better acts
+    BOOST_TEST(one.acting(6, ann) == 0);
+    BOOST_TEST(one.acting(7, bob) == 1);
+}
+
+BOOST_AUTO_TEST_CASE(two_ranks_on_the_ground_are_two_pools)
+{
+    Someone one{Expansion::wotlk, {aura(42925, {{3, 0, 27}}), aura(42926, {{3, 0, 27}})}, "* line 42925 42926"};
+    one.put(42926, ann, {9, 0, 0});
+    BOOST_TEST((one.put(42925, ann, {5, 0, 0}) == Coming::enters));
+    BOOST_TEST(one.size() == 2U);
+}
+
 // The real ones.
 
 namespace
@@ -494,7 +631,11 @@ Laid laid(Real const& real, std::uint32_t spell, std::uint64_t caster, std::uint
     Laid out{.is = real.stacking.find(spell), .caster = caster, .amounts = {}, .slot = slot};
     auto const& row = *real.data.find(spell);
     for (std::size_t i = 0; i < 3; ++i)
+    {
         out.amounts.at(i) = row.effect_base_points.at(i) + 1; // no talent
+        if (out.amounts.at(i) == 0 && out.is->groups.at(i) != 0)
+            out.amounts.at(i) = 1000; // a talent gives it, and it is worth it
+    }
     return out;
 }
 
