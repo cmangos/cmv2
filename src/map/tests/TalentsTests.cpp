@@ -850,10 +850,10 @@ BOOST_DATA_TEST_CASE(real_trees, each_version, version)
     auto const last = gamedata::last_level(version);
     std::mt19937 dice{1}; // NOLINT(bugprone-random-generator-seed)
     std::size_t learned = 0;
+    std::string said; // before the log, that writes in it from a thread of its own
     Priest play{version};
     play.world->remove(1);
     play.shared_tables = std::const_pointer_cast<Tables>(tables);
-    std::string said;
     auto const listener = play.log.add_function({.call = [&said](cm::log::Level, std::string_view line) { said += line; }});
     play.open();
     for (std::uint8_t class_id = 1; class_id <= 11; ++class_id)

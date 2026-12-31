@@ -136,9 +136,9 @@ BOOST_DATA_TEST_CASE(all_those_of_the_classes, each_version, version)
     std::uint8_t const level = version == Expansion::classic ? 60 : version == Expansion::tbc ? 70 : 80;
     std::map<std::string, int> answers;
     std::map<std::string, int> checks;
+    std::string said; // before the log, that writes in it from a thread of its own
     Play play{version};
     play.shared_tables = tables;
-    std::string said;
     play.log.add_function({.pattern = "%v", .channels = {}, .call = [&said](cm::log::Level, std::string_view line) { said += line; }});
     for (auto const& [number, known] : all)
     {
