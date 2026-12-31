@@ -7,6 +7,7 @@
 #include "map/world/Auras.h"
 #include "map/world/Book.h"
 #include "map/world/Sight.h"
+#include "map/world/Stats.h"
 #include "map/world/Subjects.h"
 
 #include <algorithm>
@@ -226,6 +227,7 @@ void show_form(MapCopy& m, entt::entity who)
     constexpr std::uint32_t wisp = 10045;
     auto const looks = has_aura(m, who, wisp_spell) ? wisp : looks_of_form(form, identity.race);
     m.set(who, Field::UNIT_FIELD_DISPLAYID, looks != 0 ? looks : m.get(who, Field::UNIT_FIELD_NATIVEDISPLAYID), m.by(who));
+    count_powers(m, who); // those of the form it had
     set_byte(m, who, Field::UNIT_FIELD_BYTES_0, 3, power_of_form(form).value_or(power_of_class(identity.class_id)));
 }
 

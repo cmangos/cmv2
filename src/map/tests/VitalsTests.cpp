@@ -561,6 +561,76 @@ BOOST_DATA_TEST_CASE(a_cat_keeps_its_energy_by_a_talent, each_version, version)
     BOOST_TEST(begins_with(30) == (last ? 30U : 0U));
 }
 
+// 3.3.5a: as they are at any instant, and told every two seconds, or when they are spent or won. Not apart when they come or go by themselves.
+BOOST_AUTO_TEST_CASE(its_powers_run_all_the_time)
+{
+    Play play{Expansion::wotlk};
+    play.enter(1, rogue, {}, 60);
+    play.enter(2, warrior, {}, 60);
+    play.enter(3, 6, {}, 60);
+    struct One
+    {
+        Guid who;
+        std::uint8_t power;
+        Field field;
+        std::uint32_t from;
+        double a_second;
+    };
+    for (auto const& one : {One{1, 3, Field::UNIT_FIELD_POWER4, 20, 10}, One{2, 1, Field::UNIT_FIELD_POWER2, 500, -12.5}, One{3, 6, Field::UNIT_FIELD_POWER7, 500, -12.5}})
+        BOOST_TEST_CONTEXT("the power " << int{one.power})
+        {
+            auto& m = play.map(one.who);
+            auto const who = play.entity(one.who);
+            auto const now = [&] { return world::power_now(m, who, one.power); };
+            auto const field = [&] { return play.field(one.who, one.field); };
+            auto const set = [&](std::uint32_t value) { world::change_power(m, who, one.power, std::int64_t{value} - now()); };
+            auto const near = [&](std::uint32_t value, double expected) { return std::abs(value - expected) <= 1.01; }; // a part of a point
+            set(one.from);
+            auto const before = field();
+            for (int turns = 0; turns < 25 && field() == before; ++turns) // it is just told
+                play.turn();
+            BOOST_TEST_REQUIRE(field() != before);
+            set(one.from);
+            play.told.clear();
+            play.wait(1500ms);
+            BOOST_TEST(field() == one.from);
+            BOOST_TEST(near(now(), one.from + 1.5 * one.a_second), now());
+            play.wait(500ms);
+            BOOST_TEST(near(field(), one.from + 2 * one.a_second), field());
+            BOOST_TEST(play.heard(one.who, Opcode::SMSG_POWER_UPDATE).empty());
+            // Spent in the middle: what is told is what is left then, and the next time, what came since.
+            play.wait(1000ms);
+            world::pay(m, who, one.power, 5);
+            BOOST_TEST(near(field(), one.from + 3 * one.a_second - 5), field());
+            play.wait(1000ms);
+            BOOST_TEST(near(field(), one.from + 4 * one.a_second - 5), field());
+            BOOST_TEST(play.heard(one.who, Opcode::SMSG_POWER_UPDATE).empty());
+            world::change_power(m, who, one.power, 5);
+            BOOST_TEST(play.heard(one.who, Opcode::SMSG_POWER_UPDATE).size() == 1U);
+            if (one.a_second > 0)
+                continue;
+            // A fight holds it, from its first blow on: not since the last time it was told.
+            set(one.from);
+            play.wait(1000ms);
+            world::fight(m, who, play.entity(1));
+            play.wait(1000ms);
+            BOOST_TEST(near(now(), one.from + one.a_second), now());
+            world::stop_fighting(m, who);
+        }
+    // It never goes over the most, nor below nothing.
+    auto& m = play.map(1);
+    world::change_power(m, play.entity(1), 3, 100);
+    play.wait(1500ms);
+    BOOST_TEST(world::power_now(m, play.entity(1), 3) == 100U);
+    world::pay(m, play.entity(1), 3, 40);
+    BOOST_TEST(play.field(1, Field::UNIT_FIELD_POWER4) == 60U); // what was over is not kept
+    world::change_power(play.map(2), play.entity(2), 1, -1000);
+    play.wait(1500ms);
+    BOOST_TEST(world::power_now(play.map(2), play.entity(2), 1) == 0U);
+    world::change_power(play.map(2), play.entity(2), 1, 100);
+    BOOST_TEST(play.field(2, Field::UNIT_FIELD_POWER2) == 100U);
+}
+
 // Blood, unholy, frost; two of each.
 BOOST_AUTO_TEST_CASE(runes_come_back)
 {

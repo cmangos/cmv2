@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The characteristics of a player: made again from what it is, what it wears and what acts on it (game/stats), each time one of these
-// changes; its health and its powers kept within them, and coming back every two seconds. Without our tables, what it begins with.
+// changes; its health and its powers kept within them, and coming back every two seconds, the powers of 3.3.5a all the time.
+// Without our tables, what it begins with.
 #pragma once
 
 #include "game/stats/Sources.h"
@@ -52,8 +53,11 @@ void set_level(MapCopy& m, entt::entity who, std::uint8_t level);
 
 // The powers, by the clients' numbers: 0 mana, 1 rage, 3 energy, 6 runic power.
 [[nodiscard]] std::uint8_t power_kind(MapCopy const& m, entt::entity who);
+// In 3.3.5a as it is at this instant, that its client counts by itself: its field, told every two seconds, may be behind.
 [[nodiscard]] std::uint32_t power_now(MapCopy const& m, entt::entity who, std::uint8_t power);
 [[nodiscard]] std::uint32_t power_most(MapCopy const& m, entt::entity who, std::uint8_t power);
+// Something that changes how fast they come and go is about to: what came until now is counted at the pace it had.
+void count_powers(MapCopy& m, entt::entity who);
 // Brought within 0 and the most. What it really won, or lost.
 std::int64_t change_power(MapCopy& m, entt::entity who, std::uint8_t power, std::int64_t by);
 // For a cast, whose end tells its client what is left.

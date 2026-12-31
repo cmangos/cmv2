@@ -27,6 +27,8 @@ public:
             set_health(one, 5000);
             set_rage(one, 1000);
         }
+        // What goes away of it by itself is looked at elsewhere.
+        BOOST_TEST_REQUIRE(world::shared_of(*world).game.set(rules::Rule::power_rage_loss, 0));
         turn();
         told.clear();
     }

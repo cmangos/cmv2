@@ -65,8 +65,10 @@ struct Regen
     Clock::time_point last;
     std::optional<Clock::time_point> spell; // that cost mana
     double health = 0;                      // of a point, not given yet
-    std::array<double, 7> powers{};
+    std::array<double, 7> powers{};         // likewise; in 3.3.5a, all that came and is not in the field yet, below 0 for what went
+    Clock::time_point counted{};            // 3.3.5a: these, until then
 };
+constexpr std::array<std::uint8_t, 4> flowing{0, 1, 3, 6};
 
 struct Pool
 {
@@ -86,14 +88,87 @@ std::optional<Pool> pool(std::uint8_t power)
     }
 }
 
+// `now` moved by `amount`, within 0 and `most`; a part of a point is kept for the next time.
+std::uint32_t moved(std::uint32_t now, std::uint32_t most, double amount, double& kept)
+{
+    auto const sum = kept + amount;
+    auto const whole = std::trunc(sum);
+    auto const to = static_cast<double>(now) + whole;
+    if (!std::isfinite(sum) || to >= static_cast<double>(most) || to <= 0)
+    {
+        kept = 0;
+        return to <= 0 ? 0 : most;
+    }
+    kept = sum - whole;
+    return static_cast<std::uint32_t>(to);
+}
+
+// Of a power, in a second; below 0: it goes away.
+double pace_of(MapCopy const& m, entt::entity who, std::uint8_t power, bool after_a_spell)
+{
+    auto const* const stats = stats_of(m, who);
+    if (stats == nullptr || m.get(who, Field::UNIT_FIELD_HEALTH) == 0 || (m.get(who, Field::PLAYER_FLAGS) & player_flag::ghost) != 0)
+        return 0;
+    auto const times = [&](Rule rule) { return m.shared().game.of(rule); };
+    auto const shown = power_kind(m, who);
+    // Its mana comes back to a druid whatever its form is; since 3.x its energy too. Its rage stays as it was when it is no bear.
+    switch (power)
+    {
+    case 0: return times(Rule::regen_mana) * (after_a_spell ? stats->mana_regen_casting : stats->mana_regen);
+    case 1: return shown != 1 ? 0 : stats->rage_regen - (in_combat(m, who) ? 0 : times(Rule::power_rage_loss) * stats->rage_decay);
+    case 3:
+        if (shown != 3 && !(client::since(link::Expansion::wotlk) && m.registry().get<Character>(who).identity.class_id == druid))
+            return 0;
+        return times(Rule::regen_energy) * stats->energy_regen;
+    case 6: return shown != 6 ? 0 : stats->runic_regen - (in_combat(m, who) ? 0 : times(Rule::power_runic_loss) * stats->rage_decay);
+    default: return 0;
+    }
+}
+
+// 3.3.5a: what came of a power since it was counted.
+double came(MapCopy const& m, entt::entity who, Regen const& regen, std::uint8_t power)
+{
+    auto const over = [](Clock::duration time) { return std::chrono::duration<double>(std::max(time, Clock::duration{0})).count(); };
+    // The five seconds after a spell may end in the middle of it.
+    auto const slow_until = power == 0 && regen.spell ? std::clamp(*regen.spell + slowed_by_a_spell, regen.counted, std::max(m.now(), regen.counted)) : regen.counted;
+    return pace_of(m, who, power, true) * over(slow_until - regen.counted) + pace_of(m, who, power, false) * over(m.now() - slow_until);
+}
+
+struct Counted
+{
+    std::uint32_t now = 0;
+    double kept = 0;
+};
+Counted counted(MapCopy const& m, entt::entity who, std::uint8_t power, Pool const& its)
+{
+    Counted out{.now = m.get(who, its.now), .kept = 0};
+    auto const* const regen = client::since(link::Expansion::wotlk) ? m.registry().try_get<Regen>(who) : nullptr;
+    if (regen == nullptr)
+        return out;
+    out.kept = regen->powers.at(power);
+    if (auto const amount = came(m, who, *regen, power); amount != 0 || out.kept != 0)
+        out.now = moved(out.now, m.get(who, its.most), amount, out.kept);
+    return out;
+}
+
+// What is not in the fields yet goes into this one.
+void is_now(MapCopy& m, entt::entity who, std::uint8_t power, Pool const& its, std::uint32_t value)
+{
+    count_powers(m, who);
+    if (auto* const regen = client::since(link::Expansion::wotlk) ? m.registry().try_get<Regen>(who) : nullptr)
+        regen->powers.at(power) -= std::trunc(regen->powers.at(power));
+    m.set(who, its.now, value, m.by(who));
+}
+
+// `by_itself`: it came back, or went away. Its client is not told of that apart.
 void set_power(MapCopy& m, entt::entity who, std::uint8_t power, std::uint32_t value, bool by_itself = false)
 {
     auto const its = pool(power);
     if (!its)
         return;
-    // Not each time it comes back: its client counts that by itself.
-    bool const told = value < m.get(who, its->now) || !by_itself;
-    if (m.set(who, its->now, value, m.by(who)) && told && client::present(Opcode::SMSG_POWER_UPDATE))
+    bool const other = m.get(who, its->now) != value;
+    is_now(m, who, power, *its, value);
+    if (other && !by_itself && client::present(Opcode::SMSG_POWER_UPDATE))
         m.send(watchers(m, who, true), Opcode::SMSG_POWER_UPDATE, client::write_power_update(m.ref(who).guid, power, value));
 }
 
@@ -209,27 +284,12 @@ void bound(MapCopy& m, entt::entity who)
 {
     if (auto const most = m.get(who, Field::UNIT_FIELD_MAXHEALTH); m.get(who, Field::UNIT_FIELD_HEALTH) > most)
         m.set(who, Field::UNIT_FIELD_HEALTH, most, m.by(who));
-    for (std::uint8_t const power : {std::uint8_t{0}, std::uint8_t{1}, std::uint8_t{3}, std::uint8_t{6}})
-        if (auto const most = power_most(m, who, power); power_now(m, who, power) > most)
+    for (auto const power : flowing)
+        if (auto const most = power_most(m, who, power); m.get(who, pool(power)->now) > most)
             set_power(m, who, power, most);
 }
 
 // --- What comes back ---
-
-// `now` moved by `amount`, within 0 and `most`; a part of a point is kept for the next time.
-std::uint32_t moved(std::uint32_t now, std::uint32_t most, double amount, double& kept)
-{
-    auto const sum = kept + amount;
-    auto const whole = std::trunc(sum);
-    auto const to = static_cast<double>(now) + whole;
-    if (!std::isfinite(sum) || to >= static_cast<double>(most) || to <= 0)
-    {
-        kept = 0;
-        return to <= 0 ? 0 : most;
-    }
-    kept = sum - whole;
-    return static_cast<std::uint32_t>(to);
-}
 
 void come_back(MapCopy& m, entt::entity who, Deadline const& /*deadline*/)
 {
@@ -239,7 +299,7 @@ void come_back(MapCopy& m, entt::entity who, Deadline const& /*deadline*/)
     auto const* const stats = stats_of(m, who);
     auto const health = m.get(who, Field::UNIT_FIELD_HEALTH);
     if (stats == nullptr || health == 0 || (m.get(who, Field::PLAYER_FLAGS) & player_flag::ghost) != 0)
-        return;
+        return count_powers(m, who);
     auto const times = [&](Rule rule) { return m.shared().game.of(rule); };
     bool const fights = in_combat(m, who);
     if (auto const most = m.get(who, Field::UNIT_FIELD_MAXHEALTH); health < most)
@@ -248,21 +308,20 @@ void come_back(MapCopy& m, entt::entity who, Deadline const& /*deadline*/)
         auto const rate = fights ? stats->health_regen_combat : seat != 0 ? stats->health_regen_seated : stats->health_regen;
         m.set(who, Field::UNIT_FIELD_HEALTH, moved(health, most, rate * times(Rule::regen_health) * seconds, regen.health), m.by(who));
     }
-    auto const flows = [&](std::uint8_t power, double rate) {
-        auto const now = power_now(m, who, power);
-        auto const most = power_most(m, who, power);
-        if (rate > 0 ? now < most : rate < 0 && now > 0)
-            set_power(m, who, power, moved(now, most, rate * seconds, regen.powers.at(power)), true);
-    };
-    auto const shown = power_kind(m, who);
-    // Its mana comes back to a druid whatever its form is; since 3.x its energy too. Its rage stays as it was when it is no bear.
-    flows(0, times(Rule::regen_mana) * (regen.spell && m.now() - *regen.spell < slowed_by_a_spell ? stats->mana_regen_casting : stats->mana_regen));
-    if (shown == 3 || (client::since(link::Expansion::wotlk) && m.registry().get<Character>(who).identity.class_id == druid))
-        flows(3, times(Rule::regen_energy) * stats->energy_regen);
-    if (shown == 1)
-        flows(1, stats->rage_regen - (fights ? 0 : times(Rule::power_rage_loss) * stats->rage_decay));
-    if (shown == 6)
-        flows(6, stats->runic_regen - (fights ? 0 : times(Rule::power_runic_loss) * stats->rage_decay));
+    bool const slowed = regen.spell && m.now() - *regen.spell < slowed_by_a_spell;
+    for (auto const power : flowing)
+    {
+        auto const its = *pool(power);
+        if (client::since(link::Expansion::wotlk))
+        {
+            set_power(m, who, power, counted(m, who, power, its).now, true);
+            continue;
+        }
+        auto const now = m.get(who, its.now);
+        auto const most = m.get(who, its.most);
+        if (auto const pace = pace_of(m, who, power, slowed); pace > 0 ? now < most : pace < 0 && now > 0)
+            set_power(m, who, power, moved(now, most, pace * seconds, regen.powers.at(power)), true);
+    }
 }
 
 // --- With its player ---
@@ -288,7 +347,7 @@ void enter(MapCopy& m, entt::entity who)
 
 void land(MapCopy& m, entt::entity who)
 {
-    m.registry().emplace<Regen>(who, Regen{.last = m.now(), .spell = {}});
+    m.registry().emplace<Regen>(who, Regen{.last = m.now(), .spell = {}, .counted = m.now()});
     // Not all in the same turn.
     m.later(m.now() + comes_back_every + std::chrono::milliseconds{m.ref(who).guid % 20 * 100}, who, &come_back);
 }
@@ -441,6 +500,7 @@ void refresh_stats(MapCopy& m, entt::entity who)
     auto const now = compute(m, who);
     if (!now)
         return;
+    count_powers(m, who);
     show_stats(m, who, *now);
     m.registry().emplace_or_replace<Computed>(who, *now);
     pace_runes(m, who, now->rune_regen);
@@ -492,7 +552,21 @@ std::uint8_t power_kind(MapCopy const& m, entt::entity who)
 std::uint32_t power_now(MapCopy const& m, entt::entity who, std::uint8_t power)
 {
     auto const its = pool(power);
-    return its ? m.get(who, its->now) : 0;
+    return its ? counted(m, who, power, *its).now : 0;
+}
+
+void count_powers(MapCopy& m, entt::entity who)
+{
+    auto* const regen = client::since(link::Expansion::wotlk) ? m.registry().try_get<Regen>(who) : nullptr;
+    if (regen == nullptr)
+        return;
+    for (auto const power : flowing)
+    {
+        auto const its = *pool(power);
+        double const now = m.get(who, its.now);
+        regen->powers.at(power) = std::clamp(regen->powers.at(power) + came(m, who, *regen, power), -now, std::max(m.get(who, its.most) - now, 0.0));
+    }
+    regen->counted = m.now();
 }
 
 std::uint32_t power_most(MapCopy const& m, entt::entity who, std::uint8_t power)
@@ -511,8 +585,11 @@ std::int64_t change_power(MapCopy& m, entt::entity who, std::uint8_t power, std:
 
 void pay(MapCopy& m, entt::entity who, std::uint8_t power, std::uint32_t cost)
 {
-    if (auto const its = pool(power))
-        m.set(who, its->now, m.get(who, its->now) - std::min(cost, m.get(who, its->now)), m.by(who));
+    auto const its = pool(power);
+    if (!its)
+        return;
+    auto const has = power_now(m, who, power);
+    is_now(m, who, power, *its, has - std::min(cost, has));
 }
 
 std::int64_t give_health(MapCopy& m, entt::entity who, std::int64_t more)
@@ -545,6 +622,7 @@ void begins_a_form(MapCopy& m, entt::entity who, std::uint8_t form)
 
 void spent_mana(MapCopy& m, entt::entity who)
 {
+    count_powers(m, who);
     if (auto* const regen = m.registry().try_get<Regen>(who))
         regen->spell = m.now();
 }

@@ -5,6 +5,7 @@
 #include "map/world/Duels.h"
 #include "map/world/Happenings.h"
 #include "map/world/Shared.h"
+#include "map/world/Stats.h"
 #include "map/world/Subjects.h"
 
 #include <chrono>
@@ -62,6 +63,7 @@ void enter(MapCopy& m, entt::entity who, entt::entity with)
     }
     auto& its = m.registry().emplace<Fights>(who, Fights{.last = m.now()});
     its.deadline = m.later(its_end(m, who, its), who, &look);
+    count_powers(m, who); // its rage goes away no more
     m.set(who, Field::UNIT_FIELD_FLAGS, m.get(who, Field::UNIT_FIELD_FLAGS) | in_combat_flag, m.by(with));
     happened(m, CombatBegan{.who = m.ref(who), .with = m.ref(with)});
 }
@@ -88,6 +90,7 @@ void stop_fighting(MapCopy& m, entt::entity who)
 {
     if (m.registry().remove<Fights>(who) == 0)
         return;
+    count_powers(m, who);
     m.set(who, Field::UNIT_FIELD_FLAGS, m.get(who, Field::UNIT_FIELD_FLAGS) & ~in_combat_flag, m.by(who));
     happened(m, CombatEnded{.who = m.ref(who)});
 }
