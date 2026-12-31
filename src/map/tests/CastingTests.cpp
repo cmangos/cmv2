@@ -18,7 +18,7 @@ namespace cm::map::test
 struct Two : Play
 {
     explicit Two(Expansion given, std::vector<std::uint32_t> const& known = {id::lesser_heal, id::fortitude, id::renew, id::sprint, id::hearthstone, id::fireball,
-                                      id::evocation, id::teaches, id::gives_mana, id::curse, id::once_only})
+                                      id::evocation, id::teaches, id::gives_mana, id::curse, id::once_only, id::drains})
         : Play(given)
     {
         enter(1, priest, known);
@@ -55,6 +55,9 @@ BOOST_DATA_TEST_CASE(a_heal_on_another, each_version, version)
     BOOST_TEST(play.heard(1, Opcode::SMSG_SPELL_GO).empty());
     BOOST_TEST(play.field(2, Field::UNIT_FIELD_HEALTH) < 90U);
     play.turn();
+    BOOST_TEST(play.heard(2, Opcode::SMSG_SPELL_GO).size() == 1U);
+    BOOST_TEST(play.heard(2, Opcode::SMSG_SPELLHEALLOG).empty()); // on another, at the next turn
+    play.turn();
     // 1.12.1's answer comes at its end, before anything else; since 2.4.3 there is none.
     BOOST_TEST(play.names(1) == (version == Expansion::classic ? "SMSG_SPELL_START SMSG_CAST_RESULT SMSG_SPELL_GO SMSG_SPELLHEALLOG"
                                                                : "SMSG_SPELL_START SMSG_SPELL_GO SMSG_SPELLHEALLOG"));
@@ -75,6 +78,7 @@ BOOST_DATA_TEST_CASE(the_order_of_what_is_told_of_one_at_once, each_version, ver
 {
     Two play{version};
     play.cast(1, id::fortitude, 2);
+    play.turn();
     BOOST_TEST(play.names(1) == (version == Expansion::classic ? "SMSG_SPELL_START SMSG_CAST_RESULT SMSG_SPELL_GO"
                                  : version == Expansion::tbc   ? "SMSG_SPELL_START SMSG_SPELL_GO SMSG_SET_EXTRA_AURA_INFO"
                                                                : "SMSG_SPELL_START SMSG_SPELL_GO SMSG_AURA_UPDATE"));
@@ -136,16 +140,16 @@ BOOST_DATA_TEST_CASE(nothing_is_done_by_halves, each_version, version)
     play.log.add_function({.call = [&](cm::log::Level, std::string_view line) { log += line; }});
     for (int i = 0; i < 3; ++i)
     {
-        play.cast(1, id::fireball, 2);
+        play.cast(1, id::drains, 2);
         BOOST_TEST(play.refused(1) == play.number(CastResult::spell_unavailable));
     }
     play.cast(1, id::once_only);
     BOOST_TEST(play.refused(1) == play.number(CastResult::spell_unavailable));
     BOOST_TEST(play.heard(1, Opcode::SMSG_SPELL_START).empty());
     play.log.flush();
-    auto const fireball = log.find("133 (Fireball) is refused: nothing does its effect 2");
-    BOOST_TEST(fireball != std::string::npos);
-    BOOST_TEST(log.find("133 (Fireball)", fireball + 5) == std::string::npos); // said once
+    auto const drains = log.find("60020 (Drains) is refused: nothing does its effect 9");
+    BOOST_TEST(drains != std::string::npos);
+    BOOST_TEST(log.find("60020 (Drains)", drains + 5) == std::string::npos); // said once
     BOOST_TEST(log.contains("60009 (Presence) is refused: nothing counts its charges"));
 }
 
@@ -377,6 +381,7 @@ BOOST_DATA_TEST_CASE(other_effects, each_version, version)
 {
     Two play{version};
     play.cast(1, id::teaches, 2);
+    play.turn();
     BOOST_TEST(world::knows(play.map(2), play.entity(2), id::renew));
     BOOST_TEST(play.heard(2, Opcode::SMSG_LEARNED_SPELL).size() == 1U);
     play.map(1).set(play.entity(1), Field::UNIT_FIELD_POWER1, 10, {});

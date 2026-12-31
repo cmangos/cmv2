@@ -55,8 +55,9 @@ BOOST_DATA_TEST_CASE(a_blessing_on_another_in_each_versions_own_way, each_versio
     Three play{version};
     auto const health = play.field(2, Field::UNIT_FIELD_MAXHEALTH);
     play.cast(1, id::fortitude, 2);
-    BOOST_TEST(play.field(2, Field::UNIT_FIELD_MAXHEALTH) == health + 30); // three of stamina
+    BOOST_TEST(play.field(2, Field::UNIT_FIELD_MAXHEALTH) == health); // on another, at the next turn
     play.turn();
+    BOOST_TEST(play.field(2, Field::UNIT_FIELD_MAXHEALTH) == health + 30); // three of stamina
     if (version == Expansion::wotlk)
     {
         // Slot 1 (0 is the stance), the effect 1, helpful and to be taken off, level 60, no stack, its caster, 30 minutes.
@@ -132,6 +133,7 @@ BOOST_DATA_TEST_CASE(it_ends_at_its_time, each_version, version)
     Three play{version};
     play.map(2).set(play.entity(2), Field::UNIT_FIELD_HEALTH, 100, {});
     play.cast(1, id::renew, 2);
+    play.turn(); // it is there
     play.turn(29);
     BOOST_TEST(play.heard(2, Opcode::SMSG_PERIODICAURALOG).empty());
     play.wait(12'000ms);
@@ -234,6 +236,7 @@ BOOST_DATA_TEST_CASE(faster_and_slower, each_version, version)
     BOOST_TEST(play.heard(2, Opcode::MSG_MOVE_SET_RUN_SPEED).size() == 1U);
     play.cast(3, id::curse, 1);
     BOOST_TEST(play.refused(3) == -1);
+    play.turn();
     BOOST_TEST(world::speeds_of(play.map(1), play.entity(1)).at(1) == 10.5F * 0.6F);
     // Who comes then is told so with its creation, and so is itself on another map.
     play.type(1, ".go 1 2 3 1");

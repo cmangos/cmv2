@@ -173,6 +173,7 @@ inline constexpr std::uint32_t quiet = 0x00000001;   // no line in the combat lo
 inline constexpr std::uint32_t start = 0x00000002;   // in every SMSG_SPELL_START
 inline constexpr std::uint32_t ammunition = 0x00000020;
 inline constexpr std::uint32_t go = 0x00000100;      // in every SMSG_SPELL_GO
+inline constexpr std::uint32_t misses = 0x00000400;  // of SMSG_SPELL_GO: it lists some
 inline constexpr std::uint32_t power = 0x00000800;   // 3.3.5a, and the next
 inline constexpr std::uint32_t flight = 0x00020000;
 inline constexpr std::uint32_t no_global = 0x00040000; // the client starts no global cooldown

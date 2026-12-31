@@ -98,6 +98,23 @@ inline constexpr std::uint32_t with_blood = 60016; // costs health
 inline constexpr std::uint32_t like_a_tick = 60017;  // two that harm and disturb no cast
 inline constexpr std::uint32_t quiet = 60018;
 inline constexpr std::uint32_t steady = 60019;       // a cast that no blow puts back
+inline constexpr std::uint32_t frostbolt = 116;       // it flies: slower, then harmed; in 3.3.5a, healed for less too
+inline constexpr std::uint32_t shock = 8042;          // it does not: harmed, then slower
+inline constexpr std::uint32_t drains = 60020;        // health: nothing does it yet
+inline constexpr std::uint32_t barrier = 60021;
+inline constexpr std::uint32_t mana_barrier = 60022;
+inline constexpr std::uint32_t lucky = 60023;         // passives: half of its spells are critical
+inline constexpr std::uint32_t resists_fire = 60024;
+inline constexpr std::uint32_t takes_less = 60025;    // a tenth
+inline constexpr std::uint32_t burns_more = 60026;    // half as much again
+inline constexpr std::uint32_t fire_power = 60027;
+inline constexpr std::uint32_t resists_frost = 60028;
+inline constexpr std::uint32_t resists_snares = 60030;
+inline constexpr std::uint32_t together = 60031;      // harms, and gives mana to who casts it: both or none
+inline constexpr std::uint32_t holds = 60032;         // a channel: slower while it lasts
+inline constexpr std::uint32_t on_anyone = 60033;     // harms a unit of whatever side
+inline constexpr std::uint32_t stab = 60029;          // with a weapon
+inline constexpr std::uint32_t incinerate = 29722;    // has a rule that no row says
 inline constexpr std::uint32_t once_only = 60009; // makes the next spell quicker
 } // namespace id
 
@@ -208,6 +225,61 @@ inline Magic small_magic(Expansion version)
     auto& ball = make(id::fireball, "Fireball", {{.effect = 2, .target = an_enemy, .amount = 20}});
     ball.casting_time_index = 16;
     ball.range_index = 5;
+    ball.defense_type = 1;
+    ball.interrupt_flags = 0x0F;
+    ball.school_mask = 4;
+    ball.effect_bonus_coefficient[0] = 0.4F;
+    auto& bolt = version == Expansion::wotlk
+        ? make(id::frostbolt, "Frostbolt", {{.effect = 6, .target = an_enemy, .amount = -40, .aura = 33}, {.effect = 2, .target = an_enemy, .amount = 20},
+                                               {.effect = 6, .target = an_enemy, .amount = -20, .aura = 118, .misc = 127}})
+        : make(id::frostbolt, "Frostbolt", {{.effect = 6, .target = an_enemy, .amount = -40, .aura = 33}, {.effect = 2, .target = an_enemy, .amount = 20}});
+    auto& shock = make(id::shock, "Shock", {{.effect = 2, .target = an_enemy, .amount = 20}, {.effect = 6, .target = an_enemy, .amount = -40, .aura = 33}});
+    for (auto* const one : {&bolt, &shock})
+    {
+        one->range_index = 5;
+        one->defense_type = 1;
+        one->school_mask = 16;
+        one->duration_index = 8;
+        one->start_recovery_time = 0;
+    }
+    bolt.speed = 28;
+    shock.mechanic = 11;
+    make(id::drains, "Drains", {{.effect = 9, .target = an_enemy, .amount = 20}}).range_index = 5;
+    auto& together = make(id::together, "Together", {{.effect = 2, .target = an_enemy, .amount = 20}, {.effect = 30, .target = itself, .amount = 25, .misc = 0}});
+    together.range_index = 5;
+    together.defense_type = 1;
+    together.attributes_ex = 0x04000000;
+    together.start_recovery_time = 0;
+    auto& holds = make(id::holds, "Holds", {{.effect = 6, .target = an_enemy, .amount = -40, .aura = 33}});
+    holds.range_index = 5;
+    holds.defense_type = 1;
+    holds.attributes_ex = 4;
+    holds.duration_index = 31;
+    holds.start_recovery_time = 0;
+    make(id::on_anyone, "On Anyone", {{.effect = 2, .target = 25, .amount = 20}}).range_index = 5;
+    auto& stab = make(id::stab, "Stab", {{.effect = 2, .target = an_enemy, .amount = 20}});
+    stab.range_index = 5;
+    stab.defense_type = 2;
+    auto& incinerate = make(id::incinerate, "Incinerate", {{.effect = 2, .target = an_enemy, .amount = 20}});
+    incinerate.range_index = 5;
+    incinerate.defense_type = 1;
+    incinerate.spell_class_set = 5;
+    incinerate.spell_class_mask = {0, 0x40, 0};
+    auto& barrier = make(id::barrier, "Barrier", {{.effect = 6, .target = itself, .amount = 15, .aura = 69, .misc = 127}});
+    auto& costly = make(id::mana_barrier, "Mana Barrier", {{.effect = 6, .target = itself, .amount = 10, .aura = 97, .misc = 127}});
+    costly.effect_amplitude[0] = 2;
+    for (auto* const one : {&barrier, &costly})
+    {
+        one->duration_index = 30;
+        one->start_recovery_time = 0;
+    }
+    make(id::lucky, "Lucky", {{.effect = 6, .target = itself, .amount = 50, .aura = 57}}).attributes = 0x40;
+    make(id::resists_fire, "Resists Fire", {{.effect = 6, .target = itself, .amount = 150, .aura = 22, .misc = 4}}).attributes = 0x40;
+    make(id::resists_frost, "Resists Frost", {{.effect = 6, .target = itself, .amount = 150, .aura = 22, .misc = 16}}).attributes = 0x40;
+    make(id::resists_snares, "Resists Snares", {{.effect = 6, .target = itself, .amount = 60, .aura = 117, .misc = 11}}).attributes = 0x40;
+    make(id::takes_less, "Takes Less", {{.effect = 6, .target = itself, .amount = -10, .aura = 87, .misc = 4}}).attributes = 0x40;
+    make(id::burns_more, "Burns More", {{.effect = 6, .target = itself, .amount = 50, .aura = 79, .misc = 4}}).attributes = 0x40;
+    make(id::fire_power, "Fire Power", {{.effect = 6, .target = itself, .amount = 100, .aura = 13, .misc = 4}}).attributes = 0x40;
     auto& quick = make(id::quick_heals, "Divine Fury", {{.effect = 6, .target = itself, .amount = -500, .aura = 107, .misc = 10}});
     quick.attributes = 0x40;
     quick.spell_class_set = 6;
@@ -319,7 +391,7 @@ inline Magic small_magic(Expansion version)
     if (version == Expansion::classic)
         for (auto& one : all)
         {
-            one.school = 1;
+            one.school = one.school_mask == 4 ? 2 : one.school_mask == 16 ? 4 : 1;
             one.school_mask = 0;
         }
     gamedata::SpellData data;
@@ -520,6 +592,12 @@ public:
     std::shared_ptr<Tables> shared_tables;
     cm::log::Log log;
     std::unique_ptr<World> world;
+    // What the dice of a map say next, one after the other; then 0.999 again.
+    void dice(Guid of, std::vector<float> next)
+    {
+        map(of).registry().ctx().get<world::Dice>().roll = [next = std::move(next), at = std::size_t{0}]() mutable { return at < next.size() ? next.at(at++) : 0.999F; };
+    }
+
     Clock::time_point now{1000h};
     std::vector<Told> told{};
     std::vector<Guid> changed{};

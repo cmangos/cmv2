@@ -69,8 +69,10 @@ BOOST_DATA_TEST_CASE(what_is_heard_of_a_duel, each_version, version)
     play.fight();
     play.listen_to_all();
     play.cast(1, id::sleep, 2);
+    play.turn();
     BOOST_TEST(play.take() == (Texts{"1 fights 2", "2 fights 1", "60013 on 2 by 1"}), in_order);
     play.cast(1, id::sleep, 2);
+    play.turn();
     BOOST_TEST(play.take() == Texts{"again 60013 on 2 by 1"}, in_order);
     auto& m = play.map(1);
     strike(m, {.by = play.entity(1), .on = play.entity(2), .hit = {.kind = Hit::Kind::magic, .spell = id::fireball, .damage = 5}});
@@ -78,6 +80,7 @@ BOOST_DATA_TEST_CASE(what_is_heard_of_a_duel, each_version, version)
     play.turn();
     BOOST_TEST(play.take() == (Texts{"60013 off 2, 2", "1 strikes 2: 5"}), in_order);
     play.cast(1, id::mud_too, 2);
+    play.turn();
     (void)play.take();
     strike(m, {.by = play.entity(2), .on = play.entity(1), .hit = {.missed = client::Miss::parried}});
     auto const health = play.field(2, Field::UNIT_FIELD_HEALTH);

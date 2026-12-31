@@ -14,11 +14,13 @@
 #include "map/world/Emotes.h"
 #include "map/world/Fighting.h"
 #include "map/world/Items.h"
+#include "map/world/Later.h"
 #include "map/world/Moves.h"
 #include "map/world/Recoveries.h"
 #include "map/world/Runes.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
+#include "map/world/SpellDamage.h"
 #include "map/world/SpellModifiers.h"
 #include "map/world/Stats.h"
 #include "map/world/Talents.h"
@@ -45,6 +47,7 @@ namespace
 {
 
 constexpr std::uint8_t warrior = 1;
+constexpr std::uint32_t all_or_none = 0x04000000; // Spell::attributes_ex: missed by one, it does nothing to anybody
 constexpr std::uint32_t too_far_above = 10; // levels: a rank is not for who is that much under it
 constexpr std::uint32_t travels = f::forward | f::backward | f::strafe_left | f::strafe_right | f::falling | f::falling_far;
 
@@ -192,6 +195,10 @@ Refusal refusal(MapCopy const& m, entt::entity who, gamedata::Spell const& spell
     if (spells::has_effect(spell, spell_effect::duel))
         if (auto const why = duel_refusal(m, who, on); why != CastResult::none)
             return {why};
+    if (now.target && on != who && !now.target->aimed.attackable)
+        for (std::size_t i = 0; i < 3; ++i)
+            if (spell.effect.at(i) == spell_effect::damage && (spells::reach_of(spell, true).target >> i & 1U) != 0)
+                return {CastResult::bad_targets};
     if (auto const why = glyph_refusal(m, who, spell, item ? item->socket : 0))
         return why;
     for (std::size_t i = 0; i < 3; ++i)
@@ -241,6 +248,13 @@ void tell_failed(MapCopy const& m, entt::entity who, Cast const& cast, Refusal c
     refuse(m, who, cast.spell, cast.count, why);
 }
 
+// From centre to centre, however near: measured, the official servers had no least distance.
+Clock::duration flight(Place const& from, Place const& to, float speed)
+{
+    auto const yards = std::hypot(from.x - to.x, from.y - to.y, from.z - to.z);
+    return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>{static_cast<double>(yards) / static_cast<double>(speed)});
+}
+
 // Everything went well: it is paid, done, told. `at_once`: nobody heard of it yet.
 void finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell const& spell, bool at_once)
 {
@@ -274,30 +288,47 @@ void finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
         }
     }
     auto const reach = spells::reach_of(spell, on_unit);
-    if (reach.caster != 0)
-        go.hits.push_back(guid);
+    bool const hostile = on_unit && !is_helpful(spell) && may_strike(m, who, on);
+    std::optional<SentSpell> sent; // to the other one
     if (on_unit && reach.target != 0)
+        sent = settled(m, {.spell = spell, .caster = who, .on = on, .effects = reach.target, .how = caster, .hostile = hostile});
+    bool const missed = sent && sent->missed;
+    bool const itself = reach.caster != 0 && !(missed && (spell.attributes_ex & all_or_none) != 0);
+    if (itself)
+        go.hits.push_back(guid);
+    if (missed)
+    {
+        go.misses.push_back({.target = m.ref(on).guid, .why = *sent->missed});
+        go.head.flags |= client::cast_flag::misses;
+    }
+    else if (sent)
         go.hits.push_back(m.ref(on).guid);
 
     auto recovery = spells::recovery(data, spell, caster, cast.item ? cast.item->recovery : spells::ItemRecovery{});
     recovery.global_ms = 0; // it runs since the start
     cooldowns_of(m, who).start(spell.id, cast.item ? cast.item->kind : 0, recovery, time_of(m.now()));
 
-    if (on_unit && !is_helpful(spell) && may_strike(m, who, on))
+    if (hostile)
         fight(m, who, on); // from its departure on, whatever becomes of it
-    if (spells::is_channelled(spell))
+    if (spells::is_channelled(spell) && !missed)
         if (auto const lasts = spells::duration(data, spell, caster); lasts && *lasts != 0)
             begin_channel(m, who, cast, *lasts);
-    // As the official servers: what it does to who casts is told before the cast, with the channel; what it does to another, after.
-    Doing const doing{.spell = spell, .caster = who, .target = on_unit ? on : who, .on_unit = on_unit, .how = caster, .socket = cast.item ? cast.item->socket : 0};
-    do_effects(m, doing, false);
+    // As the official servers: what it does to who casts is told before the cast, with the channel; what it does to another, after, at the next turn or
+    // when its flight is over.
+    if (itself)
+    {
+        auto own = settled(m, {.spell = spell, .caster = who, .on = who, .effects = reach.caster, .how = caster});
+        own.socket = cast.item ? cast.item->socket : 0;
+        land_spell(m, who, who, own);
+    }
     if (at_once)
         tell_start(m, watchers(m, who, true), who, cast, spell, 0);
     if (auto const done = client::write_cast_done(spell.id)) // 1.12.1: before the end, else its bar stays
         m.send(who, Opcode::SMSG_CAST_RESULT, *done);
     if (auto const body = client::write_spell_go(go))
         m.send(watchers(m, who, true), Opcode::SMSG_SPELL_GO, *body);
-    do_effects(m, doing, true);
+    if (sent)
+        send_later(m, who, on, m.now() + (sent->flies ? flight(m.place(who), m.place(on), spell.speed) : Clock::duration{}), *sent, &land_spell);
     if (spells::has_effect(spell, spell_effect::teleport))
         go_home(m, who); // last: it may be elsewhere then
 }
@@ -427,12 +458,18 @@ std::string not_done_here(gamedata::Spell const& spell, Expansion version, bool 
     if (!carries && (std::ranges::any_of(spell.reagent, [](auto const item) { return item > 0; }) || spell.totem != std::array<std::uint32_t, 2>{} ||
                         spell.required_totem_category != std::array<std::uint16_t, 2>{}))
         return "it takes something, or asks for a tool";
+    if (auto const why = left_to_a_script(spell); !why.empty())
+        return std::format("no row says all it does: {}", why);
     auto const reach = spells::reach_of(spell, on_unit);
     for (std::size_t i = 0; i < 3; ++i)
     {
         auto const effect = spell.effect.at(i);
         if (effect == 0)
             continue;
+        if (effect == spell_effect::damage && spell.defense_type > of_magic)
+            return "it strikes as a weapon does, and none does yet";
+        if (effect == spell_effect::damage && ((spell.attributes_ex & spells::attribute_ex::finishing) != 0 || spell.effect_points_per_combo.at(i) != 0))
+            return "nobody has combo points yet";
         if (!is_done_here(spell, i))
             return std::format("nothing does its effect {} yet", effect);
         auto const kind = spell.effect_aura.at(i);

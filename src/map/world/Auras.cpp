@@ -13,6 +13,7 @@
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
 #include "map/world/Speeds.h"
+#include "map/world/SpellDamage.h"
 #include "map/world/SpellModifiers.h"
 #include "map/world/Stats.h"
 #include "map/world/Travel.h"
@@ -162,7 +163,8 @@ void tick(MapCopy& m, entt::entity who, Aura const& aura, gamedata::Spell const&
     auto const part = [&](std::uint32_t most) { return static_cast<std::int64_t>(most) * amount / 100; };
     if (kind == aura_kind::heals || kind == aura_kind::heals_a_part)
     {
-        auto const heal = std::max<std::int64_t>(kind == aura_kind::heals ? amount : part(m.get(who, Field::UNIT_FIELD_MAXHEALTH)), 0);
+        auto const whole = std::max<std::int64_t>(kind == aura_kind::heals ? amount : part(m.get(who, Field::UNIT_FIELD_MAXHEALTH)), 0);
+        auto const heal = static_cast<std::int64_t>(healing_taken(m, who, static_cast<double>(whole)));
         gain.amount = static_cast<std::uint32_t>(heal);
         gain.too_much = static_cast<std::uint32_t>(heal - give_health(m, who, heal));
         return m.send(watchers(m, who, true), Opcode::SMSG_PERIODICAURALOG, client::write_periodic_heal_log(gain, kind));

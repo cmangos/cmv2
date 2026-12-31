@@ -19,7 +19,7 @@ struct Flying
     std::uint64_t deadline = 0;
     EntityRef from;
     std::optional<Life> life; // of whom it is for, then; nothing: it is no player
-    Sent sent;
+    SentSpell sent;
     Land land = nullptr;
 };
 struct Awaited // of whom they are for: they go with it when it leaves the map
@@ -50,7 +50,7 @@ void arrive(MapCopy& m, entt::entity on, Deadline const& deadline)
 
 } // namespace
 
-void send_later(MapCopy& m, entt::entity from, entt::entity on, Clock::time_point at, Sent const& sent, Land land)
+void send_later(MapCopy& m, entt::entity from, entt::entity on, Clock::time_point at, SentSpell const& sent, Land land)
 {
     auto const number = m.later(at, on, &arrive);
     m.registry().get_or_emplace<Awaited>(on).all.push_back({.deadline = number, .from = m.ref(from), .life = its_life(m, on), .sent = sent, .land = land});

@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: MIT
-// What a spell does once it is cast. Done here, and nothing else yet: to put an aura, to heal, to give a power, to teach a spell, to go home, to raise the dead,
-// to put a glyph, to go to its other set of talents.
+// What a spell does once it is cast. Done here, and nothing else yet: to harm, by magic and one alone, to put an aura, to heal, to give a power, to teach a
+// spell, to go home, to raise the dead, to put a glyph, to go to its other set of talents.
+//
+// Its amounts are settled when it leaves (settled()), all it does when it lands: at once on who casts it, at the next turn on another, or after its
+// flight (Later.h). What it does to one, it does in the order of its effects; but what flies puts its auras before it harms.
 #pragma once
 
 #include "game/spells/Formulas.h"
 #include "gamedata/Spells.h"
+#include "map/world/Later.h"
 #include "map/world/MapCopy.h"
 
 #include <functional>
@@ -15,6 +19,7 @@ namespace cm::map::world
 
 namespace spell_effect // Spell::effect, the clients' numbers
 {
+inline constexpr std::uint8_t damage = 2;
 inline constexpr std::uint8_t teleport = 5;
 inline constexpr std::uint8_t aura = 6;
 inline constexpr std::uint8_t heal = 10;
@@ -45,17 +50,20 @@ struct Dice
     };
 };
 
-struct Doing
+[[nodiscard]] float roll(MapCopy& m); // the dice of the map
+
+struct Leaving
 {
     gamedata::Spell const& spell;
     entt::entity caster = entt::null;
-    entt::entity target = entt::null; // the unit it is cast on; its caster when there is none
-    bool on_unit = false;             // another than its caster
+    entt::entity on = entt::null; // itself, or another
+    std::uint8_t effects = 0;     // for that one, a bit each
     spells::Caster const& how;
-    std::uint32_t socket = 0;         // of a glyph
+    bool hostile = false;         // it may be struck by it
 };
-// On who casts, or on the unit it is cast on when that is another: all but to go home.
-void do_effects(MapCopy& m, Doing const& doing, bool on_the_other);
+[[nodiscard]] SentSpell settled(MapCopy& m, Leaving const& leaving);
+// All it does to that one: a Land of Later.h. Not to go home.
+void land_spell(MapCopy& m, entt::entity from, entt::entity on, SentSpell const& sent);
 void go_home(MapCopy& m, entt::entity who);      // has_a_home()
 
 } // namespace cm::map::world

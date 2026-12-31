@@ -13,7 +13,7 @@ file(GLOB CM_MAP_SUBJECTS CONFIGURE_DEPENDS world/*.cpp) # a new one is found by
 add_library(cm_map STATIC Arrival.cpp Keeper.cpp Map.cpp MapService.cpp Players.cpp Tables.cpp World.cpp ${CM_MAP_SUBJECTS})
 add_library(cm::map ALIAS cm_map)
 target_include_directories(cm_map PUBLIC "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(cm_map PUBLIC cm::admin cm::centre cm::game_client cm::game_items cm::gamedata cm::game_spells cm::game_stats cm::game_talents cm::link cm::log cm::rules cm::rules_game cm::supervise cm::terrain PRIVATE cm::extract_manifest cm::paths EnTT::EnTT cm_warnings)
+target_link_libraries(cm_map PUBLIC cm::admin cm::centre cm::game_client cm::game_combat cm::game_items cm::gamedata cm::game_spells cm::game_stats cm::game_talents cm::link cm::log cm::rules cm::rules_game cm::supervise cm::terrain PRIVATE cm::extract_manifest cm::paths EnTT::EnTT cm_warnings)
 
 cm_add_test(cm_map_world_tests DOMAINS map SOURCES tests/WorldTests.cpp LIBS cm::map)
 # Its registries, its deadlines, its one door to the fields, its commands.
@@ -35,8 +35,8 @@ endif()
 cm_add_test(cm_map_items_tests DOMAINS map items SOURCES tests/ItemsTests.cpp LIBS cm::map EnTT::EnTT)
 # What it chooses to show, its reputations, its titles; to look at another one.
 cm_add_test(cm_map_sheet_tests DOMAINS map SOURCES tests/InspectTests.cpp tests/Main.cpp tests/ReputationTests.cpp tests/TitlesTests.cpp LIBS cm::map EnTT::EnTT)
-# Two that fight: the duel, the blows, who is in combat, what is on its way, what is heard of all that.
-cm_add_test(cm_map_duels_tests DOMAINS map SOURCES tests/BlowsTests.cpp tests/DuelsTests.cpp tests/HappeningsTests.cpp tests/LaterTests.cpp tests/Main.cpp LIBS cm::map EnTT::EnTT)
+# Two that fight: the duel, the blows, the damage of spells (on the client's too, with CM_REAL_CLIENT_DATA), who is in combat, what is on its way, what is heard of all that.
+cm_add_test(cm_map_duels_tests DOMAINS map SOURCES tests/BlowsTests.cpp tests/DamageTests.cpp tests/DuelsTests.cpp tests/HappeningsTests.cpp tests/LaterTests.cpp tests/Main.cpp tests/RealDamageTests.cpp LIBS cm::map cm::extract_manifest cm::paths EnTT::EnTT)
 if(TARGET cm_map_duels_tests)
     target_compile_definitions(cm_map_duels_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data")
 endif()

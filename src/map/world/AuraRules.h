@@ -24,10 +24,16 @@ inline constexpr std::uint16_t faster = 31;
 inline constexpr std::uint16_t slower = 33;
 inline constexpr std::uint16_t form = 36;
 inline constexpr std::uint16_t swims_faster = 58;
+inline constexpr std::uint16_t absorbs = 69;           // damage of its schools
+inline constexpr std::uint16_t damage_taken = 87;      // percent, of its schools
+inline constexpr std::uint16_t absorbs_for_mana = 97;
 inline constexpr std::uint16_t modifies = 107;         // more or less of a value of its spells
 inline constexpr std::uint16_t modifies_a_part = 108;  // a part of it
+inline constexpr std::uint16_t resists_mechanic = 117;     // percent, more to resist it whole
+inline constexpr std::uint16_t healing_taken = 118;    // percent
 inline constexpr std::uint16_t always_faster = 129;
 inline constexpr std::uint16_t also_faster = 171;
+inline constexpr std::uint16_t resists_dispel_type = 178; // as 117
 } // namespace aura_kind
 
 inline constexpr std::int32_t last_form = 64;

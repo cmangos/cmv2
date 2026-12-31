@@ -14,9 +14,9 @@ namespace cm::map::test
 class Two : public Play
 {
 public:
-    explicit Two(Expansion given) : Play(given)
+    explicit Two(Expansion given, std::uint8_t first_level = 10) : Play(given)
     {
-        enter(1, warrior, {id::duel});
+        enter(1, warrior, {id::duel}, first_level);
         enter(2, priest, {id::duel}, 60, home_x + 10);
         enter(3, priest, {id::duel}, 60, home_x + 20);
         turn();

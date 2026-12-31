@@ -9,7 +9,7 @@
 using namespace cm;
 using namespace cm::map;
 using namespace cm::map::test;
-using world::Sent;
+using world::SentSpell;
 
 namespace cm::map::test
 {
@@ -19,11 +19,11 @@ inline std::vector<std::string>& landed()
     static std::vector<std::string> all;
     return all;
 }
-inline void land(world::MapCopy& m, entt::entity from, entt::entity on, Sent const& sent)
+inline void land(world::MapCopy& m, entt::entity from, entt::entity on, SentSpell const& sent)
 {
     landed().push_back(std::format("{} on {}: {}{}", m.ref(from).guid, m.ref(on).guid, sent.amounts[0], sent.critical ? "!" : ""));
 }
-inline void strike(world::MapCopy& m, entt::entity from, entt::entity on, Sent const& sent)
+inline void strike(world::MapCopy& m, entt::entity from, entt::entity on, SentSpell const& sent)
 {
     land(m, from, on, sent);
     world::strike(m, {.by = from, .on = on, .hit = {.kind = world::Hit::Kind::magic, .spell = sent.spell, .damage = static_cast<std::uint32_t>(sent.amounts[0])}});
