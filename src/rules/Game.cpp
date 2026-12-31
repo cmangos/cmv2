@@ -142,6 +142,12 @@ Game game_of(AllRows const& originals, std::vector<Change> const& changed, std::
         out.bars.add(version, static_cast<std::uint8_t>(key[1]), static_cast<std::uint8_t>(key[2]),
             {.button = static_cast<std::uint8_t>(key[3]), .item = v[0] != 0, .action = whole<std::uint32_t>(v[1])});
     });
+    each(Table::quest_experience, [&](Key const& key, std::vector<double> const& v) {
+        out.quests.set_experience(static_cast<std::uint8_t>(key[1]), static_cast<std::uint8_t>(key[2]), whole<std::uint32_t>(v[0]));
+    });
+    each(Table::quest_money, [&](Key const& key, std::vector<double> const& v) {
+        out.quests.set_money(static_cast<std::uint8_t>(key[1]), static_cast<std::uint8_t>(key[2]), whole<std::uint32_t>(v[0]));
+    });
     return out;
 }
 

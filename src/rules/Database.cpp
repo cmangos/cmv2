@@ -200,19 +200,25 @@ std::vector<store::Operation> make_tables()
             integer("multiplies").between(0, 1), text("new_value"), integer("author_kind").between(0, last_kind), text("author", 64), integer("changed_at")})));
     out.push_back(create_index(unique_index(
         "changed_once_by_each", std::string{change_table}, {"realm_id", "table_name", "row_key", "column_name", "author_kind", "author"})));
-    for (auto const& def : tables)
-    {
-        std::vector<Column> columns;
-        for (auto const key : def.keys)
-            columns.push_back(integer(std::format("{}_id", key)));
-        for (auto const& value : def.values)
-            columns.push_back(value.real ? real(std::string{value.name}) : integer(std::string{value.name}));
-        auto one = table(std::string{def.name}, std::move(columns));
-        for (auto const key : def.keys)
-            one.key.push_back(std::format("{}_id", key));
-        out.push_back(create_table(std::move(one)));
-    }
+    // Never one more: a database that has gone through this would not have it.
+    for (auto const one : {Table::experience, Table::class_level, Table::race_bonus, Table::start_place, Table::start_stat, Table::start_button})
+        out.push_back(make_table(one));
     return out;
+}
+
+store::Operation make_table(Table which)
+{
+    using namespace store;
+    auto const& def = def_of(which);
+    std::vector<Column> columns;
+    for (auto const key : def.keys)
+        columns.push_back(integer(std::format("{}_id", key)));
+    for (auto const& value : def.values)
+        columns.push_back(value.real ? real(std::string{value.name}) : integer(std::string{value.name}));
+    auto one = table(std::string{def.name}, std::move(columns));
+    for (auto const key : def.keys)
+        one.key.push_back(std::format("{}_id", key));
+    return create_table(std::move(one));
 }
 
 cm::expected<void, store::Error> write_originals(store::Database& db, AllRows const& originals)

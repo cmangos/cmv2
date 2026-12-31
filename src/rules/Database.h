@@ -35,7 +35,10 @@ namespace cm::rules
 
 inline constexpr std::string_view change_table = "rule_change";
 
-[[nodiscard]] std::vector<store::Operation> make_tables(); // of a migration of the database they are in
+// Of the migrations of the database they are in, each in its own: first the rules, what is changed, and the tables there were then (to start_button);
+// then, one by one, those that came later.
+[[nodiscard]] std::vector<store::Operation> make_tables();
+[[nodiscard]] store::Operation make_table(Table table);
 // Its originals are those of the program, from now on: nothing is written when they were.
 [[nodiscard]] cm::expected<void, store::Error> write_originals(store::Database& db, AllRows const& originals);
 

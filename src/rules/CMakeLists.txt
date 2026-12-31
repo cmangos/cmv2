@@ -18,7 +18,7 @@ list(TRANSFORM CM_RULE_TEXTS APPEND ".txt")
 cm_embed("${CMAKE_CURRENT_BINARY_DIR}/Texts.cpp" cm::rules::text ${CM_RULE_TEXTS})
 add_library(cm_rules_game STATIC Game.cpp Wire.cpp "${CMAKE_CURRENT_BINARY_DIR}/Texts.cpp")
 add_library(cm::rules_game ALIAS cm_rules_game)
-target_link_libraries(cm_rules_game PUBLIC cm::gamedata cm::link cm::rules PRIVATE cm_warnings)
+target_link_libraries(cm_rules_game PUBLIC cm::game_rewards cm::gamedata cm::link cm::rules PRIVATE cm_warnings)
 
 cm_add_test(cm_rules_tests DOMAINS rules SOURCES tests/RulesTests.cpp LIBS cm::rules cm::rules_game)
 if(TARGET cm_rules_tests)

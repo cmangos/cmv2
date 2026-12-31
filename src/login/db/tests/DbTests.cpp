@@ -63,7 +63,7 @@ BOOST_AUTO_TEST_CASE(a_new_database_gets_the_latest_schema)
         BOOST_TEST(opened->migration.to == latest);
         BOOST_TEST(!opened->migration.backup.has_value());
         for (auto const* table : {"setting", "secret", "account", "account_ban", "ip_ban", "account_logon", "realm",
-                 "realm_build", "rule", "rule_change", "experience", "start_place"})
+                 "realm_build", "rule", "rule_change", "experience", "start_place", "quest_experience", "quest_money"})
             BOOST_TEST(opened->db.table_exists(table).value_or(false), table);
     }
     // Reopened: nothing to do.
@@ -140,6 +140,62 @@ BOOST_AUTO_TEST_CASE(realms_of_the_second_version_keep_their_state)
         BOOST_TEST((read->realms[i].state == expected[i].first), i);
         BOOST_TEST(int{read->realms[i].flags} == expected[i].second, i);
         BOOST_TEST(read->realms[i].max_players == 0u);
+    }
+}
+
+// Version 6 is what it was: the tables of the rules that came after it are each made by a later one. And what is changed of the rules goes through.
+BOOST_AUTO_TEST_CASE(rules_of_the_sixth_version_get_the_tables_of_the_quests)
+{
+    auto sixth = db::schema();
+    sixth.migrations.resize(6);
+    auto const before = store::model_of(sixth).value();
+    std::vector<std::string> names;
+    for (auto const& one : before.tables)
+        names.push_back(one.name);
+    std::ranges::sort(names);
+    std::vector<std::string> const then{"account", "account_ban", "account_logon", "class_level", "experience", "ip_ban", "race_bonus", "realm", "realm_build", "rule", "rule_change",
+        "secret", "setting", "start_button", "start_place", "start_stat"};
+    BOOST_TEST(names == then, boost::test_tools::per_element());
+    auto seventh = db::schema();
+    seventh.migrations.resize(7);
+    auto const after = store::model_of(seventh).value();
+    BOOST_TEST(after.tables.size() == before.tables.size() + 2);
+
+    TestDatabase old{false};
+    BOOST_REQUIRE(store::migrate(*old, sixth, {.binary_version = "test", .now = 1, .backup = false}).has_value());
+    BOOST_REQUIRE(!old->table_exists("quest_experience").value());
+    BOOST_REQUIRE(old->exec("INSERT INTO experience (game_id, level_id, experience) VALUES (0, 1, 400)").has_value());
+    for (auto const* const word : {"mod", "admin"})
+        BOOST_REQUIRE(old->exec("INSERT INTO rule_change (realm_id, table_name, row_key, column_name, multiplies, new_value, author_kind, author, changed_at) VALUES "
+                                "(3, 'experience', '0/1', 'experience', 0, '401', 1, ?, 9)", word).has_value());
+    auto const done = store::migrate(*old, db::schema(), {.binary_version = "test", .now = 2, .backup = false});
+    if (!done)
+        BOOST_FAIL(store::describe(done.error()));
+    BOOST_TEST(done->from == 6u);
+    BOOST_TEST(old->scalar_int64("SELECT COUNT(*) FROM rule_change WHERE realm_id = 3 AND new_value = '401' AND changed_at = 9")->value_or(0) == 2);
+    BOOST_TEST(old->scalar_int64("SELECT experience FROM experience WHERE game_id = 0 AND level_id = 1")->value_or(0) == 400);
+    // The same tables as a new one, and they take the same rows.
+    TestDatabase fresh;
+    for (auto* const db : {&*old, &*fresh})
+        for (auto const& [name, value] : {std::pair{"quest_experience", "experience"}, {"quest_money", "money"}})
+        {
+            auto const add = std::format("INSERT INTO {} (game_id, level_id, difficulty_id, {}) VALUES (1, 30, 2, 0)", name, value);
+            BOOST_TEST(db->exec(add).has_value(), name);
+            BOOST_TEST(refused(db->exec(add)), name); // one row for each
+        }
+    if (test_engine() == store::Engine::sqlite)
+    {
+        auto const all_of = [](store::Database& db) {
+            std::vector<std::string> out;
+            auto read = db.query("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name");
+            BOOST_REQUIRE(read.has_value());
+            while (read->next().value())
+                out.emplace_back(read->text(0));
+            return out;
+        };
+        auto const made = all_of(*fresh);
+        BOOST_TEST(made.size() >= after.tables.size());
+        BOOST_TEST(all_of(*old) == made, boost::test_tools::per_element());
     }
 }
 

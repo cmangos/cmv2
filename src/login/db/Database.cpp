@@ -122,8 +122,12 @@ std::vector<store::Migration> migrations()
     // A setting of a realm was one that nobody read. The rules of the game are here now: the original, and what is changed of it.
     auto sixth = rules::make_tables();
     sixth.push_back(drop_table("realm_setting"));
+    std::vector<Operation> seventh;
+    seventh.push_back(rules::make_table(rules::Table::quest_experience));
+    seventh.push_back(rules::make_table(rules::Table::quest_money));
     return {{1, "accounts, bans, logons, realms", std::move(first)}, {2, "the clients an account may use", std::move(second)},
-        {3, "the state of a realm, its most players", std::move(third)}, {4, "the trash of the accounts", std::move(fourth)}, {5, "the client of a logon, the accounts of an address", std::move(fifth)}, {6, "the rules of the game", std::move(sixth)}};
+        {3, "the state of a realm, its most players", std::move(third)}, {4, "the trash of the accounts", std::move(fourth)}, {5, "the client of a logon, the accounts of an address", std::move(fifth)}, {6, "the rules of the game", std::move(sixth)},
+        {7, "what the quests give", std::move(seventh)}};
 }
 
 } // namespace

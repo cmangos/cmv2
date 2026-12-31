@@ -66,7 +66,7 @@ struct Base
         auto opened = file != nullptr ? store::Database::open(*file) : store::Database::connect(std::get<store::ServerOptions>(place));
         BOOST_REQUIRE_MESSAGE(opened, (opened ? std::string{} : store::describe(opened.error())));
         db = std::make_unique<store::Database>(std::move(*opened));
-        auto const made = store::migrate(*db, {0x54455354, {{1, "the rules", make_tables()}}}, {.binary_version = "test", .now = 100, .backup = false});
+        auto const made = store::migrate(*db, {0x54455354, {{1, "the rules", make_tables()}, {2, "the quests", {make_table(Table::quest_experience), make_table(Table::quest_money)}}}}, {.binary_version = "test", .now = 100, .backup = false});
         BOOST_REQUIRE_MESSAGE(made, (made ? std::string{} : store::describe(made.error())));
         auto const written = write_originals(*db, whole);
         BOOST_REQUIRE_MESSAGE(written, (written ? std::string{} : store::describe(written.error())));
@@ -276,6 +276,51 @@ BOOST_AUTO_TEST_CASE(a_table_is_changed_one_value_at_a_time)
     BOOST_TEST(!makes_sense({"experience", "2/10", "experience"}, How::sets, 0));
     BOOST_TEST(!makes_sense({"experience", "2/10", "experience"}, How::sets, 1.5));
     BOOST_TEST(makes_sense({"start_place", "2/1/1", "x"}, How::sets, 1.5));
+}
+
+// The program has no amounts of the quests: none until somebody gives them, and then those of that version alone.
+BOOST_AUTO_TEST_CASE(what_the_quests_give_is_given_by_others)
+{
+    using link::Expansion;
+    auto const game = [&](Expansion version, std::int64_t of = realm) { return game_of(original_rows(*db).value(), changes(*db).value(), of, version); };
+    auto const set_cell = [&](std::string const& table, std::string const& row, double value, Author const& by, std::int64_t of = every_realm, How how = How::sets) {
+        auto const* const def = find_table(table);
+        BOOST_REQUIRE((def != nullptr && def->values.size() == 1));
+        Cell const cell{table, row, std::string{def->values[0].name}};
+        BOOST_REQUIRE(makes_sense(cell, how, value));
+        BOOST_REQUIRE(change(*db, cell, of, how, value, by, 200).has_value());
+    };
+    BOOST_TEST(whole.at(static_cast<std::size_t>(Table::quest_experience)).empty());
+    BOOST_TEST(whole.at(static_cast<std::size_t>(Table::quest_money)).empty());
+    for (auto const version : {Expansion::classic, Expansion::tbc, Expansion::wotlk})
+        BOOST_TEST((game(version).quests == rewards::QuestTables{}));
+
+    set_cell("quest_experience", "1/30/2", 1230, mod);
+    set_cell("quest_money", "1/30/2", 45, mod);
+    set_cell("quest_money", "2/100/8", 46, mod);
+    set_cell("quest_money", "2/101/8", 47, mod); // no such level, no such difficulty
+    set_cell("quest_money", "2/100/9", 48, mod);
+    auto const tbc = game(Expansion::tbc).quests;
+    BOOST_TEST((tbc.experience(30, 2) == 1230U));
+    BOOST_TEST((tbc.money(30, 2) == 45U));
+    BOOST_TEST((tbc.experience(30, 3) == std::nullopt));
+    BOOST_TEST((tbc.money(100, 8) == std::nullopt));
+    BOOST_TEST((game(Expansion::classic).quests == rewards::QuestTables{}));
+    rewards::QuestTables expected;
+    expected.set_money(100, 8, 46);
+    BOOST_TEST((game(Expansion::wotlk).quests == expected));
+    // As any other: an administrator over the mod, an event over both, one realm apart; told over the link.
+    set_cell("quest_experience", "1/30/2", 2000, admin, 2);
+    set_cell("quest_experience", "1/30/2", 2, event, every_realm, How::multiplies);
+    BOOST_TEST((game(Expansion::tbc).quests.experience(30, 2) == 2460U));
+    BOOST_TEST((game(Expansion::tbc, 2).quests.experience(30, 2) == 4000U));
+    auto const heard = from_wire(to_wire(changes(*db).value(), 2));
+    BOOST_TEST((game_of(whole, heard, every_realm, Expansion::tbc).quests == game(Expansion::tbc, 2).quests));
+    BOOST_TEST(take_back(*db, mod).value() == 5);
+    BOOST_TEST((game(Expansion::tbc).quests == rewards::QuestTables{})); // twice nothing
+    BOOST_TEST(!makes_sense({"quest_money", "1/30", "money"}, How::sets, 5));
+    BOOST_TEST(!makes_sense({"quest_money", "1/30/2", "experience"}, How::sets, 5));
+    BOOST_TEST(!makes_sense({"quest_money", "1/30/2", "money"}, How::sets, -5));
 }
 
 // What a realm is told makes there what it makes here, to the last bit; and nothing of the others.

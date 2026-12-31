@@ -2,7 +2,8 @@
 // The rules of the game that are tables: what a level takes, where a new character begins... Numbers alone, a row for each version of the game (0:
 // 1.12.1, 1: 2.4.3, 2: 3.3.5a), race, class or level it is about: so that one of them is changed without the others.
 //
-// To add one: a line here, and its original in Originals.cpp.
+// To add one: a line at the end here, its original in Game.cpp, and a version of the database of the realms that makes it (login/db). One whose
+// original is empty is filled by whoever has it: until then, what it says is unknown.
 #pragma once
 
 #include <array>
@@ -26,8 +27,10 @@ enum class Table : std::uint8_t
     start_place,
     start_stat,
     start_button,
+    quest_experience, // what a quest gives, by its level and its difficulty, from 1 to 8
+    quest_money,      // the same, in copper; its difficulty may be another
 };
-inline constexpr std::size_t table_count = 6;
+inline constexpr std::size_t table_count = 8;
 
 struct ColumnDef
 {
@@ -54,6 +57,7 @@ inline constexpr std::array<std::string_view, 3> by_class_level{"game", "class",
 inline constexpr std::array<std::string_view, 2> by_race{"game", "race"};
 inline constexpr std::array<std::string_view, 3> by_race_class{"game", "race", "class"};
 inline constexpr std::array<std::string_view, 4> by_button{"game", "race", "class", "button"};
+inline constexpr std::array<std::string_view, 3> by_difficulty{"game", "level", "difficulty"};
 inline constexpr std::array experience{ColumnDef{"experience", 1, many}};
 inline constexpr std::array class_level{ColumnDef{"strength", 1, 10'000}, ColumnDef{"agility", 1, 10'000}, ColumnDef{"stamina", 1, 10'000}, ColumnDef{"intellect", 1, 10'000},
     ColumnDef{"spirit", 1, 10'000}, ColumnDef{"health", 1, 1'000'000}, ColumnDef{"mana", 0, 1'000'000}};
@@ -63,6 +67,8 @@ inline constexpr std::array start_place{ColumnDef{"start_level", 1, 80}, ColumnD
     ColumnDef{"y", -edge, edge, true}, ColumnDef{"z", -edge, edge, true}, ColumnDef{"direction", -7, 7, true}, ColumnDef{"home_area", 0, 100'000}};
 inline constexpr std::array start_stat{ColumnDef{"health", 1, 1'000'000}, ColumnDef{"mana", 0, 1'000'000}, ColumnDef{"experience", 0, 1'000'000}};
 inline constexpr std::array start_button{ColumnDef{"is_item", 0, 1}, ColumnDef{"action", 1, 0xFFFFFF}};
+inline constexpr std::array quest_experience{ColumnDef{"experience", 0, many}};
+inline constexpr std::array quest_money{ColumnDef{"money", 0, many}};
 } // namespace detail
 
 inline constexpr std::array<TableDef, table_count> tables{{
@@ -72,6 +78,8 @@ inline constexpr std::array<TableDef, table_count> tables{{
     {Table::start_place, "start_place", detail::by_race_class, detail::start_place},
     {Table::start_stat, "start_stat", detail::by_race_class, detail::start_stat},
     {Table::start_button, "start_button", detail::by_button, detail::start_button},
+    {Table::quest_experience, "quest_experience", detail::by_difficulty, detail::quest_experience},
+    {Table::quest_money, "quest_money", detail::by_difficulty, detail::quest_money},
 }};
 
 inline constexpr std::size_t most_keys = 4;
