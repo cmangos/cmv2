@@ -5,6 +5,7 @@
 //              the way (game/spells/Checks.h), or begun
 //   refused    too: a spell of which some effect does nothing here yet. It is never done by halves; the log says it once for each spell
 //   begun      all who see it are told; who comes to see it meanwhile too. The global cooldown runs from there
+//              What its caster has that an action ends (stealth, a feigned death) goes before that is told, and the channel it held
 //   stopped    by its player, by a step, by leaving its map; put back by a blow (push_back(), from Blows.h)
 //   ended      checked again, then paid, then its recovery begins, then it does what it does
 //
@@ -12,11 +13,14 @@
 #pragma once
 
 #include "game/client/packets/Spells.h"
-#include "game/spells/Checks.h"
+#include "game/spells/CastResult.h"
+#include "game/spells/Formulas.h"
 #include "gamedata/Spells.h"
 #include "map/world/MapCopy.h"
 
-#include <memory>
+#include <cstdint>
+#include <optional>
+#include <string>
 
 namespace cm::map::world
 {
@@ -32,12 +36,6 @@ struct ByItem
 };
 // Its client asked for it: told what became of it. By an item, it need not know it, and it costs nothing. True: it is begun, or done.
 bool cast(MapCopy& m, entt::entity who, client::CastRequest const& request, std::optional<ByItem> const& item = {});
-
-// What it carries: given by the subject of its items. Without it, a spell that takes something is refused.
-struct Carrying
-{
-    std::unique_ptr<spells::Belongings> its;
-};
 
 [[nodiscard]] bool is_casting(MapCopy const& m, entt::entity who); // or channelling
 // False: it cast nothing.

@@ -327,7 +327,7 @@ BOOST_DATA_TEST_CASE(a_recovery_that_begins_at_its_end, each_version, version)
     BOOST_TEST(play.refused(1) == play.number(spells::CastResult::not_ready));
     play.cancel(1, Opcode::CMSG_CANCEL_AURA, id::hides);
     BOOST_TEST(play.heard(1, Opcode::SMSG_COOLDOWN_EVENT).size() == 1U);
-    play.wait(9900ms);
+    play.wait(9500ms); // half a second less: that is too early (the rule cast.early)
     play.told.clear();
     play.cast(1, id::hides);
     BOOST_TEST(play.heard(1, Opcode::SMSG_SPELL_GO).empty());

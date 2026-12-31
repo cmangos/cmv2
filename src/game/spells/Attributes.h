@@ -48,7 +48,9 @@ inline constexpr std::uint32_t all_power = 0x00000002; // it takes all there is
 inline constexpr std::uint32_t channelled = 0x00000004;
 inline constexpr std::uint32_t self_channelled = 0x00000040;
 inline constexpr std::uint32_t peaceful_target = 0x00000100; // one that does not fight
+inline constexpr std::uint32_t while_stealthed = 0x00000020; // casting it does not end stealth
 inline constexpr std::uint32_t starts_attack = 0x00000200;
+inline constexpr std::uint32_t no_threat = 0x00000400; // to send it on someone is no fight
 inline constexpr std::uint32_t immunity_purges = 0x00008000; // the immunity it gives also takes away what is there already
 inline constexpr std::uint32_t not_on_caster = 0x00080000;
 inline constexpr std::uint32_t finishing_damage = 0x00100000;
@@ -64,10 +66,14 @@ inline constexpr std::uint32_t through_walls = 0x00000004;
 inline constexpr std::uint32_t any_level_target = 0x00000008;
 inline constexpr std::uint32_t auto_repeat = 0x00000020;
 inline constexpr std::uint32_t quiet_failure = 0x00000080;
+inline constexpr std::uint32_t while_invisible = 0x00004000; // nor does it end invisibility
 inline constexpr std::uint32_t keeps_attack_timers = 0x00020000;
 inline constexpr std::uint32_t without_its_form = 0x00080000; // its forms bind only who is in one
 inline constexpr std::uint32_t attack_after_cast = 0x00100000;
+inline constexpr std::uint32_t no_initial_threat = 0x00400000; // likewise
+inline constexpr std::uint32_t mana_still_comes = 0x02000000; // its cost does not slow what comes back
 inline constexpr std::uint32_t no_school_immunities = 0x04000000;
+inline constexpr std::uint32_t no_action = 0x10000000; // it ends nothing that an action ends
 } // namespace attribute_ex_b
 
 // Spell::attributes_ex_c
@@ -117,6 +123,7 @@ inline constexpr std::uint32_t always_in_sight = 0x02000000; // no wall between,
 namespace attribute_ex_f
 {
 inline constexpr std::uint32_t no_attack = 0x00000004;
+inline constexpr std::uint32_t takes_nothing = 0x00000020; // it asks for its cost and what is used up, and takes neither
 inline constexpr std::uint32_t not_in_raid = 0x00000800;
 inline constexpr std::uint32_t never_put_back = 0x00008000; // by a blow, while it is cast
 inline constexpr std::uint32_t category_not_modified = 0x80000000;
@@ -140,10 +147,13 @@ inline constexpr std::uint8_t damage = 0x10; // stopped, not put back
 namespace aura_interrupt
 {
 inline constexpr std::uint32_t damage = 0x00000002; // a tick too
+inline constexpr std::uint32_t action = 0x00000004; // a spell cast by who has it
 inline constexpr std::uint32_t moving = 0x00000008;
 inline constexpr std::uint32_t turning = 0x00000010;
 inline constexpr std::uint32_t swimming = 0x00000080;     // it is of the dry land: a horse
 inline constexpr std::uint32_t not_swimming = 0x00000100; // it is of the water: a seal
+inline constexpr std::uint32_t use_of_item = 0x00002000;
+inline constexpr std::uint32_t late_action = 0x00010000; // as `action`, when the cast is over
 inline constexpr std::uint32_t standing = 0x00040000; // food and drink: it ends with the seat
 inline constexpr std::uint32_t direct_damage = 0x01000000; // not that of a tick
 } // namespace aura_interrupt

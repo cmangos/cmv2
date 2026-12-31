@@ -162,9 +162,8 @@ BOOST_DATA_TEST_CASE(a_step_stops_it, each_version, version)
     play.told.clear();
     play.move(1, home_x + 0.5F);
     play.turn();
-    std::string const answer = "SMSG_SPELL_FAILURE SMSG_SPELL_FAILED_OTHER";
-    BOOST_TEST(play.names(1) == answer + " SMSG_CAST_RESULT");
-    BOOST_TEST(play.names(2).starts_with("MSG_MOVE_HEARTBEAT " + answer));
+    BOOST_TEST(play.names(1) == "SMSG_SPELL_FAILURE SMSG_CAST_RESULT SMSG_SPELL_FAILED_OTHER");
+    BOOST_TEST(play.names(2) == "MSG_MOVE_HEARTBEAT SMSG_SPELL_FAILURE SMSG_SPELL_FAILED_OTHER");
     BOOST_TEST(play.refused(1) == play.number(CastResult::interrupted));
     play.move(1, home_x + 0.5F, 0, Opcode::MSG_MOVE_STOP);
     play.wait(2000ms);
