@@ -93,8 +93,8 @@ struct Values<std::array<T, N>>
 template <auto Member>
 auto& value_at(void* row, std::size_t at) noexcept
 {
-    using Of = MemberOf<decltype(Member)>;
-    return Values<typename Of::Type>::at(static_cast<typename Of::Row*>(row)->*Member, at);
+    using Its = MemberOf<decltype(Member)>;
+    return Values<typename Its::Type>::at(static_cast<typename Its::Row*>(row)->*Member, at);
 }
 
 template <class T>
@@ -127,11 +127,11 @@ bool fits(T& out, std::int64_t value) noexcept
 template <auto Member>
 constexpr Column column(std::string_view name)
 {
-    using Of = detail::Values<typename detail::MemberOf<decltype(Member)>::Type>;
-    using T = typename Of::Type;
+    using Each = detail::Values<typename detail::MemberOf<decltype(Member)>::Type>;
+    using T = typename Each::Type;
     Column out;
     out.name = name;
-    out.count = Of::count;
+    out.count = Each::count;
     if constexpr (std::same_as<T, std::string_view>)
     {
         out.kind = Kind::text;
