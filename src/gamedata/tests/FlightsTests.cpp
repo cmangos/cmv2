@@ -102,17 +102,17 @@ BOOST_AUTO_TEST_CASE(a_flight_of_one_path_and_of_several)
     BOOST_TEST((direct->legs.size() == 1U && direct->stages.size() == 1U));
     BOOST_TEST(direct->legs[0].points.size() == 6U); // all of them
 
-    auto const far = world.course(Nodes{1, 2, 3, 5}, known);
-    BOOST_TEST_REQUIRE(far.has_value());
-    BOOST_TEST_REQUIRE(far->legs.size() == 2U);
-    BOOST_TEST((far->legs[0].map == 0U && far->legs[1].map == 530U));
+    auto const longer = world.course(Nodes{1, 2, 3, 5}, known);
+    BOOST_TEST_REQUIRE(longer.has_value());
+    BOOST_TEST_REQUIRE(longer->legs.size() == 2U);
+    BOOST_TEST((longer->legs[0].map == 0U && longer->legs[1].map == 530U));
     // Of the first, that no table has: but the last two, less than 20 yards from the node. Of the second, one point alone. Of the last, but its first.
-    BOOST_TEST((far->legs[0].points == std::vector<cm::movement::Point>{{0, 0, 5}, {10, 0, 10}, {50, 0, 30}, {75, 0, 20}, {150, 90, 30}, {200, 40, 60}}));
-    BOOST_TEST((far->legs[1].points == std::vector<cm::movement::Point>{{-60, 0, 60}, {0, 0, 0}}));
-    BOOST_TEST_REQUIRE(far->stages.size() == 3U);
-    BOOST_TEST((far->stages[0].price == 110U && far->stages[0].point == 0U && far->stages[0].to == 2U && far->stages[0].path == 10U));
-    BOOST_TEST((far->stages[1].price == 200U && far->stages[1].point == 4U && far->stages[1].leg == 0U));
-    BOOST_TEST((far->stages[2].price == 630U && far->stages[2].point == 5U && far->stages[2].leg == 0U && far->stages[2].to == 5U));
+    BOOST_TEST((longer->legs[0].points == std::vector<cm::movement::Point>{{0, 0, 5}, {10, 0, 10}, {50, 0, 30}, {75, 0, 20}, {150, 90, 30}, {200, 40, 60}}));
+    BOOST_TEST((longer->legs[1].points == std::vector<cm::movement::Point>{{-60, 0, 60}, {0, 0, 0}}));
+    BOOST_TEST_REQUIRE(longer->stages.size() == 3U);
+    BOOST_TEST((longer->stages[0].price == 110U && longer->stages[0].point == 0U && longer->stages[0].to == 2U && longer->stages[0].path == 10U));
+    BOOST_TEST((longer->stages[1].price == 200U && longer->stages[1].point == 4U && longer->stages[1].leg == 0U));
+    BOOST_TEST((longer->stages[2].price == 630U && longer->stages[2].point == 5U && longer->stages[2].leg == 0U && longer->stages[2].to == 5U));
 
     // A path left without any point: one stays.
     auto const none_left = world.course(Nodes{1, 2, 3, 5}, {{11, {.from_start = 3, .from_end = 3}}, {10, {.from_start = 0, .from_end = 900}}, {14, {.from_start = 900, .from_end = 0}}});
