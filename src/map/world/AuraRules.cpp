@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "map/world/AuraRules.h"
 
+#include "game/spells/Formulas.h"
 #include "game/spells/Immunities.h"
 #include "game/stats/Sources.h"
 
@@ -202,6 +203,19 @@ bool aura_harms(gamedata::Spell const& spell, std::uint8_t effects, bool an_enem
         return false;
     for (std::size_t i = 0; i < 3; ++i)
         if ((effects >> i & 1U) != 0 && (effect_harms(spell, i) || (an_enemy && is_for_anyone(spell, i))))
+            return true;
+    return false;
+}
+
+bool casts_nothing(gamedata::Spell const& spell, std::size_t effect)
+{
+    if (spell.effect.at(effect) == 0 || spell.effect_aura.at(effect) != aura_kind::triggers || spell.effect_trigger_spell.at(effect) != 0)
+        return false;
+    // An amount, or nothing else that it does: a script makes something of it.
+    if (auto const holds = spells::amount(spell, effect, {}); holds.least != 0 || holds.most != 0)
+        return false;
+    for (std::size_t i = 0; i < 3; ++i)
+        if (i != effect && spell.effect.at(i) != 0)
             return true;
     return false;
 }

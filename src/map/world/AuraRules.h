@@ -84,6 +84,8 @@ inline constexpr std::int32_t last_form = 64;
 // These effects of it, once they are on someone, are shown as something that harms: those alone, whatever else the spell does to others. `an_enemy`: of
 // who cast it. As the official servers.
 [[nodiscard]] bool aura_harms(gamedata::Spell const& spell, std::uint8_t effects, bool an_enemy) noexcept;
+// One of its effects should cast another spell, and names none, nor holds how much a script would do: it does nothing. The third one of a cat's form.
+[[nodiscard]] bool casts_nothing(gamedata::Spell const& spell, std::size_t effect);
 
 // The spells whose passives a form has while it lasts; 0: no more.
 [[nodiscard]] std::array<std::uint32_t, 2> passives_of_form(std::uint8_t form) noexcept;

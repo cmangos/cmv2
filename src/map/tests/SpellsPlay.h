@@ -182,6 +182,10 @@ inline constexpr std::uint32_t red_potion = 61403;  // 40 of health; blue_potion
 inline constexpr std::uint32_t blue_potion = 61404;
 inline constexpr std::uint32_t weakened_soul = 6788;
 inline constexpr std::uint32_t wand = 61401;        // with a wand, likewise: a step or another spell ends it
+// Each should cast a spell every five seconds, and names none.
+inline constexpr std::uint32_t names_none = 61300;       // besides what it does, as a cat's form
+inline constexpr std::uint32_t names_none_alone = 61301; // and does nothing else
+inline constexpr std::uint32_t names_none_but_holds = 61302; // and says how much
 } // namespace id
 
 // What the client does not say of these.
@@ -666,6 +670,13 @@ inline Magic small_magic(Expansion version)
     make(id::gives_rage, "Gives Rage", {{.effect = 30, .target = itself, .amount = 100, .misc = 1}});
     make(id::enlightened, "Enlightened", {{.effect = 30, .target = itself, .amount = 25, .misc = 0}}).attributes_ex_b = 0x4;
     make(id::spark, "Spark", {{.effect = 2, .target = an_enemy, .amount = 5}}).range_index = 5;
+    for (auto const& [number, amount, alone] : {std::tuple{id::names_none, 0, false}, std::tuple{id::names_none_alone, 0, true}, std::tuple{id::names_none_but_holds, 10, false}})
+    {
+        Effect const nothing{.effect = 6, .target = itself, .amount = amount, .aura = 23, .period = 5000};
+        auto& one = alone ? make(number, "", {nothing}) : make(number, "", {{.effect = 6, .target = itself, .amount = 1, .aura = 29, .misc = 0}, nothing});
+        one.duration_index = 30;
+        one.start_recovery_time = 0;
+    }
     for (std::uint32_t number = 61'000; number < 61'050; ++number) // fifty of a kind each
     {
         auto& one = make(number, "", {{.effect = 6, .target = itself, .amount = 1, .aura = 29, .misc = 0}});

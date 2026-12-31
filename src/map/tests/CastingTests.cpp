@@ -147,6 +147,20 @@ BOOST_DATA_TEST_CASE(nothing_is_done_by_halves, each_version, version)
     BOOST_TEST(play.refused(1) == play.number(CastResult::spell_unavailable));
     BOOST_TEST(play.heard(1, Opcode::SMSG_SPELL_START).empty());
     play.log.flush();
+    // One that should cast something and names nothing: what else it does is done, and nothing comes of that. Alone, or with an amount, a script does it.
+    for (auto const spell : {id::names_none_alone, id::names_none_but_holds})
+    {
+        world::learn(play.map(1), play.entity(1), spell);
+        play.cast(1, spell);
+        BOOST_TEST(play.refused(1) == play.number(CastResult::spell_unavailable), spell);
+    }
+    world::learn(play.map(1), play.entity(1), id::names_none);
+    play.told.clear();
+    play.cast(1, id::names_none);
+    BOOST_TEST(play.refused(1) == -1);
+    BOOST_TEST_REQUIRE(world::has_aura(play.map(1), play.entity(1), id::names_none));
+    BOOST_TEST(play.map(1).registry().get<world::Auras>(play.entity(1)).all.back().periods == (std::array<std::uint32_t, 3>{}), boost::test_tools::per_element());
+    BOOST_TEST(int{play.map(1).registry().get<world::Auras>(play.entity(1)).all.back().laid} == 3);
     auto const drains = log.find("60020 (Drains) is refused: nothing does its effect 9");
     BOOST_TEST(drains != std::string::npos);
     BOOST_TEST(log.find("60020 (Drains)", drains + 5) == std::string::npos); // said once

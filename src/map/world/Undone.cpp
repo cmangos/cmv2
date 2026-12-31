@@ -89,6 +89,8 @@ std::string why_not_cast(gamedata::Spell const& spell, std::size_t effect, Asked
     if (asked.tables == nullptr || asked.tables->magic(asked.version) == nullptr)
         return {};
     auto const number = static_cast<std::uint32_t>(spell.effect_trigger_spell.at(effect));
+    if (number == 0)
+        return "it names no spell to cast, a script says what it does";
     auto const* const its = asked.tables->magic(asked.version)->spells.find(number);
     if (its == nullptr)
         return "it casts a spell that is not known";
@@ -119,7 +121,7 @@ std::string whole(gamedata::Spell const& spell, bool on_unit, Asked const& asked
     for (std::size_t i = 0; i < 3; ++i)
     {
         auto const effect = spell.effect.at(i);
-        if (effect == 0 || does_nothing(spell, i))
+        if (effect == 0 || does_nothing(spell, i) || casts_nothing(spell, i))
             continue;
         if (!is_done_here(spell, i))
             return std::format("nothing does its effect {} yet", effect);

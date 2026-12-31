@@ -145,7 +145,7 @@ void put(MapCopy& m, Landing const& it, std::uint8_t effects)
     for (std::size_t i = 0; i < 3; ++i)
         if (is_there(effects, i))
         {
-            cast.periods.at(i) = spells::period(it.spell, i, how);
+            cast.periods.at(i) = casts_nothing(it.spell, i) ? 0 : spells::period(it.spell, i, how);
             cast.amounts.at(i) = it.sent.amounts.at(i);
         }
     auto const its = put_aura(m, it.on, cast);
