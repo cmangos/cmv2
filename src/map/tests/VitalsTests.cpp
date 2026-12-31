@@ -487,6 +487,80 @@ BOOST_AUTO_TEST_CASE(what_acts_on_its_powers)
     BOOST_TEST(about(after(play, 2, Field::UNIT_FIELD_POWER2, 500, 40s) - 500, 136U));
 }
 
+BOOST_DATA_TEST_CASE(the_powers_of_a_druid, each_version, version)
+{
+    constexpr std::uint8_t druid = 11;
+    bool const last = version == Expansion::wotlk;
+    Play play{version};
+    play.enter(1, druid, {id::cat, id::bear, id::fortitude}, 30);
+    auto& m = play.map(1);
+    auto const who = play.entity(1);
+    auto const has = [&](std::uint8_t power) { return world::power_now(m, who, power); };
+    bool const comes_back = world::stats_of(m, who)->mana_regen > 0; // in 1.12.1; the rates of the two others are in the client's data
+    BOOST_TEST(comes_back == (version == Expansion::classic));
+    auto const shown = [&] { return int{world::power_kind(m, who)}; };
+    // Its energy, that nobody sees yet: since 3.x.
+    m.set(who, Field::UNIT_FIELD_POWER4, 0, {});
+    play.wait(4100ms);
+    BOOST_TEST((has(3) >= 40U) == last);
+    BOOST_TEST((has(3) == 0U) == !last);
+    m.set(who, Field::UNIT_FIELD_POWER4, 90, {});
+    play.cast(1, id::cat, 1);
+    BOOST_TEST(shown() == 3);
+    BOOST_TEST(has(3) == 0U); // and a cat begins without
+    m.set(who, Field::UNIT_FIELD_POWER1, 20, {});
+    play.wait(4100ms);
+    BOOST_TEST(about(has(3), 40));
+    BOOST_TEST((has(0) > 20U) == comes_back);
+    // A bear.
+    m.set(who, Field::UNIT_FIELD_POWER2, 300, {});
+    play.cast(1, id::bear, 1);
+    BOOST_TEST(shown() == 1);
+    BOOST_TEST(has(1) == 0U);
+    m.set(who, Field::UNIT_FIELD_POWER1, 20, {});
+    m.set(who, Field::UNIT_FIELD_POWER2, 300, {});
+    m.set(who, Field::UNIT_FIELD_POWER4, 10, {});
+    play.wait(4100ms);
+    auto const left = has(1);
+    BOOST_TEST(about(left, 250));
+    BOOST_TEST((has(0) > 20U) == comes_back);
+    BOOST_TEST(about(has(3), last ? 50 : 10));
+    // Its rage stays as it is when it is no bear.
+    play.cancel(1, Opcode::CMSG_CANCEL_AURA, id::bear);
+    BOOST_TEST(shown() == 0);
+    play.wait(4100ms);
+    BOOST_TEST(has(1) == left);
+    // Slower after a spell, as a cat too.
+    if (!comes_back)
+        return;
+    m.set(who, Field::UNIT_FIELD_POWER1, 300, {});
+    play.cast(1, id::fortitude, 1);
+    play.cast(1, id::cat, 1);
+    BOOST_TEST(shown() == 3);
+    auto const paid = has(0);
+    play.wait(4500ms);
+    BOOST_TEST(has(0) == paid);
+    play.wait(3s);
+    BOOST_TEST(has(0) > paid);
+}
+
+BOOST_DATA_TEST_CASE(a_cat_keeps_its_energy_by_a_talent, each_version, version)
+{
+    Play play{version};
+    play.enter(1, 11, {id::cat, id::furor}, 60);
+    auto const begins_with = [&](std::uint32_t energy) {
+        play.map(1).set(play.entity(1), Field::UNIT_FIELD_POWER4, energy, {});
+        play.cast(1, id::cat, 1);
+        BOOST_TEST(int{world::power_kind(play.map(1), play.entity(1))} == 3);
+        auto const out = play.field(1, Field::UNIT_FIELD_POWER4);
+        play.cancel(1, Opcode::CMSG_CANCEL_AURA, id::cat);
+        return out;
+    };
+    bool const last = version == Expansion::wotlk;
+    BOOST_TEST(begins_with(100) == (last ? 80U : 0U));
+    BOOST_TEST(begins_with(30) == (last ? 30U : 0U));
+}
+
 // Blood, unholy, frost; two of each.
 BOOST_AUTO_TEST_CASE(runes_come_back)
 {

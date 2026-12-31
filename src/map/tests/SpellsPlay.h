@@ -97,6 +97,9 @@ inline constexpr std::uint32_t bandage = 60015;  // a channel that a blow ends
 inline constexpr std::uint32_t with_blood = 60016; // costs health
 inline constexpr std::uint32_t like_a_tick = 60017;  // two that harm and disturb no cast
 inline constexpr std::uint32_t quiet = 60018;
+inline constexpr std::uint32_t cat = 768;
+inline constexpr std::uint32_t bear = 5487;
+inline constexpr std::uint32_t furor = 17060; // a passive
 inline constexpr std::uint32_t vitality = 60031;    // a passive: a quarter more of energy
 inline constexpr std::uint32_t anger = 60032;       // a passive: 17 tenths of rage for five seconds
 inline constexpr std::uint32_t butchery = 60033;    // a passive: 20 of runic power, likewise
@@ -390,6 +393,14 @@ inline Magic small_magic(Expansion version)
     make(id::vitality, "Vitality", {{.effect = 6, .target = itself, .amount = 25, .aura = 110, .misc = 3}}).attributes = 0x40;
     make(id::anger, "Anger", {{.effect = 6, .target = itself, .amount = 17, .aura = 85, .misc = 1}}).attributes = 0x40;
     make(id::butchery, "Butchery", {{.effect = 6, .target = itself, .amount = 20, .aura = 85, .misc = 6}}).attributes = 0x40;
+    for (auto const& [number, form] : {std::pair{id::cat, 1}, std::pair{id::bear, 5}})
+    {
+        auto& one = make(number, number == id::cat ? "Cat Form" : "Bear Form", {{.effect = 6, .target = itself, .aura = 36, .misc = form}});
+        one.duration_index = 21;
+        one.start_recovery_time = 0;
+        one.attributes_ex_b = 0x80000; // here, from any form
+    }
+    make(id::furor, "Furor", {{.effect = 6, .target = itself, .amount = 80, .aura = 4}}).attributes = 0x40;
     make(id::presence, "Heroic Presence", {{.effect = 35, .target = itself, .amount = 1, .aura = 54}}).attributes = 0x40;
     make(id::of_its_pet, "Of Its Pet", {{.effect = 119, .target = itself, .amount = 50, .aura = 29, .misc = 0}}).attributes = 0x40;
     auto& grows = make(id::grows, "Grows", {{.effect = 6, .target = itself, .amount = 0, .aura = 29, .misc = 1}});

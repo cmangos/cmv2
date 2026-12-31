@@ -42,6 +42,7 @@ constexpr std::uint8_t every_attack = 7;
 constexpr std::uint8_t dual_wield = 40; // effects of what it knows
 constexpr std::uint8_t parry = 39;
 constexpr std::uint8_t block = 38;
+constexpr std::uint8_t druid = 11;
 
 // What its outfit comes to.
 struct Gear
@@ -64,7 +65,7 @@ struct Regen
     Clock::time_point last;
     std::optional<Clock::time_point> spell; // that cost mana
     double health = 0;                      // of a point, not given yet
-    double power = 0;
+    std::array<double, 7> powers{};
 };
 
 struct Pool
@@ -247,22 +248,21 @@ void come_back(MapCopy& m, entt::entity who, Deadline const& /*deadline*/)
         auto const rate = fights ? stats->health_regen_combat : seat != 0 ? stats->health_regen_seated : stats->health_regen;
         m.set(who, Field::UNIT_FIELD_HEALTH, moved(health, most, rate * times(Rule::regen_health) * seconds, regen.health), m.by(who));
     }
-    auto const power = power_kind(m, who);
-    auto const now = power_now(m, who, power);
-    double rate = 0;
-    switch (power)
-    {
-    case 0:
-        rate = times(Rule::regen_mana) * (regen.spell && m.now() - *regen.spell < slowed_by_a_spell ? stats->mana_regen_casting : stats->mana_regen);
-        break;
-    case 3: rate = times(Rule::regen_energy) * stats->energy_regen; break;
-    case 1: rate = stats->rage_regen - (fights ? 0 : times(Rule::power_rage_loss) * stats->rage_decay); break;
-    case 6: rate = stats->runic_regen - (fights ? 0 : times(Rule::power_runic_loss) * stats->rage_decay); break;
-    default: break;
-    }
-    auto const most = power_most(m, who, power);
-    if (rate > 0 ? now < most : rate < 0 && now > 0)
-        set_power(m, who, power, moved(now, most, rate * seconds, regen.power), true);
+    auto const flows = [&](std::uint8_t power, double rate) {
+        auto const now = power_now(m, who, power);
+        auto const most = power_most(m, who, power);
+        if (rate > 0 ? now < most : rate < 0 && now > 0)
+            set_power(m, who, power, moved(now, most, rate * seconds, regen.powers.at(power)), true);
+    };
+    auto const shown = power_kind(m, who);
+    // Its mana comes back to a druid whatever its form is; since 3.x its energy too. Its rage stays as it was when it is no bear.
+    flows(0, times(Rule::regen_mana) * (regen.spell && m.now() - *regen.spell < slowed_by_a_spell ? stats->mana_regen_casting : stats->mana_regen));
+    if (shown == 3 || (client::since(link::Expansion::wotlk) && m.registry().get<Character>(who).identity.class_id == druid))
+        flows(3, times(Rule::regen_energy) * stats->energy_regen);
+    if (shown == 1)
+        flows(1, stats->rage_regen - (fights ? 0 : times(Rule::power_rage_loss) * stats->rage_decay));
+    if (shown == 6)
+        flows(6, stats->runic_regen - (fights ? 0 : times(Rule::power_runic_loss) * stats->rage_decay));
 }
 
 // --- With its player ---
@@ -524,6 +524,23 @@ std::int64_t give_health(MapCopy& m, entt::entity who, std::int64_t more)
     auto const after = std::clamp<std::int64_t>(before + std::max<std::int64_t>(more, 0), 1, most);
     m.set(who, Field::UNIT_FIELD_HEALTH, static_cast<std::uint32_t>(after), m.by(who));
     return after - before;
+}
+
+void begins_a_form(MapCopy& m, entt::entity who, std::uint8_t form)
+{
+    auto const power = power_of_form(form);
+    if (!power)
+        return;
+    std::int64_t kept = 0;
+    if (*power == 3 && client::since(link::Expansion::wotlk))
+    {
+        constexpr std::array furor{17056U, 17058U, 17059U, 17060U, 17061U}; // up to so much
+        for (auto const& aura : m.registry().get<Auras>(who).all)
+            if (aura.origin == Aura::Origin::passive && std::ranges::contains(furor, aura.spell))
+                kept = std::max<std::int64_t>(kept, aura.amounts[0]);
+    }
+    if (std::int64_t const has = power_now(m, who, *power); has > kept)
+        change_power(m, who, *power, kept - has);
 }
 
 void spent_mana(MapCopy& m, entt::entity who)

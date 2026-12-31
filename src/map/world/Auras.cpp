@@ -414,7 +414,10 @@ void put_aura(MapCopy& m, entt::entity on, AuraCast const& cast)
     auras.all.push_back(aura);
     set_clocks(m, on, aura);
     if (form != 0)
+    {
         take_form(m, on, form, aura.id);
+        begins_a_form(m, on, form);
+    }
     if ((cast.spell.aura_interrupt_flags & spells::aura_interrupt::standing) != 0 && stand_state(m, on) == 0)
         stand(m, on, 1);
     happened(m, AuraPut{.on = m.ref(on), .caster = aura.caster, .aura = aura.id, .spell = aura.spell, .stacks = aura.stacks, .harmful = aura.harmful, .again = again});

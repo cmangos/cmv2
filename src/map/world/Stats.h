@@ -59,6 +59,8 @@ std::int64_t change_power(MapCopy& m, entt::entity who, std::uint8_t power, std:
 void pay(MapCopy& m, entt::entity who, std::uint8_t power, std::uint32_t cost);
 // More of it, none to the dead. What it really won. What takes some goes through its own door: Blows.h.
 std::int64_t give_health(MapCopy& m, entt::entity who, std::int64_t more);
+// It takes this form: a cat begins without energy, but for what a talent of 3.3.5a keeps, and a bear without rage.
+void begins_a_form(MapCopy& m, entt::entity who, std::uint8_t form);
 // Its mana comes back slower for five seconds.
 void spent_mana(MapCopy& m, entt::entity who);
 
