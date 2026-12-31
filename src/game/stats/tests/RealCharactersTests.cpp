@@ -234,14 +234,14 @@ std::int32_t amount_of(Real const& c, Acting const& one, std::size_t effect, cm:
 cm::spells::Modifiers talents_of(Client const& client, Real const& c, std::vector<Acting> const& all)
 {
     auto const* const its_class = client.classes.find(c.character.class_id);
-    cm::spells::Modifiers out{static_cast<std::uint8_t>(its_class == nullptr ? 0 : its_class->spell_class_set)};
+    cm::spells::Modifiers out{c.version, static_cast<std::uint8_t>(its_class == nullptr ? 0 : its_class->spell_class_set)};
     for (int again = 0; again < 2; ++again)
     {
-        cm::spells::Modifiers now{static_cast<std::uint8_t>(its_class == nullptr ? 0 : its_class->spell_class_set)};
+        cm::spells::Modifiers now{c.version, static_cast<std::uint8_t>(its_class == nullptr ? 0 : its_class->spell_class_set)};
         for (auto const& one : all)
             for (std::size_t i = 0; i < 3; ++i)
                 if (auto const kind = one.spell->effect_aura[i]; puts_an_aura(one.spell->effect[i]) && (kind == 107 || kind == 108) && one.spell->effect_misc_value[i] >= 0)
-                    now.add(c.version, static_cast<cm::spells::Op>(one.spell->effect_misc_value[i]), kind == 108, client.masks.of(*one.spell, i), amount_of(c, one, i, out));
+                    now.add(static_cast<cm::spells::Op>(one.spell->effect_misc_value[i]), kind == 108, client.masks.of(*one.spell, i), amount_of(c, one, i, out));
         out = std::move(now);
     }
     return out;

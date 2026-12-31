@@ -278,7 +278,9 @@ BOOST_DATA_TEST_CASE(learned_one_after_the_other, each_version, version)
 {
     Priest play{version, 11};
     BOOST_TEST(play.points() == 2U);
+    BOOST_TEST((world::modifiers_of(play.map(1), play.entity(1))->version() == version));
     play.learn(quicker, 0);
+    BOOST_TEST((world::modifiers_of(play.map(1), play.entity(1))->version() == version));
     BOOST_TEST(play.points() == 1U);
     BOOST_TEST(play.ranks() == "10:0");
     BOOST_TEST(play.knows(spell_id::quicker_1));

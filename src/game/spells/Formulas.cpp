@@ -313,10 +313,53 @@ Amount amount(gamedata::Spell const& spell, std::size_t effect, Caster const& ca
     // Points for each combo point: only those of the finishing moves are spent.
     more += static_cast<double>(spell.effect_points_per_combo[effect]) * std::min<int>(caster.combo_points, 5);
     Amount out{least + more, most + more};
-    constexpr std::array one_effect{Op::effect_1, Op::effect_2, Op::effect_3};
-    for (auto* const value : {&out.least, &out.most})
-        *value = modified(spell, caster, one_effect[effect], modified(spell, caster, Op::every_effect, *value));
+    if (caster.modifiers != nullptr)
+        for (auto const op : amount_ops(caster.modifiers->version(), spell, effect))
+            if (op)
+                for (auto* const value : {&out.least, &out.most})
+                    *value = caster.modifiers->apply(spell, *op, *value);
     return out;
+}
+
+std::array<std::optional<Op>, 3> amount_ops(link::Expansion version, gamedata::Spell const& spell, std::size_t effect) noexcept
+{
+    std::array<std::optional<Op>, 3> out{Op::every_effect, std::nullopt, std::nullopt};
+    auto const aura = spell.effect_aura[effect];
+    if (version >= link::Expansion::tbc)
+        out[1] = std::array{Op::effect_1, Op::effect_2, Op::effect_3}[effect];
+    else
+        switch (aura)
+        {
+        case 31: // faster, slower, on foot, mounted, in the water, always, whatever else does
+        case 32:
+        case 33:
+        case 58:
+        case 129:
+        case 130:
+        case 171:
+        case 172: out[1] = Op::speed; break;
+        case 65: out[1] = Op::casting_speed; break;
+        case 99: out[1] = Op::attack_power; break;
+        case 138: out[1] = Op::melee_haste; break;
+        default: break;
+        }
+    if (aura == 10 || aura == 103 || aura == 183)
+        out[2] = Op::threat;
+    return out;
+}
+
+std::uint32_t charges(gamedata::Spell const& spell, Caster const& caster)
+{
+    if (spell.proc_charges == 0)
+        return 0;
+    return static_cast<std::uint32_t>(std::max(modified(spell, caster, Op::charges, static_cast<std::int32_t>(spell.proc_charges)), 0));
+}
+
+double power_part(gamedata::Spell const& spell, Caster const& caster, double part)
+{
+    if (caster.modifiers == nullptr || caster.modifiers->version() < link::Expansion::tbc)
+        return part;
+    return std::max(caster.modifiers->apply(spell, Op::bonus_damage, part * 100) / 100, 0.0);
 }
 
 std::uint32_t chain_targets(gamedata::Spell const& spell, std::size_t effect, Caster const& caster)

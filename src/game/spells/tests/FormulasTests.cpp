@@ -225,8 +225,8 @@ BOOST_AUTO_TEST_CASE(talents_change_them)
         s.effect_aura_period = {3000, 0, 0};
         s.effect_chain_targets = {3, 0, 0};
     });
-    Modifiers talents{3};
-    auto const add = [&](Op op, bool percent, std::int32_t amount) { talents.add(data.version, op, percent, {1, 0, 0}, amount); };
+    Modifiers talents{data.version, 3};
+    auto const add = [&](Op op, bool percent, std::int32_t amount) { talents.add(op, percent, {1, 0, 0}, amount); };
     add(Op::cast_time, false, -500);
     add(Op::duration, true, 20);
     add(Op::recovery, false, -2000);
@@ -304,8 +304,8 @@ BOOST_AUTO_TEST_CASE(runes)
     Caster knight;
     auto const price = cost(data, strike, knight, {});
     BOOST_TEST((price == Cost{power::rune, 0, {0, 1, 1}, 150}));
-    Modifiers free{15};
-    free.add(Expansion::wotlk, Op::cost, true, {1, 0, 0}, -100);
+    Modifiers free{Expansion::wotlk, 15};
+    free.add(Op::cost, true, {1, 0, 0}, -100);
     knight.modifiers = &free;
     BOOST_TEST((cost(data, strike, knight, {}).runes == std::array<std::uint8_t, 3>{}));
 
@@ -401,6 +401,104 @@ BOOST_AUTO_TEST_CASE(how_much)
         ++faces.at(static_cast<std::size_t>(amount(spell, 0, caster).at(static_cast<float>(i) / 9000) - 14));
     for (auto const face : faces)
         BOOST_TEST(std::abs(face - 1000) <= 1);
+}
+
+// A bolt that slows and hurts, and the talent that makes it slow more: its operation is another in 1.12.1, where it goes by the aura.
+BOOST_AUTO_TEST_CASE(what_changes_one_effect)
+{
+    auto const bolt = made([](auto& s) {
+        s.spell_class_set = 3;
+        s.spell_class_mask = {0x20, 0, 0};
+        s.effect = {6, 2, 6};
+        s.effect_aura = {33, 0, 138};
+        s.effect_base_points = {-41, 99, 9};
+        s.effect_die_sides = {1, 1, 1};
+    });
+    auto const with = [&](Expansion version, Op op, std::int32_t more) {
+        Modifiers talents{version, 3};
+        talents.add(op, false, {0x20, 0, 0}, more);
+        Caster mage;
+        mage.modifiers = &talents;
+        std::array<int, 3> out{};
+        for (std::size_t i = 0; i < 3; ++i)
+            out.at(i) = amount(bolt, i, mage).at(0);
+        return out;
+    };
+    using Amounts = std::array<int, 3>;
+    BOOST_TEST((with(Expansion::classic, Op::speed, -10) == Amounts{-50, 100, 10}));
+    BOOST_TEST((with(Expansion::classic, Op::melee_haste, 5) == Amounts{-40, 100, 15}));
+    BOOST_TEST((with(Expansion::classic, Op::attack_power, 5) == Amounts{-40, 100, 10}));
+    BOOST_TEST((with(Expansion::classic, Op::casting_speed, 5) == Amounts{-40, 100, 10}));
+    BOOST_TEST((with(Expansion::classic, Op::every_effect, 1) == Amounts{-39, 101, 11}));
+    for (auto const version : {Expansion::tbc, Expansion::wotlk})
+    {
+        BOOST_TEST((with(version, Op::effect_1, -10) == Amounts{-50, 100, 10}));
+        BOOST_TEST((with(version, Op::effect_2, 5) == Amounts{-40, 105, 10}));
+        BOOST_TEST((with(version, Op::effect_3, 5) == Amounts{-40, 100, 15}));
+        BOOST_TEST((with(version, Op::bonus_damage, 5) == Amounts{-40, 100, 10}));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(which_operations_an_amount_has)
+{
+    using Ops = std::array<std::optional<Op>, 3>;
+    auto const with = [](std::uint16_t aura) { return made([&](auto& s) { s.effect_aura = {0, aura, 0}; }); };
+    for (auto const aura : std::initializer_list<std::uint16_t>{31, 32, 33, 58, 129, 130, 171, 172})
+        BOOST_TEST((amount_ops(Expansion::classic, with(aura), 1) == Ops{Op::every_effect, Op::speed, std::nullopt}), aura);
+    BOOST_TEST((amount_ops(Expansion::classic, with(65), 1) == Ops{Op::every_effect, Op::casting_speed, std::nullopt}));
+    BOOST_TEST((amount_ops(Expansion::classic, with(99), 1) == Ops{Op::every_effect, Op::attack_power, std::nullopt}));
+    BOOST_TEST((amount_ops(Expansion::classic, with(138), 1) == Ops{Op::every_effect, Op::melee_haste, std::nullopt}));
+    for (auto const aura : std::initializer_list<std::uint16_t>{0, 3, 8, 16, 36, 69, 124, 140})
+        BOOST_TEST((amount_ops(Expansion::classic, with(aura), 1) == Ops{Op::every_effect, std::nullopt, std::nullopt}), aura);
+    for (auto const aura : std::initializer_list<std::uint16_t>{10, 103, 183})
+    {
+        BOOST_TEST((amount_ops(Expansion::classic, with(aura), 1) == Ops{Op::every_effect, std::nullopt, Op::threat}));
+        BOOST_TEST((amount_ops(Expansion::tbc, with(aura), 1) == Ops{Op::every_effect, Op::effect_2, Op::threat}));
+        BOOST_TEST((amount_ops(Expansion::wotlk, with(aura), 1) == Ops{Op::every_effect, Op::effect_2, Op::threat}));
+    }
+}
+
+// In one operation the additions come first, and the parts are added up; two operations follow each other.
+BOOST_AUTO_TEST_CASE(in_what_order)
+{
+    auto const spell = made([](auto& s) {
+        s.spell_class_set = 3;
+        s.spell_class_mask = {1, 0, 0};
+        s.effect_base_points = {99, 0, 0};
+        s.effect_die_sides = {1, 0, 0};
+    });
+    Modifiers talents{Expansion::tbc, 3};
+    talents.add(Op::every_effect, true, {1, 0, 0}, 20);
+    talents.add(Op::every_effect, false, {1, 0, 0}, 10);
+    talents.add(Op::every_effect, true, {1, 0, 0}, 30);
+    talents.add(Op::effect_1, true, {1, 0, 0}, 10);
+    talents.add(Op::effect_1, false, {1, 0, 0}, 5);
+    Caster mage;
+    mage.modifiers = &talents;
+    BOOST_TEST(amount(spell, 0, mage).least == 187); // (100 + 10) and a half: 165; (165 + 5) and a tenth
+}
+
+BOOST_AUTO_TEST_CASE(charges_and_the_part_of_the_power)
+{
+    auto const spell = made([](auto& s) { s.spell_class_set = 4; s.spell_class_mask = {0x1000, 0, 0}; s.proc_charges = 4; });
+    auto endless = spell;
+    endless.proc_charges = 0;
+    for (auto const version : {Expansion::classic, Expansion::tbc, Expansion::wotlk})
+    {
+        Modifiers talents{version, 4};
+        Caster caster;
+        BOOST_TEST(charges(spell, caster) == 4U);
+        BOOST_TEST(power_part(spell, caster, 0.5) == 0.5);
+        caster.modifiers = &talents;
+        talents.add(Op::charges, false, {0x1000, 0, 0}, 2);
+        BOOST_TEST(charges(spell, caster) == 6U);
+        BOOST_TEST(charges(endless, caster) == 0U);
+        talents.add(Op::charges, false, {0x1000, 0, 0}, -20);
+        BOOST_TEST(charges(spell, caster) == 0U);
+        // The same number is the casting speed in 1.12.1.
+        talents.add(Op::bonus_damage, false, {0x1000, 0, 0}, 15);
+        BOOST_TEST(power_part(spell, caster, 0.5) == (version == Expansion::classic ? 0.5 : 0.65), boost::test_tools::tolerance(1e-9));
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

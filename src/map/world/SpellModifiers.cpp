@@ -38,7 +38,7 @@ std::uint8_t family_of(std::uint8_t class_id)
 void enter(MapCopy& m, entt::entity who)
 {
     auto& r = m.registry();
-    r.emplace<Changing>(who, Changing{spells::Modifiers{family_of(r.get<Character>(who).identity.class_id)}});
+    r.emplace<Changing>(who, Changing{spells::Modifiers{m.shared().version, family_of(r.get<Character>(who).identity.class_id)}});
 }
 
 void tell_modifier(MapCopy const& m, entt::entity who, spells::Modifiers::Total const& total)
@@ -65,7 +65,7 @@ void refresh_modifiers(MapCopy& m, entt::entity who)
 {
     auto& r = m.registry();
     auto const version = m.shared().version;
-    spells::Modifiers now{family_of(r.get<Character>(who).identity.class_id)};
+    spells::Modifiers now{version, family_of(r.get<Character>(who).identity.class_id)};
     for (auto const& aura : r.get<Auras>(who).all)
     {
         auto const* const spell = spell_of(m, aura.spell);
@@ -77,7 +77,7 @@ void refresh_modifiers(MapCopy& m, entt::entity who)
             if ((aura.effects >> i & 1U) == 0 || (kind != aura_kind::modifies && kind != aura_kind::modifies_a_part) || spell->effect_misc_value.at(i) < 0 ||
                 spell->effect_misc_value.at(i) >= spells::modifier_ops(version))
                 continue;
-            now.add(version, static_cast<spells::Op>(spell->effect_misc_value.at(i)), kind == aura_kind::modifies_a_part, magic(m)->masks.of(*spell, i),
+            now.add(static_cast<spells::Op>(spell->effect_misc_value.at(i)), kind == aura_kind::modifies_a_part, magic(m)->masks.of(*spell, i),
                 aura.amounts.at(i) * aura.stacks);
         }
     }

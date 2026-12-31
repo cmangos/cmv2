@@ -140,6 +140,15 @@ struct Amount
     [[nodiscard]] std::int32_t at(float roll) const noexcept;
 };
 [[nodiscard]] Amount amount(gamedata::Spell const& spell, std::size_t effect, Caster const& caster);
+// The operations that change the amount of this effect, one after the other: every effect's, its own, the threat's of the auras of threat. Its own
+// goes by its place (the first, the second, the third); in 1.12.1 by its aura (a speed, an attack power, a haste), and most have none.
+// Not here: Op::damage and Op::periodic_damage, that come after the power of the caster.
+[[nodiscard]] std::array<std::optional<Op>, 3> amount_ops(link::Expansion version, gamedata::Spell const& spell, std::size_t effect) noexcept;
+
+// How many times its aura serves before it goes; 0: as often as one likes, and no talent puts an end to that.
+[[nodiscard]] std::uint32_t charges(gamedata::Spell const& spell, Caster const& caster);
+// The part of the caster's power an effect takes (1: all of it), with what its talents add. In 1.12.1 none does.
+[[nodiscard]] double power_part(gamedata::Spell const& spell, Caster const& caster, double part);
 
 // How many targets an effect reaches one after the other (chain lightning), the first counted; 0 and 1: it does not jump.
 [[nodiscard]] std::uint32_t chain_targets(gamedata::Spell const& spell, std::size_t effect, Caster const& caster);
