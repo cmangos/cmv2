@@ -549,8 +549,8 @@ BOOST_AUTO_TEST_CASE(real_pairs)
     if (real.contains(Expansion::wotlk))
     {
         // What is missing: monsters' spells, one by one, that no table has yet.
-        BOOST_TEST((counts[{Expansion::wotlk, 1, true}].pairs >= 990U));
-        BOOST_TEST((counts[{Expansion::wotlk, 0, false}].pairs <= 27U));
+        BOOST_TEST((counts[{Expansion::wotlk, 1, true}].pairs >= 1110U));
+        BOOST_TEST((counts[{Expansion::wotlk, 0, false}].pairs <= 25U));
     }
 }
 
