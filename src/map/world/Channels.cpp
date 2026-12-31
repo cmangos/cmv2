@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // A spell that lasts as long as its caster holds it: how it is told, shown and ended. And what a blow does to one that is held, or cast.
 #include "game/spells/Attributes.h"
+#include "map/world/Aboard.h"
 #include "map/world/Auras.h"
 #include "map/world/Book.h"
 #include "map/world/Casts.h"
@@ -63,7 +64,7 @@ void begin_channel(MapCopy& m, entt::entity who, Cast cast, std::uint32_t ms)
     cast.channels = true;
     cast.since = m.now();
     cast.until = m.now() + milliseconds{ms};
-    cast.from = m.place(who);
+    cast.from = footing(m, who);
     cast.deadline = m.later(cast.until, who, &channel_over);
     m.registry().emplace_or_replace<Cast>(who, std::move(cast));
     show_channel(m, who, object, spell);

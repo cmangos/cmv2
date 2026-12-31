@@ -19,7 +19,7 @@ struct Cast // the one it casts, or channels
     Clock::time_point since;
     Clock::time_point until;
     std::uint64_t deadline = 0;
-    Place from;
+    Place from; // its footing() then: Aboard.h
     bool channels = false;
     bool triggered = false; // by the world, not by its player: neither cost nor recovery, and not told as the others
     std::uint8_t pushed = 0; // times

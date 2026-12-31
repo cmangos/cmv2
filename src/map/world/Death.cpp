@@ -4,6 +4,7 @@
 #include "game/client/packets/Death.h"
 #include "game/spells/Attributes.h"
 #include "game/spells/CastResult.h"
+#include "map/world/Aboard.h"
 #include "map/world/Auras.h"
 #include "map/world/Blows.h"
 #include "map/world/Bodies.h"
@@ -191,6 +192,23 @@ void haunt(MapCopy& m, entt::entity who)
     m.look_again(who);
 }
 
+// What one has that takes its corpse back.
+Restored by_its_corpse(MapCopy const& m, entt::entity who)
+{
+    auto const part = [&](std::uint32_t most) { return static_cast<std::uint32_t>(m.shared().game.of(Rule::death_corpse_part) * most); };
+    return {.health = std::max(part(m.get(who, Field::UNIT_FIELD_MAXHEALTH)), 1U), .mana = part(power_most(m, who, 0)), .energy = part(power_most(m, who, 3))};
+}
+
+// Its corpse would stay above the sea, out of the reach of a ghost: it lives again at once, at its graveyard; or where it lies, when none is known.
+void live_again_ashore(MapCopy& m, entt::entity who)
+{
+    auto const* const at = graveyard_of(m, who);
+    auto const orientation = m.place(who).orientation;
+    revive(m, who, by_its_corpse(m, who));
+    if (at != nullptr)
+        send_to(m, who, {.map = at->map, .place = {at->x, at->y, at->z, orientation}});
+}
+
 void its_time_is_over(MapCopy& m, entt::entity who, Deadline const& /*deadline*/)
 {
     if (auto const* const dead = m.registry().try_get<Dead>(who); dead != nullptr && dead->release <= m.now())
@@ -219,8 +237,7 @@ void on_reclaim(MapCopy& m, entt::entity who, Packet const& packet)
     if (!client::read_reclaim_corpse(packet.body) || ghost == nullptr || is_landing(m, who) || ghost->map != m.key().map || ms_before_its_corpse(m, who) != 0 ||
         !within(m.place(who), ghost->body, corpse_reach))
         return;
-    auto const part = [&](std::uint32_t most) { return static_cast<std::uint32_t>(m.shared().game.of(Rule::death_corpse_part) * most); };
-    revive(m, who, {.health = std::max(part(m.get(who, Field::UNIT_FIELD_MAXHEALTH)), 1U), .mana = part(power_most(m, who, 0)), .energy = part(power_most(m, who, 3))});
+    revive(m, who, by_its_corpse(m, who));
 }
 
 void on_answer(MapCopy& m, entt::entity who, Packet const& packet)
@@ -357,6 +374,8 @@ void release(MapCopy& m, entt::entity who)
 {
     if (life_of(m, who) != Life::dead)
         return;
+    if (is_aboard(m, who))
+        return live_again_ashore(m, who);
     auto& r = m.registry();
     auto const number = m.shared().bodies.numbers.take();
     if (number == 0)

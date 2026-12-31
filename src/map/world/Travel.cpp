@@ -3,6 +3,7 @@
 
 #include "game/client/packets/MoveOrders.h"
 #include "game/client/packets/Transfer.h"
+#include "map/world/Aboard.h"
 #include "map/world/Afar.h"
 #include "map/world/Bodies.h"
 #include "map/world/Chat.h"
@@ -37,6 +38,10 @@ struct Journey // the last one
 {
     Clock::time_point since;
     std::optional<Clock::time_point> until; // nothing: it is on the road
+};
+
+struct Ready // on the road: its client is, and its ship comes in a moment
+{
 };
 
 struct Landing // on its own map
@@ -93,8 +98,14 @@ void depart(MapCopy& m, entt::entity who, Destination const& to)
     auto const guid = static_cast<Guid>(m.ref(who).guid);
     for (auto const hook : shared.subjects.departing())
         hook(m, who);
-    m.send(who, Opcode::SMSG_TRANSFER_PENDING, client::write_transfer_pending(to.map));
-    m.send(who, Opcode::SMSG_NEW_WORLD, client::write_new_world({to.map, to.place.x, to.place.y, to.place.z, to.place.orientation}));
+    std::optional<client::ByShip> by;
+    if (to.by)
+        by = client::ByShip{.ship = to.by->ship, .from = m.key().map};
+    else
+        step_off(m, who);
+    auto const& said = to.by ? to.by->on : to.place;
+    m.send(who, Opcode::SMSG_TRANSFER_PENDING, client::write_transfer_pending(to.map, by));
+    m.send(who, Opcode::SMSG_NEW_WORLD, client::write_new_world({to.map, said.x, said.y, said.z, said.orientation}));
     auto& road = shared.road[guid];
     road = std::make_unique<MapCopy>(shared, MapKey{.map = to.map, .copy = 0});
     auto const entity = move_over(m, who, *road, to.place, {.since = m.now(), .until = {}});
@@ -105,19 +116,44 @@ void depart(MapCopy& m, entt::entity who, Destination const& to)
         shared.handlers.moved(guid);
 }
 
-// Its client is in the new world, where there is nothing yet.
-void on_ready(MapCopy& m, entt::entity who, Packet const& /*empty*/)
+void arrive(Shared& shared, Guid guid)
 {
-    auto& shared = m.shared();
-    auto const at = shared.road.find(static_cast<Guid>(m.ref(who).guid));
-    if (at == shared.road.end())
-        return;
-    auto const road = std::move(at->second); // this very map: it lasts until we are done
+    auto const at = shared.road.find(guid);
+    auto& m = *at->second;
+    auto const who = m.find(guid);
+    std::optional<Destination> ashore;
+    if (auto const* const aboard = m.registry().try_get<Aboard>(who))
+    {
+        auto const ship = its_ship(m, who);
+        if (ship.berth == Berth::coming)
+        {
+            m.registry().emplace_or_replace<Ready>(who);
+            return;
+        }
+        if (ship.berth == Berth::here)
+            m.put(who, ship.place);
+        else
+        {
+            ashore = aboard->ashore;
+            step_off(m, who);
+        }
+    }
+    auto const road = std::move(at->second); // it lasts until we are done
     shared.road.erase(at);
     auto journey = m.registry().get<Journey>(who);
     journey.until = m.now();
     auto& there = map_of(shared, m.key());
-    appear(there, move_over(*road, who, there, Place{m.place(who)}, journey), Entry::from_another_map);
+    auto const entity = move_over(*road, who, there, Place{m.place(who)}, journey);
+    appear(there, entity, Entry::from_another_map);
+    if (ashore)
+        send_to(there, entity, *ashore);
+}
+
+// Its client is in the new world, where there is nothing yet.
+void on_ready(MapCopy& m, entt::entity who, Packet const& /*empty*/)
+{
+    if (auto const guid = static_cast<Guid>(m.ref(who).guid); m.shared().road.contains(guid))
+        arrive(m.shared(), guid);
 }
 
 void on_landed(MapCopy& m, entt::entity who, Packet const& packet)
@@ -225,6 +261,7 @@ MapCopy& map_of(Shared& shared, MapKey key)
     {
         map = std::make_unique<MapCopy>(shared, key);
         lay_bodies(*map);
+        launch(*map);
     }
     return *map;
 }
@@ -267,6 +304,12 @@ void depart_all(Shared& shared)
         if (!std::ranges::contains(shared.leaving, guid)) // its time was over in this very turn: it is saved here
             depart(m, who, to);
     }
+    std::vector<Guid> ready;
+    for (auto const& [guid, m] : shared.road)
+        if (m->registry().all_of<Ready>(m->find(guid)))
+            ready.push_back(guid);
+    for (auto const guid : ready)
+        arrive(shared, guid);
 }
 
 std::vector<Guid> lost_on_the_road(Shared const& shared)

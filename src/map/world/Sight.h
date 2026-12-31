@@ -27,5 +27,13 @@ struct Seen // of everything
 [[nodiscard]] std::vector<Link> create_self(MapCopy& m, entt::entity entity);
 // It leaves: those who see it are told at the end of the turn.
 void forget_all(MapCopy& m, entt::entity entity);
+// The same and removed, but they are told now, by a word of its own: a ship that leaves for another map.
+void vanish(MapCopy& m, entt::entity entity);
+
+// `who` sees this one from now on, or no more: told at the end of the turn. Whoever is aboard a ship comes after it (Transports.h).
+void see(MapCopy& m, Link const& who, Link const& what);
+void forget(MapCopy& m, Link const& who, Link const& what);
+// It is aboard now: those who see it and do not know its ship learn of both, in this order, at the end of the turn; and nothing of it meanwhile.
+void show_with_its_ship(MapCopy& m, entt::entity passenger);
 
 } // namespace cm::map::world

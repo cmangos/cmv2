@@ -2,6 +2,7 @@
 #include "map/world/Duels.h"
 
 #include "game/client/packets/Duels.h"
+#include "map/world/Aboard.h"
 #include "map/world/Auras.h"
 #include "map/world/ComboPoints.h"
 #include "map/world/Death.h"
@@ -190,7 +191,7 @@ void on_accepted(MapCopy& m, entt::entity who, Packet const& packet)
     if (duel == nullptr || duel->asked_for_it || duel->phase != Duel::Phase::asked)
         return; // who asked says so by itself
     auto const other = m.find(duel->with);
-    if (is_flying(m, who) || is_flying(m, other))
+    if (is_flying(m, who) || is_flying(m, other) || is_aboard(m, who) || is_aboard(m, other))
         return end(m, who, End::called_off);
     duel->phase = Duel::Phase::counting;
     auto& its = m.registry().get<Duel>(other);
@@ -216,6 +217,8 @@ CastResult duel_refusal(MapCopy const& m, entt::entity who, entt::entity whom)
         return CastResult::bad_targets;
     if (r.all_of<Duel>(who) || r.all_of<Duel>(whom))
         return CastResult::target_dueling;
+    if (is_aboard(m, who) || is_aboard(m, whom)) // its flag would stay behind
+        return CastResult::no_dueling;
     if (!allowed_at(m, m.place(who)) || !allowed_at(m, m.place(whom)))
         return CastResult::no_dueling;
     return CastResult::none;

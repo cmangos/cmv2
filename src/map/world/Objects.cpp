@@ -6,6 +6,7 @@
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
 #include "map/world/Subjects.h"
+#include "map/world/Transports.h"
 
 #include <array>
 #include <cmath>
@@ -53,6 +54,8 @@ void on_question(MapCopy& m, entt::entity who, Packet const& packet)
         answer.display = flag.display;
         answer.name = flag.name;
     }
+    else if (auto ship = ship_answer(m.shared(), asked->entry))
+        answer = std::move(*ship);
     if (auto const body = client::write_object_query_response(answer))
         m.send(who, Opcode::SMSG_GAMEOBJECT_QUERY_RESPONSE, *body);
 }

@@ -3,6 +3,7 @@
 
 #include "game/client/packets/MoveOrders.h"
 #include "map/Version.h"
+#include "map/world/Aboard.h"
 #include "map/world/Clocks.h"
 #include "map/world/Controls.h"
 #include "map/world/Death.h"
@@ -74,6 +75,13 @@ std::optional<MovementInfo> read_move(MapCopy& m, entt::entity who, std::span<co
     turned.y = here.y;
     turned.z = here.z;
     turned.flags = (turned.flags & ~goes) | f::root;
+    if (auto const berth = berth_of(m, who)) // and there on its ship, whatever it says
+    {
+        auto const look = (turned.flags & f::on_transport) != 0 ? turned.transport.orientation : berth->orientation;
+        turned.flags |= f::on_transport;
+        turned.transport = *berth;
+        turned.transport.orientation = look;
+    }
     return turned;
 }
 
@@ -117,7 +125,7 @@ void land(MapCopy& m, entt::entity who)
     m.registry().emplace<Pace>(who);
 }
 
-// Where it stands on the ground.
+// Where it stands on the ground; who is aboard a ship: Aboard.cpp.
 void save(MapCopy const& m, entt::entity who, Character& rows)
 {
     auto const& ground = m.registry().get<Motion>(who).ground;
@@ -137,6 +145,16 @@ MovementInfo motion_now(MapCopy const& m, entt::entity who)
     out.time = motion.told_ms + static_cast<std::uint32_t>(std::max(static_cast<std::int32_t>(m.now_ms() - motion.told_ms), 0));
     if (!motion.moved)
         out.flags &= f::root;
+    if (auto const berth = berth_of(m, who))
+    {
+        auto const& here = m.place(who); // its ship carried it since
+        out.x = here.x;
+        out.y = here.y;
+        out.z = here.z;
+        out.orientation = here.orientation;
+        out.flags |= f::on_transport;
+        out.transport = *berth;
+    }
     return out;
 }
 
@@ -154,16 +172,24 @@ void move(MapCopy& m, entt::entity who, MovementInfo info, Opcode told, bool rel
     auto& motion = m.registry().get<Motion>(who);
     if (motion.moved && static_cast<std::int32_t>(info.time - motion.last.time) < 0)
         return; // older than the last one
-    // Nothing carries anyone here.
-    info.flags &= ~f::on_transport;
-    info.transport = {};
+    if ((info.flags & f::on_transport) != 0 && info.transport.guid != 0)
+    {
+        if (!board(m, who, info))
+            return;
+    }
+    else // who leaves says so with the flag still, and nothing that carries it (since 2.4.3)
+    {
+        info.flags &= ~f::on_transport;
+        info.transport = {};
+        step_off(m, who);
+    }
 
     Place const place{info.x, info.y, info.z, info.orientation};
     m.put(who, place);
     auto const top = std::max(motion.top, place.z);
     bool const falls = (info.flags & (f::falling | f::falling_far)) != 0;
     motion.top = falls ? top : place.z;
-    if (!falls)
+    if (!falls && !is_aboard(m, who))
         motion.ground = place;
     // Up from its seat, and no more dancing.
     constexpr auto steps = f::forward | f::backward | f::strafe_left | f::strafe_right | f::falling | f::ascending | f::descending;
@@ -184,6 +210,8 @@ void move(MapCopy& m, entt::entity who, MovementInfo info, Opcode told, bool rel
     if (static_cast<std::int32_t>(time - motion.told_ms) <= 0)
         time = motion.told_ms + 1;
     motion.last = info;
+    motion.last.flags &= ~f::on_transport; // that is known of Aboard.h alone
+    motion.last.transport = {};
     motion.moved = true;
     motion.told_ms = time;
     motion.heard = m.now();
@@ -202,7 +230,7 @@ void halt(MapCopy& m, entt::entity who)
     info.flags = (info.flags & ~(f::in_motion | f::falling_far)) | f::root;
     info.jump_xy_speed = 0;
     auto& motion = m.registry().get<Motion>(who);
-    motion.last.flags = info.flags;
+    motion.last.flags = info.flags & ~f::on_transport;
     motion.told_ms = info.time;
     motion.still = true;
     let_go(m, who);
@@ -219,14 +247,18 @@ void carry(MapCopy& m, entt::entity who, Place const& place)
     motion.last.orientation = place.orientation;
     motion.told_ms = m.now_ms();
     motion.still = true;
-    motion.ground = place;
     motion.top = place.z;
     m.put(who, place);
+    if (is_aboard(m, who))
+        move_aboard(m, who, place);
+    else
+        motion.ground = place;
 }
 
 MovementInfo set_down(MapCopy& m, entt::entity who, Place const& place)
 {
     auto const before = motion_now(m, who);
+    step_off(m, who);
     MovementInfo info;
     info.flags = before.flags & f::root;
     info.time = before.time;

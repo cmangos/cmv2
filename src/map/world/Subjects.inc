@@ -8,6 +8,9 @@ SUBJECT(item_cards)
 SUBJECT(moves)
 SUBJECT(orders)
 SUBJECT(clocks)
+SUBJECT(transports) // before all that asks where one is
+SUBJECT(aboard)     // after moves
+SUBJECT(quays)
 SUBJECT(book)
 SUBJECT(talents)
 SUBJECT(actions)

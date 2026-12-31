@@ -17,6 +17,7 @@
 #include "map/world/Groups.h"
 #include "map/world/Items.h"
 #include "map/world/Moves.h"
+#include "map/world/Reaching.h"
 #include "map/world/Reputation.h"
 #include "map/world/Runes.h"
 #include "map/world/Shared.h"
@@ -480,10 +481,11 @@ void Situation::look_at_the_place(MapCopy& m, entt::entity who, gamedata::Spell 
         if (auto const at = terrain->at(m.key().map, here.x, here.y, here.z); at.area != 0)
             if (auto const asked = static_cast<std::uint32_t>(spell.required_areas); at.area != asked && at.zone != asked)
                 state.area_needed = asked;
-    if ((targets.mask & client::target_flag::to_place) == 0 || targets.to.transport != 0)
+    auto const at = aimed_at(m, targets);
+    if (!at)
         return;
-    request.place_distance = distance(here.x - targets.to.x, here.y - targets.to.y, here.z - targets.to.z);
-    request.place_in_sight = in_line_of_sight(m, here, {targets.to.x, targets.to.y, targets.to.z, 0});
+    request.place_distance = distance(here.x - at->x, here.y - at->y, here.z - at->z);
+    request.place_in_sight = in_line_of_sight(m, here, {at->x, at->y, at->z, 0});
 }
 
 } // namespace cm::map::world

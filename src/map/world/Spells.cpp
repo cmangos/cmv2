@@ -3,6 +3,7 @@
 
 #include "game/spells/Attributes.h"
 #include "game/spells/Enemies.h"
+#include "map/world/Aboard.h"
 #include "map/world/AuraRules.h"
 #include "map/world/Auras.h"
 #include "map/world/Blows.h"
@@ -235,7 +236,7 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
         .sets_off = cast.by_a_proc || (!cast.triggered && (!cast.item || spell.spell_class_mask != spells::ClassMask{}))}; // an item's own sets nothing off
     bool const hostile = on_unit && may_strike(m, who, on) && harms(spell, true);
     auto reaching = all_reached(
-        m, {.caster = who, .on = on_unit ? on : entt::null, .spell = spell, .how = caster, .place = aimed_at(cast.targets), .triggered = cast.triggered, .amount = cast.amount}, hostile, go);
+        m, {.caster = who, .on = on_unit ? on : entt::null, .spell = spell, .how = caster, .place = aimed_at(m, cast.targets), .triggered = cast.triggered, .amount = cast.amount}, hostile, go);
     for (auto& [one, sent] : reaching.others)
     {
         sent.by_a_proc = cast.by_a_proc;
@@ -327,7 +328,7 @@ void cast_over(MapCopy& m, entt::entity who, Deadline const& deadline)
     if (cast.on && on == entt::null)
         return fail_at_its_end(m, who, cast, {CastResult::bad_targets});
     Situation now{m, who, *spell, on, cast.targets};
-    auto const& here = m.place(who);
+    auto const here = footing(m, who);
     now.state.moving = now.state.moving || here.x != cast.from.x || here.y != cast.from.y || here.z != cast.from.z;
     now.request.finishing = true;
     now.request.cast_ms = static_cast<std::uint32_t>(std::chrono::duration_cast<milliseconds>(cast.until - cast.since).count());
@@ -341,7 +342,7 @@ void cast_over(MapCopy& m, entt::entity who, Deadline const& deadline)
 
 Cast swung(MapCopy const& m, entt::entity who, entt::entity on, NextSwing const& its)
 {
-    Cast out{.spell = its.spell, .count = its.count, .targets = {}, .on = {}, .item = {}, .since = m.now(), .until = m.now(), .from = m.place(who)};
+    Cast out{.spell = its.spell, .count = its.count, .targets = {}, .on = {}, .item = {}, .since = m.now(), .until = m.now(), .from = footing(m, who)};
     if (on == entt::null)
         return out;
     out.on = m.ref(on);
@@ -390,7 +391,7 @@ void look_at_their_steps(MapCopy& m)
     std::vector<entt::entity> stopped;
     for (auto&& [who, cast] : m.registry().view<Cast>().each())
     {
-        auto const& here = m.place(who);
+        auto const here = footing(m, who);
         auto const* const spell = spell_of(m, cast.spell);
         if (spell == nullptr || (here.x == cast.from.x && here.y == cast.from.y && here.z == cast.from.z))
             continue;
@@ -438,7 +439,7 @@ void cast_by_a_spell(MapCopy& m, entt::entity who, std::uint32_t spell, entt::en
         return;
     if ((its->attributes_ex_c & spells::attribute_ex_c::off_hand_weapon) != 0 && !armed(m, who).hands[cm::stats::attack::off_hand].held)
         return; // a whirlwind of one weapon
-    Cast cast{.spell = spell, .count = 0, .targets = {}, .on = {}, .item = {}, .since = m.now(), .until = m.now(), .from = m.place(who), .triggered = true};
+    Cast cast{.spell = spell, .count = 0, .targets = {}, .on = {}, .item = {}, .since = m.now(), .until = m.now(), .from = footing(m, who), .triggered = true};
     if (auto const needed = spells::target_needed(*its); needed.where == spells::Where::target)
     {
         if (needed.side == spells::Side::enemy && !may_strike(m, who, on))
@@ -453,7 +454,7 @@ void cast_by_a_spell(MapCopy& m, entt::entity who, std::uint32_t spell, entt::en
 void cast_by_itself(MapCopy& m, entt::entity who, std::uint32_t spell)
 {
     if (auto const* const its = spell_of(m, spell))
-        finish(m, who, {.spell = spell, .count = 0, .targets = {}, .on = {}, .item = {}, .since = m.now(), .until = m.now(), .from = m.place(who),
+        finish(m, who, {.spell = spell, .count = 0, .targets = {}, .on = {}, .item = {}, .since = m.now(), .until = m.now(), .from = footing(m, who),
             .triggered = true}, *its, true);
 }
 
@@ -468,7 +469,7 @@ bool cast_by_a_proc(MapCopy& m, entt::entity who, SetOff const& what)
         say_undone(m, *spell, "set off by an aura, " + why);
         return false;
     }
-    Cast cast{.spell = spell->id, .count = 0, .targets = {}, .on = {}, .item = {}, .since = m.now(), .until = m.now(), .from = m.place(who), .triggered = true,
+    Cast cast{.spell = spell->id, .count = 0, .targets = {}, .on = {}, .item = {}, .since = m.now(), .until = m.now(), .from = footing(m, who), .triggered = true,
         .by_a_proc = true, .without_a_start = !what.starts, .amount = what.amount};
     if (on_unit)
     {
@@ -539,7 +540,7 @@ bool cast(MapCopy& m, entt::entity who, client::CastRequest const& request, std:
         shots_give_way(m, who);
 
     Cast begun{.spell = spell->id, .count = request.count, .targets = request.targets, .on = on == entt::null ? EntityRef{} : m.ref(on), .item = item,
-        .since = m.now(), .until = m.now() + milliseconds{ms}, .from = m.place(who)};
+        .since = m.now(), .until = m.now() + milliseconds{ms}, .from = footing(m, who)};
     cooldowns_of(m, who).start(
         spell->id, item ? item->kind : 0, {.global_category = recovery.global_category, .global_ms = recovery.global_ms}, time_of(m.now()));
     if (ms == 0)

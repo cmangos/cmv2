@@ -3,6 +3,7 @@
 
 #include "game/movement/Curve.h"
 #include "gamedata/Flights.h"
+#include "map/world/Aboard.h"
 #include "map/world/AuraRules.h"
 #include "map/world/Auras.h"
 #include "map/world/Book.h"
@@ -414,6 +415,7 @@ TaxiReply take_off(MapCopy& m, entt::entity who, FlightRequest const& request)
     if (why != TaxiReply::leaves)
         return why;
     lose_what_a_mount_ends(m, who);
+    step_off(m, who);
     auto const mount = mount_from(m, who, request.nodes.front());
     auto& its = m.registry().emplace<Flight>(who, Flight{.nodes = {request.nodes.begin(), request.nodes.end()}, .course = *flights_of(m).course(request.nodes, game_of(m).junctions),
         .display = mount.display, .speed = mount.speed});

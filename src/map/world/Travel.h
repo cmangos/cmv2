@@ -19,10 +19,16 @@
 namespace cm::map::world
 {
 
+struct Passage // by a ship that goes there itself: Aboard.h
+{
+    std::uint32_t ship = 0; // its kind: its client shows the loading screen of its way
+    Place on;               // where one is aboard: the client is told that, and no place of the world
+};
 struct Destination
 {
     std::uint32_t map = 0;
     Place place;
+    std::optional<Passage> by{};
 };
 
 enum class Sent : std::uint8_t

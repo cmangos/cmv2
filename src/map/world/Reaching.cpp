@@ -2,6 +2,7 @@
 #include "map/world/Reaching.h"
 
 #include "game/spells/Targets.h"
+#include "map/world/Aboard.h"
 #include "map/world/Book.h"
 #include "map/world/Shared.h"
 
@@ -53,11 +54,12 @@ void look_at_the_ground(MapCopy const& m, Leaves const& it, client::SpellGo& go,
 
 } // namespace
 
-std::optional<Place> aimed_at(client::SpellTargets const& targets)
+std::optional<Place> aimed_at(MapCopy const& m, client::SpellTargets const& targets)
 {
-    if ((targets.mask & client::target_flag::to_place) == 0 || targets.to.transport != 0)
+    if ((targets.mask & client::target_flag::to_place) == 0)
         return std::nullopt;
-    return Place{targets.to.x, targets.to.y, targets.to.z, 0};
+    Place const at{targets.to.x, targets.to.y, targets.to.z, 0};
+    return targets.to.transport == 0 ? std::optional{at} : in_the_world(m, targets.to.transport, at);
 }
 
 Reaching all_reached(MapCopy& m, Leaves const& it, bool hostile, client::SpellGo& go)

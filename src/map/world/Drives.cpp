@@ -3,6 +3,7 @@
 
 #include "game/client/packets/Paths.h"
 #include "game/client/packets/Speeds.h"
+#include "map/world/Aboard.h"
 #include "map/world/Controls.h"
 #include "map/world/Death.h"
 #include "map/world/Effects.h"
@@ -14,6 +15,7 @@
 #include "map/world/Subjects.h"
 #include "map/world/Swings.h"
 #include "map/world/Target.h"
+#include "map/world/Transports.h"
 #include "map/world/Travel.h"
 
 #include <algorithm>
@@ -185,10 +187,12 @@ void end_the_way(MapCopy& m, entt::entity who, Driven& its)
     its.way.reset();
 }
 
-std::vector<PathPoint> some_way(MapCopy& m, Driven const& its, Place const& here)
+std::vector<PathPoint> some_way(MapCopy& m, entt::entity of, Driven const& its, Place const& here)
 {
     constexpr auto turn = 2 * std::numbers::pi_v<float>;
     std::vector<PathPoint> best;
+    if (is_aboard(m, of))
+        return best; // our terrain does not have the ships
     float longest = worth_it;
     auto const who = its.how == Drive::flees && !its.left ? m.find(its.from) : entt::null;
     for (int i = 0; i < tries; ++i)
@@ -226,7 +230,7 @@ std::vector<PathPoint> some_way(MapCopy& m, Driven const& its, Place const& here
 void set_off(MapCopy& m, entt::entity who, Driven& its)
 {
     auto const& here = m.place(who);
-    auto points = some_way(m, its, here);
+    auto points = some_way(m, who, its, here);
     its.next = m.now() + looks_again;
     if (points.empty())
         return;
@@ -346,7 +350,17 @@ std::uint32_t order_way(MapCopy& m, entt::entity who, client::UnitMove move)
 {
     move.guid = m.ref(who).guid;
     move.id = ++ways_of(m).last;
-    m.send(watchers(m, who, true), Opcode::SMSG_MONSTER_MOVE, client::write_unit_move(move));
+    if (auto const ship = ship_of(m, who); ship.guid != 0) // else its clients would take it off its ship
+    {
+        auto const& there = m.registry().get<Sailing>(ship.entity).place;
+        auto const on = [&](PathPoint& one) { one = point(put_on(there, {.x = one.x, .y = one.y, .z = one.z})); };
+        on(move.from);
+        std::ranges::for_each(move.points, on);
+        if (move.turned)
+            move.turned = put_on(there, {.orientation = *move.turned}).orientation;
+        move.transport = ship.guid;
+    }
+    m.send(watchers(m, who, true), opcode_of(move), client::write_unit_move(move));
     return move.id;
 }
 

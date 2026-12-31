@@ -2,6 +2,7 @@
 // Auras that end when who has them moves, turns, stands up, casts a spell, or takes them away itself.
 #include "game/client/packets/Spells.h"
 #include "game/spells/Attributes.h"
+#include "map/world/Aboard.h"
 #include "map/world/AuraRules.h"
 #include "map/world/Auras.h"
 #include "map/world/Book.h"
@@ -54,7 +55,7 @@ void look_at_the_fragile(MapCopy& m)
     for (auto const who : all)
     {
         auto const& from = m.registry().get<Fragile>(who).from;
-        auto const& here = m.place(who);
+        auto const here = footing(m, who);
         std::uint32_t did = 0;
         if (from.x != here.x || from.y != here.y || from.z != here.z)
             did |= spells::aura_interrupt::moving;
@@ -106,7 +107,7 @@ void mark_fragile(MapCopy& m, entt::entity who)
     if (!fragile)
         m.registry().remove<Fragile>(who);
     else if (!m.registry().all_of<Fragile>(who))
-        m.registry().emplace<Fragile>(who, m.place(who));
+        m.registry().emplace<Fragile>(who, footing(m, who));
 }
 
 void aura_breaks(Subjects& to)

@@ -47,6 +47,11 @@ cm_add_test(cm_map_flights_tests DOMAINS map SOURCES tests/FlightsTests.cpp test
 if(TARGET cm_map_flights_tests)
     target_compile_definitions(cm_map_flights_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data")
 endif()
+# The ships: who sees them, who is aboard, who crosses.
+cm_add_test(cm_map_ships_tests DOMAINS map SOURCES tests/ShipsTests.cpp tests/Main.cpp LIBS cm::map cm::extract_manifest cm::paths EnTT::EnTT)
+if(TARGET cm_map_ships_tests)
+    target_compile_definitions(cm_map_ships_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data")
+endif()
 # To die, to be a ghost, to live again.
 cm_add_test(cm_map_death_tests DOMAINS map SOURCES tests/DeathTests.cpp tests/GhostTests.cpp tests/Main.cpp LIBS cm::map EnTT::EnTT)
 if(TARGET cm_map_death_tests)

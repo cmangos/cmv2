@@ -30,8 +30,8 @@ struct Reaching
 };
 // `hostile`: the unit it is cast on is an enemy, and is harmed by it. `go`: whom it hits and misses, and the place where it goes, added.
 [[nodiscard]] Reaching all_reached(MapCopy& m, Leaves const& it, bool hostile, client::SpellGo& go);
-// Where its client aimed; nothing: nowhere, or on what moves.
-[[nodiscard]] std::optional<Place> aimed_at(client::SpellTargets const& targets);
+// Where its client aimed, in the world: it may have been on a ship. Nothing: nowhere.
+[[nodiscard]] std::optional<Place> aimed_at(MapCopy const& m, client::SpellTargets const& targets);
 // To the others: at the next turn, or after its flight to each.
 void send_to_others(MapCopy& m, entt::entity who, gamedata::Spell const& spell, Reaching const& reaching);
 

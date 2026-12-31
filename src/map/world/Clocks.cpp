@@ -31,6 +31,11 @@ struct ClockSync
     std::vector<Sample> samples;                  // the last ones
 };
 
+struct RoundTrip // the shortest, whatever its map
+{
+    std::uint32_t ms = 0;
+};
+
 void ask(MapCopy& m, entt::entity who)
 {
     auto& sync = m.registry().get<ClockSync>(who);
@@ -55,6 +60,8 @@ void on_answer(MapCopy& m, entt::entity who, Packet const& packet)
     if (sync.samples.size() > samples_kept)
         sync.samples.erase(sync.samples.begin());
     sync.asked.erase(asked);
+    auto& way = m.registry().get_or_emplace<RoundTrip>(who, RoundTrip{.ms = round_trip});
+    way.ms = std::min(way.ms, round_trip);
 }
 
 } // namespace
@@ -66,8 +73,16 @@ std::optional<std::uint32_t> measured_delta(MapCopy const& m, entt::entity who)
     return best == samples.end() ? std::nullopt : std::optional{best->delta};
 }
 
+std::uint32_t one_way_ms(MapCopy const& m, entt::entity who)
+{
+    constexpr std::uint32_t most = 1000;
+    auto const* const way = m.registry().try_get<RoundTrip>(who);
+    return way == nullptr ? 0 : std::min(way->ms / 2, most);
+}
+
 void clocks(Subjects& to)
 {
+    to.carries<RoundTrip>();
     to.packet(Opcode::CMSG_TIME_SYNC_RESP, &on_answer);
     to.lands([](MapCopy& m, entt::entity who) { m.registry().emplace<ClockSync>(who); });
     if (client::present(Opcode::SMSG_TIME_SYNC_REQ))

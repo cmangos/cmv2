@@ -25,6 +25,7 @@
 #include "gamedata/StatTables.h"
 #include "gamedata/Table.h"
 #include "gamedata/Titles.h"
+#include "gamedata/Transports.h"
 #include "rules/Game.h"
 #include "terrain/Terrains.h"
 
@@ -142,6 +143,9 @@ public:
     // The nodes and the paths of the taxis; none is known without the client's data.
     [[nodiscard]] gamedata::Flights const& flights(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).flights; }
     void set_flights(link::Expansion version, gamedata::Flights flights) { game(version).flights = std::move(flights); }
+    // The ways of the ships and of the elevators; likewise.
+    [[nodiscard]] gamedata::Transports const& transports(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).transports; }
+    void set_transports(link::Expansion version, gamedata::Transports transports) { game(version).transports = std::move(transports); }
     // Those one has a reputation with, and the titles; none is known without the client's data.
     [[nodiscard]] gamedata::Factions const& factions(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).factions; }
     void set_factions(link::Expansion version, gamedata::Factions factions) { game(version).factions = std::move(factions); }
@@ -179,6 +183,7 @@ private:
         std::optional<gamedata::Places> places; // always
         gamedata::Graveyards graveyards;
         gamedata::Flights flights;
+        gamedata::Transports transports;
         gamedata::Factions factions;
         gamedata::Table<gamedata::Title> titles;
         std::optional<Magic> magic;
