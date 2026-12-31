@@ -36,6 +36,7 @@ enum class Ending : std::uint8_t // why an aura is no more
     removed, // by its player, by a step, by the end of its cast or of a duel...
     over,    // its time was
     broken,  // by a blow
+    dispelled, // or stolen
     replaced,
     death,
 };

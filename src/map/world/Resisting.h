@@ -17,7 +17,12 @@ namespace cm::map::world
 {
 
 // Settled when it leaves. Nothing: it lands.
-[[nodiscard]] std::optional<client::Miss> missed_by(MapCopy& m, entt::entity caster, entt::entity on, gamedata::Spell const& spell, spells::Caster const& how);
+struct Target
+{
+    bool hostile = true;
+    bool immune = false; // to the whole of it: Immunities.h
+};
+[[nodiscard]] std::optional<client::Miss> missed_by(MapCopy& m, entt::entity caster, entt::entity on, gamedata::Spell const& spell, spells::Caster const& how, Target const& target);
 
 // The share of this blow, or of this tick, settled when it arrives. `caster` may be gone (entt::null): its level is known, no longer what it leaves out.
 [[nodiscard]] double share_resisted(MapCopy& m, entt::entity caster, std::uint8_t caster_level, entt::entity on, gamedata::Spell const& spell);

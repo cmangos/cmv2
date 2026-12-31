@@ -34,6 +34,11 @@ inline constexpr std::uint16_t healing_taken = 118;    // percent
 inline constexpr std::uint16_t always_faster = 129;
 inline constexpr std::uint16_t also_faster = 171;
 inline constexpr std::uint16_t resists_dispel_type = 178; // as 117
+inline constexpr std::uint16_t shorter_mechanic = 232;       // harmful auras with this mechanic last less, all these together
+inline constexpr std::uint16_t shorter_mechanic_alone = 234; // the most of them alone
+inline constexpr std::uint16_t resists_dispels = 235;        // of its enemies
+inline constexpr std::uint16_t shorter_defense_type = 245;   // 3.3.5a
+inline constexpr std::uint16_t shorter_dispel_type = 246;    // 3.3.5a
 } // namespace aura_kind
 
 inline constexpr std::int32_t last_form = 64;

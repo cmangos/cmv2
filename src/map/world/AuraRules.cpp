@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "map/world/AuraRules.h"
 
+#include "game/spells/Immunities.h"
 #include "game/stats/Sources.h"
 
 #include <algorithm>
@@ -128,6 +129,8 @@ bool is_handled(link::Expansion version, std::uint16_t aura) noexcept
     case aura_kind::also_faster: return true;
     default: break;
     }
+    if (spells::gives_immunity(aura))
+        return true;
     // An effect with something in all its bits, or it may add nothing for want of a school.
     std::vector<cm::stats::Contribution> lines;
     std::vector<cm::stats::SkillBonus> skills;

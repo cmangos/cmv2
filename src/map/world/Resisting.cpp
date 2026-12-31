@@ -57,17 +57,17 @@ combat::KindResistances kinds_of(MapCopy const& m, entt::entity who)
 
 } // namespace
 
-std::optional<Miss> missed_by(MapCopy& m, entt::entity caster, entt::entity on, gamedata::Spell const& spell, spells::Caster const& how)
+std::optional<Miss> missed_by(MapCopy& m, entt::entity caster, entt::entity on, gamedata::Spell const& spell, spells::Caster const& how, Target const& target)
 {
-    if (spell.defense_type != of_magic)
+    if (!target.immune && (!target.hostile || spell.defense_type != of_magic))
         return std::nullopt;
     auto const version = m.shared().version;
     auto two = between(m, caster, level_of(m, caster), on, spell);
     if (how.modifiers != nullptr)
         two.caster.hit = static_cast<float>(how.modifiers->apply(spell, spells::Op::resisted, static_cast<double>(two.caster.hit)));
     two.target.kind_resisted = static_cast<float>(combat::kind_resisted(spell, kinds_of(m, on)));
-    // Nobody is immune, sends back nor deflects yet.
-    auto const hit = combat::spell_hit(version, spell, {}, combat::magic_chances(version, spell, two.caster, two.target), {}, {.reflected = 0, .hit = static_cast<double>(roll(m))});
+    // Nobody sends back nor deflects yet.
+    auto const hit = combat::spell_hit(version, spell, {.helped = !target.hostile, .immune = target.immune}, combat::magic_chances(version, spell, two.caster, two.target), {}, {.reflected = 0, .hit = target.immune ? 0.0 : static_cast<double>(roll(m))});
     if (hit == combat::SpellHit::landed)
         return std::nullopt;
     return static_cast<Miss>(hit); // the same numbers
