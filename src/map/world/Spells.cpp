@@ -440,7 +440,8 @@ std::string not_done_here(gamedata::Spell const& spell, Expansion version, bool 
             return std::format("nothing does its aura {} yet", kind);
         if (effect == spell_effect::aura && spell.proc_charges != 0 && (kind == aura_kind::modifies || kind == aura_kind::modifies_a_part))
             return "nothing counts its charges yet";
-        if (effect != spell_effect::teleport && ((reach.pet | reach.world | reach.unknown) >> i & 1U) != 0)
+        // Those two know the place that their second target speaks of: one's home, that of the flag of a duel.
+        if (effect != spell_effect::teleport && effect != spell_effect::duel && ((reach.pet | reach.world | reach.unknown) >> i & 1U) != 0)
             return std::format("whom its effect {} is for is not known here ({}, {})", effect, spell.implicit_target_a.at(i), spell.implicit_target_b.at(i));
     }
     return {};

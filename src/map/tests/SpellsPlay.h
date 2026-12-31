@@ -268,6 +268,7 @@ inline Magic small_magic(Expansion version)
         one.targets = 0x8000;
     }
     auto& duel = make(id::duel, "Duel", {{.effect = 83, .target = 25, .misc = 21680}});
+    duel.implicit_target_b[0] = 32; // where its flag stands
     duel.range_index = 4;
     duel.start_recovery_time = 0;
     auto& begs = make(id::begs, "Beg", {{.effect = 6, .target = itself, .aura = 12}});
