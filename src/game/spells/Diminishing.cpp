@@ -85,7 +85,7 @@ struct Row
 template <std::size_t N>
 Group first_of(std::array<Row, N> const& rows, std::uint32_t mechanics, bool by_chance) noexcept
 {
-    auto const* const row = std::ranges::find_if(rows, [&](Row const& one) { return (one.mechanics & mechanics) != 0; });
+    auto const row = std::ranges::find_if(rows, [&](Row const& one) { return (one.mechanics & mechanics) != 0; });
     if (row == rows.end())
         return Group::none;
     return by_chance ? row->by_chance : row->group;
