@@ -274,23 +274,6 @@ void leaves(MapCopy& m, entt::entity who)
         settle(m, who);
 }
 
-// Not kept: nothing would take it away when its player comes back.
-void saves(MapCopy const& m, entt::entity who, Character& to)
-{
-    auto& rows = to.rows;
-    for (auto const& aura : m.registry().get<Auras>(who).all)
-    {
-        auto const* const spell = aura.origin == Aura::Origin::cast ? spell_of(m, aura.spell) : nullptr;
-        if (spell == nullptr || std::ranges::none_of(std::array{0U, 1U, 2U}, [&](std::size_t i) { return (aura.laid >> i & 1U) != 0 && spell->effect.at(i) == spell_effect::ground; }))
-            continue;
-        auto const row = std::ranges::find_if(rows.character_aura, [&](auto const& one) { return static_cast<std::uint32_t>(one.spell_id) == aura.spell && one.caster_guid == aura.caster; });
-        if (row == rows.character_aura.end())
-            continue;
-        std::erase_if(rows.character_aura_effect, [index = row->aura_index](auto const& effect) { return effect.aura_index == index; });
-        rows.character_aura.erase(row);
-    }
-}
-
 } // namespace
 
 entt::entity lay(MapCopy& m, Laid const& what)
@@ -353,7 +336,6 @@ void ground(Subjects& to)
 {
     to.leaves(&leaves);
     to.departs(&leaves);
-    to.saves(&saves); // after auras
 }
 
 } // namespace cm::map::world

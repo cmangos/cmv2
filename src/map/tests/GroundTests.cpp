@@ -168,11 +168,14 @@ BOOST_DATA_TEST_CASE(two_of_them, each_version, version)
 {
     Crowd play{version};
     play.cast(1, id::holy_ground);
-    play.wait(4000ms);
+    play.wait(4100ms); // so that they do not look around at the same time
     play.cast(1, id::holy_ground);
-    play.wait(4500ms); // the first one is over
+    for (int i = 0; i < 45; ++i) // the first one is over meanwhile
+    {
+        play.turn();
+        BOOST_TEST(play.with_aura(id::holy_ground) == (Guids{2, 3, 4}), boost::test_tools::per_element());
+    }
     BOOST_TEST(how_many(play) == 1U);
-    BOOST_TEST(play.with_aura(id::holy_ground) == (Guids{2, 3, 4}), boost::test_tools::per_element());
     play.wait(4000ms);
     BOOST_TEST(play.with_aura(id::holy_ground).empty());
 }

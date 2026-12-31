@@ -277,6 +277,40 @@ BOOST_DATA_TEST_CASE(on_a_raid, each_version, version)
         }
 }
 
+// What a paladin and a hunter lend, by the rows of the clients: to the party, to the raid in 3.3.5a.
+BOOST_DATA_TEST_CASE(lent_to_a_raid, each_version, version)
+{
+    auto const* const where = std::getenv("CM_REAL_CLIENT_DATA");
+    if (where == nullptr || !extract::find_part(paths::from_utf8(where), version, extract::parts::database))
+    {
+        BOOST_TEST_MESSAGE("CM_REAL_CLIENT_DATA is not set: passed over");
+        return;
+    }
+    auto tables = std::const_pointer_cast<Tables>(Tables::read(paths::from_utf8(where)));
+    for (auto const& [spell, class_id] : {std::pair{465U, std::uint8_t{2}}, std::pair{19506U, std::uint8_t{3}}}) // Devotion Aura, Trueshot Aura
+        BOOST_TEST_CONTEXT("the spell " << spell)
+        {
+            Play play{version};
+            play.shared_tables = tables;
+            play.open();
+            play.enter(Play::character(1, class_id, {spell}, 60));
+            for (Guid const other : {2U, 3U})
+                play.enter(other, warrior, {}, 60, home_x + static_cast<float>(other));
+            for (Guid const member : {1U, 2U, 3U})
+                play.world->set_group(member, 21, member == 3 ? 1 : 0, member == 1);
+            play.turn(2);
+            play.map(1).set(play.entity(1), Field::UNIT_FIELD_POWER1, 5'000, {});
+            auto const armour = play.field(2, Field::UNIT_FIELD_RESISTANCES);
+            play.cast(1, spell);
+            play.turn(2);
+            BOOST_TEST(play.refused(1) == -1);
+            BOOST_TEST(world::has_aura(play.map(1), play.entity(1), spell));
+            BOOST_TEST(world::has_aura(play.map(2), play.entity(2), spell));
+            BOOST_TEST(world::has_aura(play.map(3), play.entity(3), spell) == (version == Expansion::wotlk));
+            BOOST_TEST((play.field(2, Field::UNIT_FIELD_RESISTANCES) > armour) == (spell == 465));
+        }
+}
+
 // One of each kind that is for several enemies, or that jumps, or that stays on the ground, by the rows of the clients.
 BOOST_DATA_TEST_CASE(on_several_enemies, each_version, version)
 {

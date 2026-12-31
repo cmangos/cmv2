@@ -123,7 +123,7 @@ std::string whole(gamedata::Spell const& spell, bool on_unit, Asked const& asked
         if (!is_done_here(spell, i))
             return std::format("nothing does its effect {} yet", effect);
         auto const kind = spell.effect_aura.at(i);
-        if (effect == spell_effect::aura || effect == spell_effect::ground)
+        if (effect == spell_effect::aura || effect == spell_effect::ground || is_lent(effect))
             if (auto why = why_not_put(spell, i, asked); !why.empty())
                 return why;
         if (effect == spell_effect::trigger)

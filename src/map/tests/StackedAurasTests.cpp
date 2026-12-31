@@ -493,12 +493,12 @@ BOOST_DATA_TEST_CASE(kept_when_its_player_leaves, each_version, version)
 {
     Stacked play{version};
     auto const strength = play.stat(0);
-    play.lay(1, id::totem);
+    play.lay(2, id::totem); // its own: one that another lends to it is not kept (AreaAuras.h)
     play.lay(3, id::horn);
     play.lay(1, id::pile);
     play.lay(3, id::pile);
     auto const all = play.on();
-    BOOST_TEST(all == play.of_two("8076/1 x1: 0, 57330/3 x1: 3, 60500/1 x2: 1"));
+    BOOST_TEST(all == play.of_two("8076/2 x1: 0, 57330/3 x1: 3, 60500/1 x2: 1"));
     auto kept = play.state(2);
     std::ranges::reverse(kept.rows.character_aura); // a store gives them in any order
     BOOST_TEST(kept.rows.character_aura_effect.size() == (version == Expansion::wotlk ? 6U : 4U)); // those that are out too, and its stance's
@@ -509,7 +509,7 @@ BOOST_DATA_TEST_CASE(kept_when_its_player_leaves, each_version, version)
     BOOST_TEST(play.stat(0) == strength + 15);
     auto const& there = play.map(2).registry().get<world::Auras>(play.entity(2)).all;
     play.take(std::ranges::find(there, id::horn, &world::Aura::spell)->id);
-    BOOST_TEST(play.on() == play.of_two("8076/1 x1: 3, 60500/1 x2: 1"));
+    BOOST_TEST(play.on() == play.of_two("8076/2 x1: 3, 60500/1 x2: 1"));
     BOOST_TEST(play.stat(0) == strength + 10);
 }
 

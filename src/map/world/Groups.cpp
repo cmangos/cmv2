@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "map/world/Groups.h"
 
+#include "map/world/AreaAuras.h"
 #include "map/world/Chat.h"
 #include "map/world/Shared.h"
 
@@ -61,6 +62,8 @@ void set_group(MapCopy& m, entt::entity who, Grouped const& its, bool leads)
         m.look_again(who); // it sees some ghosts, or no more
     auto const flags = m.get(who, client::Field::PLAYER_FLAGS);
     m.set(who, client::Field::PLAYER_FLAGS, leads ? flags | player_flag::leads_a_group : flags & ~player_flag::leads_a_group, {});
+    if (before.group != its.group || before.subgroup != its.subgroup)
+        group_changed(m, who);
 }
 
 bool same_group(MapCopy const& m, entt::entity a, entt::entity b)

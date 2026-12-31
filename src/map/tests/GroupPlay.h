@@ -22,6 +22,8 @@ inline constexpr std::uint32_t heals_the_worst = 60905; // so many of them
 inline constexpr std::uint32_t of_an_unknown_number = 60906;
 inline constexpr std::uint32_t through_walls = 60907;
 inline constexpr std::uint32_t late_gift = 60908;     // of the level 60
+inline constexpr std::uint32_t devotion = 61130;      // lent to the party of who has it, to its raid in 3.3.5a
+inline constexpr std::uint32_t retribution = 61131;   // likewise
 inline constexpr std::uint32_t no_magic = 60909;      // no attack power of a spell stays on it
 } // namespace id
 
@@ -65,6 +67,12 @@ inline Magic with_group_spells(Expansion version)
     make(id::through_walls, "Through Walls", {.effect = 10, .target = 22, .amount = 50}, 33, thirty).attributes_ex_b = 4;
     make(id::late_gift, "Gift of the Wild", {.effect = 6, .target = for_a_raid, .amount = 3, .aura = 29, .misc = 4}, 0, hundred).spell_level = 60;
     make(id::no_magic, "No Magic", {.effect = 6, .target = 1, .aura = 38, .misc = 99}, 0, 0);
+    for (auto const number : {id::devotion, id::retribution})
+    {
+        auto& one = make(number, "Aura", {.effect = static_cast<std::uint8_t>(wotlk ? 65 : 35), .target = 1, .amount = number == id::devotion ? 10 : 7, .aura = 29, .misc = number == id::devotion ? 0 : 1}, 0, thirty);
+        one.duration_index = 21; // no end
+        one.attributes_ex_c = 0x100000; // a dead paladin keeps its own
+    }
     for (auto const number : {id::prayer, id::gift})
         std::ranges::find(all, number, &gamedata::Spell::id)->mana_cost = 60;
     if (version == Expansion::classic)
@@ -85,9 +93,9 @@ public:
         shared_tables->set_magic(version, with_group_spells(version));
         BOOST_TEST_REQUIRE(shared_tables->why_not(version) == "");
         open();
-        std::vector<std::uint32_t> const known{id::prayer, id::gift, id::shout, id::heals_them, id::blessing, id::heals_the_worst, id::of_an_unknown_number, id::through_walls, id::late_gift, id::duel};
+        std::vector<std::uint32_t> const known{id::prayer, id::gift, id::shout, id::heals_them, id::blessing, id::heals_the_worst, id::of_an_unknown_number, id::through_walls, id::late_gift, id::duel, id::devotion, id::retribution};
         enter(1, priest, known, 60);
-        enter(2, warrior, {id::duel}, 60, home_x + 2);
+        enter(2, warrior, {id::duel, id::devotion}, 60, home_x + 2);
         enter(3, warrior, {}, 60, home_x + 4);
         enter(4, priest, {}, 60, home_x + 6);
         enter(5, warrior, {}, 60, home_x + 8);

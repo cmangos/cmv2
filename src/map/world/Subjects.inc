@@ -23,7 +23,8 @@ SUBJECT(runes)
 SUBJECT(spells)
 SUBJECT(channels)
 SUBJECT(auras)
-SUBJECT(ground) // after auras
+SUBJECT(ground)
+SUBJECT(area_auras) // after auras
 SUBJECT(aura_display)
 SUBJECT(aura_breaks)
 SUBJECT(immunities)

@@ -60,6 +60,12 @@ inline constexpr std::uint16_t critical_ticks = 286;   // of the spells it names
 
 [[nodiscard]] bool harms_by_ticks(std::uint16_t kind) noexcept;
 
+// Spell::effect: the aura is for who has it, and is lent to its party or to its raid (AreaAuras.h).
+[[nodiscard]] constexpr bool is_lent(std::uint8_t effect) noexcept
+{
+    return effect == 35 || effect == 65;
+}
+
 inline constexpr std::int32_t last_form = 64;
 
 [[nodiscard]] bool puts_an_aura(std::uint8_t effect) noexcept;

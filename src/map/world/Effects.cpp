@@ -70,7 +70,7 @@ std::uint8_t auras_among(gamedata::Spell const& spell, std::uint8_t effects) noe
 {
     std::uint8_t out = 0;
     for (std::size_t i = 0; i < 3; ++i)
-        if (is_there(effects, i) && spell.effect.at(i) == spell_effect::aura)
+        if (is_there(effects, i) && (spell.effect.at(i) == spell_effect::aura || is_lent(spell.effect.at(i))))
             out = static_cast<std::uint8_t>(out | 1U << i);
     return out;
 }
@@ -252,7 +252,7 @@ SentSpell settled(MapCopy& m, Leaving const& leaving)
             amount = left * std::max(0.0, modified(spell, how, Op::damage, amount + added_by_power(m, caster, spell, i, how, PowerOf::healing)));
             heals = true;
         }
-        else if (spell.effect.at(i) == spell_effect::aura)
+        else if (spell.effect.at(i) == spell_effect::aura || is_lent(spell.effect.at(i)))
             amount = aura_amount(m, caster, spell, i, how, amount);
         out.amounts.at(i) = static_cast<std::int32_t>(std::lround(amount));
     }
@@ -308,7 +308,7 @@ void land_spell(MapCopy& m, entt::entity from, entt::entity on, SentSpell const&
             if (life_of(m, on) != Life::alive || (sent.harmful && !may_strike(m, from, on)))
                 return; // it died, or its duel is over: the rest is lost
         }
-        else if (spell->effect.at(i) != spell_effect::aura)
+        else if (spell->effect.at(i) != spell_effect::aura && !is_lent(spell->effect.at(i)))
             do_one(m, it, i);
     }
     if (!struck && (sent.harmful || is_helpful(*spell))) // what one that harms gives its caster besides is no event
@@ -330,6 +330,8 @@ bool is_done_here(gamedata::Spell const& spell, std::size_t effect) noexcept
     case spell_effect::interrupt:
     case spell_effect::aura:
     case spell_effect::ground:
+    case spell_effect::party_aura:
+    case spell_effect::raid_aura:
     case spell_effect::heal:
     case spell_effect::energize:
     case spell_effect::trigger:
