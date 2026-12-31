@@ -1,0 +1,2415 @@
+# What sets off the auras that go off on an event, and what they then do, where the client's rows do not say it. In the program; whoever runs the server
+# may say otherwise in procs.txt, beside client.db. What each word means: src/game/spells/ProcTable.h.
+#
+# From CMaNGOS: its tables (spell_proc_event, spell_proc_item_enchant, spell_template) and its code. "measured": counted by ourselves in what
+# the official servers of 3.3.5a sent, where the two differ.
+#
+# games  spell  effect  what is so
+vanilla 324 0 on=empty rest=3500 cast=26364 to=other # Lightning Shield, rank 1
+vanilla 325 0 on=empty rest=3500 cast=26365 to=other # Lightning Shield, rank 2
+vanilla 905 0 on=empty rest=3500 cast=26366 to=other # Lightning Shield, rank 3
+vanilla 945 0 on=empty rest=3500 cast=26367 to=other # Lightning Shield, rank 4
+vanilla 2565 0 on=block # Shield Block
+vanilla 3417 0 rest=4000 # Thrash
+vanilla 3582 0 rest=10000 # Torch Burst
+vanilla 5202 0 rest=3000 # MHTest01
+vanilla 6346 0 on=immune # Fear Ward
+vanilla 6866 0 on=dodge,parry,block # Moss Covered Hands
+vanilla 7098 0 cast=7099 to=other # Curse of Mending
+vanilla 7131 0 on=empty # Illusion Passive
+vanilla 7445 0 rest=5000 # Minor Absorption
+vanilla 7446 0 rest=5000 # Lesser Absorption
+vanilla 7849 0 rest=5000 # Absorption
+vanilla 8134 0 on=empty rest=3500 cast=26369 to=other # Lightning Shield, rank 5
+vanilla 8876 0 rest=4000 # Thrash
+vanilla 9452 0 ppm=3 # Vindication, rank 1
+vanilla 9782 0 on=block # Mithril Shield Spike
+vanilla 9784 0 on=block # Iron Shield Spike
+vanilla 9799 0 on=crit cast=25997 of=struck most=50 to=other # Eye for an Eye, rank 1
+vanilla 10431 0 on=empty rest=3500 cast=26370 to=other # Lightning Shield, rank 6
+vanilla 10432 0 on=empty rest=3500 cast=26363 to=other # Lightning Shield, rank 7
+vanilla 11103 0 school=4 # Impact, rank 1
+vanilla 11119 0 school=4 on=crit cast=12654 of=damage part=4 to=other # Ignite, rank 1
+vanilla 11120 0 school=4 on=crit cast=12654 of=damage part=8 to=other # Ignite, rank 2
+vanilla 11129 0 school=4 # Combustion
+vanilla 11180 0 school=10 # Winter's Chill, rank 1
+vanilla 11213 0 bits=3:0 rest=1000 # Arcane Concentration, rank 1
+vanilla 11255 0 bits=3:4000 # Improved Counterspell, rank 1
+vanilla 12099 0 on=block # Shield Spike
+vanilla 12169 0 on=block # Shield Block
+vanilla 12281 0 rest=200 # Sword Specialization, rank 1
+vanilla 12284 0 ppm=0.33252 rest=3000 # Mace Specialization, rank 1
+vanilla 12289 0 bits=4:2 # Improved Hamstring, rank 1
+vanilla 12298 1 on=block # Shield Specialization, rank 1
+vanilla 12311 0 bits=4:800 # Improved Shield Bash, rank 1
+vanilla 12317 0 on=crit # Enrage, rank 1
+vanilla 12319 0 on=crit # Flurry, rank 1
+vanilla 12322 0 ppm=2 rest=3000 # Unbridled Wrath, rank 1
+vanilla 12357 0 school=4 # Impact, rank 2
+vanilla 12358 0 school=4 # Impact, rank 3
+vanilla 12359 0 school=4 # Impact, rank 4
+vanilla 12360 0 school=4 # Impact, rank 5
+vanilla 12574 0 bits=3:0 rest=1000 # Arcane Concentration, rank 2
+vanilla 12575 0 bits=3:0 rest=1000 # Arcane Concentration, rank 3
+vanilla 12576 0 bits=3:0 rest=1000 # Arcane Concentration, rank 4
+vanilla 12577 0 bits=3:0 rest=1000 # Arcane Concentration, rank 5
+vanilla 12598 0 bits=3:4000 # Improved Counterspell, rank 2
+vanilla 12668 0 bits=4:2 # Improved Hamstring, rank 2
+vanilla 12701 0 ppm=0.66504 rest=3000 # Mace Specialization, rank 2
+vanilla 12702 0 ppm=0.99756 rest=3000 # Mace Specialization, rank 3
+vanilla 12703 0 ppm=1.33008 rest=3000 # Mace Specialization, rank 4
+vanilla 12704 0 ppm=1.6626 rest=3000 # Mace Specialization, rank 5
+vanilla 12724 1 on=block # Shield Specialization, rank 2
+vanilla 12725 1 on=block # Shield Specialization, rank 3
+vanilla 12726 1 on=block # Shield Specialization, rank 4
+vanilla 12727 1 on=block # Shield Specialization, rank 5
+vanilla 12782 0 on=block # Shield Spike
+vanilla 12787 0 rest=4000 # Thrash
+vanilla 12797 0 bits=4:400 # Improved Revenge, rank 1
+vanilla 12799 0 bits=4:400 # Improved Revenge, rank 2
+vanilla 12800 0 bits=4:400 # Improved Revenge, rank 3
+vanilla 12812 0 rest=200 # Sword Specialization, rank 2
+vanilla 12813 0 rest=200 # Sword Specialization, rank 3
+vanilla 12814 0 rest=200 # Sword Specialization, rank 4
+vanilla 12815 0 rest=200 # Sword Specialization, rank 5
+vanilla 12834 0 on=crit cast=12721 of=weapon part=20 over=6 to=other # Deep Wounds, rank 1
+vanilla 12846 0 school=4 on=crit cast=12654 of=damage part=12 to=other # Ignite, rank 3
+vanilla 12847 0 school=4 on=crit cast=12654 of=damage part=16 to=other # Ignite, rank 4
+vanilla 12848 0 school=4 on=crit cast=12654 of=damage part=20 to=other # Ignite, rank 5
+vanilla 12849 0 on=crit cast=12721 of=weapon part=40 over=6 to=other # Deep Wounds, rank 2
+vanilla 12867 0 on=crit cast=12721 of=weapon part=60 over=6 to=other # Deep Wounds, rank 3
+vanilla 12880 0 on=empty # Enrage, rank 1
+vanilla 12958 0 bits=4:800 # Improved Shield Bash, rank 2
+vanilla 12966 0 on=empty # Flurry, rank 1
+vanilla 12967 0 on=empty # Flurry, rank 2
+vanilla 12968 0 on=empty # Flurry, rank 3
+vanilla 12969 0 on=empty # Flurry, rank 4
+vanilla 12970 0 on=empty # Flurry, rank 5
+vanilla 12971 0 on=crit # Flurry, rank 2
+vanilla 12972 0 on=crit # Flurry, rank 3
+vanilla 12973 0 on=crit # Flurry, rank 4
+vanilla 12974 0 on=crit # Flurry, rank 5
+vanilla 12999 0 ppm=4 rest=3000 # Unbridled Wrath, rank 2
+vanilla 13000 0 ppm=6 rest=3000 # Unbridled Wrath, rank 3
+vanilla 13001 0 ppm=8 rest=3000 # Unbridled Wrath, rank 4
+vanilla 13002 0 ppm=10 rest=3000 # Unbridled Wrath, rank 5
+vanilla 13045 0 on=crit # Enrage, rank 2
+vanilla 13046 0 on=crit # Enrage, rank 3
+vanilla 13047 0 on=crit # Enrage, rank 4
+vanilla 13048 0 on=crit # Enrage, rank 5
+vanilla 13754 0 bits=8:10 # Improved Kick, rank 1
+vanilla 13767 0 rest=6000 # Hate to Zero
+vanilla 13867 0 bits=8:10 # Improved Kick, rank 2
+vanilla 13879 0 rest=1000 # Magma Splash
+vanilla 13960 0 rest=200 # Sword Specialization, rank 1
+vanilla 13961 0 rest=200 # Sword Specialization, rank 2
+vanilla 13962 0 rest=200 # Sword Specialization, rank 3
+vanilla 13963 0 rest=200 # Sword Specialization, rank 4
+vanilla 13964 0 rest=200 # Sword Specialization, rank 5
+vanilla 13983 0 on=resist,dodge rest=1000 do=script # Setup, rank 1
+vanilla 14070 0 on=resist,dodge rest=1000 do=script # Setup, rank 2
+vanilla 14071 0 on=resist,dodge rest=1000 do=script # Setup, rank 3
+vanilla 14076 0 bits=8:80 # Improved Sap, rank 1
+vanilla 14094 0 bits=8:80 # Improved Sap, rank 2
+vanilla 14095 0 bits=8:80 # Improved Sap, rank 3
+vanilla 14156 0 bits=8:3e0000 # Ruthlessness, rank 1
+vanilla 14160 0 bits=8:3e0000 # Ruthlessness, rank 2
+vanilla 14161 0 bits=8:3e0000 # Ruthlessness, rank 3
+vanilla 14178 0 rest=8000 # Sticky Tar
+vanilla 14186 0 bits=8:8600020e on=crit # Seal Fate, rank 1
+vanilla 14190 0 bits=8:8600020e on=crit # Seal Fate, rank 2
+vanilla 14193 0 bits=8:8600020e on=crit # Seal Fate, rank 3
+vanilla 14194 0 bits=8:8600020e on=crit # Seal Fate, rank 4
+vanilla 14195 0 bits=8:8600020e on=crit # Seal Fate, rank 5
+vanilla 14201 0 on=empty # Enrage, rank 2
+vanilla 14202 0 on=empty # Enrage, rank 3
+vanilla 14203 0 on=empty # Enrage, rank 4
+vanilla 14204 0 on=empty # Enrage, rank 5
+vanilla 14531 0 on=crit # Martyrdom, rank 1
+vanilla 14774 0 on=crit # Martyrdom, rank 2
+vanilla 14796 0 rest=8000 # Burning Tar
+vanilla 14869 0 rest=8000 # Drunken Stupor
+vanilla 14892 0 bits=6:410001e00 on=crit # Inspiration, rank 1
+vanilla 15088 0 on=crit # Flurry
+vanilla 15268 0 bits=6:288a000 on=hit,crit,empty # Blackout, rank 1
+vanilla 15277 0 ppm=6 rest=3000 # Seal of Reckoning
+vanilla 15286 0 school=20 from=caster cast=15290 of=damage to=caster # Vampiric Embrace
+vanilla 15323 0 bits=6:288a000 on=hit,crit,empty # Blackout, rank 2
+vanilla 15324 0 bits=6:288a000 on=hit,crit,empty # Blackout, rank 3
+vanilla 15325 0 bits=6:288a000 on=hit,crit,empty # Blackout, rank 4
+vanilla 15326 0 bits=6:288a000 on=hit,crit,empty # Blackout, rank 5
+vanilla 15346 0 ppm=6 rest=3000 # Seal of Reckoning
+vanilla 15362 0 bits=6:410001e00 on=crit # Inspiration, rank 2
+vanilla 15363 0 bits=6:410001e00 on=crit # Inspiration, rank 3
+vanilla 15506 0 rest=4000 # Immolate
+vanilla 15573 0 rest=4000 # Fire Blast
+vanilla 15600 0 ppm=0.6 rest=2000 # Hand of Justice
+vanilla 15641 0 rest=5000 # Ironfoe
+vanilla 15733 0 rest=3000 # Immolate
+vanilla 15852 0 rest=10000 # Dragonbreath Chili
+vanilla 15876 0 rest=9000 # Ice Blast
+vanilla 15978 0 do=script # Puncture
+vanilla 16164 0 school=1c on=cast # Elemental Focus
+vanilla 16176 0 bits=11:1c0 on=crit # Ancestral Healing, rank 1
+vanilla 16235 0 bits=11:1c0 on=crit # Ancestral Healing, rank 2
+vanilla 16240 0 bits=11:1c0 on=crit # Ancestral Healing, rank 3
+vanilla 16256 0 on=crit # Flurry, rank 1
+vanilla 16257 0 on=empty rest=500 # Flurry, rank 1
+vanilla 16277 0 on=empty rest=500 # Flurry, rank 2
+vanilla 16278 0 on=empty rest=500 # Flurry, rank 3
+vanilla 16279 0 on=empty rest=500 # Flurry, rank 4
+vanilla 16280 0 on=empty rest=500 # Flurry, rank 5
+vanilla 16281 0 on=crit # Flurry, rank 2
+vanilla 16282 0 on=crit # Flurry, rank 3
+vanilla 16283 0 on=crit # Flurry, rank 4
+vanilla 16284 0 on=crit # Flurry, rank 5
+vanilla 16487 0 on=crit # Blood Craze, rank 1
+vanilla 16489 0 on=crit # Blood Craze, rank 2
+vanilla 16492 0 on=crit # Blood Craze, rank 3
+vanilla 16620 0 rest=30000 # Proc Self Invulnerability
+vanilla 16624 0 on=block # Thorium Shield Spike
+vanilla 16792 0 rest=2000 # Furious Anger
+vanilla 16850 0 bits=7:4 # Improved Starfire, rank 1
+vanilla 16864 0 ppm=2.5 rest=10000 # Omen of Clarity
+vanilla 16880 0 school=7e on=crit # Nature's Grace
+vanilla 16923 0 bits=7:4 # Improved Starfire, rank 2
+vanilla 16924 0 bits=7:4 # Improved Starfire, rank 3
+vanilla 16925 0 bits=7:4 # Improved Starfire, rank 4
+vanilla 16926 0 bits=7:4 # Improved Starfire, rank 5
+vanilla 16952 0 bits=7:40000039000 on=crit # Blood Frenzy, rank 1
+vanilla 16954 0 bits=7:40000039000 on=crit # Blood Frenzy, rank 2
+vanilla 16958 0 on=crit # Primal Fury, rank 1
+vanilla 16961 0 on=crit # Primal Fury, rank 2
+vanilla 17079 0 bits=7:80000 # Improved Enrage, rank 1
+vanilla 17082 0 bits=7:80000 # Improved Enrage, rank 2
+vanilla 17364 1 school=8 # Stormstrike, rank 1
+vanilla 17495 0 on=block # Crest of Retribution
+vanilla 17687 0 on=miss,dodge,parry,block # Flurry
+vanilla 17793 0 bits=5:1 on=crit # Improved Shadow Bolt, rank 1
+vanilla 17796 0 bits=5:1 on=crit # Improved Shadow Bolt, rank 2
+vanilla 17801 0 bits=5:1 on=crit # Improved Shadow Bolt, rank 3
+vanilla 17802 0 bits=5:1 on=crit # Improved Shadow Bolt, rank 4
+vanilla 17803 0 bits=5:1 on=crit # Improved Shadow Bolt, rank 5
+vanilla 18073 1 bits=5:60 chance=26 shared=1 cast=18093 to=other # Pyroclasm, rank 2
+vanilla 18094 0 bits=5:a cast=17941 to=self # Nightfall, rank 1
+vanilla 18095 0 bits=5:a cast=17941 to=self # Nightfall, rank 2
+vanilla 18096 1 bits=5:60 chance=13 shared=1 cast=18093 to=other # Pyroclasm, rank 1
+vanilla 18119 0 bits=5:23e5 # Aftermath, rank 1
+vanilla 18120 0 bits=5:23e5 # Aftermath, rank 2
+vanilla 18121 0 bits=5:23e5 # Aftermath, rank 3
+vanilla 18122 0 bits=5:23e5 # Aftermath, rank 4
+vanilla 18123 0 bits=5:23e5 # Aftermath, rank 5
+vanilla 18137 0 rest=3500 # Shadowguard, rank 1
+vanilla 18189 0 rest=1000 # TEST Arcane Concentration, rank 5
+vanilla 18765 0 on=miss,dodge,parry,block # Sweeping Strikes
+vanilla 18943 0 rest=3000 # Double Attack
+vanilla 18983 0 rest=30000 # Heal on Kill
+vanilla 19194 0 rest=3000 # Double Attack
+vanilla 19228 0 bits=9:40 # Improved Wing Clip, rank 1
+vanilla 19232 0 bits=9:40 # Improved Wing Clip, rank 2
+vanilla 19233 0 bits=9:40 # Improved Wing Clip, rank 3
+vanilla 19234 0 bits=9:40 # Improved Wing Clip, rank 4
+vanilla 19235 0 bits=9:40 # Improved Wing Clip, rank 5
+vanilla 19308 0 rest=3500 # Shadowguard, rank 2
+vanilla 19309 0 rest=3500 # Shadowguard, rank 3
+vanilla 19310 0 rest=3500 # Shadowguard, rank 4
+vanilla 19311 0 rest=3500 # Shadowguard, rank 5
+vanilla 19312 0 rest=3500 # Shadowguard, rank 6
+vanilla 19407 0 bits=9:200 # Improved Concussive Shot, rank 1
+vanilla 19412 0 bits=9:200 # Improved Concussive Shot, rank 2
+vanilla 19413 0 bits=9:200 # Improved Concussive Shot, rank 3
+vanilla 19414 0 bits=9:200 # Improved Concussive Shot, rank 4
+vanilla 19415 0 bits=9:200 # Improved Concussive Shot, rank 5
+vanilla 19449 0 rest=3000 # Magma Spit
+vanilla 19817 0 rest=3000 # Double Attack
+vanilla 19818 0 rest=3000 # Double Attack
+vanilla 20049 0 on=crit # Vengeance, rank 1
+vanilla 20056 0 on=crit # Vengeance, rank 2
+vanilla 20057 0 on=crit # Vengeance, rank 3
+vanilla 20058 0 on=crit # Vengeance, rank 4
+vanilla 20059 0 on=crit # Vengeance, rank 5
+vanilla 20127 0 on=crit # Redoubt, rank 1
+vanilla 20128 0 on=block # Redoubt
+vanilla 20130 0 on=crit # Redoubt, rank 2
+vanilla 20131 0 on=block # Redoubt
+vanilla 20132 0 on=block # Redoubt
+vanilla 20133 0 on=block # Redoubt
+vanilla 20134 0 on=block # Redoubt
+vanilla 20135 0 on=crit # Redoubt, rank 3
+vanilla 20136 0 on=crit # Redoubt, rank 4
+vanilla 20137 0 on=crit # Redoubt, rank 5
+vanilla 20164 0 ppm=5 rest=3000 # Seal of Justice
+vanilla 20164 2 ppm=5 rest=3000 # Seal of Justice
+vanilla 20165 0 ppm=20 rest=3000 # Seal of Light, rank 1
+vanilla 20165 2 ppm=20 rest=3000 # Seal of Light, rank 1
+vanilla 20166 0 ppm=20 rest=3000 # Seal of Wisdom, rank 1
+vanilla 20166 2 ppm=20 rest=3000 # Seal of Wisdom, rank 1
+vanilla 20177 0 on=crit # Reckoning, rank 1
+vanilla 20179 0 on=crit # Reckoning, rank 2
+vanilla 20180 0 on=crit # Reckoning, rank 4
+vanilla 20181 0 on=crit # Reckoning, rank 3
+vanilla 20182 0 on=crit # Reckoning, rank 5
+vanilla 20210 0 bits=10:c0206000 on=crit cast=20272 of=cost part=100 to=self # Illumination, rank 1
+vanilla 20212 0 bits=10:c0206000 on=crit cast=20272 of=cost part=100 to=self # Illumination, rank 2
+vanilla 20213 0 bits=10:c0206000 on=crit cast=20272 of=cost part=100 to=self # Illumination, rank 3
+vanilla 20214 0 bits=10:c0206000 on=crit cast=20272 of=cost part=100 to=self # Illumination, rank 4
+vanilla 20215 0 bits=10:c0206000 on=crit cast=20272 of=cost part=100 to=self # Illumination, rank 5
+vanilla 20234 0 bits=10:8000 to=other # Improved Lay on Hands, rank 1
+vanilla 20235 0 bits=10:8000 # Improved Lay on Hands, rank 2
+vanilla 20347 0 ppm=20 rest=3000 # Seal of Light, rank 2
+vanilla 20347 2 ppm=20 rest=3000 # Seal of Light, rank 2
+vanilla 20348 0 ppm=20 rest=3000 # Seal of Light, rank 3
+vanilla 20348 2 ppm=20 rest=3000 # Seal of Light, rank 3
+vanilla 20349 0 ppm=20 rest=3000 # Seal of Light, rank 4
+vanilla 20349 2 ppm=20 rest=3000 # Seal of Light, rank 4
+vanilla 20356 0 ppm=20 rest=3000 # Seal of Wisdom, rank 2
+vanilla 20356 2 ppm=20 rest=3000 # Seal of Wisdom, rank 2
+vanilla 20357 0 ppm=20 rest=3000 # Seal of Wisdom, rank 3
+vanilla 20357 2 ppm=20 rest=3000 # Seal of Wisdom, rank 3
+vanilla 20375 0 ppm=7 rest=1000 # Seal of Command, rank 1
+vanilla 20375 2 ppm=7 rest=1000 # Seal of Command, rank 1
+vanilla 20500 0 bits=4:10000000 # Improved Berserker Rage, rank 1
+vanilla 20501 0 bits=4:10000000 # Improved Berserker Rage, rank 2
+vanilla 20725 0 on=crit # Greater Dragon Slayer 25
+vanilla 20784 0 on=crit # Tamed Pet Passive (DND)
+vanilla 20891 0 on=crit # Greater Beast Slayer 25
+vanilla 20911 1 on=block # Blessing of Sanctuary, rank 1
+vanilla 20912 1 on=block # Blessing of Sanctuary, rank 2
+vanilla 20913 1 on=block # Blessing of Sanctuary, rank 3
+vanilla 20914 1 on=block # Blessing of Sanctuary, rank 4
+vanilla 20915 0 ppm=7 rest=1000 # Seal of Command, rank 2
+vanilla 20915 2 ppm=7 rest=1000 # Seal of Command, rank 2
+vanilla 20918 0 ppm=7 rest=1000 # Seal of Command, rank 3
+vanilla 20918 2 ppm=7 rest=1000 # Seal of Command, rank 3
+vanilla 20919 0 ppm=7 rest=1000 # Seal of Command, rank 4
+vanilla 20919 2 ppm=7 rest=1000 # Seal of Command, rank 4
+vanilla 20920 0 ppm=7 rest=1000 # Seal of Command, rank 5
+vanilla 20920 2 ppm=7 rest=1000 # Seal of Command, rank 5
+vanilla 20925 0 on=block # Holy Shield, rank 1
+vanilla 20925 1 on=block # Holy Shield, rank 1
+vanilla 20927 0 on=block # Holy Shield, rank 2
+vanilla 20927 1 on=block # Holy Shield, rank 2
+vanilla 20928 0 on=block # Holy Shield, rank 3
+vanilla 20928 1 on=block # Holy Shield, rank 3
+vanilla 21185 0 rest=10000 # Spinal Reaper
+vanilla 21747 0 ppm=1 # Lawbringer
+vanilla 21853 0 rest=5000 # Reactive Fade
+vanilla 21882 0 on=crit # Judgement Smite
+vanilla 21890 0 bits=4:36c2a764eef # Warrior's Wrath
+vanilla 21911 0 do=script # Puncture
+vanilla 22007 0 bits=3:200821 # Netherwind Focus
+vanilla 22618 0 on=block rest=1000 # Force Reactive Disk
+vanilla 22620 0 on=block rest=1000 # Force Reactive Disk
+vanilla 22648 0 on=crit rest=120000 # Call of Eskhandar
+vanilla 22857 0 do=script # Retaliation
+vanilla 23255 0 do=script # Deep Wounds
+vanilla 23378 0 rest=3000 # Magma Splash
+vanilla 23547 0 on=parry # Parry
+vanilla 23548 0 on=block # Parry
+vanilla 23551 0 bits=11:c0 cast=23552 to=other # Lightning Shield
+vanilla 23552 0 rest=3500 cast=27635 to=other # Lightning Shield
+vanilla 23572 0 bits=11:c0 rest=1000 cast=23571 of=cost part=35 to=self # Mana Surge
+vanilla 23578 0 ppm=2 rest=3000 # Expose Weakness
+vanilla 23581 0 ppm=2 rest=3000 # Bloodfang
+vanilla 23686 0 ppm=2 rest=3000 # Lightning Strike
+vanilla 23689 0 ppm=4 rest=3000 # Heroism
+vanilla 23695 0 bits=4:2 # Improved Hamstring, rank 3
+vanilla 23721 0 bits=9:800 # Arcane Infused
+vanilla 23780 0 cast=23781 to=self # Aegis of Preservation
+vanilla 23780 1 do=script # Aegis of Preservation
+vanilla 24256 0 rest=240000 # Primal Blessing Trigger DND
+vanilla 25669 0 ppm=1 rest=3000 # Decapitate
+vanilla 25899 1 on=block # Greater Blessing of Sanctuary, rank 1
+vanilla 25988 0 on=crit cast=25997 of=struck most=50 to=other # Eye for an Eye, rank 2
+vanilla 26016 0 ppm=3 # Vindication, rank 2
+vanilla 26021 0 ppm=3 # Vindication, rank 3
+vanilla 26107 0 bits=7:8000800000 on=miss,dodge,parry,block # Symbols of Unending Life Finisher Bonus
+vanilla 26119 0 bits=11:90100003 # Stormcaller Spelldamage Bonus
+vanilla 26128 0 on=resist # Enigma Resist Bonus
+vanilla 26135 0 bits=10:800000 # Battlegear of Eternal Justice
+vanilla 26169 0 cast=26170 of=healed part=10 to=self # Oracle Healing Bonus
+vanilla 26341 0 rest=20000 # Saurfang's Rage
+vanilla 26467 0 cast=26470 of=healed part=15 to=other # Persistent Shield
+vanilla 26480 0 ppm=15 # Badge of the Swarmguard
+vanilla 27419 0 ppm=3 # Warrior's Resolve
+vanilla 27498 0 ppm=3 # Crusader's Wrath
+vanilla 27522 0 do=script # Mana Drain Trigger
+vanilla 27539 0 rest=10000 # Obsidian Armor
+vanilla 27561 0 rest=20000 # Silence Trigger
+vanilla 27656 0 ppm=3 # Flame Lash
+vanilla 27774 0 on=empty # The Furious Storm
+vanilla 27787 0 ppm=3 # Rogue Armor Energize
+vanilla 27811 0 on=crit cast=27813 of=damage over=3 to=self # Blessed Recovery, rank 1
+vanilla 27815 0 on=crit cast=27817 of=damage over=3 to=self # Blessed Recovery, rank 2
+vanilla 27816 0 on=crit cast=27818 of=damage over=3 to=self # Blessed Recovery, rank 3
+vanilla 28592 0 school=10 # Winter's Chill, rank 2
+vanilla 28593 0 school=10 # Winter's Chill, rank 3
+vanilla 28594 0 school=10 # Winter's Chill, rank 4
+vanilla 28595 0 school=10 # Winter's Chill, rank 5
+vanilla 28719 0 bits=7:20 on=crit cast=28742 of=cost part=30 to=self # Healing Touch
+vanilla 28752 0 on=crit # Adrenaline Rush
+vanilla 28789 0 bits=10:6000 # Holy Power
+vanilla 28809 0 bits=6:1000 on=crit cast=28810 to=other # Greater Heal
+vanilla 28812 0 on=crit # Head Rush
+vanilla 28816 0 ppm=3 # Invigorate
+vanilla 28823 0 bits=11:c0 # Totemic Power
+vanilla 28845 0 do=script # Cheat Death
+vanilla 28847 0 bits=7:20 cast=28848 to=self # Healing Touch Refund
+vanilla 28849 0 bits=11:80 cast=28850 to=self # Lesser Healing Wave
+vanilla 29062 0 on=crit # Eye of the Storm, rank 1
+vanilla 29064 0 on=crit # Eye of the Storm, rank 2
+vanilla 29065 0 on=crit # Eye of the Storm, rank 3
+vanilla 29074 0 school=14 on=crit once=1 cast=29077 of=cost to=self # Master of Elements, rank 1
+vanilla 29075 0 school=14 on=crit once=1 cast=29077 of=cost to=self # Master of Elements, rank 2
+vanilla 29076 0 school=14 on=crit once=1 cast=29077 of=cost to=self # Master of Elements, rank 3
+vanilla 29150 0 ppm=3 # Electric Discharge
+vanilla 29179 0 on=crit # Elemental Devastation, rank 2
+vanilla 29180 0 on=crit # Elemental Devastation, rank 3
+vanilla 29220 0 rest=10000 # Fiery Festival Brew
+vanilla 29441 0 on=resist rest=1000 cast=29442 of=mana to=self # Magic Absorption, rank 1
+vanilla 29444 0 on=resist rest=1000 cast=29442 of=mana to=self # Magic Absorption, rank 2
+vanilla 29445 0 on=resist rest=1000 cast=29442 of=mana to=self # Magic Absorption, rank 3
+vanilla 29446 0 on=resist rest=1000 cast=29442 of=mana to=self # Magic Absorption, rank 4
+vanilla 29447 0 on=resist rest=1000 cast=29442 of=mana to=self # Magic Absorption, rank 5
+vanilla 29501 0 ppm=3 # Frost Arrow
+vanilla 29624 0 ppm=3 # Searing Arrow
+vanilla 29625 0 ppm=3 # Flaming Cannonball
+vanilla 29626 0 ppm=3 # Shadowbolt
+vanilla 29632 0 ppm=3 # Shadow Shot
+vanilla 29633 0 ppm=3 # Fire Blast
+vanilla 29634 0 ppm=3 # Quill Shot
+vanilla 29635 0 ppm=3 # Flaming Shell
+vanilla 29636 0 ppm=3 # Venom Shot
+vanilla 29637 0 ppm=3 # Keeper's Sting
+vanilla 30003 0 on=reflect # Sheen of Zanza
+vanilla 30160 0 on=crit # Elemental Devastation, rank 1
+vanilla 30802 0 on=crit # Unleashed Rage, rank 1
+vanilla 30808 0 on=crit # Unleashed Rage, rank 2
+vanilla 30809 0 on=crit # Unleashed Rage, rank 3
+vanilla 30810 0 on=crit # Unleashed Rage, rank 4
+vanilla 30811 0 on=crit # Unleashed Rage, rank 5
+vanilla 31255 0 rest=5000 do=script # Deadly Swiftness, rank 1
+tbc 324 0 on=empty rest=3000 cast=26364 to=other # Lightning Shield, rank 1
+tbc 325 0 on=empty rest=3000 cast=26365 to=other # Lightning Shield, rank 2
+tbc 905 0 on=empty rest=3000 cast=26366 to=other # Lightning Shield, rank 3
+tbc 945 0 on=empty rest=3000 cast=26367 to=other # Lightning Shield, rank 4
+tbc 974 0 rest=3000 cast=379 of=amount to=self # Earth Shield, rank 1
+tbc 974 1 rest=3000 # Earth Shield, rank 1
+tbc 1120 2 do=script # Drain Soul, rank 1
+tbc 1784 0 on=empty # Stealth, rank 1
+tbc 1784 1 on=empty # Stealth, rank 1
+tbc 1784 2 on=empty # Stealth, rank 1
+tbc 2565 0 on=block # Shield Block
+tbc 3232 0 on=crit # Gouge Stun Test
+tbc 3232 1 on=crit # Gouge Stun Test
+tbc 3284 0 rest=16000 # Violent Shield
+tbc 3338 0 rest=4000 # Rancid Ooze
+tbc 3417 0 rest=4000 # Thrash
+tbc 3582 0 rest=10000 # Torch Burst
+tbc 4951 0 do=script # Helcular's Puppets Passive
+tbc 5202 0 rest=3000 # MHTest01
+tbc 5215 0 on=empty # Prowl, rank 1
+tbc 5215 1 on=empty # Prowl, rank 1
+tbc 6346 0 on=immune # Fear Ward
+tbc 6961 0 rest=15000 # Knockdown Proc
+tbc 7098 0 cast=7099 to=other # Curse of Mending
+tbc 7131 0 on=empty # Illusion Passive
+tbc 7383 0 school=1 on=immune # Water Bubble
+tbc 7445 0 rest=5000 # Minor Absorption
+tbc 7446 0 rest=5000 # Lesser Absorption
+tbc 7849 0 rest=5000 # Absorption
+tbc 8134 0 on=empty rest=3000 cast=26369 to=other # Lightning Shield, rank 5
+tbc 8178 0 on=empty # Grounding Totem Effect, rank 1
+tbc 8288 2 do=script # Drain Soul, rank 2
+tbc 8289 2 do=script # Drain Soul, rank 3
+tbc 8788 0 rest=3500 # Lightning Shield, rank 4
+tbc 8876 0 rest=4000 # Thrash
+tbc 9452 0 ppm=3 # Vindication, rank 1
+tbc 9782 0 on=block # Mithril Shield Spike
+tbc 9784 0 on=block # Iron Shield Spike
+tbc 9799 0 on=crit cast=25997 of=struck most=50 to=other # Eye for an Eye, rank 1
+tbc 10431 0 on=empty rest=3000 cast=26370 to=other # Lightning Shield, rank 6
+tbc 10432 0 on=empty rest=3000 cast=26363 to=other # Lightning Shield, rank 7
+tbc 11103 0 school=4 bits=3:0 # Impact, rank 1
+tbc 11119 0 school=4 bits=3:0 on=crit cast=12654 of=damage part=4 to=other # Ignite, rank 1
+tbc 11120 0 school=4 bits=3:0 on=crit cast=12654 of=damage part=8 to=other # Ignite, rank 2
+tbc 11129 0 bits=3:4000c00017 # Combustion
+tbc 11180 0 school=10 bits=3:0 # Winter's Chill, rank 1
+tbc 11213 0 bits=3:4020c21af7 rest=1000 # Arcane Concentration, rank 1
+tbc 11255 0 bits=3:4000 # Improved Counterspell, rank 1
+tbc 11675 2 do=script # Drain Soul, rank 4
+tbc 12169 0 on=block # Shield Block
+tbc 12281 0 rest=500 # Sword Specialization, rank 1
+tbc 12284 0 ppm=0.33252 # Mace Specialization, rank 1
+tbc 12289 0 bits=4:2 # Improved Hamstring, rank 1
+tbc 12298 1 on=block # Shield Specialization, rank 1
+tbc 12311 0 bits=4:800 # Improved Shield Bash, rank 1
+tbc 12317 0 on=crit # Enrage, rank 1
+tbc 12319 0 on=crit # Flurry, rank 1
+tbc 12322 0 ppm=2 # Unbridled Wrath, rank 1
+tbc 12357 0 school=4 bits=3:0 # Impact, rank 2
+tbc 12358 0 school=4 bits=3:0 # Impact, rank 3
+tbc 12359 0 school=4 bits=3:0 # Impact, rank 4
+tbc 12360 0 school=4 bits=3:0 # Impact, rank 5
+tbc 12550 0 rest=3500 # Lightning Shield
+tbc 12574 0 bits=3:4020c21af7 rest=1000 # Arcane Concentration, rank 2
+tbc 12575 0 bits=3:4020c21af7 rest=1000 # Arcane Concentration, rank 3
+tbc 12576 0 bits=3:4020c21af7 rest=1000 # Arcane Concentration, rank 4
+tbc 12577 0 bits=3:4020c21af7 rest=1000 # Arcane Concentration, rank 5
+tbc 12598 0 bits=3:4000 # Improved Counterspell, rank 2
+tbc 12668 0 bits=4:2 # Improved Hamstring, rank 2
+tbc 12701 0 ppm=0.66504 # Mace Specialization, rank 2
+tbc 12702 0 ppm=0.99756 # Mace Specialization, rank 3
+tbc 12703 0 ppm=1.33008 # Mace Specialization, rank 4
+tbc 12704 0 ppm=1.6626 # Mace Specialization, rank 5
+tbc 12724 1 on=block # Shield Specialization, rank 2
+tbc 12725 1 on=block # Shield Specialization, rank 3
+tbc 12726 1 on=block # Shield Specialization, rank 4
+tbc 12727 1 on=block # Shield Specialization, rank 5
+tbc 12787 0 rest=4000 # Thrash
+tbc 12797 0 bits=4:400 # Improved Revenge, rank 1
+tbc 12799 0 bits=4:400 # Improved Revenge, rank 2
+tbc 12800 0 bits=4:400 # Improved Revenge, rank 3
+tbc 12812 0 rest=500 # Sword Specialization, rank 2
+tbc 12813 0 rest=500 # Sword Specialization, rank 3
+tbc 12814 0 rest=500 # Sword Specialization, rank 4
+tbc 12815 0 rest=500 # Sword Specialization, rank 5
+tbc 12834 0 on=crit cast=12721 of=weapon part=20 over=6 to=other # Deep Wounds, rank 1
+tbc 12846 0 school=4 bits=3:0 on=crit cast=12654 of=damage part=12 to=other # Ignite, rank 3
+tbc 12847 0 school=4 bits=3:0 on=crit cast=12654 of=damage part=16 to=other # Ignite, rank 4
+tbc 12848 0 school=4 bits=3:0 on=crit cast=12654 of=damage part=20 to=other # Ignite, rank 5
+tbc 12849 0 on=crit cast=12721 of=weapon part=40 over=6 to=other # Deep Wounds, rank 2
+tbc 12867 0 on=crit cast=12721 of=weapon part=60 over=6 to=other # Deep Wounds, rank 3
+tbc 12880 0 on=empty # Enrage, rank 1
+tbc 12958 0 bits=4:800 # Improved Shield Bash, rank 2
+tbc 12966 0 on=empty # Flurry, rank 1
+tbc 12967 0 on=empty # Flurry, rank 2
+tbc 12968 0 on=empty # Flurry, rank 3
+tbc 12969 0 on=empty # Flurry, rank 4
+tbc 12970 0 on=empty # Flurry, rank 5
+tbc 12971 0 on=crit # Flurry, rank 2
+tbc 12972 0 on=crit # Flurry, rank 3
+tbc 12973 0 on=crit # Flurry, rank 4
+tbc 12974 0 on=crit # Flurry, rank 5
+tbc 12999 0 ppm=4 # Unbridled Wrath, rank 2
+tbc 13000 0 ppm=6 # Unbridled Wrath, rank 3
+tbc 13001 0 ppm=8 # Unbridled Wrath, rank 4
+tbc 13002 0 ppm=10 # Unbridled Wrath, rank 5
+tbc 13045 0 on=crit # Enrage, rank 2
+tbc 13046 0 on=crit # Enrage, rank 3
+tbc 13047 0 on=crit # Enrage, rank 4
+tbc 13048 0 on=crit # Enrage, rank 5
+tbc 13165 1 bits=9:1 # Aspect of the Hawk, rank 1
+tbc 13585 0 rest=3500 # Lightning Shield
+tbc 13754 0 bits=8:10 # Improved Kick, rank 1
+tbc 13867 0 bits=8:10 # Improved Kick, rank 2
+tbc 13879 0 rest=1000 # Magma Splash
+tbc 13960 0 rest=500 # Sword Specialization, rank 1
+tbc 13961 0 rest=500 # Sword Specialization, rank 2
+tbc 13962 0 rest=500 # Sword Specialization, rank 3
+tbc 13963 0 rest=500 # Sword Specialization, rank 4
+tbc 13964 0 rest=500 # Sword Specialization, rank 5
+tbc 13983 0 on=resist,dodge do=script # Setup, rank 1
+tbc 14070 0 on=resist,dodge do=script # Setup, rank 2
+tbc 14071 0 on=resist,dodge do=script # Setup, rank 3
+tbc 14156 0 bits=8:3e0000 # Ruthlessness, rank 1
+tbc 14160 0 bits=8:3e0000 # Ruthlessness, rank 2
+tbc 14161 0 bits=8:3e0000 # Ruthlessness, rank 3
+tbc 14178 0 rest=8000 # Sticky Tar
+tbc 14186 0 bits=8:2a600020e on=crit # Seal Fate, rank 1
+tbc 14190 0 bits=8:2a600020e on=crit # Seal Fate, rank 2
+tbc 14193 0 bits=8:2a600020e on=crit # Seal Fate, rank 3
+tbc 14194 0 bits=8:2a600020e on=crit # Seal Fate, rank 4
+tbc 14195 0 bits=8:2a600020e on=crit # Seal Fate, rank 5
+tbc 14201 0 on=empty # Enrage, rank 2
+tbc 14202 0 on=empty # Enrage, rank 3
+tbc 14203 0 on=empty # Enrage, rank 4
+tbc 14204 0 on=empty # Enrage, rank 5
+tbc 14318 1 bits=9:1 # Aspect of the Hawk, rank 2
+tbc 14319 1 bits=9:1 # Aspect of the Hawk, rank 3
+tbc 14320 1 bits=9:1 # Aspect of the Hawk, rank 4
+tbc 14321 1 bits=9:1 # Aspect of the Hawk, rank 5
+tbc 14322 1 bits=9:1 # Aspect of the Hawk, rank 6
+tbc 14531 0 on=crit # Martyrdom, rank 1
+tbc 14774 0 on=crit # Martyrdom, rank 2
+tbc 14796 0 rest=8000 # Burning Tar
+tbc 14869 0 rest=8000 # Drunken Stupor
+tbc 14892 0 bits=6:410001e00 on=crit # Inspiration, rank 1
+tbc 15088 0 on=crit # Flurry
+tbc 15128 0 school=4 # Mark of Flames
+tbc 15268 0 bits=6:4020288a000 on=hit,crit,empty # Blackout, rank 1
+tbc 15277 0 ppm=6 # Seal of Reckoning
+tbc 15286 0 school=20 bits=6:0 from=caster cast=15290 of=damage to=caster # Vampiric Embrace
+tbc 15323 0 bits=6:4020288a000 on=hit,crit,empty # Blackout, rank 2
+tbc 15324 0 bits=6:4020288a000 on=hit,crit,empty # Blackout, rank 3
+tbc 15325 0 bits=6:4020288a000 on=hit,crit,empty # Blackout, rank 4
+tbc 15326 0 bits=6:4020288a000 on=hit,crit,empty # Blackout, rank 5
+tbc 15346 0 ppm=6 # Seal of Reckoning
+tbc 15362 0 bits=6:410001e00 on=crit # Inspiration, rank 2
+tbc 15363 0 bits=6:410001e00 on=crit # Inspiration, rank 3
+tbc 15506 0 rest=4000 # Immolate
+tbc 15507 0 rest=3500 # Lightning Shield
+tbc 15573 0 rest=4000 # Fire Blast
+tbc 15600 0 ppm=1 # Hand of Justice
+tbc 15641 0 rest=5000 # Ironfoe
+tbc 15733 0 rest=3000 # Immolate
+tbc 15852 0 rest=10000 # Dragonbreath Chili
+tbc 15876 0 rest=9000 # Ice Blast
+tbc 15978 0 do=script # Puncture
+tbc 16164 0 school=1c bits=11:0 on=crit # Elemental Focus
+tbc 16176 0 bits=11:1c0 on=crit # Ancestral Healing, rank 1
+tbc 16235 0 bits=11:1c0 on=crit # Ancestral Healing, rank 2
+tbc 16240 0 bits=11:1c0 on=crit # Ancestral Healing, rank 3
+tbc 16256 0 on=crit # Flurry, rank 1
+tbc 16257 0 on=empty # Flurry, rank 1
+tbc 16277 0 on=empty # Flurry, rank 2
+tbc 16278 0 on=empty # Flurry, rank 3
+tbc 16279 0 on=empty # Flurry, rank 4
+tbc 16280 0 on=empty # Flurry, rank 5
+tbc 16281 0 on=crit # Flurry, rank 2
+tbc 16282 0 on=crit # Flurry, rank 3
+tbc 16283 0 on=crit # Flurry, rank 4
+tbc 16284 0 on=crit # Flurry, rank 5
+tbc 16487 0 on=crit # Blood Craze, rank 1
+tbc 16489 0 on=crit # Blood Craze, rank 2
+tbc 16492 0 on=crit # Blood Craze, rank 3
+tbc 16550 0 on=crit # Bonespike, rank 1
+tbc 16620 0 rest=30000 # Proc Self Invulnerability
+tbc 16624 0 on=block # Thorium Shield Spike
+tbc 16792 0 rest=2000 # Furious Anger
+tbc 16850 0 bits=7:4 # Celestial Focus, rank 1
+tbc 16864 0 ppm=2.5 # Omen of Clarity
+tbc 16880 0 school=7e on=crit # Nature's Grace
+tbc 16923 0 bits=7:4 # Celestial Focus, rank 2
+tbc 16924 0 bits=7:4 # Celestial Focus, rank 3
+tbc 16952 0 bits=7:40000039000 on=crit # Blood Frenzy, rank 1
+tbc 16954 0 bits=7:40000039000 # Blood Frenzy, rank 2
+tbc 16958 0 on=crit # Primal Fury, rank 1
+tbc 17106 1 bits=7:80000 # Intensity, rank 1
+tbc 17107 1 bits=7:80000 # Intensity, rank 2
+tbc 17108 1 bits=7:80000 # Intensity, rank 3
+tbc 17364 0 school=8 # Stormstrike
+tbc 17495 0 on=block # Crest of Retribution
+tbc 17793 0 bits=5:1 on=crit # Improved Shadow Bolt, rank 1
+tbc 17794 0 school=20 on=hit # Shadow Vulnerability
+tbc 17796 0 bits=5:1 on=crit # Improved Shadow Bolt, rank 2
+tbc 17797 0 school=20 # Shadow Vulnerability
+tbc 17798 0 school=20 # Shadow Vulnerability
+tbc 17799 0 school=20 # Shadow Vulnerability
+tbc 17800 0 school=20 # Shadow Vulnerability
+tbc 17801 0 bits=5:1 on=crit # Improved Shadow Bolt, rank 3
+tbc 17802 0 bits=5:1 on=crit # Improved Shadow Bolt, rank 4
+tbc 17803 0 bits=5:1 on=crit # Improved Shadow Bolt, rank 5
+tbc 18073 1 bits=5:60 chance=26 shared=1 cast=18093 to=other # Pyroclasm, rank 2
+tbc 18094 0 bits=5:a cast=17941 to=self # Nightfall, rank 1
+tbc 18095 0 bits=5:a cast=17941 to=self # Nightfall, rank 2
+tbc 18096 1 bits=5:60 chance=13 shared=1 cast=18093 to=other # Pyroclasm, rank 1
+tbc 18119 0 bits=5:10c0000003e5 # Aftermath, rank 1
+tbc 18120 0 bits=5:10c0000003e5 # Aftermath, rank 2
+tbc 18121 0 bits=5:10c0000003e5 # Aftermath, rank 3
+tbc 18122 0 bits=5:10c0000003e5 # Aftermath, rank 4
+tbc 18123 0 bits=5:10c0000003e5 # Aftermath, rank 5
+tbc 18137 0 rest=3000 # Shadowguard, rank 1
+tbc 18189 0 rest=1000 # TEST Arcane Concentration, rank 5
+tbc 18820 0 on=empty # Insight
+tbc 18943 0 rest=3000 # Double Attack
+tbc 18983 0 rest=30000 # Heal on Kill
+tbc 19184 0 bits=9:200000000014 # Entrapment, rank 1
+tbc 19194 0 rest=3000 # Double Attack
+tbc 19228 0 bits=9:40 # Improved Wing Clip, rank 1
+tbc 19232 0 bits=9:40 # Improved Wing Clip, rank 2
+tbc 19233 0 bits=9:40 # Improved Wing Clip, rank 3
+tbc 19308 0 rest=3000 # Shadowguard, rank 2
+tbc 19309 0 rest=3000 # Shadowguard, rank 3
+tbc 19310 0 rest=3000 # Shadowguard, rank 4
+tbc 19311 0 rest=3000 # Shadowguard, rank 5
+tbc 19312 0 rest=3000 # Shadowguard, rank 6
+tbc 19387 0 bits=9:200000000014 # Entrapment, rank 2
+tbc 19388 0 bits=9:200000000014 # Entrapment, rank 3
+tbc 19407 0 bits=9:200 # Improved Concussive Shot, rank 1
+tbc 19412 0 bits=9:200 # Improved Concussive Shot, rank 2
+tbc 19413 0 bits=9:200 # Improved Concussive Shot, rank 3
+tbc 19414 0 bits=9:200 # Improved Concussive Shot, rank 4
+tbc 19415 0 bits=9:200 # Improved Concussive Shot, rank 5
+tbc 19449 0 rest=3000 # Magma Spit
+tbc 19514 0 rest=3500 # Lightning Shield
+tbc 19817 0 rest=3000 # Double Attack
+tbc 19818 0 rest=3000 # Double Attack
+tbc 20049 0 on=crit # Vengeance, rank 1
+tbc 20056 0 on=crit # Vengeance, rank 2
+tbc 20057 0 on=crit # Vengeance, rank 3
+tbc 20058 0 on=crit # Vengeance, rank 4
+tbc 20059 0 on=crit # Vengeance, rank 5
+tbc 20128 0 on=block # Redoubt
+tbc 20131 0 on=block # Redoubt
+tbc 20132 0 on=block # Redoubt
+tbc 20133 0 on=block # Redoubt
+tbc 20134 0 on=block # Redoubt
+tbc 20164 0 ppm=5 # Seal of Justice, rank 1
+tbc 20164 2 ppm=5 # Seal of Justice, rank 1
+tbc 20165 0 ppm=20 # Seal of Light, rank 1
+tbc 20165 2 ppm=20 # Seal of Light, rank 1
+tbc 20166 0 ppm=20 # Seal of Wisdom, rank 1
+tbc 20166 2 ppm=20 # Seal of Wisdom, rank 1
+tbc 20178 0 rest=1000 # Reckoning
+tbc 20210 0 bits=10:10000c0000000 on=crit cast=20272 of=cost part=60 to=self # Illumination, rank 1
+tbc 20212 0 bits=10:10000c0000000 on=crit cast=20272 of=cost part=60 to=self # Illumination, rank 2
+tbc 20213 0 bits=10:10000c0000000 on=crit cast=20272 of=cost part=60 to=self # Illumination, rank 3
+tbc 20214 0 bits=10:10000c0000000 on=crit cast=20272 of=cost part=60 to=self # Illumination, rank 4
+tbc 20215 0 bits=10:10000c0000000 on=crit cast=20272 of=cost part=60 to=self # Illumination, rank 5
+tbc 20234 0 bits=10:8000 to=other # Improved Lay on Hands, rank 1
+tbc 20235 0 bits=10:8000 # Improved Lay on Hands, rank 2
+tbc 20347 0 ppm=20 # Seal of Light, rank 2
+tbc 20347 2 ppm=20 # Seal of Light, rank 2
+tbc 20348 0 ppm=20 # Seal of Light, rank 3
+tbc 20348 2 ppm=20 # Seal of Light, rank 3
+tbc 20349 0 ppm=20 # Seal of Light, rank 4
+tbc 20349 2 ppm=20 # Seal of Light, rank 4
+tbc 20356 0 ppm=20 # Seal of Wisdom, rank 2
+tbc 20356 2 ppm=20 # Seal of Wisdom, rank 2
+tbc 20357 0 ppm=20 # Seal of Wisdom, rank 3
+tbc 20357 2 ppm=20 # Seal of Wisdom, rank 3
+tbc 20375 0 ppm=7 rest=1000 # Seal of Command, rank 1
+tbc 20375 2 ppm=7 rest=1000 # Seal of Command, rank 1
+tbc 20500 0 bits=4:10000000 # Improved Berserker Rage, rank 1
+tbc 20501 0 bits=4:10000000 # Improved Berserker Rage, rank 2
+tbc 20545 0 rest=3500 # Lightning Shield
+tbc 20705 0 on=crit # Power Shield 500
+tbc 20784 0 on=crit # Tamed Pet Passive (DND)
+tbc 20911 1 on=block # Blessing of Sanctuary, rank 1
+tbc 20912 1 on=block # Blessing of Sanctuary, rank 2
+tbc 20913 1 on=block # Blessing of Sanctuary, rank 3
+tbc 20914 1 on=block # Blessing of Sanctuary, rank 4
+tbc 20915 0 ppm=7 rest=1000 # Seal of Command, rank 2
+tbc 20915 2 ppm=7 rest=1000 # Seal of Command, rank 2
+tbc 20918 0 ppm=7 rest=1000 # Seal of Command, rank 3
+tbc 20918 2 ppm=7 rest=1000 # Seal of Command, rank 3
+tbc 20919 0 ppm=7 rest=1000 # Seal of Command, rank 4
+tbc 20919 2 ppm=7 rest=1000 # Seal of Command, rank 4
+tbc 20920 0 ppm=7 rest=1000 # Seal of Command, rank 5
+tbc 20920 2 ppm=7 rest=1000 # Seal of Command, rank 5
+tbc 20925 0 on=block # Holy Shield, rank 1
+tbc 20925 1 on=block # Holy Shield, rank 1
+tbc 20925 2 on=block # Holy Shield, rank 1
+tbc 20927 0 on=block # Holy Shield, rank 2
+tbc 20927 1 on=block # Holy Shield, rank 2
+tbc 20927 2 on=block # Holy Shield, rank 2
+tbc 20928 0 on=block # Holy Shield, rank 3
+tbc 20928 1 on=block # Holy Shield, rank 3
+tbc 20928 2 on=block # Holy Shield, rank 3
+tbc 21185 0 rest=10000 # Spinal Reaper
+tbc 21747 0 ppm=1 # Lawbringer
+tbc 21853 0 rest=5000 # Reactive Fade
+tbc 21882 0 on=crit # Judgement Smite
+tbc 21890 0 bits=4:36c2a764eef # Warrior's Wrath
+tbc 21911 0 do=script # Puncture
+tbc 22007 0 bits=3:200021 on=empty # Netherwind Focus
+tbc 22618 0 on=block # Force Reactive Disk
+tbc 22620 0 rest=1000 # Force Reactive Disk
+tbc 22648 0 on=crit rest=120000 # Call of Eskhandar
+tbc 22857 0 do=script # Retaliation
+tbc 23378 0 rest=3000 # Magma Splash
+tbc 23547 0 on=parry # Parry
+tbc 23548 0 on=block # Parry
+tbc 23551 0 bits=11:c0 cast=23552 to=other # Lightning Shield
+tbc 23552 0 rest=3000 cast=27635 to=other # Lightning Shield
+tbc 23572 0 bits=11:c0 cast=23571 of=cost part=35 to=self # Mana Surge
+tbc 23578 0 ppm=2 # Expose Weakness
+tbc 23581 0 ppm=2 # Bloodfang
+tbc 23686 0 ppm=2 # Lightning Strike
+tbc 23688 0 on=empty # Aura of the Blue Dragon
+tbc 23689 0 ppm=4 # Heroism
+tbc 23695 0 bits=4:2 # Improved Hamstring, rank 3
+tbc 23721 0 bits=9:800 # Arcane Infused
+tbc 23780 0 cast=23781 to=self # Aegis of Preservation
+tbc 23780 1 do=script # Aegis of Preservation
+tbc 23920 0 on=reflect # Spell Reflection
+tbc 24256 0 rest=240000 # Primal Blessing Trigger DND
+tbc 24353 0 on=crit # Primal Instinct
+tbc 24389 1 bits=3:0 # Chaos Fire
+tbc 24398 0 on=empty rest=3000 # Water Shield, rank 1
+tbc 24398 1 on=empty rest=3000 # Water Shield, rank 1
+tbc 24905 2 ppm=15 cast=33926 of=attack part=30 to=self # Moonkin Form (Passive)
+tbc 24932 1 on=crit rest=6000 cast=34299 of=health to=self # Leader of the Pack
+tbc 25020 0 rest=3500 # Lightning Shield
+tbc 25050 0 school=4 # Mark of Flames
+tbc 25296 1 bits=9:1 # Aspect of the Hawk, rank 7
+tbc 25469 0 on=empty rest=3000 cast=26371 to=other # Lightning Shield, rank 8
+tbc 25472 0 on=empty rest=3000 cast=26372 to=other # Lightning Shield, rank 9
+tbc 25477 0 rest=3000 # Shadowguard, rank 7
+tbc 25669 0 ppm=1 # Decapitate
+tbc 25899 1 on=block # Greater Blessing of Sanctuary, rank 1
+tbc 25988 0 on=crit cast=25997 of=struck most=50 to=other # Eye for an Eye, rank 2
+tbc 26016 0 ppm=3 # Vindication, rank 2
+tbc 26021 0 ppm=3 # Vindication, rank 3
+tbc 26107 0 bits=7:8000800000 on=miss,dodge,parry,block # Symbols of Unending Life Finisher Bonus
+tbc 26119 0 bits=11:90100003 on=empty # Stormcaller Spelldamage Bonus
+tbc 26128 0 on=resist # Enigma Resist Bonus
+tbc 26135 0 bits=10:800000 on=empty # Battlegear of Eternal Justice
+tbc 26169 0 cast=26170 of=healed part=10 to=self # Oracle Healing Bonus
+tbc 26467 0 cast=26470 of=healed part=15 to=other # Persistent Shield
+tbc 26480 0 ppm=15 # Badge of the Swarmguard
+tbc 26605 0 on=crit # Bloodcrown
+tbc 27044 1 bits=9:1 # Aspect of the Hawk, rank 8
+tbc 27160 0 ppm=20 # Seal of Light, rank 5
+tbc 27160 2 ppm=20 # Seal of Light, rank 5
+tbc 27166 0 ppm=20 # Seal of Wisdom, rank 4
+tbc 27166 2 ppm=20 # Seal of Wisdom, rank 4
+tbc 27168 1 on=block # Blessing of Sanctuary, rank 5
+tbc 27169 1 on=block # Greater Blessing of Sanctuary, rank 2
+tbc 27170 0 ppm=7 rest=1000 # Seal of Command, rank 6
+tbc 27170 2 ppm=7 rest=1000 # Seal of Command, rank 6
+tbc 27179 0 on=block # Holy Shield, rank 4
+tbc 27179 1 on=block # Holy Shield, rank 4
+tbc 27179 2 on=block # Holy Shield, rank 4
+tbc 27181 0 school=1 on=immune # Nether Cloak
+tbc 27181 1 school=1 on=immune # Nether Cloak
+tbc 27217 2 do=script # Drain Soul, rank 5
+tbc 27419 0 ppm=3 # Warrior's Resolve
+tbc 27498 0 ppm=3 # Crusader's Wrath
+tbc 27521 0 on=empty rest=15000 # Mana Restore
+tbc 27522 0 do=script # Mana Drain Trigger
+tbc 27539 0 rest=10000 # Obsidian Armor
+tbc 27561 0 rest=20000 # Silence Trigger
+tbc 27656 0 ppm=3 # Flame Lash
+tbc 27774 0 on=empty # The Furious Storm
+tbc 27787 0 ppm=3 # Rogue Armor Energize
+tbc 27811 0 on=crit cast=27813 of=damage over=3 to=self # Blessed Recovery, rank 1
+tbc 27815 0 on=crit cast=27817 of=damage over=3 to=self # Blessed Recovery, rank 2
+tbc 27816 0 on=crit cast=27818 of=damage over=3 to=self # Blessed Recovery, rank 3
+tbc 27997 0 rest=50000 # Spellsurge Trigger
+tbc 28592 0 school=10 bits=3:0 # Winter's Chill, rank 2
+tbc 28593 0 school=10 bits=3:0 # Winter's Chill, rank 3
+tbc 28594 0 school=10 bits=3:0 # Winter's Chill, rank 4
+tbc 28595 0 school=10 bits=3:0 # Winter's Chill, rank 5
+tbc 28719 0 bits=7:20 on=crit cast=28742 of=cost part=30 to=self # Healing Touch
+tbc 28752 0 on=crit # Adrenaline Rush
+tbc 28780 0 rest=750 # The Eye of the Dead
+tbc 28780 1 rest=750 # The Eye of the Dead
+tbc 28789 0 bits=10:c0000000 # Holy Power
+tbc 28802 0 on=empty # Epiphany
+tbc 28809 0 bits=6:1000 on=crit cast=28810 to=other # Greater Heal
+tbc 28812 0 bits=8:2000006 on=crit # Head Rush
+tbc 28816 0 ppm=3 # Invigorate
+tbc 28823 0 bits=11:c0 # Totemic Power
+tbc 28845 0 do=script # Cheat Death
+tbc 28847 0 bits=7:20 cast=28848 to=self # Healing Touch Refund
+tbc 28849 0 bits=11:80 cast=28850 to=self # Lesser Healing Wave
+tbc 29062 0 on=crit # Eye of the Storm, rank 1
+tbc 29064 0 on=crit # Eye of the Storm, rank 2
+tbc 29065 0 on=crit # Eye of the Storm, rank 3
+tbc 29074 0 school=14 bits=3:0 on=crit once=1 cast=29077 of=cost to=self # Master of Elements, rank 1
+tbc 29075 0 school=14 bits=3:0 on=crit once=1 cast=29077 of=cost to=self # Master of Elements, rank 2
+tbc 29076 0 school=14 bits=3:0 on=crit once=1 cast=29077 of=cost to=self # Master of Elements, rank 3
+tbc 29118 0 rest=10000 # Feather Burst
+tbc 29119 0 rest=8000 # Feather Burst
+tbc 29150 0 ppm=3 # Electric Discharge
+tbc 29179 0 on=crit # Elemental Devastation, rank 2
+tbc 29180 0 on=crit # Elemental Devastation, rank 3
+tbc 29220 0 rest=10000 # Fiery Festival Brew
+tbc 29315 0 rest=24000 # Phase Shift
+tbc 29385 0 ppm=7 # Seal of Command
+tbc 29441 0 on=resist rest=1000 cast=29442 of=mana to=self # Magic Absorption, rank 1
+tbc 29444 0 on=resist rest=1000 cast=29442 of=mana to=self # Magic Absorption, rank 2
+tbc 29445 0 on=resist rest=1000 cast=29442 of=mana to=self # Magic Absorption, rank 3
+tbc 29446 0 on=resist rest=1000 cast=29442 of=mana to=self # Magic Absorption, rank 4
+tbc 29447 0 on=resist rest=1000 cast=29442 of=mana to=self # Magic Absorption, rank 5
+tbc 29455 0 on=block # Felsteel Shield Spike
+tbc 29494 0 do=script # Temptation
+tbc 29501 0 ppm=3 # Frost Arrow
+tbc 29601 0 on=empty do=script # Enlightenment
+tbc 29624 0 ppm=3 # Searing Arrow
+tbc 29625 0 ppm=3 # Flaming Cannonball
+tbc 29626 0 ppm=3 # Shadow Bolt
+tbc 29632 0 ppm=3 # Shadow Shot
+tbc 29633 0 ppm=3 # Fire Blast
+tbc 29634 0 ppm=3 # Quill Shot
+tbc 29635 0 ppm=3 # Flaming Shell
+tbc 29636 0 ppm=3 # Venom Shot
+tbc 29637 0 ppm=3 # Keeper's Sting
+tbc 29788 0 rest=1000 # Return Fire
+tbc 29793 0 rest=1000 # Return Fire
+tbc 29794 0 rest=1000 # Return Fire
+tbc 29801 0 on=crit cast=30029 to=self # Rampage, rank 1
+tbc 29834 0 mech=840 on=empty from=other cast=29841 to=self # Second Wind, rank 1
+tbc 29838 0 mech=840 on=empty from=other cast=29842 to=self # Second Wind, rank 2
+tbc 29977 0 bits=3:4000c00017 # Combustion
+tbc 30003 0 on=reflect # Sheen of Zanza
+tbc 30030 0 cast=30031 to=self # Rampage, rank 2
+tbc 30033 0 cast=30032 to=self # Rampage, rank 3
+tbc 30160 0 on=crit # Elemental Devastation, rank 1
+tbc 30293 0 bits=5:c000000381 cast=30294 of=damage to=self # Soul Leech, rank 1
+tbc 30295 0 bits=5:c000000381 cast=30294 of=damage to=self # Soul Leech, rank 2
+tbc 30296 0 bits=5:c000000381 cast=30294 of=damage to=self # Soul Leech, rank 3
+tbc 30299 0 school=24 # Nether Protection, rank 1
+tbc 30301 0 school=24 # Nether Protection, rank 2
+tbc 30302 0 school=24 # Nether Protection, rank 3
+tbc 30557 0 rest=30000 # Wrath of the Titans
+tbc 30564 0 rest=2000 # Worgen's Spite
+tbc 30675 0 bits=11:3 # Lightning Overload, rank 1
+tbc 30678 0 bits=11:3 # Lightning Overload, rank 2
+tbc 30679 0 bits=11:3 # Lightning Overload, rank 3
+tbc 30680 0 bits=11:3 # Lightning Overload, rank 4
+tbc 30681 0 bits=11:3 # Lightning Overload, rank 5
+tbc 30701 0 school=1c # Elemental Absorption, rank 1
+tbc 30705 0 school=1c # Elemental Absorption, rank 5
+tbc 30802 0 on=crit # Unleashed Rage, rank 1
+tbc 30808 0 on=crit # Unleashed Rage, rank 2
+tbc 30809 0 on=crit # Unleashed Rage, rank 3
+tbc 30810 0 on=crit # Unleashed Rage, rank 4
+tbc 30811 0 on=crit # Unleashed Rage, rank 5
+tbc 30823 0 ppm=10.5 of=attack to=self # Shamanistic Rage, rank 1
+tbc 30881 0 rest=5000 do=script # Nature's Guardian, rank 1
+tbc 30883 0 rest=5000 do=script # Nature's Guardian, rank 2
+tbc 30884 0 rest=5000 do=script # Nature's Guardian, rank 3
+tbc 30885 0 rest=5000 do=script # Nature's Guardian, rank 4
+tbc 30886 0 rest=5000 do=script # Nature's Guardian, rank 5
+tbc 30937 0 school=20 # Mark of Shadow
+tbc 31073 0 do=script # Conflagrate Self Proc
+tbc 31124 0 bits=8:2000000e # Blade Twisting, rank 1
+tbc 31126 0 bits=8:2000000e # Blade Twisting, rank 2
+tbc 31233 0 bits=8:9003e0000 # Find Weakness, rank 1
+tbc 31239 0 bits=8:9003e0000 # Find Weakness, rank 2
+tbc 31240 0 bits=8:9003e0000 # Find Weakness, rank 3
+tbc 31241 0 bits=8:9003e0000 # Find Weakness, rank 4
+tbc 31242 0 bits=8:9003e0000 # Find Weakness, rank 5
+tbc 31244 0 bits=8:9003e0000 on=miss,dodge,parry cast=31663 of=cost to=self # Quick Recovery, rank 1
+tbc 31245 0 bits=8:9003e0000 on=miss,dodge,parry cast=31663 of=cost to=self # Quick Recovery, rank 2
+tbc 31255 0 rest=5000 do=script # Deadly Swiftness, rank 1
+tbc 31256 2 rest=2000 # Frost Armor
+tbc 31394 0 school=20 # Mark of Shadow
+tbc 31569 1 bits=3:10000 # Improved Blink, rank 1
+tbc 31570 1 bits=3:10000 # Improved Blink, rank 2
+tbc 31641 0 cast=31643 to=self # Blazing Speed, rank 1
+tbc 31642 0 cast=31643 to=self # Blazing Speed, rank 2
+tbc 31757 0 rest=6000 # Pulverize
+tbc 31765 0 rest=3500 # Lightning Shield
+tbc 31785 0 events=8000 on=hit,crit from=other cast=31786 of=gained to=self # Spiritual Attunement, rank 1
+tbc 31794 0 on=empty # Focused Mind
+tbc 31801 0 ppm=20 # Seal of Vengeance, rank 1
+tbc 31801 2 ppm=20 # Seal of Vengeance, rank 1
+tbc 31833 0 bits=10:80000000 # Light's Grace, rank 1
+tbc 31835 0 bits=10:80000000 # Light's Grace, rank 2
+tbc 31836 0 bits=10:80000000 # Light's Grace, rank 3
+tbc 31892 0 cast=31893 to=other # Seal of Blood, rank 1
+tbc 31895 0 ppm=5 # Seal of Justice, rank 2
+tbc 31895 2 ppm=5 # Seal of Justice, rank 2
+tbc 31904 0 on=block # Holy Shield
+tbc 32066 0 rest=60000 # Fungal Decay
+tbc 32106 0 on=empty # Lesser Spell Blasting
+tbc 32339 0 rest=3000 # Fiery Broom Proc
+tbc 32385 0 bits=5:1100000402 # Shadow Embrace, rank 1
+tbc 32387 0 bits=5:1100000402 # Shadow Embrace, rank 2
+tbc 32392 0 bits=5:1100000402 # Shadow Embrace, rank 3
+tbc 32393 0 bits=5:1100000402 # Shadow Embrace, rank 4
+tbc 32394 0 bits=5:1100000402 # Shadow Embrace, rank 5
+tbc 32587 0 on=block # Shield Block
+tbc 32593 0 rest=3000 cast=379 of=amount to=self # Earth Shield, rank 2
+tbc 32593 1 rest=3000 # Earth Shield, rank 2
+tbc 32594 0 rest=3000 cast=379 of=amount to=self # Earth Shield, rank 3
+tbc 32594 1 rest=3000 # Earth Shield, rank 3
+tbc 32642 0 on=block # Spore Cloud
+tbc 32732 0 rest=4000 # Flay
+tbc 32734 0 rest=3000 do=script # Earth Shield
+tbc 32776 0 on=block # Redoubt
+tbc 32777 0 on=block # Holy Shield
+tbc 32777 1 on=block # Holy Shield
+tbc 32837 0 on=empty rest=35000 # Spell Focus Trigger
+tbc 32844 0 ppm=2 # Lesser Heroism
+tbc 32885 0 on=crit do=script # Infuriate
+tbc 32898 0 rest=3000 # Feedback Proc
+tbc 32910 0 rest=1000 # Windfury
+tbc 32912 0 rest=3000 # Windfury
+tbc 32981 0 rest=25000 # Verdant Flame
+tbc 33089 0 on=block # Vigilance of the Colossus
+tbc 33127 0 ppm=7 # Seal of Command
+tbc 33127 2 ppm=7 # Seal of Command
+tbc 33142 0 on=crit # Blessed Resilience, rank 1
+tbc 33145 0 on=crit # Blessed Resilience, rank 2
+tbc 33146 0 on=crit # Blessed Resilience, rank 3
+tbc 33150 0 on=crit # Surge of Light, rank 1
+tbc 33154 0 on=crit # Surge of Light, rank 2
+tbc 33191 0 bits=6:40000808000 # Misery, rank 1
+tbc 33192 0 bits=6:40000808000 # Misery, rank 2
+tbc 33193 0 bits=6:40000808000 # Misery, rank 3
+tbc 33194 0 bits=6:40000808000 # Misery, rank 4
+tbc 33195 0 bits=6:40000808000 # Misery, rank 5
+tbc 33207 0 rest=8000 # Gossip NPC Periodic - Fidget
+tbc 33297 0 on=empty rest=45000 # Spell Haste Trinket
+tbc 33299 0 on=empty # Coilfang Slave Pens Lvl 70 Boss3a Caster Trinket
+tbc 33510 0 ppm=5 # Health Restore
+tbc 33511 0 rest=15000 # Mana Restore
+tbc 33522 0 rest=25000 # Mana Restore 2
+tbc 33648 0 on=crit rest=45000 # Rage of the Unraveller
+tbc 33727 0 rest=3000 # Windfury Weapon (Passive), rank 5
+tbc 33736 0 on=empty rest=3000 # Water Shield, rank 2
+tbc 33736 1 on=empty rest=3000 # Water Shield, rank 2
+tbc 33746 0 rest=10000 # Essence Infused Mushroom
+tbc 33754 0 rest=3000 # Windfury Weapon (Passive), rank 4
+tbc 33755 0 rest=3000 # Windfury Weapon (Passive), rank 3
+tbc 33756 0 rest=3000 # Windfury Weapon (Passive), rank 2
+tbc 33757 0 rest=3000 # Windfury Weapon (Passive), rank 1
+tbc 33759 0 rest=10000 # Power Infused Mushroom
+tbc 33776 0 events=8000 from=other cast=31786 of=gained to=self # Spiritual Attunement, rank 2
+tbc 33881 0 on=crit # Natural Perfection, rank 1
+tbc 33882 0 on=crit # Natural Perfection, rank 2
+tbc 33883 0 on=crit # Natural Perfection, rank 3
+tbc 33896 0 on=absorb cast=33898 to=self # Desperate Defense
+tbc 33896 2 on=absorb do=script # Desperate Defense
+tbc 33953 0 on=empty rest=45000 do=script # Spell Haste Healer Trinket
+tbc 34080 0 on=resist # Riposte Stance
+tbc 34080 1 on=resist # Riposte Stance
+tbc 34138 0 bits=11:80 # Totem of the Third Wind
+tbc 34139 0 bits=10:40000000 # Libram of Justice
+tbc 34158 0 rest=8000 # Fungal Decay
+tbc 34191 0 rest=5000 # Elemental Response
+tbc 34201 0 rest=15000 # Shift Form
+tbc 34258 0 bits=10:800000400 # Justice
+tbc 34262 0 bits=10:800000 on=empty # Mercy
+tbc 34303 0 rest=3500 # Nether Charge
+tbc 34303 1 rest=3500 # Nether Charge
+tbc 34320 0 on=crit rest=45000 # Call of the Nexus
+tbc 34329 0 rest=30000 # Elemental Response
+tbc 34355 0 rest=3000 # Poison Shield
+tbc 34365 0 rest=10000 # Ebon Poison
+tbc 34457 0 on=crit # Ferocious Inspiration, rank 1
+tbc 34497 0 on=crit cast=34720 of=cost part=40 to=self # Thrill of the Hunt, rank 1
+tbc 34498 0 on=crit cast=34720 of=cost part=40 to=self # Thrill of the Hunt, rank 2
+tbc 34499 0 on=crit cast=34720 of=cost part=40 to=self # Thrill of the Hunt, rank 3
+tbc 34500 0 on=crit # Expose Weakness, rank 1
+tbc 34502 0 on=crit # Expose Weakness, rank 2
+tbc 34503 0 on=crit # Expose Weakness, rank 3
+tbc 34524 0 rest=5000 # Elemental Response
+tbc 34582 0 rest=30000 # Elemental Response
+tbc 34584 0 rest=30000 # Love Struck
+tbc 34586 0 ppm=1.5 # Romulo's Poison
+tbc 34598 0 rest=45000 # without a name
+tbc 34697 2 do=script # Allergic Reaction
+tbc 34749 0 on=resist # Recurring Power
+tbc 34753 0 bits=6:400001800 # Holy Concentration, rank 1
+tbc 34774 0 ppm=1.5 rest=20000 # Magtheridon Melee Trinket
+tbc 34783 0 on=reflect # Spell Reflection
+tbc 34783 1 on=reflect # Spell Reflection
+tbc 34827 0 rest=3000 # Water Shield
+tbc 34827 1 rest=3000 # Water Shield
+tbc 34859 0 bits=6:400001800 # Holy Concentration, rank 2
+tbc 34860 0 bits=6:400001800 # Holy Concentration, rank 3
+tbc 34914 0 school=20 bits=6:0 from=caster cast=34919 of=damage to=caster # Vampiric Touch, rank 1
+tbc 34916 0 school=20 bits=6:0 from=caster cast=34919 of=damage to=caster # Vampiric Touch, rank 2
+tbc 34917 0 school=20 bits=6:0 from=caster cast=34919 of=damage to=caster # Vampiric Touch, rank 3
+tbc 34935 0 rest=8000 # Backlash, rank 1
+tbc 34938 0 rest=8000 # Backlash, rank 2
+tbc 34939 0 rest=8000 # Backlash, rank 3
+tbc 34950 0 on=crit # Go for the Throat, rank 1
+tbc 34954 0 on=crit # Go for the Throat, rank 2
+tbc 35077 0 rest=60000 # Band of the Eternal Defender
+tbc 35080 0 rest=60000 # Band of the Eternal Champion
+tbc 35083 0 rest=60000 # Band of the Eternal Sage
+tbc 35086 0 rest=60000 # Band of the Eternal Restorer
+tbc 35100 0 bits=9:1 # Concussive Barrage, rank 1
+tbc 35102 0 bits=9:1 # Concussive Barrage, rank 2
+tbc 35103 0 bits=9:1 # Concussive Barrage, rank 3
+tbc 35121 0 on=crit do=script # Nether Power
+tbc 35230 0 rest=5000 # Sporeskin
+tbc 35249 0 rest=8000 # Choking Vines
+tbc 35408 0 rest=8000 # Fear Proc
+tbc 35848 0 rest=4000 # Coldflame
+tbc 35922 0 rest=1000 # Energy Flare
+tbc 36096 0 on=reflect # Spell Reflection
+tbc 36096 1 on=reflect do=script # Spell Reflection
+tbc 36541 0 school=4 # Curse of Burning Shadows
+tbc 36637 0 rest=3000 # Immolate
+tbc 36733 0 rest=15000 # Elemental Response
+tbc 37165 0 bits=8:200400 # Haste
+tbc 37168 0 bits=8:9003e0000 do=script # Finisher Combo
+tbc 37170 0 ppm=1 # Free Finisher Chance
+tbc 37173 0 bits=8:1062cbc0598 rest=30000 # Armor Penetration
+tbc 37189 0 bits=10:c0000000 on=crit rest=60000 # Recuced Holy Light Cast Time
+tbc 37193 0 on=block # Infused Shield
+tbc 37195 0 bits=10:820180400 # Judgement Group Heal
+tbc 37197 0 on=empty rest=45000 # Spell Damage
+tbc 37213 0 on=crit # Mana Cost Reduction
+tbc 37214 0 on=empty # Energized
+tbc 37227 0 bits=11:1c0 on=crit rest=60000 # Improved Healing Wave
+tbc 37227 1 bits=11:1c0 on=crit rest=60000 # Improved Healing Wave
+tbc 37237 0 bits=11:1 on=crit # Lightning Bolt Discount
+tbc 37247 0 school=8 on=empty rest=45000 # Regain Mana
+tbc 37288 0 cast=37238 to=self # Mana Restore
+tbc 37295 0 cast=37238 to=self # Mana Restore
+tbc 37336 0 do=script # Druid Forms Trinket
+tbc 37377 0 school=20 on=empty cast=37379 to=self # Shadowflame
+tbc 37384 0 bits=5:4000000001 # Improved Corruption and Immolate
+tbc 37443 0 on=crit # Crit Bonus Damage
+tbc 37514 0 on=parry # Blade Turning
+tbc 37516 0 bits=4:400 # Revenge Bonus
+tbc 37519 0 on=dodge,parry # Rage Bonus
+tbc 37523 0 on=block # Reinforced Shield
+tbc 37528 0 bits=4:4 # Overpower Bonus
+tbc 37568 0 bits=6:800 # Greater Heal Discount
+tbc 37594 0 bits=6:1000 do=script # Greater Heal Refund
+tbc 37600 0 on=empty # Offensive Discount
+tbc 37601 0 on=empty # Relentlessness
+tbc 37603 0 bits=6:8000 # Shadow Word Pain Damage
+tbc 37655 0 on=empty rest=60000 # Bonus Mana Regen
+tbc 37657 0 on=crit rest=3000 do=script # Lightning Capacitor
+tbc 37705 0 on=empty do=script # Healing Discount
+tbc 38026 0 school=1 on=immune # Viscous Shield
+tbc 38031 0 on=block # Shield Block
+tbc 38031 1 on=block # Shield Block
+tbc 38164 0 rest=120000 do=script # Unyielding Knights
+tbc 38184 0 rest=1000 # Windfury
+tbc 38196 0 cast=31285 of=damage part=300 to=self # Vampiric Aura
+tbc 38290 0 ppm=1.6 # Santos' Blessing
+tbc 38299 0 rest=12000 # HoTs on Heals
+tbc 38319 0 rest=50000 # Forgotten Knowledge
+tbc 38326 0 on=crit # Crit Threat Reduction Melee
+tbc 38327 0 on=crit # Crit Threat Reduction Spell
+tbc 38334 0 on=empty rest=45000 # Proc Mana Regen
+tbc 38347 0 on=crit rest=45000 # Crit Proc Spell Damage
+tbc 38350 0 on=crit # Crit Proc Heal
+tbc 38394 0 bits=5:6 # Dot Heals
+tbc 38805 0 rest=3000 # Immolate
+tbc 38857 0 on=empty # Spell Ground
+tbc 39027 0 rest=3000 # Poison Shield
+tbc 39067 0 rest=3500 # Lightning Shield
+tbc 39372 0 school=30 cast=39373 of=damage to=self # Frozen Shadoweave
+tbc 39437 0 school=4 bits=5:c000001364 on=empty cast=37378 to=self # Shadowflame Hellfire and RoF
+tbc 39440 0 on=empty # Aura of the Crusade
+tbc 39442 0 on=hit # Aura of Wrath
+tbc 39443 0 on=crit # Aura of Wrath
+tbc 39530 0 on=empty # Focus
+tbc 39556 0 rest=17000 # Mana Restore
+tbc 39598 0 rest=17000 # Mana Restore
+tbc 39623 0 rest=1000 # Ron's Test Spell, rank 1
+tbc 39647 0 do=script # Curse of Mending
+tbc 39831 1 rest=3000 # Light of the Naaru
+tbc 39831 2 rest=3000 # Light of the Naaru
+tbc 39832 1 rest=3000 do=script # Light of the Naaru
+tbc 39958 0 ppm=0.7 rest=40000 # Skyfire Swiftness
+tbc 40250 0 bits=0:1000000050 # Improved Duration
+tbc 40303 0 rest=1000 # Spell Bomb
+tbc 40336 0 do=script # Mana Drain Trigger
+tbc 40394 0 rest=45000 # Demonic Infusion
+tbc 40407 0 ppm=6 # Illidan Tank Shield
+tbc 40438 0 bits=6:8040 # Priest Tier 6 Trinket
+tbc 40442 0 bits=7:44000000014 # Druid Tier 6 Trinket
+tbc 40444 0 on=block # Black Temple Tank Trinket
+tbc 40458 0 bits=4:60102000000 # Warrior Tier 6 Trinket
+tbc 40463 0 bits=11:1000000081 # Shaman Tier 6 Trinket
+tbc 40470 0 bits=10:c0800000 # Paladin Tier 6 Trinket
+tbc 40475 0 ppm=3 # Black Temple Melee Trinket
+tbc 40478 0 bits=5:2 # Warlock Tier 6 Trinket
+tbc 40482 0 on=crit # Mage Tier 6 Trinket
+tbc 40485 0 bits=9:100000000 # Hunter Tier 6 Trinket
+tbc 40546 0 do=script # Retaliation
+tbc 40594 2 rest=2000 # Fel Rage
+tbc 40771 0 do=script # Spell Reflect Aura
+tbc 40773 0 rest=5000 # Shard Hide
+tbc 40816 0 rest=9000 # Saber Lash
+tbc 40899 0 rest=3000 # Felfire Proc
+tbc 40971 0 do=script # Bonus Healing
+tbc 41034 0 do=script # Spell Absorption
+tbc 41151 0 rest=3500 # Lightning Shield
+tbc 41260 0 rest=10000 # Aviana's Purpose
+tbc 41262 0 rest=10000 # Aviana's Will
+tbc 41266 0 rest=1000 # Energy Flare
+tbc 41381 0 on=immune # Shell of Life
+tbc 41381 1 on=immune # Shell of Life
+tbc 41393 0 on=parry # Riposte
+tbc 41434 0 ppm=2 rest=45000 # The Twin Blades of Azzinoth
+tbc 41469 0 ppm=7 # Seal of Command
+tbc 41469 2 ppm=7 # Seal of Command
+tbc 41989 0 ppm=0.5 # Fists of Fury
+tbc 42083 0 on=crit rest=45000 # Fury of the Crashing Waves
+tbc 42135 0 rest=90000 # Lesser Rune of Warding
+tbc 42136 0 rest=90000 # Greater Rune of Warding
+tbc 42368 0 bits=10:40000000 # Merciless Libram of Justice
+tbc 42370 0 bits=11:80 # Merciless Totem of the Third WInd
+tbc 42760 0 rest=20000 # Goblin Gumbo
+tbc 43124 0 rest=4000 # Lifesteal
+tbc 43338 0 on=crit # Shamanistic Focus
+tbc 43443 0 on=reflect # Spell Reflection
+tbc 43726 0 bits=10:40000000 # Vengeful Libram of Justice
+tbc 43728 0 bits=11:80 # Vengeful Totem of Third WInd
+tbc 43730 1 ppm=5 rest=8000 # Electrified
+tbc 43737 0 bits=7:44000000000 rest=10000 # Primal Instinct
+tbc 43739 0 bits=7:2 # Lunar Grace
+tbc 43741 0 bits=10:80000000 # Light's Grace
+tbc 43745 0 bits=10:20000000000 # Crusader's Command
+tbc 43748 0 bits=11:90100000 # Elemental Strength
+tbc 43750 0 bits=11:1 # Energized
+tbc 43819 0 on=empty # Lucidity
+tbc 43820 0 do=script # Charm of the Witch Doctor
+tbc 43877 0 do=script # Headless Horseman Climax - OnKill Proc
+tbc 43983 0 rest=500 # Energy Storm
+tbc 44326 0 rest=10000 # Pure Energy Passive
+tbc 44480 0 rest=100 # Seal of Wrath
+tbc 45054 0 rest=15000 # Augment Pain
+tbc 45057 0 rest=30000 do=script # Evasive Maneuvers
+tbc 45059 0 on=empty do=script # Vessel of the Naaru
+tbc 45234 0 on=crit # Focused Will, rank 1
+tbc 45243 0 on=crit # Focused Will, rank 2
+tbc 45244 0 on=crit # Focused Will, rank 3
+tbc 45343 0 rest=1000 do=script # Dark Flame Aura
+tbc 45354 0 rest=45000 # Item - Sunwell Dungeon Melee Trinket
+tbc 45355 0 rest=45000 # Item - T7 Melee Trinket Base
+tbc 45444 0 rest=45000 # Bonfire's Blessing
+tbc 45481 0 rest=45000 # Sunwell Exalted Caster Neck
+tbc 45482 0 rest=45000 # Sunwell Exalted Melee Neck
+tbc 45483 0 rest=45000 # Sunwell Exalted Tank Neck
+tbc 45484 0 rest=45000 # Sunwell Exalted Healer Neck
+tbc 46030 0 rest=100 # Seal of Wrath
+tbc 46092 0 bits=10:40000000 # Brutal Libram of Justice
+tbc 46098 0 bits=11:80 # Brutal Totem of Third WInd
+tbc 46364 0 rest=45000 # Bonfire's Blessing
+tbc 46478 0 rest=1000 # Fel Lightning
+tbc 46569 0 rest=45000 # Sunwell Exalted Caster Neck
+tbc 46662 0 rest=25000 # Deathfrost
+tbc 46810 0 rest=7000 # Frozen Core Gets Hit
+tbc 46832 0 bits=7:1 on=empty # Moonkin Starfire Bonus
+tbc 46939 0 do=script # Black Bow of the Betrayer
+tbc 47300 0 rest=1000 do=script # Dark Flame Aura
+tbc 48473 0 do=script # Capture Soul
+tbc 51414 0 rest=45000 # Venomous Breath Aura
+wotlk 324 0 on=empty rest=3500 cast=26364 to=other # Lightning Shield, rank 1
+wotlk 325 0 on=empty rest=3500 cast=26365 to=other # Lightning Shield, rank 2
+wotlk 905 0 on=empty rest=3500 cast=26366 to=other # Lightning Shield, rank 3
+wotlk 945 0 on=empty rest=3500 cast=26367 to=other # Lightning Shield, rank 4
+wotlk 974 0 rest=3500 cast=379 of=amount to=self # Earth Shield, rank 1
+wotlk 974 1 rest=3500 # Earth Shield, rank 1
+wotlk 1120 2 do=script # Drain Soul, rank 1
+wotlk 1784 0 on=empty # Stealth
+wotlk 1784 1 on=empty # Stealth
+wotlk 1784 2 on=empty # Stealth
+wotlk 3232 0 on=crit # Gouge Stun Test
+wotlk 3232 1 on=crit # Gouge Stun Test
+wotlk 3284 0 rest=16000 # Violent Shield
+wotlk 3338 0 rest=4000 # Rancid Ooze
+wotlk 3411 1 on=empty # Intervene
+wotlk 3417 0 rest=4000 # Thrash
+wotlk 3582 0 rest=10000 # Torch Burst
+wotlk 4951 0 do=script # Helcular's Puppets Passive
+wotlk 5202 0 rest=3000 # MHTest01
+wotlk 5215 0 on=empty # Prowl
+wotlk 5215 1 on=empty # Prowl
+wotlk 5952 1 bits=8:0 # Throwing Specialization, rank 1
+wotlk 6346 0 on=immune # Fear Ward
+wotlk 6961 0 rest=15000 # Knockdown Proc
+wotlk 7098 0 cast=7099 to=other # Curse of Mending
+wotlk 7131 0 on=empty # Illusion Passive
+wotlk 7383 0 school=1 on=immune # Water Bubble
+wotlk 7434 0 on=crit rest=6000 # Fate Rune of Unsurpassed Vigor
+wotlk 7445 0 rest=5000 # Minor Absorption
+wotlk 7446 0 rest=5000 # Lesser Absorption
+wotlk 7849 0 rest=5000 # Absorption
+wotlk 8134 0 on=empty rest=3500 cast=26369 to=other # Lightning Shield, rank 5
+wotlk 8178 0 on=empty # Grounding Totem Effect, rank 1
+wotlk 8288 2 do=script # Drain Soul, rank 2
+wotlk 8289 2 do=script # Drain Soul, rank 3
+wotlk 8788 0 rest=3500 # Lightning Shield, rank 4
+wotlk 8876 0 rest=4000 # Thrash
+wotlk 9452 0 ppm=3 # Vindication, rank 1
+wotlk 9782 0 on=block # Mithril Shield Spike
+wotlk 9784 0 on=block # Iron Shield Spike
+wotlk 9799 0 on=crit cast=25997 of=struck most=50 to=other # Eye for an Eye, rank 1
+wotlk 10431 0 on=empty rest=3500 cast=26370 to=other # Lightning Shield, rank 6
+wotlk 10432 0 on=empty rest=3500 cast=26363 to=other # Lightning Shield, rank 7
+wotlk 11119 0 school=4 bits=3:0 on=crit cast=12654 of=damage part=4 to=other # Ignite, rank 1
+wotlk 11120 0 school=4 bits=3:0 on=crit cast=12654 of=damage part=8 to=other # Ignite, rank 2
+wotlk 11180 0 school=10 bits=3:0 # Winter's Chill, rank 1
+wotlk 11255 0 bits=3:0 # Improved Counterspell, rank 1
+wotlk 11675 2 do=script # Drain Soul, rank 4
+wotlk 12169 0 on=block # Shield Block
+wotlk 12281 0 rest=6000 # Sword Specialization, rank 1
+wotlk 12289 0 bits=4:0 # Improved Hamstring, rank 1
+wotlk 12298 1 on=dodge,parry,block # Shield Specialization, rank 1
+wotlk 12311 0 bits=4:0 cast=18498 to=other # Gag Order, rank 1
+wotlk 12317 0 on=crit # Enrage, rank 1
+wotlk 12319 0 on=crit # Flurry, rank 1
+wotlk 12322 0 ppm=2 # Unbridled Wrath, rank 1
+wotlk 12550 0 rest=3500 # Lightning Shield
+wotlk 12598 0 bits=3:0 # Improved Counterspell, rank 2
+wotlk 12668 0 bits=4:0 # Improved Hamstring, rank 2
+wotlk 12724 1 on=dodge,parry,block # Shield Specialization, rank 2
+wotlk 12725 1 on=dodge,parry,block # Shield Specialization, rank 3
+wotlk 12726 1 on=dodge,parry,block # Shield Specialization, rank 4
+wotlk 12727 1 on=dodge,parry,block # Shield Specialization, rank 5
+wotlk 12787 0 rest=4000 # Thrash
+wotlk 12812 0 rest=6000 # Sword Specialization, rank 2
+wotlk 12813 0 rest=6000 # Sword Specialization, rank 3
+wotlk 12814 0 rest=6000 # Sword Specialization, rank 4
+wotlk 12815 0 rest=6000 # Sword Specialization, rank 5
+wotlk 12834 0 on=crit cast=12721 of=weapon part=16 over=6 to=other # Deep Wounds, rank 1
+wotlk 12846 0 school=4 bits=3:0 on=crit cast=12654 of=damage part=12 to=other # Ignite, rank 3
+wotlk 12847 0 school=4 bits=3:0 on=crit cast=12654 of=damage part=16 to=other # Ignite, rank 4
+wotlk 12848 0 school=4 on=crit cast=12654 of=damage part=20 to=other # Ignite, rank 5
+wotlk 12849 0 on=crit cast=12721 of=weapon part=32 over=6 to=other # Deep Wounds, rank 2
+wotlk 12867 0 on=crit cast=12721 of=weapon part=48 over=6 to=other # Deep Wounds, rank 3
+wotlk 12958 0 bits=4:0 cast=18498 to=other # Gag Order, rank 2
+wotlk 12966 0 on=empty # Flurry, rank 1
+wotlk 12971 0 on=crit # Flurry, rank 2
+wotlk 12972 0 on=crit # Flurry, rank 3
+wotlk 12973 0 on=crit # Flurry, rank 4
+wotlk 12974 0 on=crit # Flurry, rank 5
+wotlk 12999 0 ppm=4 # Unbridled Wrath, rank 2
+wotlk 13000 0 ppm=6 # Unbridled Wrath, rank 3
+wotlk 13001 0 ppm=8 # Unbridled Wrath, rank 4
+wotlk 13002 0 ppm=10 # Unbridled Wrath, rank 5
+wotlk 13045 0 on=crit # Enrage, rank 2
+wotlk 13046 0 on=crit # Enrage, rank 3
+wotlk 13047 0 on=crit # Enrage, rank 4
+wotlk 13048 0 on=crit # Enrage, rank 5
+wotlk 13163 2 rest=20000 # Aspect of the Monkey
+wotlk 13165 1 bits=9:0 # Aspect of the Hawk, rank 1
+wotlk 13585 0 rest=3500 # Lightning Shield
+wotlk 13754 0 bits=8:0 # Improved Kick, rank 1
+wotlk 13867 0 bits=8:0 # Improved Kick, rank 2
+wotlk 13879 0 rest=1000 # Magma Splash
+wotlk 13960 0 rest=500 # Hack and Slash, rank 1
+wotlk 13961 0 rest=500 # Hack and Slash, rank 2
+wotlk 13962 0 rest=500 # Hack and Slash, rank 3
+wotlk 13963 0 rest=500 # Hack and Slash, rank 4
+wotlk 13964 0 rest=500 # Hack and Slash, rank 5
+wotlk 13983 0 on=resist,dodge rest=1000 do=script # Setup, rank 1
+wotlk 14070 0 on=resist,dodge rest=1000 do=script # Setup, rank 2
+wotlk 14071 0 on=resist,dodge rest=1000 do=script # Setup, rank 3
+wotlk 14156 0 bits=8:0 # Ruthlessness, rank 1
+wotlk 14160 0 bits=8:0 # Ruthlessness, rank 2
+wotlk 14161 0 bits=8:0 # Ruthlessness, rank 3
+wotlk 14178 0 rest=8000 # Sticky Tar
+wotlk 14186 0 bits=8:0 on=crit rest=500 # Seal Fate, rank 1
+wotlk 14190 0 bits=8:0 on=crit rest=500 # Seal Fate, rank 2
+wotlk 14193 0 bits=8:0 on=crit rest=500 # Seal Fate, rank 3
+wotlk 14194 0 bits=8:0 on=crit rest=500 # Seal Fate, rank 4
+wotlk 14195 0 bits=8:0 on=crit rest=500 # Seal Fate, rank 5
+wotlk 14318 1 bits=9:0 # Aspect of the Hawk, rank 2
+wotlk 14319 1 bits=9:0 # Aspect of the Hawk, rank 3
+wotlk 14320 1 bits=9:0 # Aspect of the Hawk, rank 4
+wotlk 14321 1 bits=9:0 # Aspect of the Hawk, rank 5
+wotlk 14322 1 bits=9:0 # Aspect of the Hawk, rank 6
+wotlk 14531 0 on=crit # Martyrdom, rank 1
+wotlk 14774 0 on=crit # Martyrdom, rank 2
+wotlk 14796 0 rest=8000 # Burning Tar
+wotlk 14869 0 rest=8000 # Drunken Stupor
+wotlk 14892 0 bits=6:0 on=crit # Inspiration, rank 1
+wotlk 15088 0 on=crit rest=5000 # Flurry
+wotlk 15128 0 school=4 # Mark of Flames
+wotlk 15277 0 ppm=6 # Seal of Reckoning
+wotlk 15286 0 school=20 bits=6:0 # Vampiric Embrace
+wotlk 15337 0 bits=6:0 on=crit # Improved Spirit Tap, rank 1
+wotlk 15338 0 bits=6:0 on=crit # Improved Spirit Tap, rank 2
+wotlk 15346 0 ppm=6 # Seal of Reckoning
+wotlk 15362 0 bits=6:0 on=crit # Inspiration, rank 2
+wotlk 15363 0 bits=6:0 on=crit # Inspiration, rank 3
+wotlk 15506 0 rest=4000 # Immolate
+wotlk 15507 0 rest=3500 # Lightning Shield
+wotlk 15573 0 rest=4000 # Fire Blast
+wotlk 15600 0 ppm=1 rest=2000 # Hand of Justice
+wotlk 15641 0 rest=5000 # Ironfoe
+wotlk 15733 0 rest=3000 # Immolate
+wotlk 15852 0 rest=10000 # Dragonbreath Chili
+wotlk 15876 0 rest=9000 # Ice Blast
+wotlk 15978 0 do=script # Puncture
+wotlk 16164 0 school=1c bits=11:0 on=crit rest=500 # Elemental Focus
+wotlk 16176 0 bits=11:0 on=crit # Ancestral Healing, rank 1
+wotlk 16180 0 on=crit # Improved Water Shield, rank 1
+wotlk 16196 0 on=crit # Improved Water Shield, rank 2
+wotlk 16198 0 on=crit # Improved Water Shield, rank 3
+wotlk 16235 0 bits=11:0 on=crit # Ancestral Healing, rank 2
+wotlk 16240 0 bits=11:0 on=crit # Ancestral Healing, rank 3
+wotlk 16256 0 on=crit # Flurry, rank 1
+wotlk 16257 0 on=empty rest=500 # Flurry, rank 1
+wotlk 16277 0 rest=500 # Flurry, rank 2
+wotlk 16278 0 rest=500 # Flurry, rank 3
+wotlk 16279 0 rest=500 # Flurry, rank 4
+wotlk 16280 0 rest=500 # Flurry, rank 5
+wotlk 16281 0 on=crit # Flurry, rank 2
+wotlk 16282 0 on=crit # Flurry, rank 3
+wotlk 16283 0 on=crit # Flurry, rank 4
+wotlk 16284 0 on=crit # Flurry, rank 5
+wotlk 16487 0 on=crit # Blood Craze, rank 1
+wotlk 16489 0 on=crit # Blood Craze, rank 2
+wotlk 16492 0 on=crit # Blood Craze, rank 3
+wotlk 16550 0 on=crit # Bonespike, rank 1
+wotlk 16620 0 rest=30000 # Proc Self Invulnerability
+wotlk 16624 0 on=block # Thorium Shield Spike
+wotlk 16689 1 rest=1000 # Nature's Grasp, rank 1
+wotlk 16792 0 rest=2000 # Furious Anger
+wotlk 16810 1 rest=1000 # Nature's Grasp, rank 2
+wotlk 16811 1 rest=1000 # Nature's Grasp, rank 3
+wotlk 16812 1 rest=1000 # Nature's Grasp, rank 4
+wotlk 16813 1 rest=1000 # Nature's Grasp, rank 5
+wotlk 16864 0 ppm=2.5 # Omen of Clarity
+wotlk 16880 0 school=7e on=crit # Nature's Grace
+wotlk 16952 0 bits=7:0 on=crit # Blood Frenzy, rank 1
+wotlk 16958 0 on=crit # Primal Fury, rank 1
+wotlk 17106 1 bits=7:0 # Intensity, rank 1
+wotlk 17107 1 bits=7:0 # Intensity, rank 2
+wotlk 17108 1 bits=7:0 # Intensity, rank 3
+wotlk 17329 1 rest=1000 # Nature's Grasp, rank 6
+wotlk 17364 0 school=8 # Stormstrike
+wotlk 17495 0 on=block # Crest of Retribution
+wotlk 17793 0 bits=5:0 on=hit,crit # Improved Shadow Bolt, rank 1
+wotlk 17796 0 bits=5:0 on=hit,crit # Improved Shadow Bolt, rank 2
+wotlk 17801 0 bits=5:0 on=hit,crit # Improved Shadow Bolt, rank 3
+wotlk 17802 0 bits=5:0 on=hit,crit # Improved Shadow Bolt, rank 4
+wotlk 17803 0 bits=5:0 on=hit,crit # Improved Shadow Bolt, rank 5
+wotlk 18073 0 on=crit # Pyroclasm, rank 2
+wotlk 18094 0 rest=6000 cast=17941 to=self # Nightfall, rank 1
+wotlk 18095 0 rest=6000 cast=17941 to=self # Nightfall, rank 2
+wotlk 18096 0 on=crit # Pyroclasm, rank 1
+wotlk 18119 0 bits=5:0 # Aftermath, rank 1
+wotlk 18120 0 bits=5:0 # Aftermath, rank 2
+wotlk 18189 0 rest=1000 # TEST Arcane Concentration, rank 5
+wotlk 18943 0 rest=3000 # Double Attack
+wotlk 18983 0 rest=30000 # Heal on Kill
+wotlk 19184 0 bits=9:0 # Entrapment, rank 1
+wotlk 19194 0 rest=3000 # Double Attack
+wotlk 19387 0 bits=9:0 # Entrapment, rank 2
+wotlk 19388 0 bits=9:0 # Entrapment, rank 3
+wotlk 19449 0 rest=3000 # Magma Spit
+wotlk 19514 0 rest=3500 # Lightning Shield
+wotlk 19817 0 rest=3000 # Double Attack
+wotlk 19818 0 rest=3000 # Double Attack
+wotlk 20049 0 on=crit # Vengeance, rank 1
+wotlk 20056 0 on=crit # Vengeance, rank 2
+wotlk 20057 0 on=crit # Vengeance, rank 3
+wotlk 20128 0 on=block # Redoubt
+wotlk 20131 0 on=block # Redoubt
+wotlk 20132 0 on=block # Redoubt
+wotlk 20154 0 school=1 # Seal of Righteousness
+wotlk 20164 0 ppm=5 # Seal of Justice
+wotlk 20165 0 ppm=20 # Seal of Light
+wotlk 20166 0 ppm=15 # Seal of Wisdom
+wotlk 20178 0 rest=1000 # Reckoning
+wotlk 20185 0 cast=20267 of=other_health to=other # Judgement of Light, rank 1
+wotlk 20186 0 cast=20268 of=other_mana part=2 to=other # Judgement of Wisdom, rank 1
+wotlk 20210 0 bits=10:0 on=crit cast=20272 of=cost part=30 to=self # Illumination, rank 1
+wotlk 20212 0 bits=10:0 on=crit cast=20272 of=cost part=30 to=self # Illumination, rank 2
+wotlk 20213 0 bits=10:0 on=crit cast=20272 of=cost part=30 to=self # Illumination, rank 3
+wotlk 20214 0 bits=10:0 on=crit cast=20272 of=cost part=30 to=self # Illumination, rank 4
+wotlk 20215 0 bits=10:0 on=crit cast=20272 of=cost part=30 to=self # Illumination, rank 5
+wotlk 20234 0 bits=10:0 to=other # Improved Lay on Hands, rank 1
+wotlk 20235 0 bits=10:0 # Improved Lay on Hands, rank 2
+wotlk 20375 0 school=1 rest=1000 # Seal of Command
+wotlk 20375 2 school=1 rest=1000 # Seal of Command
+wotlk 20500 0 bits=4:0 # Improved Berserker Rage, rank 1
+wotlk 20501 0 bits=4:0 # Improved Berserker Rage, rank 2
+wotlk 20545 0 rest=3500 # Lightning Shield
+wotlk 20705 0 on=crit # Power Shield 500
+wotlk 20784 0 on=crit # Tamed Pet Passive 07 (DND)
+wotlk 20911 0 on=dodge,parry,block cast=57319 to=self # Blessing of Sanctuary
+wotlk 20925 0 on=block # Holy Shield, rank 1
+wotlk 20925 1 on=block # Holy Shield, rank 1
+wotlk 20925 2 on=block # Holy Shield, rank 1
+wotlk 20927 0 on=block # Holy Shield, rank 2
+wotlk 20927 1 on=block # Holy Shield, rank 2
+wotlk 20927 2 on=block # Holy Shield, rank 2
+wotlk 20928 0 on=block # Holy Shield, rank 3
+wotlk 20928 1 on=block # Holy Shield, rank 3
+wotlk 20928 2 on=block # Holy Shield, rank 3
+wotlk 21185 0 rest=10000 # Spinal Reaper
+wotlk 21747 0 ppm=1 # Lawbringer
+wotlk 21853 0 rest=5000 # Reactive Fade
+wotlk 21882 0 on=crit # Judgement Smite
+wotlk 21890 0 bits=4:0 # Warrior's Wrath
+wotlk 21911 0 do=script # Puncture
+wotlk 22007 0 bits=3:0 on=empty # Netherwind Focus
+wotlk 22618 0 on=block rest=1000 # Force Reactive Disk
+wotlk 22620 0 rest=1000 # Force Reactive Disk
+wotlk 22648 0 on=crit rest=120000 # Call of Eskhandar
+wotlk 22857 0 do=script # Retaliation
+wotlk 23378 0 rest=3000 # Magma Splash
+wotlk 23547 0 on=parry # Parry
+wotlk 23548 0 on=block # Parry
+wotlk 23551 0 cast=23552 to=other # Lightning Shield
+wotlk 23552 0 rest=3500 cast=27635 to=other # Lightning Shield
+wotlk 23572 0 rest=1000 cast=23571 of=cost part=35 to=self # Mana Surge
+wotlk 23578 0 ppm=2 # Expose Weakness
+wotlk 23581 0 ppm=2 # Bloodfang
+wotlk 23686 0 ppm=2 # Lightning Strike
+wotlk 23688 0 on=empty # Aura of the Blue Dragon
+wotlk 23689 0 ppm=4 # Heroism
+wotlk 23695 0 bits=4:0 # Improved Hamstring, rank 3
+wotlk 23721 0 bits=9:0 # Arcane Infused
+wotlk 23780 0 cast=23781 to=self # Aegis of Preservation
+wotlk 23780 1 do=script # Aegis of Preservation
+wotlk 23920 0 on=reflect # Spell Reflection
+wotlk 24256 0 rest=240000 # Primal Blessing Trigger DND
+wotlk 24353 0 on=crit # Primal Instinct
+wotlk 24389 1 bits=3:0 # Chaos Fire
+wotlk 24398 0 on=empty rest=3500 # Water Shield, rank 7
+wotlk 24398 1 on=empty rest=3500 # Water Shield, rank 7
+wotlk 24905 2 on=crit ppm=15 # Moonkin Form (Passive)
+wotlk 24932 1 on=crit rest=6000 # Leader of the Pack
+wotlk 25020 0 rest=3500 # Lightning Shield
+wotlk 25050 0 school=4 # Mark of Flames
+wotlk 25296 1 bits=9:0 # Aspect of the Hawk, rank 7
+wotlk 25469 0 on=empty rest=3500 cast=26371 to=other # Lightning Shield, rank 8
+wotlk 25472 0 on=empty rest=3500 cast=26372 to=other # Lightning Shield, rank 9
+wotlk 25669 0 ppm=1 # Decapitate
+wotlk 25899 0 on=dodge,parry,block cast=57319 to=self # Greater Blessing of Sanctuary
+wotlk 25988 0 on=crit cast=25997 of=struck most=50 to=other # Eye for an Eye, rank 2
+wotlk 26016 0 ppm=3 # Vindication, rank 2
+wotlk 26107 0 on=miss,parry,block # Symbols of Unending Life Finisher Bonus
+wotlk 26119 0 bits=10:0 on=empty # Stormcaller Spelldamage Bonus
+wotlk 26128 0 on=resist # Enigma Resist Bonus
+wotlk 26135 0 bits=10:0 on=empty # Battlegear of Eternal Justice
+wotlk 26169 0 cast=26170 of=healed part=10 to=self # Oracle Healing Bonus
+wotlk 26467 0 cast=26470 of=healed part=15 to=other # Persistent Shield
+wotlk 26480 0 ppm=15 # Badge of the Swarmguard
+wotlk 26605 0 on=crit # Bloodcrown
+wotlk 27009 1 rest=1000 # Nature's Grasp, rank 7
+wotlk 27044 1 bits=9:0 # Aspect of the Hawk, rank 8
+wotlk 27179 0 on=block # Holy Shield, rank 4
+wotlk 27179 1 on=block # Holy Shield, rank 4
+wotlk 27179 2 on=block # Holy Shield, rank 4
+wotlk 27217 2 do=script # Drain Soul, rank 5
+wotlk 27419 0 ppm=3 # Warrior's Resolve
+wotlk 27498 0 ppm=3 # Crusader's Wrath
+wotlk 27521 0 on=empty rest=15000 # Mana Restore
+wotlk 27522 0 do=script # Mana Drain Trigger
+wotlk 27539 0 rest=10000 # Obsidian Armor
+wotlk 27561 0 rest=20000 # Silence Trigger
+wotlk 27656 0 ppm=3 # Flame Lash
+wotlk 27774 0 bits=11:0 on=empty # The Furious Storm
+wotlk 27787 0 ppm=3 # Rogue Armor Energize
+wotlk 27811 0 on=crit cast=27813 of=damage over=3 to=self # Blessed Recovery, rank 1
+wotlk 27815 0 on=crit cast=27817 of=damage over=3 to=self # Blessed Recovery, rank 2
+wotlk 27816 0 on=crit cast=27818 of=damage over=3 to=self # Blessed Recovery, rank 3
+wotlk 27997 0 rest=50000 # Spellsurge Trigger
+wotlk 28592 0 school=10 bits=3:0 # Winter's Chill, rank 2
+wotlk 28593 0 school=10 bits=3:0 # Winter's Chill, rank 3
+wotlk 28719 0 on=crit cast=28742 of=cost part=30 to=self # Healing Touch
+wotlk 28752 0 on=crit # Adrenaline Rush
+wotlk 28780 0 rest=750 # The Eye of the Dead
+wotlk 28780 1 rest=750 # The Eye of the Dead
+wotlk 28802 0 on=empty # Epiphany
+wotlk 28809 0 on=crit cast=28810 to=other # Greater Heal
+wotlk 28812 0 on=crit # Head Rush
+wotlk 28816 0 ppm=3 # Invigorate
+wotlk 28845 0 do=script # Cheat Death
+wotlk 28847 0 cast=28848 to=self # Healing Touch Refund
+wotlk 28849 0 cast=28850 to=self # Lesser Healing Wave
+wotlk 29074 0 school=14 bits=3:0 on=crit once=1 cast=29077 of=cost to=self # Master of Elements, rank 1
+wotlk 29075 0 school=14 bits=3:0 on=crit once=1 cast=29077 of=cost to=self # Master of Elements, rank 2
+wotlk 29076 0 school=14 bits=3:0 on=crit once=1 cast=29077 of=cost to=self # Master of Elements, rank 3
+wotlk 29118 0 rest=10000 # Feather Burst
+wotlk 29119 0 rest=8000 # Feather Burst
+wotlk 29150 0 ppm=3 # Electric Discharge
+wotlk 29179 0 on=crit rest=500 # Elemental Devastation, rank 2
+wotlk 29180 0 on=crit rest=500 # Elemental Devastation, rank 3
+wotlk 29220 0 rest=10000 # Fiery Festival Brew
+wotlk 29307 0 on=hit,crit,absorb # Infected Wound; measured
+wotlk 29315 0 rest=24000 # Phase Shift
+wotlk 29385 0 ppm=7 rest=1000 # Seal of Command
+wotlk 29441 0 on=resist rest=1000 cast=29442 of=mana to=self # Magic Absorption, rank 1
+wotlk 29444 0 on=resist rest=1000 cast=29442 of=mana to=self # Magic Absorption, rank 2
+wotlk 29455 0 on=block # Felsteel Shield Spike
+wotlk 29494 0 do=script # Temptation
+wotlk 29501 0 ppm=3 # Frost Arrow
+wotlk 29593 1 on=dodge,parry,block # Improved Defensive Stance, rank 1
+wotlk 29594 1 on=dodge,parry,block # Improved Defensive Stance, rank 2
+wotlk 29601 0 on=empty do=script # Enlightenment
+wotlk 29624 0 ppm=3 # Searing Arrow
+wotlk 29625 0 ppm=3 # Flaming Cannonball
+wotlk 29626 0 ppm=3 # Shadow Bolt
+wotlk 29632 0 ppm=3 # Shadow Shot
+wotlk 29633 0 ppm=3 # Fire Blast
+wotlk 29634 0 ppm=3 # Quill Shot
+wotlk 29635 0 ppm=3 # Flaming Shell
+wotlk 29636 0 ppm=3 # Venom Shot
+wotlk 29637 0 ppm=3 # Keeper's Sting
+wotlk 29788 0 rest=1000 # Return Fire
+wotlk 29793 0 rest=1000 # Return Fire
+wotlk 29794 0 rest=1000 # Return Fire
+wotlk 29834 0 mech=840 on=empty from=other cast=29841 to=self # Second Wind, rank 1
+wotlk 29838 0 mech=840 on=empty from=other cast=29842 to=self # Second Wind, rank 2
+wotlk 30003 0 on=reflect # Sheen of Zanza
+wotlk 30160 0 on=crit rest=500 # Elemental Devastation, rank 1
+wotlk 30293 0 cast=30294 of=damage to=self # Soul Leech, rank 1
+wotlk 30295 0 cast=30294 of=damage to=self # Soul Leech, rank 2
+wotlk 30296 0 cast=30294 of=damage to=self # Soul Leech, rank 3
+wotlk 30299 0 school=7e do=script # Nether Protection, rank 1
+wotlk 30301 0 school=7e do=script # Nether Protection, rank 2
+wotlk 30302 0 school=7e do=script # Nether Protection, rank 3
+wotlk 30557 0 rest=30000 # Wrath of the Titans
+wotlk 30564 0 rest=2000 # Worgen's Spite
+wotlk 30701 0 school=1c # Elemental Absorption, rank 1
+wotlk 30705 0 school=1c # Elemental Absorption, rank 5
+wotlk 30823 0 ppm=10.5 of=attack to=self # Shamanistic Rage
+wotlk 30881 0 rest=30000 do=script # Nature's Guardian, rank 1
+wotlk 30883 0 rest=30000 do=script # Nature's Guardian, rank 2
+wotlk 30884 0 rest=30000 do=script # Nature's Guardian, rank 3
+wotlk 30885 0 rest=30000 do=script # Nature's Guardian, rank 4
+wotlk 30886 0 rest=30000 do=script # Nature's Guardian, rank 5
+wotlk 30937 0 school=20 # Mark of Shadow
+wotlk 31073 0 do=script # Conflagrate Self Proc
+wotlk 31124 0 bits=8:0 # Blade Twisting, rank 1
+wotlk 31126 0 bits=8:0 # Blade Twisting, rank 2
+wotlk 31244 0 bits=8:0 on=miss,dodge,parry cast=31663 of=cost to=self # Quick Recovery, rank 1
+wotlk 31245 0 bits=8:0 on=miss,dodge,parry cast=31663 of=cost to=self # Quick Recovery, rank 2
+wotlk 31255 0 rest=5000 do=script # Deadly Swiftness, rank 1
+wotlk 31256 2 rest=2000 # Frost Armor
+wotlk 31394 0 school=20 # Mark of Shadow
+wotlk 31569 1 bits=3:0 # Improved Blink, rank 1
+wotlk 31570 1 bits=3:0 # Improved Blink, rank 2
+wotlk 31641 0 cast=31643 to=self # Blazing Speed, rank 1
+wotlk 31642 0 cast=31643 to=self # Blazing Speed, rank 2
+wotlk 31757 0 rest=6000 # Pulverize
+wotlk 31765 0 rest=3500 # Lightning Shield
+wotlk 31785 0 events=8000 on=hit,crit from=other cast=31786 of=gained to=self # Spiritual Attunement, rank 1
+wotlk 31794 0 on=empty # Focused Mind
+wotlk 31801 0 school=1 # Seal of Vengeance
+wotlk 31801 2 school=1 # Seal of Vengeance
+wotlk 31876 0 bits=10:0 # Judgements of the Wise, rank 1
+wotlk 31877 0 bits=10:0 # Judgements of the Wise, rank 2
+wotlk 31878 0 bits=10:0 # Judgements of the Wise, rank 3
+wotlk 31904 0 on=block # Holy Shield
+wotlk 32066 0 rest=60000 # Fungal Decay
+wotlk 32339 0 rest=3000 # Fiery Broom Proc
+wotlk 32587 0 on=block # Shield Block
+wotlk 32593 0 rest=3500 cast=379 of=amount to=self # Earth Shield, rank 2
+wotlk 32593 1 rest=3500 # Earth Shield, rank 2
+wotlk 32594 0 rest=3500 cast=379 of=amount to=self # Earth Shield, rank 3
+wotlk 32594 1 rest=3500 # Earth Shield, rank 3
+wotlk 32642 0 on=block # Spore Cloud
+wotlk 32732 0 rest=4000 # Flay
+wotlk 32734 0 rest=3500 do=script # Earth Shield
+wotlk 32776 0 on=block # Redoubt
+wotlk 32777 0 on=block # Holy Shield
+wotlk 32777 1 on=block # Holy Shield
+wotlk 32837 0 on=empty rest=35000 # Spell Focus Trigger
+wotlk 32844 0 ppm=2 # Lesser Heroism
+wotlk 32885 0 on=crit # Infuriate
+wotlk 32898 0 rest=3000 # Feedback Proc
+wotlk 32910 0 rest=1000 # Windfury
+wotlk 32912 0 rest=1000 # Windfury
+wotlk 32981 0 rest=25000 # Verdant Flame
+wotlk 33089 0 on=block # Vigilance of the Colossus
+wotlk 33127 0 ppm=7 rest=1000 # Seal of Command
+wotlk 33127 2 ppm=7 rest=1000 # Seal of Command
+wotlk 33142 0 on=crit # Blessed Resilience, rank 1
+wotlk 33145 0 on=crit # Blessed Resilience, rank 2
+wotlk 33146 0 on=crit # Blessed Resilience, rank 3
+wotlk 33150 0 on=crit rest=6000 # Surge of Light, rank 1
+wotlk 33154 0 on=crit rest=6000 # Surge of Light, rank 2
+wotlk 33207 0 rest=8000 # Gossip NPC Periodic - Fidget
+wotlk 33297 0 rest=45000 # Spell Haste Trinket
+wotlk 33299 0 on=empty # Coilfang Slave Pens Lvl 70 Boss3a Caster Trinket
+wotlk 33510 0 ppm=5 # Health Restore
+wotlk 33511 0 rest=17000 # Mana Restore
+wotlk 33522 0 rest=25000 # Mana Restore 2
+wotlk 33648 0 on=crit rest=50000 # Reflection of Torment
+wotlk 33736 0 on=empty rest=3500 # Water Shield, rank 8
+wotlk 33736 1 on=empty rest=3500 # Water Shield, rank 8
+wotlk 33746 0 rest=10000 # Essence Infused Mushroom
+wotlk 33757 0 rest=3000 # Windfury Weapon (Passive), rank 1
+wotlk 33759 0 rest=10000 # Power Infused Mushroom
+wotlk 33776 0 events=8000 on=hit,crit from=other cast=31786 of=gained to=self # Spiritual Attunement, rank 2
+wotlk 33881 0 on=crit # Natural Perfection, rank 1
+wotlk 33882 0 on=crit # Natural Perfection, rank 2
+wotlk 33883 0 on=crit # Natural Perfection, rank 3
+wotlk 33896 0 on=absorb cast=33898 to=self # Desperate Defense
+wotlk 33896 2 on=absorb do=script # Desperate Defense
+wotlk 33953 0 on=empty rest=45000 do=script # Essence of Life
+wotlk 34080 0 on=resist # Riposte Stance
+wotlk 34080 1 on=resist # Riposte Stance
+wotlk 34158 0 rest=8000 # Fungal Decay
+wotlk 34191 0 rest=5000 # Elemental Response
+wotlk 34201 0 rest=15000 # Shift Form
+wotlk 34262 0 on=empty # Mercy
+wotlk 34303 0 rest=3500 # Nether Charge
+wotlk 34303 1 rest=3500 # Nether Charge
+wotlk 34320 0 on=crit rest=45000 # Call of the Nexus
+wotlk 34329 0 rest=30000 # Elemental Response
+wotlk 34355 0 rest=3500 # Poison Shield
+wotlk 34365 0 rest=10000 # Ebon Poison
+wotlk 34392 0 rest=2000 # Stinger Rage
+wotlk 34497 0 on=crit cast=34720 of=cost part=40 to=self # Thrill of the Hunt, rank 1
+wotlk 34498 0 on=crit cast=34720 of=cost part=40 to=self # Thrill of the Hunt, rank 2
+wotlk 34499 0 on=crit cast=34720 of=cost part=40 to=self # Thrill of the Hunt, rank 3
+wotlk 34500 0 on=crit # Expose Weakness, rank 1
+wotlk 34502 0 on=crit # Expose Weakness, rank 2
+wotlk 34503 0 on=crit # Expose Weakness, rank 3
+wotlk 34524 0 rest=5000 # Elemental Response
+wotlk 34582 0 rest=30000 # Elemental Response
+wotlk 34584 0 rest=50000 # Love Struck
+wotlk 34586 0 ppm=1.5 # Romulo's Poison
+wotlk 34598 0 rest=50000 # Karazhan Caster Robe
+wotlk 34749 0 on=resist # Recurring Power
+wotlk 34753 0 bits=6:0 on=crit # Holy Concentration, rank 1
+wotlk 34774 0 ppm=1.5 rest=20000 # Magtheridon Melee Trinket
+wotlk 34783 0 on=reflect # Spell Reflection
+wotlk 34783 1 on=reflect # Spell Reflection
+wotlk 34784 1 on=empty # Intervene
+wotlk 34827 0 rest=4000 # Water Shield
+wotlk 34827 1 rest=4000 # Water Shield
+wotlk 34859 0 bits=6:0 on=crit # Holy Concentration, rank 2
+wotlk 34860 0 bits=6:0 on=crit # Holy Concentration, rank 3
+wotlk 34914 0 bits=6:0 from=caster cast=57669 to=caster # Vampiric Touch, rank 1
+wotlk 34914 2 bits=6:0 # Vampiric Touch, rank 1
+wotlk 34916 0 bits=6:0 from=caster cast=57669 to=caster # Vampiric Touch, rank 2
+wotlk 34916 2 bits=6:0 # Vampiric Touch, rank 2
+wotlk 34917 0 bits=6:0 from=caster cast=57669 to=caster # Vampiric Touch, rank 3
+wotlk 34917 2 bits=6:0 # Vampiric Touch, rank 3
+wotlk 34935 0 rest=8000 # Backlash, rank 1
+wotlk 34938 0 rest=8000 # Backlash, rank 2
+wotlk 34939 0 rest=8000 # Backlash, rank 3
+wotlk 34950 0 on=crit # Go for the Throat, rank 1
+wotlk 34954 0 on=crit # Go for the Throat, rank 2
+wotlk 35077 0 rest=60000 # Band of the Eternal Defender
+wotlk 35080 0 ppm=1 rest=60000 # Band of the Eternal Champion
+wotlk 35083 0 rest=60000 # Band of the Eternal Sage
+wotlk 35086 0 rest=60000 # Band of the Eternal Restorer
+wotlk 35121 0 on=crit do=script # Nether Power
+wotlk 35230 0 rest=5000 # Sporeskin
+wotlk 35249 0 rest=8000 # Choking Vines
+wotlk 35408 0 rest=8000 # Fear Proc
+wotlk 35541 0 events=800000 # Combat Potency, rank 1
+wotlk 35550 0 events=800000 # Combat Potency, rank 2
+wotlk 35551 0 events=800000 # Combat Potency, rank 3
+wotlk 35552 0 events=800000 # Combat Potency, rank 4
+wotlk 35553 0 events=800000 # Combat Potency, rank 5
+wotlk 35848 0 rest=4000 # Coldflame
+wotlk 35922 0 rest=1000 # Energy Flare
+wotlk 36032 0 school=40 # Arcane Blast
+wotlk 36096 0 on=reflect # Spell Reflection
+wotlk 36096 1 on=reflect do=script # Spell Reflection
+wotlk 36541 0 school=4 # Curse of Burning Shadows
+wotlk 36637 0 rest=3000 # Immolate
+wotlk 36733 0 rest=15000 # Elemental Response
+wotlk 37165 0 bits=8:0 # Haste
+wotlk 37168 0 bits=8:0 do=script # Finisher Combo
+wotlk 37170 0 ppm=1 # Free Finisher Chance
+wotlk 37173 0 bits=8:0 rest=30000 # Armor Penetration
+wotlk 37189 0 on=crit rest=60000 # Recuced Holy Light Cast Time
+wotlk 37193 0 on=block # Infused Shield
+wotlk 37197 0 on=empty rest=45000 # Spell Damage
+wotlk 37213 0 on=crit # Mana Cost Reduction
+wotlk 37214 0 on=empty # Energized
+wotlk 37227 0 on=crit rest=60000 # Improved Healing Wave
+wotlk 37227 1 bits=11:0 on=crit rest=60000 # Improved Healing Wave
+wotlk 37237 0 on=crit # Lightning Bolt Discount
+wotlk 37247 0 school=8 on=empty rest=40000 # Regain Mana
+wotlk 37288 0 cast=37238 to=self # Mana Restore
+wotlk 37295 0 cast=37238 to=self # Mana Restore
+wotlk 37336 0 do=script # Druid Forms Trinket
+wotlk 37377 0 school=20 on=empty cast=37379 to=self # Shadowflame
+wotlk 37443 0 on=crit # Crit Bonus Damage
+wotlk 37514 0 on=parry # Blade Turning
+wotlk 37519 0 on=dodge,parry # Rage Bonus
+wotlk 37523 0 on=block # Reinforced Shield
+wotlk 37594 0 do=script # Greater Heal Refund
+wotlk 37600 0 on=empty # Offensive Discount
+wotlk 37601 0 on=empty # Relentlessness
+wotlk 37655 0 on=empty rest=50000 # Bonus Mana Regen
+wotlk 37657 0 on=crit rest=2500 do=script # Lightning Capacitor
+wotlk 37705 0 on=empty do=script # Healing Discount
+wotlk 38026 0 school=1 on=immune # Viscous Shield
+wotlk 38031 0 on=block # Shield Block
+wotlk 38031 1 on=block # Shield Block
+wotlk 38164 0 rest=120000 do=script # Unyielding Knights
+wotlk 38184 0 rest=1000 # Windfury
+wotlk 38196 0 cast=31285 of=damage part=300 to=self # Vampiric Aura
+wotlk 38290 0 ppm=1.6 # Santos' Blessing
+wotlk 38299 0 rest=15000 # HoTs on Heals
+wotlk 38319 0 rest=50000 # Forgotten Knowledge
+wotlk 38326 0 on=crit # Crit Threat Reduction Melee
+wotlk 38327 0 on=crit # Crit Threat Reduction Spell
+wotlk 38334 0 rest=50000 # Proc Mana Regen
+wotlk 38347 0 on=crit rest=45000 # Crit Proc Spell Damage
+wotlk 38350 0 on=crit rest=45000 # Crit Proc Heal
+wotlk 38805 0 rest=3000 # Immolate
+wotlk 38857 0 on=empty # Spell Ground
+wotlk 39027 0 rest=3500 # Poison Shield
+wotlk 39067 0 rest=3500 # Lightning Shield
+wotlk 39372 0 school=30 cast=39373 of=damage to=self # Frozen Shadoweave
+wotlk 39437 0 school=4 on=empty cast=37378 to=self # Shadowflame Hellfire and RoF
+wotlk 39440 0 on=empty # Aura of the Crusade
+wotlk 39442 0 on=hit # Aura of Wrath
+wotlk 39443 0 on=crit # Aura of Wrath
+wotlk 39530 0 on=empty # Focus
+wotlk 39556 0 rest=17000 # Mana Restore
+wotlk 39598 0 rest=17000 # Mana Restore
+wotlk 39647 0 do=script # Curse of Mending
+wotlk 39831 1 rest=3000 # Light of the Naaru
+wotlk 39831 2 rest=3000 # Light of the Naaru
+wotlk 39832 1 rest=3000 do=script # Light of the Naaru
+wotlk 39958 0 ppm=0.7 rest=40000 # Skyfire Swiftness
+wotlk 40250 0 rest=2000 # Improved Duration
+wotlk 40303 0 rest=1000 # Spell Bomb
+wotlk 40336 0 do=script # Mana Drain Trigger
+wotlk 40363 2 do=script # Entangling Roots
+wotlk 40394 0 rest=45000 # Demonic Infusion
+wotlk 40407 0 ppm=6 # Illidan Tank Shield
+wotlk 40444 0 on=block # Black Temple Tank Trinket
+wotlk 40475 0 ppm=3 # Black Temple Melee Trinket
+wotlk 40482 0 on=crit # Mage Tier 6 Trinket
+wotlk 40546 0 rest=500 do=script # Retaliation
+wotlk 40594 2 rest=2000 do=script # Fel Rage
+wotlk 40771 0 do=script # Spell Reflect Aura
+wotlk 40773 0 rest=5000 # Shard Hide
+wotlk 40816 0 rest=7000 # Saber Lash
+wotlk 40899 0 rest=8000 # Felfire Proc
+wotlk 40971 0 do=script # Bonus Healing
+wotlk 41034 0 do=script # Spell Absorption
+wotlk 41151 0 rest=3500 # Lightning Shield
+wotlk 41198 1 on=empty # Intervene
+wotlk 41260 0 rest=10000 # Aviana's Purpose
+wotlk 41262 0 rest=10000 # Aviana's Will
+wotlk 41266 0 rest=1000 # Energy Flare
+wotlk 41381 0 on=immune # Shell of Life
+wotlk 41381 1 on=immune # Shell of Life
+wotlk 41393 0 on=parry rest=15000 # Riposte
+wotlk 41434 0 ppm=2 rest=45000 # The Twin Blades of Azzinoth
+wotlk 41469 0 ppm=7 rest=1000 # Seal of Command
+wotlk 41469 2 ppm=7 rest=1000 # Seal of Command
+wotlk 41989 0 ppm=0.5 # Fists of Fury
+wotlk 42083 0 on=crit rest=45000 # Fury of the Crashing Waves
+wotlk 42135 0 rest=90000 # Lesser Rune of Warding
+wotlk 42136 0 rest=90000 # Greater Rune of Warding
+wotlk 42636 1 rest=1000 # Birmingham Tools Test 3
+wotlk 42760 0 rest=20000 # Goblin Gumbo
+wotlk 42770 0 mech=840 on=empty from=other cast=42771 to=self # Second Wind, rank 2
+wotlk 43124 0 rest=4000 # Lifesteal
+wotlk 43224 0 rest=4000 # Fury of the Ashbringer
+wotlk 43443 0 on=reflect # Spell Reflection
+wotlk 43730 1 ppm=5 rest=10000 # Electrified
+wotlk 43737 0 rest=10000 # Primal Instinct
+wotlk 43748 0 rest=10000 # Elemental Strength
+wotlk 43750 0 rest=30000 # Energized
+wotlk 43819 0 on=empty # Lucidity
+wotlk 43820 0 do=script # Charm of the Witch Doctor
+wotlk 43877 0 do=script # Headless Horseman Climax - OnKill Proc
+wotlk 43983 0 rest=500 # Energy Storm
+wotlk 44326 0 rest=10000 # Pure Energy Passive
+wotlk 44404 0 bits=3:0 # Missile Barrage, rank 1
+wotlk 44442 0 on=empty rest=1000 # Firestarter, rank 1
+wotlk 44443 0 on=empty rest=1000 # Firestarter, rank 2
+wotlk 44445 1 bits=3:0 # Hot Streak, rank 1
+wotlk 44446 1 bits=3:0 # Hot Streak, rank 2
+wotlk 44448 1 bits=3:0 # Hot Streak, rank 3
+wotlk 44449 1 bits=3:0 on=crit cast=44450 of=cost to=self # Burnout, rank 1
+wotlk 44469 1 bits=3:0 on=crit cast=44450 of=cost to=self # Burnout, rank 2
+wotlk 44470 1 bits=3:0 on=crit cast=44450 of=cost to=self # Burnout, rank 3
+wotlk 44471 1 bits=3:0 on=crit cast=44450 of=cost to=self # Burnout, rank 4
+wotlk 44472 1 bits=3:0 on=crit cast=44450 of=cost to=self # Burnout, rank 5
+wotlk 44480 0 rest=100 # Seal of Wrath
+wotlk 44543 0 chance=7 # Fingers of Frost, rank 1
+wotlk 44545 0 chance=15 # Fingers of Frost, rank 2
+wotlk 44557 1 rest=6000 # Enduring Winter, rank 1
+wotlk 44560 1 rest=6000 # Enduring Winter, rank 2
+wotlk 44561 1 rest=6000 # Enduring Winter, rank 3
+wotlk 45054 0 rest=15000 # Augment Pain
+wotlk 45057 0 rest=30000 do=script # Evasive Maneuvers
+wotlk 45059 0 on=empty do=script # Vessel of the Naaru
+wotlk 45234 0 on=crit # Focused Will, rank 1
+wotlk 45243 0 on=crit # Focused Will, rank 2
+wotlk 45244 0 on=crit # Focused Will, rank 3
+wotlk 45343 0 rest=1000 do=script # Dark Flame Aura
+wotlk 45354 0 rest=45000 # Item - Sunwell Dungeon Melee Trinket
+wotlk 45355 0 rest=45000 # Item - T7 Melee Trinket Base
+wotlk 45384 1 rest=1000 # Birmingham Tools Test 4
+wotlk 45433 1 rest=1000 # Birmingham Tools Test 5
+wotlk 45444 0 rest=45000 # Bonfire's Blessing
+wotlk 45481 0 rest=45000 # Sunwell Exalted Caster Neck
+wotlk 45482 0 rest=45000 # Sunwell Exalted Melee Neck
+wotlk 45483 0 rest=45000 # Sunwell Exalted Tank Neck
+wotlk 45484 0 rest=45000 # Sunwell Exalted Healer Neck
+wotlk 46025 0 school=20 bits=6:0 # Blackout, rank 5
+wotlk 46030 0 rest=100 # Seal of Wrath
+wotlk 46340 0 rest=4000 # Crates Carried
+wotlk 46364 0 rest=45000 # Bonfire's Blessing
+wotlk 46478 0 rest=1000 # Fel Lightning
+wotlk 46569 0 rest=45000 # Sunwell Exalted Caster Neck
+wotlk 46662 0 rest=25000 # Deathfrost
+wotlk 46810 0 rest=7000 # Frozen Core Gets Hit
+wotlk 46832 0 on=empty rest=15000 # Moonkin Starfire Bonus
+wotlk 46854 0 on=crit # Trauma, rank 1
+wotlk 46855 0 on=crit # Trauma, rank 2
+wotlk 46867 0 on=crit # Wrecking Crew, rank 1
+wotlk 46913 0 bits=4:0 # Bloodsurge, rank 1
+wotlk 46914 0 bits=4:0 # Bloodsurge, rank 2
+wotlk 46915 0 bits=4:0 # Bloodsurge, rank 3
+wotlk 46939 0 do=script # Black Bow of the Betrayer
+wotlk 46951 0 bits=4:0 do=script # Sword and Board, rank 1
+wotlk 46952 0 bits=4:0 do=script # Sword and Board, rank 2
+wotlk 46953 0 bits=4:0 do=script # Sword and Board, rank 3
+wotlk 47195 0 rest=30000 # Eradication, rank 1
+wotlk 47196 0 rest=30000 # Eradication, rank 2
+wotlk 47197 0 rest=30000 # Eradication, rank 3
+wotlk 47201 0 bits=5:0 on=empty # Everlasting Affliction
+wotlk 47202 0 bits=5:0 on=empty # Everlasting Affliction
+wotlk 47203 0 bits=5:0 on=empty # Everlasting Affliction
+wotlk 47204 0 bits=5:0 on=empty # Everlasting Affliction
+wotlk 47205 0 bits=5:0 on=empty # Everlasting Affliction
+wotlk 47230 0 cast=54181 of=damage to=pet # Fel Synergy, rank 1
+wotlk 47231 0 cast=54181 of=damage to=pet # Fel Synergy, rank 2
+wotlk 47245 0 school=20 bits=5:0 # Molten Core, rank 1
+wotlk 47246 0 school=20 bits=5:0 # Molten Core, rank 2
+wotlk 47247 0 school=20 bits=5:0 # Molten Core, rank 3
+wotlk 47258 0 on=empty # Backdraft, rank 1
+wotlk 47259 0 on=empty # Backdraft, rank 2
+wotlk 47260 0 on=empty # Backdraft, rank 3
+wotlk 47263 0 school=20 bits=5:0 on=crit rest=20000 # Torture, rank 1
+wotlk 47264 0 school=20 bits=5:0 on=crit rest=20000 # Torture, rank 2
+wotlk 47265 0 school=20 bits=5:0 on=crit rest=20000 # Torture, rank 3
+wotlk 47300 0 rest=1000 do=script # Dark Flame Aura
+wotlk 47509 0 on=crit cast=47753 of=healed to=other # Divine Aegis, rank 1
+wotlk 47511 0 on=crit cast=47753 of=healed to=other # Divine Aegis, rank 2
+wotlk 47515 0 on=crit cast=47753 of=healed to=other # Divine Aegis, rank 3
+wotlk 47580 0 bits=6:0 on=empty to=other do=renew cast_bits=6:8000 # Pain and Suffering, rank 1
+wotlk 47580 1 on=empty # Pain and Suffering, rank 1
+wotlk 47581 0 bits=6:0 on=empty to=other do=renew cast_bits=6:8000 # Pain and Suffering, rank 2
+wotlk 47581 1 on=empty # Pain and Suffering, rank 2
+wotlk 47582 0 bits=6:0 on=empty to=other do=renew cast_bits=6:8000 # Pain and Suffering, rank 3
+wotlk 47582 1 on=empty # Pain and Suffering, rank 3
+wotlk 47699 1 rest=10000 # Crystal Bark
+wotlk 47855 2 do=script # Drain Soul, rank 6
+wotlk 48110 0 rest=1000 # Prayer of Mending, rank 2
+wotlk 48111 0 rest=1000 # Prayer of Mending, rank 3
+wotlk 48159 0 bits=6:0 from=caster cast=57669 to=caster # Vampiric Touch, rank 4
+wotlk 48159 2 bits=6:0 # Vampiric Touch, rank 4
+wotlk 48160 0 bits=6:0 from=caster cast=57669 to=caster # Vampiric Touch, rank 5
+wotlk 48160 2 bits=6:0 # Vampiric Touch, rank 5
+wotlk 48294 0 rest=500 # Bane
+wotlk 48473 0 do=script # Capture Soul
+wotlk 48483 0 bits=7:0 # Infected Wounds, rank 1
+wotlk 48484 0 bits=7:0 # Infected Wounds, rank 2
+wotlk 48485 0 bits=7:0 # Infected Wounds, rank 3
+wotlk 48496 0 bits=7:0 on=crit cast=48504 of=healed to=other # Living Seed, rank 1
+wotlk 48499 0 bits=7:0 on=crit cast=48504 of=healed to=other # Living Seed, rank 2
+wotlk 48500 0 bits=7:0 on=crit cast=48504 of=healed to=other # Living Seed, rank 3
+wotlk 48504 0 cast=48503 of=amount to=self # Living Seed
+wotlk 48506 0 bits=7:0 # Earth and Moon, rank 1
+wotlk 48510 0 bits=7:0 # Earth and Moon, rank 2
+wotlk 48511 0 bits=7:0 # Earth and Moon, rank 3
+wotlk 48516 0 on=crit rest=30000 # Eclipse, rank 1
+wotlk 48516 1 bits=7:0 on=crit rest=30000 # Eclipse, rank 1
+wotlk 48521 0 on=crit rest=30000 # Eclipse, rank 2
+wotlk 48521 1 bits=7:0 on=crit rest=30000 # Eclipse, rank 2
+wotlk 48525 0 on=crit rest=30000 # Eclipse, rank 3
+wotlk 48525 1 bits=7:0 on=crit rest=30000 # Eclipse, rank 3
+wotlk 48833 0 rest=10000 # Primal Instinct
+wotlk 48837 0 rest=10000 # Elemental Tenacity
+wotlk 48951 0 on=block # Holy Shield, rank 5
+wotlk 48951 1 on=block # Holy Shield, rank 5
+wotlk 48951 2 on=block # Holy Shield, rank 5
+wotlk 48952 0 on=block # Holy Shield, rank 6
+wotlk 48952 1 on=block # Holy Shield, rank 6
+wotlk 48952 2 on=block # Holy Shield, rank 6
+wotlk 48979 0 cast=50163 of=amount to=self # Butchery, rank 1
+wotlk 48988 0 on=crit # Bloody Vengeance, rank 1
+wotlk 49005 0 cast=61607 to=other # Mark of Blood
+wotlk 49015 0 cast=50181 of=health to=self # Vendetta, rank 1
+wotlk 49018 0 bits=15:0 # Sudden Doom, rank 1
+wotlk 49027 0 rest=20000 # Bloodworms, rank 1
+wotlk 49121 0 do=script # Shred
+wotlk 49182 0 do=script # Blade Barrier, rank 1
+wotlk 49188 1 bits=15:0 do=script # Rime, rank 1
+wotlk 49194 0 cast=50536 of=damage to=other # Unholy Blight
+wotlk 49200 0 do=script # Acclimation, rank 1
+wotlk 49217 0 rest=500 # Wandering Plague, rank 1
+wotlk 49219 0 cast=50463 to=other # Blood-Caked Blade, rank 1
+wotlk 49222 0 rest=2000 # Bone Shield
+wotlk 49222 1 rest=2000 # Bone Shield
+wotlk 49280 0 on=empty rest=3500 cast=49278 to=other # Lightning Shield, rank 10
+wotlk 49281 0 on=empty rest=3500 cast=49279 to=other # Lightning Shield, rank 11
+wotlk 49283 0 rest=3500 cast=379 of=amount to=self # Earth Shield, rank 4
+wotlk 49283 1 rest=3500 # Earth Shield, rank 4
+wotlk 49284 0 rest=3500 cast=379 of=amount to=self # Earth Shield, rank 5
+wotlk 49284 1 rest=3500 # Earth Shield, rank 5
+wotlk 49483 0 cast=50163 of=amount to=self # Butchery, rank 2
+wotlk 49500 0 do=script # Blade Barrier, rank 2
+wotlk 49501 0 do=script # Blade Barrier, rank 3
+wotlk 49503 0 on=crit # Bloody Vengeance, rank 2
+wotlk 49504 0 on=crit # Bloody Vengeance, rank 3
+wotlk 49529 0 bits=15:0 # Sudden Doom, rank 2
+wotlk 49530 0 bits=15:0 # Sudden Doom, rank 3
+wotlk 49542 0 rest=20000 # Bloodworms, rank 2
+wotlk 49543 0 rest=20000 # Bloodworms, rank 3
+wotlk 49622 0 rest=50000 # Bonus Mana Regen
+wotlk 49627 0 cast=50463 to=other # Blood-Caked Blade, rank 2
+wotlk 49628 0 cast=50463 to=other # Blood-Caked Blade, rank 3
+wotlk 49654 0 rest=500 # Wandering Plague, rank 2
+wotlk 49655 0 rest=500 # Wandering Plague, rank 3
+wotlk 49676 0 rest=500 # Stone Fist
+wotlk 49717 0 rest=1000 # Rune Fist
+wotlk 49871 0 rest=2000 # Rune of Retribution
+wotlk 50151 0 do=script # Acclimation, rank 2
+wotlk 50152 0 do=script # Acclimation, rank 3
+wotlk 50154 0 cast=50181 of=health to=self # Vendetta, rank 2
+wotlk 50303 0 rest=10000 # Swine Flu
+wotlk 50421 0 do=script # Scent of Blood
+wotlk 50689 1 do=script # Blood Presence, rank 1
+wotlk 50714 0 on=hit,crit,miss,dodge,parry,block # Unrelenting Onslaught; measured
+wotlk 50720 0 to=caster # Vigilance
+wotlk 50781 0 on=crit rest=6000 # Fate Rune of Primal Energy
+wotlk 50831 0 rest=2000 # Lightning Shield
+wotlk 50844 1 do=script # Blood Mirror
+wotlk 50908 0 rest=4000 # Seal of Onslaught
+wotlk 50908 1 rest=4000 # Seal of Onslaught
+wotlk 50920 0 rest=3000 # Reckless Onslaught
+wotlk 51123 0 ppm=1 # Killing Machine, rank 1; measured
+wotlk 51127 0 ppm=2 # Killing Machine, rank 2; measured
+wotlk 51128 0 ppm=3 # Killing Machine, rank 3; measured
+wotlk 51129 0 ppm=4 # Killing Machine, rank 4; measured
+wotlk 51130 0 ppm=5 # Killing Machine, rank 5; measured
+wotlk 51346 0 rest=10000 # Venture Company Beatdown!
+wotlk 51349 0 rest=10000 # Venture Company Beatdown
+wotlk 51352 0 rest=10000 # Venture Company Beatdown!
+wotlk 51359 0 rest=10000 # Venture Company Beatdown
+wotlk 51414 0 rest=45000 # Venomous Breath Aura
+wotlk 51459 0 events=4 cast=51460 of=damage to=other # Necrosis, rank 1
+wotlk 51462 0 events=4 cast=51460 of=damage to=other # Necrosis, rank 2
+wotlk 51463 0 events=4 cast=51460 of=damage to=other # Necrosis, rank 3
+wotlk 51464 0 events=4 cast=51460 of=damage to=other # Necrosis, rank 4
+wotlk 51465 0 events=4 cast=51460 of=damage to=other # Necrosis, rank 5
+wotlk 51474 1 mech=910 on=empty from=other # Astral Shift, rank 1
+wotlk 51478 1 mech=910 on=empty from=other # Astral Shift, rank 2
+wotlk 51479 1 mech=910 on=empty from=other # Astral Shift, rank 3
+wotlk 51521 0 rest=1000 # Improved Stormstrike, rank 1
+wotlk 51522 0 rest=1000 # Improved Stormstrike, rank 2
+wotlk 51528 0 ppm=2.5 # Maelstrom Weapon, rank 1; measured
+wotlk 51529 0 ppm=5 # Maelstrom Weapon, rank 2; measured
+wotlk 51530 0 ppm=7.5 # Maelstrom Weapon, rank 3; measured
+wotlk 51531 0 ppm=10 # Maelstrom Weapon, rank 4; measured
+wotlk 51532 0 ppm=12.5 # Maelstrom Weapon, rank 5; measured
+wotlk 51556 0 bits=11:0 on=crit cast=52759 of=healed to=self # Ancestral Awakening, rank 1
+wotlk 51557 0 bits=11:0 on=crit cast=52759 of=healed to=self # Ancestral Awakening, rank 2
+wotlk 51558 0 bits=11:0 on=crit cast=52759 of=healed to=self # Ancestral Awakening, rank 3
+wotlk 51620 0 rest=3500 # Lightning Shield
+wotlk 51625 0 cast=44289 to=other # Deadly Brew, rank 1
+wotlk 51626 0 cast=44289 to=other # Deadly Brew, rank 2
+wotlk 51627 0 on=dodge,parry,block # Turn the Tables, rank 1
+wotlk 51628 0 on=dodge,parry,block # Turn the Tables, rank 2
+wotlk 51629 0 on=dodge,parry,block # Turn the Tables, rank 3
+wotlk 51634 0 on=crit # Focused Attacks, rank 1
+wotlk 51635 0 on=crit # Focused Attacks, rank 2
+wotlk 51636 0 on=crit # Focused Attacks, rank 3
+wotlk 51664 0 to=self do=renew cast_bits=8:40000 # Cut to the Chase, rank 1
+wotlk 51665 0 to=self do=renew cast_bits=8:40000 # Cut to the Chase, rank 2
+wotlk 51667 0 to=self do=renew cast_bits=8:40000 # Cut to the Chase, rank 3
+wotlk 51668 0 to=self do=renew cast_bits=8:40000 # Cut to the Chase, rank 4
+wotlk 51669 0 to=self do=renew cast_bits=8:40000 # Cut to the Chase, rank 5
+wotlk 51672 0 on=dodge rest=1000 # Unfair Advantage, rank 1
+wotlk 51674 0 on=dodge rest=1000 # Unfair Advantage, rank 2
+wotlk 51679 1 bits=8:0 # Throwing Specialization, rank 2
+wotlk 51692 0 bits=8:0 # Waylay, rank 1
+wotlk 51696 0 bits=8:0 # Waylay, rank 2
+wotlk 51698 0 on=crit rest=1000 # Honor Among Thieves, rank 1
+wotlk 51700 0 on=crit rest=1000 # Honor Among Thieves, rank 2
+wotlk 51701 0 on=crit rest=1000 # Honor Among Thieves, rank 3
+wotlk 51776 0 rest=3500 # Lightning Shield
+wotlk 51810 1 rest=60000 # Brann Health Checker
+wotlk 51915 0 rest=600000 # Undying Resolve
+wotlk 51940 0 chance=20 # Earthliving Weapon (Passive), rank 1
+wotlk 51989 0 chance=20 # Earthliving Weapon (Passive), rank 2
+wotlk 52004 0 chance=20 # Earthliving Weapon (Passive), rank 3
+wotlk 52005 0 chance=20 # Earthliving Weapon (Passive), rank 4
+wotlk 52007 0 chance=20 # Earthliving Weapon (Passive), rank 5
+wotlk 52008 0 chance=20 # Earthliving Weapon (Passive), rank 6
+wotlk 52020 0 rest=10000 # Snap and Snarl
+wotlk 52127 0 on=empty rest=3500 # Water Shield, rank 1
+wotlk 52127 1 on=empty rest=3500 # Water Shield, rank 1
+wotlk 52129 0 on=empty rest=3500 # Water Shield, rank 2
+wotlk 52129 1 on=empty rest=3500 # Water Shield, rank 2
+wotlk 52131 0 on=empty rest=3500 # Water Shield, rank 3
+wotlk 52131 1 on=empty rest=3500 # Water Shield, rank 3
+wotlk 52134 0 on=empty rest=3500 # Water Shield, rank 4
+wotlk 52134 1 on=empty rest=3500 # Water Shield, rank 4
+wotlk 52136 0 on=empty rest=3500 # Water Shield, rank 5
+wotlk 52136 1 on=empty rest=3500 # Water Shield, rank 5
+wotlk 52138 0 on=empty rest=3500 # Water Shield, rank 6
+wotlk 52138 1 on=empty rest=3500 # Water Shield, rank 6
+wotlk 52342 0 rest=3000 # Seething Evil
+wotlk 52420 0 rest=30000 # Deflection
+wotlk 52423 0 on=parry rest=45000 # Retaliation
+wotlk 52628 0 rest=3000 # Rune of Retribution
+wotlk 52651 0 rest=3500 # Lightning Shield
+wotlk 52701 0 rest=4000 # Lightning Charged
+wotlk 52710 0 rest=2000 # Lightning Charged
+wotlk 52723 0 cast=52724 of=damage part=50 to=self # Vampiric Touch
+wotlk 52734 0 rest=3000 # Dajik's Balance
+wotlk 52871 0 rest=8000 # Hemotoxin
+wotlk 52881 0 rest=12000 # Counterattack
+wotlk 52898 0 on=crit rest=6000 # Spell Damping
+wotlk 53234 0 on=crit cast=63468 of=damage over=8 to=other # Piercing Shots, rank 1
+wotlk 53237 0 on=crit cast=63468 of=damage over=8 to=other # Piercing Shots, rank 2
+wotlk 53238 0 on=crit cast=63468 of=damage over=8 to=other # Piercing Shots, rank 3
+wotlk 53256 0 on=crit # Cobra Strikes, rank 1
+wotlk 53259 0 on=crit # Cobra Strikes, rank 2
+wotlk 53260 0 on=crit # Cobra Strikes, rank 3
+wotlk 53290 0 bits=9:0 on=crit cast=57669 to=self # Hunting Party, rank 1
+wotlk 53291 0 bits=9:0 on=crit cast=57669 to=self # Hunting Party, rank 2
+wotlk 53292 0 bits=9:0 on=crit cast=57669 to=self # Hunting Party, rank 3
+wotlk 53312 1 rest=1000 # Nature's Grasp, rank 8
+wotlk 53380 0 on=crit cast=61840 of=damage over=4 to=other # Righteous Vengeance, rank 1
+wotlk 53381 0 on=crit cast=61840 of=damage over=4 to=other # Righteous Vengeance, rank 2
+wotlk 53382 0 on=crit cast=61840 of=damage over=4 to=other # Righteous Vengeance, rank 3
+wotlk 53397 0 on=crit # Invigoration, rank 1
+wotlk 53476 1 on=empty # Intervene
+wotlk 53486 1 on=crit # The Art of War, rank 1
+wotlk 53488 1 on=crit # The Art of War, rank 2
+wotlk 53501 1 on=crit cast=54203 of=healed over=4 to=other # Sheath of Light, rank 1
+wotlk 53502 1 on=crit cast=54203 of=healed over=4 to=other # Sheath of Light, rank 2
+wotlk 53503 1 on=crit cast=54203 of=healed over=4 to=other # Sheath of Light, rank 3
+wotlk 53514 0 rest=8000 # Owl's Focus, rank 1
+wotlk 53516 0 rest=8000 # Owl's Focus, rank 2
+wotlk 53569 0 on=crit # Infusion of Light, rank 1
+wotlk 53576 0 on=crit # Infusion of Light, rank 2
+wotlk 53601 0 rest=6000 cast=58597 to=self # Sacred Shield, rank 1
+wotlk 53646 0 on=crit rest=1000 do=script # Demonic Pact, rank 1
+wotlk 53709 2 bits=10:0 # Shield of the Templar, rank 1
+wotlk 53710 2 bits=10:0 # Shield of the Templar, rank 2
+wotlk 53711 2 bits=10:0 # Shield of the Templar, rank 3
+wotlk 54174 0 rest=10000 # Incite
+wotlk 54176 0 rest=10000 # Zepik's Fervor
+wotlk 54178 0 rest=3000 # Goregek's Endurance
+wotlk 54278 0 on=crit # Empowered Imp
+wotlk 54476 1 do=script # Blood Presence
+wotlk 54479 0 rest=3500 # Earth Shield
+wotlk 54486 0 bits=3:0 # Missile Barrage, rank 2
+wotlk 54488 0 bits=3:0 # Missile Barrage, rank 3
+wotlk 54489 0 bits=3:0 # Missile Barrage, rank 4
+wotlk 54490 0 bits=3:0 # Missile Barrage, rank 5
+wotlk 54493 0 rest=1000 # Windfury
+wotlk 54515 0 rest=20000 # Frost Tip
+wotlk 54582 0 rest=8000 # Plasma
+wotlk 54647 0 rest=8000 do=script # Spirit Burn
+wotlk 54695 0 rest=45000 # Item - Death Knight's Anguish Base
+wotlk 54707 0 rest=50000 # Sonic Awareness (DND)
+wotlk 54715 0 rest=7000 # Mortal Strikes
+wotlk 54738 0 on=crit rest=45000 # Star of Light
+wotlk 54747 0 mech=2000100 on=empty # Burning Determination, rank 1
+wotlk 54749 0 mech=2000100 on=empty # Burning Determination, rank 2
+wotlk 54808 0 rest=50000 # Sonic Shield
+wotlk 54838 0 rest=45000 # Purified Spirit
+wotlk 54841 0 on=crit rest=2500 do=script # Thunder Capacitor
+wotlk 54909 0 do=script # Demonic Pact, rank 1
+wotlk 54913 0 rest=4000 # Thrash
+wotlk 54921 0 rest=4000 # Lightning Cloud
+wotlk 54925 0 do=script # Glyph of Seal of Command
+wotlk 54937 0 cast=54968 of=healed to=other # Glyph of Holy Light
+wotlk 55067 1 rest=4000 # Flower Power
+wotlk 55136 0 cast=50181 of=health to=self # Vendetta, rank 3
+wotlk 55225 0 do=script # Blade Barrier, rank 4
+wotlk 55226 0 do=script # Blade Barrier, rank 5
+wotlk 55380 0 rest=40000 # Skyflare Swiftness
+wotlk 55381 0 rest=15000 # Mana Restore
+wotlk 55440 0 from=other cast=55533 of=healed to=self # Glyph of Healing Wave
+wotlk 55461 0 rest=20000 # Storm's Fury
+wotlk 55599 0 rest=3500 # Earth Shield
+wotlk 55603 0 rest=1000 # Puncturing Strike
+wotlk 55640 0 rest=60000 # Lightweave Embroidery
+wotlk 55666 0 bits=15:0 # Desecration, rank 1
+wotlk 55667 0 bits=15:0 # Desecration, rank 2
+wotlk 55680 0 cast=56161 of=healed over=2 to=other # Glyph of Prayer of Healing
+wotlk 55681 0 do=script # Glyph of Shadow Word: Pain
+wotlk 55689 0 on=crit do=script # Glyph of Shadow
+wotlk 55747 0 rest=45000 # Argent Fury
+wotlk 55768 0 rest=45000 # Darkglow Embroidery
+wotlk 55776 0 rest=55000 # Swordguard Embroidery
+wotlk 55843 0 rest=1399 # Training Dummy
+wotlk 55866 0 rest=2000 # Thunderblade
+wotlk 56035 0 rest=8000 # Diminish Soul
+wotlk 56218 0 rest=6000 cast=17941 to=self # Glyph of Corruption
+wotlk 56342 0 rest=22000 do=script # Lock and Load, rank 1
+wotlk 56342 1 rest=22000 # Lock and Load, rank 1
+wotlk 56342 2 rest=22000 # Lock and Load, rank 1
+wotlk 56343 0 rest=22000 do=script # Lock and Load, rank 2
+wotlk 56343 1 rest=22000 # Lock and Load, rank 2
+wotlk 56344 0 rest=22000 do=script # Lock and Load, rank 3
+wotlk 56344 1 rest=22000 # Lock and Load, rank 3
+wotlk 56355 0 on=block # Titanium Shield Spike
+wotlk 56451 0 rest=3500 do=script # Earth Shield
+wotlk 56611 0 on=crit # Wrecking Crew, rank 2
+wotlk 56612 0 on=crit # Wrecking Crew, rank 3
+wotlk 56613 0 on=crit # Wrecking Crew, rank 4
+wotlk 56614 0 on=crit # Wrecking Crew, rank 5
+wotlk 56636 0 rest=5800 # Taste for Blood, rank 1
+wotlk 56637 0 rest=5800 # Taste for Blood, rank 2
+wotlk 56638 0 rest=5800 # Taste for Blood, rank 3
+wotlk 56816 0 on=dodge,parry # Rune Strike
+wotlk 56821 0 bits=8:0 on=crit rest=500 do=script # Glyph of Sinister Strike
+wotlk 56822 1 bits=15:0 do=script # Rime, rank 2
+wotlk 57345 0 rest=45000 do=script # Darkmoon Card: Greatness
+wotlk 57352 0 on=hit,crit rest=45000 # Darkmoon Card: Death
+wotlk 57408 0 rest=2000 # Storm Cloud
+wotlk 57455 0 rest=3000 # Frostbite
+wotlk 57470 1 rest=15000 # Renewed Hope, rank 1
+wotlk 57472 1 rest=15000 # Renewed Hope, rank 2
+wotlk 57481 0 rest=3000 # Squall
+wotlk 57545 0 rest=20000 # Ashbringer
+wotlk 57688 0 rest=750 # Focused Anger
+wotlk 57769 0 rest=1000 # Seal of Command
+wotlk 57769 2 rest=1000 # Seal of Command
+wotlk 57802 0 rest=3500 # Earth Shield
+wotlk 57878 1 on=dodge # Natural Reaction, rank 1
+wotlk 57880 1 on=dodge # Natural Reaction, rank 2
+wotlk 57881 1 on=dodge # Natural Reaction, rank 3
+wotlk 57907 0 rest=45000 # Increased Spirit
+wotlk 57935 0 rest=2000 # Twilight Torment
+wotlk 57935 1 rest=2000 # Twilight Torment
+wotlk 57960 0 on=empty rest=3500 # Water Shield, rank 9
+wotlk 57960 1 on=empty rest=3500 # Water Shield, rank 9
+wotlk 58357 0 on=crit # Glyph of Heroic Strike
+wotlk 58386 0 on=parry # Glyph of Overpower
+wotlk 58442 0 rest=30000 # Airy Pale Ale
+wotlk 58444 0 rest=5000 # Worg Tooth Oatmeal Stout
+wotlk 58501 1 rest=30000 # Iron Boot Flask
+wotlk 58501 2 rest=30000 # Iron Boot Flask
+wotlk 58620 0 bits=15:0 # Glyph of Chains of Ice
+wotlk 58677 0 bits=15:0 do=script # Glyph of Death's Embrace
+wotlk 58781 0 rest=8000 # Hemotoxin
+wotlk 58835 0 rest=2000 # Twilight Torment
+wotlk 58835 1 rest=2000 # Twilight Torment
+wotlk 58872 0 on=hit,crit,block # Damage Shield, rank 1
+wotlk 58874 0 on=hit,crit,block # Damage Shield, rank 2
+wotlk 58901 0 on=crit rest=50000 # Tears of Anguish
+wotlk 58981 0 rest=3500 # Earth Shield
+wotlk 59022 0 rest=1000 # Puncturing Strike
+wotlk 59025 0 rest=3500 # Lightning Shield
+wotlk 59057 1 bits=15:0 do=script # Rime, rank 3
+wotlk 59176 0 on=crit rest=6000 # Spell Damping
+wotlk 59288 1 rest=5000 # Infra-Green Shield
+wotlk 59301 0 rest=500 # Bane
+wotlk 59345 0 rest=45000 # Chagrin
+wotlk 59407 0 rest=800 # Shadows in the Dark
+wotlk 59454 0 rest=7000 # Mortal Strikes
+wotlk 59471 0 rest=3500 # Earth Shield
+wotlk 59630 0 rest=35000 # Black Magic
+wotlk 59725 0 on=reflect # Spell Reflection
+wotlk 59776 0 rest=1000 # Oracle Ownage
+wotlk 59845 0 rest=2000 # Lightning Shield
+wotlk 59906 0 cast=59913 of=health to=self # Swift Hand of Justice, rank 1
+wotlk 59915 0 cast=59914 to=self # Discerning Eye of the Beast, rank 1
+wotlk 60013 0 rest=3500 # Earth Shield
+wotlk 60061 0 rest=45000 # Flow of Time
+wotlk 60063 0 rest=45000 # Now is the Time!
+wotlk 60066 0 rest=50000 # Rage of the Unraveller
+wotlk 60132 0 bits=15:0 # Oblit/Scourge Strike Runic Power Up
+wotlk 60170 0 bits=5:0 # Corruption Triggers Crit
+wotlk 60172 0 bits=5:0 on=empty # Life Tap Bonus Spirit
+wotlk 60221 0 rest=50000 # Essence of Gossamer
+wotlk 60301 0 rest=45000 # Meteorite Whetstone
+wotlk 60306 0 rest=45000 # Vestige of Haldor
+wotlk 60317 0 rest=45000 # Signet of Edward the Odd
+wotlk 60436 0 rest=45000 # Grim Toll
+wotlk 60442 0 rest=45000 # Bandit's Insignia
+wotlk 60470 0 rest=45000 # Copy of Vestige of Haldor
+wotlk 60473 0 rest=45000 # Forge Ember
+wotlk 60482 0 rest=45000 # Pendulum of Telluric Currents
+wotlk 60487 0 rest=15000 # Extract of Necromatic Power
+wotlk 60490 0 rest=45000 # Embrace of the Spider
+wotlk 60493 0 rest=45000 # Dying Curse
+wotlk 60501 0 cast=52724 of=damage part=50 to=self # Vampiric Touch
+wotlk 60510 0 cast=60515 to=self # Soul Preserver
+wotlk 60519 0 rest=50000 # Spark of Life
+wotlk 60529 0 rest=45000 # Forethought Talisman
+wotlk 60537 0 on=crit rest=45000 # Soul of the Dead
+wotlk 60617 0 on=parry # Parry
+wotlk 60617 1 on=parry # Parry
+wotlk 60770 0 rest=30000 # Totem of the Elemental Plane
+wotlk 60826 0 rest=45000 # Sigil of Haunted Dreams
+wotlk 61185 0 rest=3000 # Frozen Bite
+wotlk 61257 0 on=empty # Runic Power Back on Snare/Root, rank 5
+wotlk 61345 0 school=7e on=crit # Nature's Grace
+wotlk 61346 0 school=7e on=crit # Nature's Grace
+wotlk 61356 0 on=crit rest=45000 # Invigorating Earthsiege Diamond Passive
+wotlk 61367 0 rest=1000 # Windfury
+wotlk 61548 0 do=script # Shred
+wotlk 61570 0 rest=2000 # Lightning Shield
+wotlk 61587 0 rest=3000 # Living Plague
+wotlk 61618 0 rest=45000 # Tentacles
+wotlk 61732 0 on=hit,crit,miss,dodge,parry,block # Threat Proc; measured
+wotlk 61846 1 bits=9:0 # Aspect of the Dragonhawk, rank 1
+wotlk 61847 1 bits=9:0 # Aspect of the Dragonhawk, rank 2
+wotlk 62114 0 rest=50000 # Flow of Knowledge
+wotlk 62115 0 rest=50000 # Strength of the Titans
+wotlk 62344 2 rest=5000 # Fists of Stone
+wotlk 62600 0 bits=7:0 on=crit of=attack to=self # Savage Defense
+wotlk 62664 0 rest=250 # Hardened Bark
+wotlk 63108 0 cast=63106 of=damage to=self # Siphon Life
+wotlk 63156 0 do=script # Decimation, rank 1
+wotlk 63158 0 do=script # Decimation, rank 2
+wotlk 63245 0 on=crit # Pyroclasm, rank 3
+wotlk 63251 0 rest=50000 # Glory of the Jouster
+wotlk 63310 0 cast=63311 to=other # Glyph of Shadowflame
+wotlk 63611 1 do=script # Improved Blood Presence
+wotlk 63730 0 rest=100 # Serendipity, rank 1
+wotlk 63733 0 rest=100 # Serendipity, rank 2
+wotlk 63737 0 rest=100 # Serendipity, rank 3
+wotlk 64148 0 do=script # Diminsh Power
+wotlk 64191 0 rest=250 # Hardened Bark
+wotlk 64415 0 rest=45000 do=script # Val'anyr Hammer of Ancient Kings - Equip Effect
+wotlk 64440 0 on=parry # Blade Warding
+wotlk 64440 1 on=parry do=script # Blade Warding
+wotlk 64568 0 do=script # Blood Reserve
+wotlk 64571 0 rest=10000 # Blood Draining
+wotlk 64700 0 rest=1000 # Magma Splash
+wotlk 64714 0 rest=45000 # Flame of the Heavens
+wotlk 64738 0 rest=50000 # Show of Faith
+wotlk 64742 0 rest=45000 # Pandora's Plea
+wotlk 64752 0 rest=15000 # Item - Druid T8 Feral 2P Bonus
+wotlk 64764 0 rest=50000 # The General's Heart
+wotlk 64786 0 rest=45000 # Comet's Trail
+wotlk 64792 0 rest=50000 # Blood of the Old God
+wotlk 64860 0 rest=45000 # Item - Hunter T8 4P Bonus
+wotlk 64867 0 rest=45000 # Item - Mage T8 2P Bonus
+wotlk 64889 0 rest=4000 # Lightning Charged
+wotlk 64890 0 on=crit cast=64891 of=healed over=3 to=other # Item - Paladin T8 Holy 2P Bonus
+wotlk 64928 0 on=crit cast=64930 of=damage over=2 to=other # Item - Shaman T8 Elemental 4P Bonus
+wotlk 64975 0 rest=4000 # Lightning Charged
+wotlk 65002 0 rest=50000 # Bonus Mana Regen
+wotlk 65005 0 rest=45000 # Alacrity of the Elements
+wotlk 65013 0 rest=50000 # Pyrite Infusion
+wotlk 65020 0 rest=45000 # Mjolnir Runestone
+wotlk 65025 0 rest=45000 # Dark Matter
+wotlk 65110 0 on=hit,crit,miss,dodge,parry,block # Construct Hittin' Ya; measured
+wotlk 65774 0 on=hit,crit,miss,dodge,parry,block # Swarm Scarab; measured
+wotlk 65879 1 rest=500 # Power of the Twins
+wotlk 65916 1 rest=500 # Power of the Twins
+wotlk 65975 0 rest=1000 # Windfury
+wotlk 65976 0 rest=1000 # Windfury
+wotlk 65979 0 rest=500 # Flametongue Weapon
+wotlk 66063 0 rest=3500 # Earth Shield
+wotlk 66073 0 on=hit,crit,miss,dodge,parry,block # Val'kyr Twins Hittin' Ya; measured
+wotlk 66214 0 rest=13000 # Frostwolf Insignia
+wotlk 66327 0 on=hit,crit,miss,dodge,parry,block # Lord Jaraxxus Hittin' Ya; measured
+wotlk 66484 0 rest=5000 # Immolation
+wotlk 66725 0 cast=66765 to=other # Meteor Fists
+wotlk 66865 0 rest=8000 # Vengeance
+wotlk 67115 0 rest=45000 # Item - Death Knight T9 Melee 2P Bonus
+wotlk 67151 0 rest=45000 cast=68130 to=self # Item - Hunter T9 4P Bonus (Steady Shot)
+wotlk 67209 0 rest=15000 # Item - Rogue T9 2P Bonus (Rupture)
+wotlk 67228 0 school=4 cast=71824 of=damage over=3 to=other # Item - Shaman T9 Elemental 4P Bonus (Lava Burst)
+wotlk 67353 0 rest=8000 do=script # Item - Druid T9 Feral Relic (Lacerate, Swipe, Mangle, and Shred)
+wotlk 67356 0 rest=5000 # Item - Druid T9 Restoration Relic (Rejuvenation)
+wotlk 67361 0 school=40 rest=6000 # Item - Druid T9 Balance Relic (Moonfire)
+wotlk 67363 0 rest=8000 # Item - Paladin T9 Holy Relic (Judgement)
+wotlk 67365 0 rest=8000 # Item - Paladin T9 Retribution Relic (Seal of Vengeance)
+wotlk 67379 0 rest=9000 # Item - Paladin T9 Protection Relic (Hammer of The Righteous)
+wotlk 67381 0 rest=10000 # Item - Death Knight T9 Tank Relic (Rune Strike)
+wotlk 67384 0 rest=10000 # Item - Death Knight T9 Melee Relic (Rune Strike)
+wotlk 67386 0 rest=6000 # Item - Shaman T9 Elemental Relic (Lightning Bolt)
+wotlk 67389 0 rest=8000 # Item - Shaman T9 Restoration Relic (Chain Heal)
+wotlk 67392 0 rest=9000 # Item - Shaman T9 Enhancement Relic (Lava Lash)
+wotlk 67530 0 rest=3500 # Earth Shield
+wotlk 67534 0 rest=1000 # Hex of Mending
+wotlk 67653 0 rest=50000 # Coliseum 5 Tank Trinket
+wotlk 67667 0 rest=45000 # Coliseum 5 Healer Trinket
+wotlk 67670 0 rest=45000 # Coliseum 5 CasterTrinket
+wotlk 67672 0 rest=50000 # Coliseum 5 Melee Trinket
+wotlk 67702 0 rest=45000 do=script # Item - Coliseum 25 Normal Melee Trinket
+wotlk 67711 0 rest=5000 # Deadly Poison
+wotlk 67712 0 on=crit rest=2000 do=script # Item - Coliseum 25 Normal Caster Trinket
+wotlk 67720 0 on=hit,crit,absorb # Expose Weakness; measured
+wotlk 67758 0 on=crit rest=2000 do=script # Item - Coliseum 25 Heroic Caster Trinket
+wotlk 67771 0 rest=45000 do=script # Item - Coliseum 25 Heroic Melee Trinket
+wotlk 68161 0 cast=66765 to=other # Meteor Fists
+wotlk 69023 0 do=script # Mirrored Soul
+wotlk 69053 0 rest=2000 # Unholy Rage
+wotlk 69264 0 rest=1500 # Flurry
+wotlk 69569 0 rest=3500 do=script # Earth Shield
+wotlk 69637 0 rest=2000 # Battle Fury
+wotlk 69698 0 rest=3500 # Lightning Shield
+wotlk 69739 0 rest=50000 # Shiny Shard of the Scale - Equip Effect
+wotlk 69755 0 rest=50000 # Purified Shard of the Scale - Equip Effect
+wotlk 69762 0 rest=100 # Unchained Magic
+wotlk 69926 0 rest=3500 # Earth Shield
+wotlk 70001 0 on=hit,crit,miss,dodge,parry,block # Green Abomination Hittin' Ya Proc; measured
+wotlk 70107 0 rest=2000 # Permeating Chill
+wotlk 70188 1 rest=3000 # Cloak of Darkness
+wotlk 70656 0 do=script # Item - Death Knight T10 Melee 4P Bonus
+wotlk 70723 0 on=crit cast=71023 of=damage over=2 to=other # Item - Druid T10 Balance 4P Bonus
+wotlk 70727 0 school=1 # Item - Hunter T10 2P Bonus
+wotlk 70730 0 bits=9:0 # Item - Hunter T10 4P Bonus
+wotlk 70770 0 cast=70772 of=healed over=3 to=other # Item - Priest T10 Healer 2P Bonus
+wotlk 70803 0 do=script # Item - Rogue T10 4P Bonus, rank 3
+wotlk 70807 0 bits=11:0 # Item - Shaman T10 Restoration 2P Bonus, rank 3
+wotlk 70808 0 bits=11:0 on=crit cast=70809 of=healed over=3 to=other # Item - Shaman T10 Restoration 4P Bonus
+wotlk 70830 0 bits=11:0 # Item - Shaman T10 Enhancement 2P Bonus, rank 3
+wotlk 70904 0 rest=1000 # Corruption
+wotlk 71158 0 on=hit,crit,absorb # Infected Wound; measured
+wotlk 71402 0 rest=45000 # Item - Icecrown 10 Normal Melee Trinket
+wotlk 71404 0 on=crit rest=50000 # Item - Icecrown Dungeon Melee Trinket
+wotlk 71406 0 chance=45 # Anger Capacitor
+wotlk 71494 0 rest=5000 # Vengeful Blast
+wotlk 71519 0 rest=105000 # Item - Icecrown 25 Normal Melee Trinket
+wotlk 71540 0 rest=45000 # Item - Icecrown 10 Heroic Melee Trinket
+wotlk 71545 0 chance=45 # Anger Capacitor
+wotlk 71562 0 rest=105000 # Item - Icecrown 25 Heroic Melee Trinket
+wotlk 71564 0 on=crit # Deadly Precision
+wotlk 71567 0 rest=250 # Item - Icecrown Dungeon Healer Trinket
+wotlk 71585 0 rest=50000 # Item - Icecrown 25 Emblem Healer Trinket
+wotlk 71602 0 rest=45000 # Item - Icecrown 25 Normal Caster Trinket 1 Base
+wotlk 71604 1 rest=10000 # Mutated Strength
+wotlk 71606 0 rest=100000 # Item - Icecrown 25 Normal Caster Trinket 2
+wotlk 71611 0 rest=45000 # Item - Icecrown 25 Normal Healer Trinket 2
+wotlk 71634 0 rest=30000 # Item - Icecrown 25 Normal Tank Trinket 1
+wotlk 71637 0 rest=100000 # Item - Icecrown 25 Heroic Caster Trinket 2
+wotlk 71640 0 rest=30000 # Item - Icecrown 25 Heroic Tank Trinket 1
+wotlk 71642 0 rest=45000 # Item - Icecrown 25 Heroic Healer Trinket 2
+wotlk 71645 0 rest=45000 # Item - Icecrown 25 Heroic Caster Trinket 1 Base
+wotlk 71761 0 bits=3:0 on=immune do=script # Deep Freeze Immunity State
+wotlk 71770 0 rest=3000 do=script # Ooze Spell Tank Protection
+wotlk 71770 1 rest=3000 do=script # Ooze Spell Tank Protection
+wotlk 71845 0 rest=250 # Item - Icecrown 25 Normal Caster Weapon Proc
+wotlk 71846 0 rest=250 # Item - Icecrown 25 Heroic Caster Weapon Proc
+wotlk 71880 0 ppm=1 # Item - Icecrown 25 Normal Dagger Proc
+wotlk 71892 0 ppm=1 # Item - Icecrown 25 Heroic Dagger Proc
+wotlk 71971 0 rest=5000 # Hittin' Ya Proc
+wotlk 71993 0 rest=3000 # Frozen Mallet
+wotlk 72122 0 rest=3000 # Frozen Mallet
+wotlk 72214 0 rest=10000 # Gastric Bloat
+wotlk 72365 0 rest=10000 # Bug 181860 Proc
+wotlk 72413 0 chance=20 rest=60000 # Item - Icecrown Reputation Ring Melee
+wotlk 72415 0 rest=60000 # Item - Icecrown Reputation Ring Tank Trigger
+wotlk 72417 0 rest=60000 # Item - Icecrown Reputation Ring Caster Trigger
+wotlk 72419 0 rest=60000 # Item - Icecrown Reputation Ring Healer Trigger
+wotlk 72560 1 rest=1000 # Birmingham Tools Test 3
+wotlk 75164 0 rest=3000 # Vicious Bite
+wotlk 75381 0 rest=3500 # Lightning Shield
+wotlk 75455 0 rest=45000 # Item - Chamber of Aspects 25 Melee Trinket
+wotlk 75457 0 rest=45000 # Item - Chamber of Aspects 25 Heroic Melee Trinket
+wotlk 75465 0 rest=50000 # Item - Chamber of Aspects 25 Nuker Trinket
+wotlk 75474 0 rest=50000 # Item - Chamber of Aspects 25 Heroic Nuker Trinket
+wotlk 75475 0 rest=45000 do=script # Item - Chamber of Aspects 25 Tank Trinket
+wotlk 75481 0 rest=45000 # Item - Chamber of Aspects 25 Heroic Tank Trinket
+vanilla enchant 8034 ppm=9 # Frostbrand Attack
+vanilla enchant 13897 ppm=6 # Fiery Weapon
+vanilla enchant 13907 ppm=6 # Smite Demon
+vanilla enchant 20004 ppm=6 # Life Steal
+vanilla enchant 20005 ppm=1.6 # Chilled
+vanilla enchant 20006 ppm=1 # Unholy Curse
+vanilla enchant 20007 ppm=1 # Holy Strength
+tbc enchant 8034 ppm=9 # Frostbrand Attack
+tbc enchant 13897 ppm=6 # Fiery Weapon
+tbc enchant 13907 ppm=6 # Smite Demon
+tbc enchant 20004 ppm=6 # Life Steal
+tbc enchant 20005 ppm=1.6 # Chilled
+tbc enchant 20006 ppm=1 # Unholy Curse
+tbc enchant 20007 ppm=1 # Holy Strength
+tbc enchant 28005 ppm=1 # Battlemaster
+tbc enchant 28093 ppm=1.2 # Lightning Speed
+tbc enchant 42976 ppm=1.2 # Executioner
+tbc enchant 46662 ppm=3 # Deathfrost
+wotlk enchant 8034 ppm=9 # Frostbrand Attack
+wotlk enchant 8680 ppm=8.5714 # Instant Poison
+wotlk enchant 13218 ppm=21.4286 # Wound Poison
+wotlk enchant 13897 ppm=6 # Fiery Weapon
+wotlk enchant 20004 ppm=6 # Life Steal
+wotlk enchant 20005 ppm=1.6 # Chilled
+wotlk enchant 20007 ppm=1 # Holy Strength; measured
+wotlk enchant 27997 ppm=1 # Spellsurge Trigger
+wotlk enchant 28005 ppm=1 # Battlemaster
+wotlk enchant 28093 ppm=1 # Lightning Speed; measured
+wotlk enchant 42976 ppm=1.2 # Executioner; measured
+wotlk enchant 44525 ppm=3.4 # Icebreaker
+wotlk enchant 44578 ppm=3.4 # Lifeward
+wotlk enchant 46579 ppm=3 # Deathfrost
+wotlk enchant 53365 ppm=2 # Unholy Strength; measured
+wotlk enchant 59620 ppm=1 # Berserk; measured
+wotlk enchant 64440 ppm=1 # Blade Warding; measured
