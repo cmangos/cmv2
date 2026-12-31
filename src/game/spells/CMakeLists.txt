@@ -9,8 +9,12 @@
 #   Cooldowns.h     what one who casts still has to wait for
 #   Diminishing.h   what holds a unit less and less when it comes back soon
 #   Targets.h       whom a spell is for
+#   Stacking.h      which auras go together on someone, and which one gives way
 #   Checks.h        all that may stand in the way, in order
-add_library(cm_game_spells STATIC Checks.cpp ClassMasks.cpp Cooldowns.cpp Diminishing.cpp Formulas.cpp Modifiers.cpp Targets.cpp)
+include("${PROJECT_SOURCE_DIR}/cmake/CmEmbed.cmake")
+cm_embed("${CMAKE_CURRENT_BINARY_DIR}/Texts.cpp" cm::spells::text "${PROJECT_SOURCE_DIR}/data/exclusive_auras.txt")
+add_library(cm_game_spells STATIC Checks.cpp ClassMasks.cpp Cooldowns.cpp Diminishing.cpp Formulas.cpp Modifiers.cpp Stacking.cpp Targets.cpp
+    "${CMAKE_CURRENT_BINARY_DIR}/Texts.cpp")
 add_library(cm::game_spells ALIAS cm_game_spells)
 target_include_directories(cm_game_spells PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(cm_game_spells PUBLIC cm::gamedata cm::link PRIVATE cm_warnings)
@@ -18,5 +22,5 @@ target_compile_features(cm_game_spells PUBLIC cxx_std_23)
 
 # On rows written here; on the real client's too if CM_REAL_CLIENT_DATA says where they are.
 cm_add_test(cm_game_spells_tests DOMAINS spells game
-    SOURCES tests/ChecksTests.cpp tests/ClassMasksTests.cpp tests/CooldownsTests.cpp tests/DiminishingTests.cpp tests/FormulasTests.cpp tests/Main.cpp tests/ModifiersTests.cpp tests/RealSpellsTests.cpp tests/TargetsTests.cpp
-    LIBS cm::game_spells cm::extract_manifest cm::paths)
+    SOURCES tests/ChecksTests.cpp tests/ClassMasksTests.cpp tests/CooldownsTests.cpp tests/DiminishingTests.cpp tests/FormulasTests.cpp tests/Main.cpp tests/ModifiersTests.cpp tests/RealSpellsTests.cpp tests/StackingTests.cpp tests/TargetsTests.cpp
+    LIBS cm::game_spells cm::game_talents cm::extract_manifest cm::paths)

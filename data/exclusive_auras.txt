@@ -1,0 +1,291 @@
+# Which auras do not go together on someone, where the client's tables do not say. Read by src/game/spells/Stacking.h, which says how; a mistake here
+# is told by the server when it starts.
+#
+#     <games> line   <spell>...                      a spell and its form for a group: one line, with the ranks of each
+#     <games> family <name> caster|target <spell>... one at a time, of one caster or in all
+#     <games> group  <name> <spell>:<effect>...      effects that do not add up, counted from 0
+#     <games> own    <spell>...                      each caster keeps its own
+#
+# games: classic (1.12.1), tbc (2.4.3), wotlk (3.3.5a), several between commas, or * for each that has the spell. A spell a game has not is passed over.
+# The ranks of a spell, the forms and the mounts are not here: the client has them.
+#
+# What was seen on the network of the official servers, 1.8 to 3.3.5a, is marked by the games it was seen in: "seen: tbc, wotlk". The others are likely,
+# from another version of the game or from what other servers do.
+
+# A spell, its form for a group, and what a scroll or drums do of it.
+* line 1243 21562 69377 72590 # Power Word: Fortitude, Prayer of Fortitude
+* line 14752 27681 # Divine Spirit, Prayer of Spirit
+* line 976 27683 # Shadow Protection, Prayer of Shadow Protection
+* line 1459 23028 # Arcane Intellect, Arcane Brilliance, Dalaran Intellect, Dalaran Brilliance
+* line 1126 21849 69381 72588 # Mark of the Wild, Gift of the Wild
+* line 19740 25782 # Blessing of Might, Greater Blessing of Might
+* line 19742 25894 # Blessing of Wisdom, Greater Blessing of Wisdom
+* line 20217 25898 69378 72586 # Blessing of Kings, Greater Blessing of Kings
+classic,tbc line 1038 25895 # Blessing of Salvation, Greater Blessing of Salvation
+* line 19977 25890 # Blessing of Light, Greater Blessing of Light
+* line 20911 25899 # Blessing of Sanctuary, Greater Blessing of Sanctuary
+
+# Ranks that the client does not tie: they have another name each, no class, or no line of a skill. The poisons on a weapon, on who is hit.
+* line 2818 2819 11353 11354 25349 26968 27187 57969 57970 # Deadly Poison
+* line 13218 13222 13223 13224 27189 57974 57975 # Wound Poison
+* line 8034 8037 10458 16352 16353 25501 58797 58798 58799 # Frostbrand Attack
+classic line 12966 12967 12968 12969 12970 # Flurry
+classic,tbc line 16257 16277 16278 16279 16280 # Flurry
+classic,tbc line 12880 14201 14202 14203 14204 # Enrage
+classic,tbc line 6229 11739 11740 28610 # Shadow Ward
+classic,tbc line 687 696 # Demon Armor
+classic line 706 1086 11733 11734 11735 # Demon Armor
+
+# seal. seen: tbc, wotlk; likely: classic
+* family seal caster 20154 20162 20164 20165 20166 20287 20288 20289 20290 20291 20292 20293 20305 20306 20307 20308 20347 20348 20349 20356 20357
+* family seal caster 20375 20915 20918 20919 20920 21082 21084 23300 27155 27158 27160 27166 27170 29385 31801 31892 31895 33127 38008 41459 41469
+* family seal caster 53720 53736
+
+# blessing. seen: tbc, wotlk; likely: classic
+* family blessing caster 19740 19742 19834 19835 19836 19837 19838 19850 19852 19853 19854 19977 19978 19979 20217 20729 20911 20912 20913 20914 25290
+* family blessing caster 25291 25782 25890 25894 25895 25898 25899 25916 25918 26650 27140 27141 27142 27143 27144 27145 27147 27148 27168 27169 29381
+* family blessing caster 32770 33564 37879 38332 41450 41451 43223 43940 48931 48932 48933 48934 48935 48936 48937 48938 56520 56521 56525 58054
+classic,tbc family blessing caster 1022 1038 1044 5599 6940 10278
+
+# paladin aura. seen: tbc, wotlk; likely: classic
+* family paladin_aura caster 465 643 1032 7294 10290 10291 10292 10293 10298 10299 10300 10301 19746 19876 19888 19891 19895 19896 19897 19898 19899
+* family paladin_aura caster 19900 20218 27149 27150 27151 27152 27153 32223 48941 48942 48943 48945 48947 54043
+
+# judgement. seen: wotlk; likely: classic, tbc
+* family judgement caster 20184 20185 20186 20344 20345 20346 20354 20355 25752 25757 25945 27162 27164 28775 31896
+
+# curse. seen: wotlk; likely: classic, tbc
+* family curse caster 603 702 704 980 1010 1014 1108 1490 1714 6205 6217 7646 7658 7659 11707 11708 11711 11712 11713 11717 11719 11721 11722 17862
+* family curse caster 17937 18223 18671 27218 27224 27226 27228 27229 29539 29540 30909 30910 36541 36831 43556 44332 47863 47864 47865 47867 50511
+* family curse caster 52592 59368 69404 71112
+
+# sting. seen: tbc, wotlk; likely: classic
+* family sting caster 1978 3034 3043 13549 13550 13551 13552 13553 13554 13555 14275 14276 14277 14279 14280 25295 27016 27018 31407 31975 35511 36984
+* family sting caster 37551 38859 38914 39182 39413 49000 49001
+
+# aspect. seen: classic, tbc, wotlk
+* family aspect caster 5118 13159 13163 13165 14318 14319 14320 14321 14322 20043 20190 25296 27044 27045 34074 36613 49071 61669 61846 61847 61848
+wotlk family aspect caster 13161
+
+# mage armor. seen: tbc, wotlk; likely: classic
+* family mage_armor target 168 6117 7300 7301 7302 7320 10219 10220 12544 12556 15784 18100 22782 22783 27124 27125 30482 31256 35915 36881 43008
+* family mage_armor target 43023 43024 43045 43046
+
+# shaman shield. seen: tbc, wotlk; likely: classic
+* family shaman_shield target 324 325 905 945 8134 10431 10432 23551 23552 25469 25472 28820 28821 32593 32594 32734 33736 34828 49280 49281 49283
+* family shaman_shield target 49284 52127 52129 52131 52134 52136 52138 56451 57960 67530 69569
+tbc,wotlk family shaman_shield target 974 24398
+
+# warrior snare. seen: wotlk; likely: classic, tbc
+* family warrior_snare caster 1715 7372 7373 12323 23600 25212 27584 38256 43530 52744
+
+# tracking. seen: classic, tbc, wotlk
+* family tracking caster 1494 2361 2383 2481 2580 5225 5500 5502 8387 8388 19878 19879 19880 19882 19883 19884 19885 30845 30847 30848 31886 43308
+* family tracking caster 47524 54705 74758
+
+# well fed. seen: tbc, wotlk; likely: classic
+* family well_fed target 128 15851 15852 17624 17729 17730 18125 18141 18191 18192 18193 19705 19706 19708 19709 19710 19711 22730 24799 24870 24991
+* family well_fed target 25661 25694 25851 25941 28170 29040 29220 29221 33254 33256 33257 33259 33261 33263 33265 33268 33272 34359 35272 37058 39128
+* family well_fed target 39933 40323 41943 41944 41945 41946 41947 42293 42755 42760 43722 43764 43771 43777 44097 44098 44099 44100 44101 44102 44104
+* family well_fed target 44105 44106 45245 45619 46682 46687 46899 51415 53284 57079 57097 57100 57102 57107 57111 57139 57286 57288 57291 57294 57325
+* family well_fed target 57327 57329 57332 57334 57356 57358 57360 57363 57365 57367 57371 57373 57399 58446 58447 58454 58468 58479 59230 62349 64057
+* family well_fed target 65247 65365 65410 65412 65414 65415 65416 66623 66624 69559 75442
+tbc family well_fed target 43776
+tbc,wotlk family well_fed target 5020 5021 5257 5909 6114 8553 20875 22789 25037 25722 25804
+wotlk family well_fed target 22790
+
+# strength. seen: wotlk; likely: classic, tbc
+* group strength 3163:0 3164:0 8076:0 8118:0 8119:0 8120:0 8162:0 8163:0 10441:0 11331:0 12179:0 13372:0 23793:0 25362:0 25527:0 27898:0 27973:0
+* group strength 31634:0 33082:0 43199:0 57330:0 57621:0 57623:0 58448:0 58449:0 58646:0
+tbc,wotlk group strength 31817:0
+
+# agility. seen: wotlk; likely: classic, tbc
+* group agility 3159:0 3160:0 8115:0 8116:0 8117:0 8836:0 10626:0 11328:0 11330:0 12174:0 13365:0 25360:0 33077:0 43194:0 57330:1 57621:1 57623:1
+* group agility 58450:0 58451:0 58646:1
+wotlk group agility 8076:1 8162:1 8163:1 10441:1 25362:1 25527:1
+
+# stamina. seen: tbc, wotlk; likely: classic
+* group stamina 1243:0 1244:0 1245:0 2791:0 8099:0 8100:0 8101:0 10937:0 10938:0 12178:0 13370:0 13864:0 21562:0 21564:0 23947:0 23948:0 25389:0
+* group stamina 25392:0 27916:0 33081:0 36004:0 39231:0 43198:0 43939:0 48101:0 48102:0 48161:0 48162:0 58921:0
+
+# warlock armor. seen: tbc, wotlk
+* family warlock_armor target 27260 28176 28189 44520 44977 47793 47889 47892 47893
+tbc,wotlk family warlock_armor target 706 1086 11733 11734 11735
+wotlk family warlock_armor target 687 696
+
+# corruption. seen: tbc, wotlk
+* family corruption caster 27216 27243 30938 31405 32063 32197 32863 36123 37113 38252 39212 39367 39621 41988 44141 47782 47812 47813 47835 47836
+* family corruption caster 56898 58811 70388
+tbc,wotlk family corruption caster 172 6222 6223 7648 11671 11672 18376 21068 25311 28829
+
+# shout. seen: wotlk; likely: tbc
+* family shout caster 45517 47436 47439 47440
+tbc,wotlk family shout caster 469 2048 5242 6192 6673 11549 11550 11551 25289 27578
+
+# battle elixir. seen: tbc, wotlk
+* family battle_elixir target 28486 28488 28490 28491 28493 28497 28501 28503 28518 28519 28520 28521 28540 33053 33720 33721 33726 38954 40567 40568
+* family battle_elixir target 40572 40573 40575 40576 41608 41609 41610 41611 42735 45373 46837 46839 53746 53748 53749 53752 53755 53758 53760 54212
+* family battle_elixir target 54452 54494 60340 60341 60344 60345 60346 62380 63729 67016 67017 67018
+tbc family battle_elixir target 17624
+tbc,wotlk family battle_elixir target 2367 2374 3160 3164 7844 8212 10667 10669 11328 11334 11390 11405 11406 11474 16322 16323 16329 17038 17537
+tbc,wotlk family battle_elixir target 17538 17539 17626 17627 17628 17629 21920 26276
+
+# guardian elixir. seen: tbc, wotlk
+* family guardian_elixir target 28502 28509 28514 28518 28519 28520 28521 28540 29348 33053 39625 39626 39627 39628 40567 40568 40572 40573 40575
+* family guardian_elixir target 40576 41608 41609 41610 41611 42735 46837 46839 53747 53751 53752 53755 53758 53760 53763 53764 54212 54497 60343
+* family guardian_elixir target 60347 62380 67016 67017 67018
+tbc family guardian_elixir target 17624
+tbc,wotlk family guardian_elixir target 673 2378 2380 3166 3219 3220 3222 3223 3593 10668 10692 10693 11319 11348 11349 11364 11371 11396 15231 15233
+tbc,wotlk family guardian_elixir target 16321 16325 16326 16327 17535 17626 17627 17628 17629 24361 24363 24382 24383 24417 27652 27653
+
+# healing cut. seen: tbc, wotlk
+* group healing_cut 25248:0 27065:1 27189:0 29572:1 30330:0 31911:1 32736:1 35054:1 37335:1 39171:1 39665:0 40220:1 43441:1 43461:0 44268:0 47485:0
+* group healing_cut 47486:0 48301:0 48871:1 49049:1 49050:1 54074:0 54615:1 56112:0 57789:1 57974:0 57975:0 59243:1 65883:1 65926:0 65962:0 67542:1
+* group healing_cut 67977:1 67978:1 67979:1 68782:0 68783:0 68784:0 71552:0
+tbc,wotlk group healing_cut 12294:0 13218:0 13222:0 13223:0 13224:0 13737:1 15708:1 16856:1 17547:1 19434:1 19643:1 20900:1 20901:1 20902:1 20903:1
+tbc,wotlk group healing_cut 20904:1 21551:0 21552:0 21553:0 24573:1 27580:0
+
+# hand. seen: wotlk
+* family hand caster 66115 68756 68757 68758
+wotlk family hand caster 1022 1038 1044 5599 6940 10278
+
+# immolate. seen: wotlk
+* family immolate caster 47810 47811 47841 47843 65813 68157 68158 68159
+wotlk family immolate caster 348 707 1094 2941 11665 11667 11668 25309 27215 30108 30404 30405 31117 34438 34439 35183 43523 44267 46191
+
+# presence. seen: wotlk
+* family presence caster 48263 48265 48266
+
+# spirit tap. seen: wotlk
+* family spirit_tap caster 49694 59000
+wotlk family spirit_tap caster 15271 15337 15338
+
+# intellect. seen: wotlk
+* group intellect 42995:0 43002:0 45525:0 54424:0 57564:0 57565:0 57566:0 57567:0 61024:0 61316:0
+wotlk group intellect 1459:0 1460:0 1461:0 10156:0 10157:0 13326:0 16876:0 23028:0 27126:0 27127:0 36880:0 39235:0
+
+# spirit. seen: wotlk
+* group spirit 48073:0 48074:0 54424:1 57564:1 57565:1 57566:1 57567:1
+wotlk group spirit 14752:0 14818:0 14819:0 16875:0 25312:0 27681:0 27841:0 32999:0 39234:0
+
+# attack power. seen: wotlk
+* group attack_power 43940:0 47436:0 48931:0 48932:0 48933:0 48934:0 49724:0 56520:0 59614:0
+wotlk group attack_power 2048:0 5242:0 6192:0 6673:0 9128:0 11549:0 11550:0 11551:0 19740:0 19834:0 19835:0 19836:0 19837:0 19838:0 25101:0 25289:0
+wotlk group attack_power 25291:0 25782:0 25916:0 27140:0 27141:0 27578:0 29381:0 30635:0 30833:0 30931:0 31403:0 32064:0 33564:0 38232:0 42247:0
+
+# attack power pct. seen: wotlk
+* group attack_power_pct 53137:0 53138:0
+wotlk group attack_power_pct 19506:1 30802:1 30808:1 30809:1
+
+# ranged power pct. seen: wotlk
+* group ranged_power_pct 53137:2 53138:2
+wotlk group ranged_power_pct 19506:0 30802:2 30808:2 30809:2
+
+# spell power. seen: wotlk
+* group spell_power 48090:0 52109:0 52110:0 52111:0 52112:0 52113:0 57658:0 57660:0 57662:0 57663:0 58651:0 58654:0 58655:0 63283:0
+
+# healing power. seen: wotlk
+* group healing_power 48090:1 52109:1 52110:1 52111:1 52112:1 52113:1 57658:1 57660:1 57662:1 57663:1 58651:1 58654:1 58655:1 63283:1
+
+# damage pct. seen: wotlk
+* group damage_pct 63531:1 75446:0 75447:0 75593:0
+wotlk group damage_pct 31579:1 31582:1 31583:1
+
+# crit all. seen: wotlk
+wotlk group crit_all 24932:0 29801:0
+
+# crit spell. seen: wotlk
+* group crit_spell 51466:0 51470:0
+wotlk group crit_spell 24907:0
+
+# melee haste. seen: wotlk
+* group melee_haste 50882:0 55610:0 58575:0 58576:0 58577:0 58578:0
+wotlk group melee_haste 8515:0
+
+# mana back. seen: wotlk
+* group mana_back 48935:0 48936:0 48937:0 48938:0 56521:0 58775:0 58776:0 58777:0
+wotlk group mana_back 5677:0 10491:0 10493:0 10494:0 19742:0 19850:0 19852:0 19853:0 19854:0 25290:0 25569:0 25894:0 25918:0 27142:0 27143:0
+
+# healing taken. seen: wotlk
+* group healing_taken 63514:1
+wotlk group healing_taken 34123:0
+
+# health2. seen: wotlk
+* group health2 45517:0 47439:0 47440:0 47982:0
+wotlk group health2 469:0 6307:0 7804:0 7805:0 11766:0 11767:0 27268:0
+
+# physical less. seen: wotlk
+wotlk group physical_less 14893:0 15357:0 15359:0 16177:0 16236:0 16237:0
+
+# physical more. seen: wotlk
+* group physical_more 58683:0 58684:0
+wotlk group physical_more 30069:0 30070:0
+
+# magic more. seen: wotlk
+* group magic_more 47865:1 60431:0 60432:0 60433:0
+wotlk group magic_more 1490:1 11721:1 11722:1 27228:1
+
+# bleed more. seen: wotlk
+* group bleed_more 46856:0 46857:0 48563:1 48564:1 48565:1 48566:1
+wotlk group bleed_more 33876:1 33878:1 33982:1 33983:1 33986:1 33987:1
+
+# crit taken spell. seen: wotlk
+* group crit_taken_spell 63094:0
+wotlk group crit_taken_spell 12579:0 17794:0 17797:0 17798:0 17799:0 17800:0 22959:0
+
+# attack slow. seen: wotlk
+* group attack_slow 47501:1 47502:1 49230:0 49231:0 50459:1 55095:1 57832:1 58179:1 58180:1 58181:1 60019:1 67719:1 67767:1 67878:1 67932:1 67933:1
+* group attack_slow 67934:1 69917:1 71129:1
+wotlk group attack_slow 6136:1 6343:1 7321:1 8042:0 8044:0 8045:0 8046:0 8198:1 8204:1 8205:1 10412:0 10413:0 10414:0 11580:1 11581:1 13532:1 15850:0
+wotlk group attack_slow 16927:0 18101:0 20005:0 25264:1 25454:0 31257:0
+
+# armor big. seen: wotlk
+* group armor_big 55749:1 55750:1 55751:1 55752:1 55753:1 55754:1 58461:0 58567:0 60842:0 64978:0 65936:0 71554:0
+wotlk group armor_big 8647:0
+
+# armor small. seen: wotlk
+* group armor_small 50511:1 65863:0
+wotlk group armor_small 702:1 770:0 1108:1 6205:1 7646:1 11707:1 11708:1 16857:0 27224:1 30909:1
+
+# attack power cut. seen: wotlk
+* group attack_power_cut 47437:0 48559:0 48560:0 50511:0 59613:0 62102:0 69565:0
+wotlk group attack_power_cut 67:0 99:0 702:0 1108:0 1160:0 1735:0 6190:0 6205:0 7646:0 9490:0 9747:0 9898:0 10968:0 11554:0 11555:0 11556:0 11707:0
+wotlk group attack_power_cut 11708:0 13730:0 15727:0 15971:0 16244:0 19778:0 20753:0 23511:0 25202:0 25203:0 26017:0 26998:0 27224:0 27551:0 27579:0
+wotlk group attack_power_cut 29584:0 30909:0
+
+# food. seen: wotlk; likely: classic, tbc
+* family food target 433 434 435 1127 1129 1131 2639 5004 5005 5006 5007 6410 7737 9177 10256 10257 18124 18229 18230 18231 18232 18233 18234 21149
+* family food target 22731 24005 24707 24800 24869 25660 25695 25697 25700 25702 25886 25888 25990 26030 26260 26263 26401 26472 26474 27094 28616
+* family food target 29008 29038 29055 29073 32112 33253 33255 33258 33260 33262 33264 33266 33269 33725 33773 35270 35271 40543 40745 40768 41030
+* family food target 42207 42311 43763 45618 46683 46812 46898 53283 57069 57084 57649 58886 61829 61874 64056 64355 65418 65419 65420 65421 65422
+* family food target 66478 71068 71071 71073 71074
+
+# drink. seen: wotlk; likely: classic, tbc
+* family drink target 430 431 432 833 1133 1135 1137 2639 10250 18140 22734 23698 24355 24707 25696 25697 25701 25703 25887 25889 25990 26261 26263
+* family drink target 26402 26473 26475 27089 29007 29039 29055 30024 33774 34291 42308 42312 43154 43706 44107 44109 44110 44111 44112 44113 44114
+* family drink target 44115 44116 45019 45020 46755 49472 52911 53373 56439 57073 61830 64356 65363 66041 69560 69561 72623
+
+# power infusion. likely: classic, tbc, wotlk
+* family power_infusion target 10060 12042
+
+# soulstone. likely: classic, tbc, wotlk
+* family soulstone target 20707 20762 20763 20764 20765 27239 47883
+
+# crit taken. seen: wotlk
+* group crit_taken 54498:0 54499:0
+wotlk group crit_taken 21183:0 30708:0
+
+# brewfest ram. seen: wotlk
+wotlk family brewfest_ram target 42992 42993 42994 43310 43332
+
+# valkyr essence. seen: wotlk
+* family valkyr_essence target 65684 65686 67176 67177 67178 67222 67223 67224
+
+# valkyr essence effect. seen: wotlk
+* family valkyr_essence_effect target 65811 65827 67179 67180 67181 67511 67512 67513
+
+# polarity. seen: wotlk; likely: tbc
+tbc,wotlk family polarity target 28059 28084
+
+# Each caster keeps its own.
+wotlk own 53651 63944 48504 15286
