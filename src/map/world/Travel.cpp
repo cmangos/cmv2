@@ -193,6 +193,7 @@ Sent send_to(MapCopy& m, entt::entity who, Destination const& to)
     r.emplace_or_replace<Landing>(who, Landing{counter});
     auto info = set_down(m, who, there.place);
     info.time = m.now_ms();
+    sky_of_elsewhere(m, who);
     m.send(who, Opcode::MSG_MOVE_TELEPORT_ACK, client::write_teleport({.guid = m.ref(who).guid, .counter = counter}, info));
     return Sent::yes;
 }
@@ -232,10 +233,11 @@ void appear(MapCopy& m, entt::entity who, Entry entry)
     auto const& place = m.place(who);
     Tell const tell = [&](Opcode opcode, Bytes const& body) { m.send(who, opcode, body); };
     auto const now = std::chrono::system_clock::now();
+    auto const sky = weather_at_arrival(m, who);
     if (entry == Entry::login)
-        tell_before(rows, film_of(m, who), now, tell);
+        tell_before(rows, sky, film_of(m, who), now, tell);
     else
-        tell_before_again(rows, {m.key().map, place.x, place.y, place.z, place.orientation}, m.registry().get<Player>(who).zone, now, tell);
+        tell_before_again(rows, {m.key().map, place.x, place.y, place.z, place.orientation}, m.registry().get<Player>(who).zone, sky, now, tell);
     auto const near = create_self(m, who);
     for (auto const hook : shared.subjects.arriving())
         hook(m, who);

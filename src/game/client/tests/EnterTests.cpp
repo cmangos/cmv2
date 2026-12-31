@@ -371,8 +371,36 @@ BOOST_AUTO_TEST_CASE(the_weather_and_the_game_time_have_their_versions_size)
          {std::tuple{Expansion::classic, 13U, 8U}, std::tuple{Expansion::tbc, 9U, 8U}, std::tuple{Expansion::wotlk, 9U, 12U}})
     {
         ScopedVersion scope{version};
-        BOOST_TEST(write_weather_fine().size() == weather);
+        BOOST_TEST(write_weather({}, false).size() == weather);
         BOOST_TEST(write_login_set_time_speed(0x0830EC18, 1.0f / 60.0f).size() == time);
+    }
+}
+
+// As the official servers wrote it since 2.3; 1.12.1's client reads a kind, and its sound.
+BOOST_AUTO_TEST_CASE(the_weather_is_a_number_of_the_client_or_a_kind_and_a_sound)
+{
+    using Bytes = std::vector<std::uint8_t>;
+    Weather const medium_rain{3, 0.5F};
+    Weather const heavy_sand{22, 1.0F};
+    Weather const northrend{98, 0.28F};
+    {
+        ScopedVersion scope{Expansion::classic};
+        BOOST_TEST(write_weather(medium_rain, false) == (Bytes{1, 0, 0, 0, 0, 0, 0, 0x3F, 0x55, 0x21, 0, 0, 0}), boost::test_tools::per_element()); // 8533
+        BOOST_TEST(write_weather(heavy_sand, true) == (Bytes{3, 0, 0, 0, 0, 0, 0x80, 0x3F, 0x6E, 0x21, 0, 0, 1}), boost::test_tools::per_element());
+        BOOST_TEST(write_weather({6, 0.5F}, true) == (Bytes{2, 0, 0, 0, 0, 0, 0, 0x3F, 0x58, 0x21, 0, 0, 1}), boost::test_tools::per_element());
+        BOOST_TEST(write_weather({}, false) == Bytes(13), boost::test_tools::per_element());
+        BOOST_TEST(write_weather({0xFFFF, 1}, false) == Bytes(13), boost::test_tools::per_element());
+    }
+    for (auto const version : {Expansion::tbc, Expansion::wotlk})
+    {
+        ScopedVersion scope{version};
+        BOOST_TEST(write_weather(medium_rain, false) == (Bytes{3, 0, 0, 0, 0, 0, 0, 0x3F, 0}), boost::test_tools::per_element());
+        BOOST_TEST(write_weather(heavy_sand, true) == (Bytes{22, 0, 0, 0, 0, 0, 0x80, 0x3F, 1}), boost::test_tools::per_element());
+        BOOST_TEST(write_weather({1, 0.5F}, true) == (Bytes{1, 0, 0, 0, 0, 0, 0, 0, 1}), boost::test_tools::per_element()); // fine: nothing falls
+        BOOST_TEST(write_weather({3, 7}, false) == (Bytes{3, 0, 0, 0, 0, 0, 0x80, 0x3F, 0}), boost::test_tools::per_element());
+        // One of Northrend: 2.4.3 does not have it.
+        BOOST_TEST(has_weather(98) == (version == Expansion::wotlk));
+        BOOST_TEST(write_weather(northrend, false).at(0) == (version == Expansion::wotlk ? 98 : 1));
     }
 }
 

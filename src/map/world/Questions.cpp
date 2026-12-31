@@ -55,6 +55,7 @@ void on_zone(MapCopy& m, entt::entity who, Packet const& packet)
         return;
     player.zone = *zone;
     tell_zone(m.key().map, player.zone, [&](Opcode opcode, Bytes const& told) { m.send(who, opcode, told); });
+    look_at_the_sky(m, who);
     changed(m, who);
 }
 

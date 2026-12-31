@@ -19,7 +19,9 @@
 //   CMSG_SET_FACTION_INACTIVE    u32 reputation index, u8 inactive (0, 1); no answer
 //   CMSG_SET_WATCHED_FACTION     u32 reputation index, 0xFFFFFFFF for none; the client waits for
 //                                PLAYER_FIELD_WATCHED_FACTION_INDEX
-//   SMSG_WEATHER                 u32 state, f32 grade, 1.12.1: u32 sound, u8 abrupt (fine: zeros)
+//   SMSG_WEATHER                 u32 a number of the client's Weather table, f32 grade (0 to 1), u8 at once (else within ten seconds). 1.12.1 has no
+//                                such table: u32 kind (0 fine, 1 rain, 2 snow, 3 sand), f32 grade, u32 sound, u8 at once. Up to 0.25 the sky
+//                                darkens and nothing falls
 //   SMSG_INIT_WORLD_STATES       u32 map, u32 zone, u32 area (2.4.3+), u16 count, count × (u32 id, u32 value)
 //   SMSG_TIME_SYNC_REQ           u32 counter (the client answers CMSG_TIME_SYNC_RESP u32 counter, u32 its ms)   2.4.3+
 //                                From 0 in each world; dropped before the player is created
@@ -84,7 +86,26 @@ struct FactionChoice
 [[nodiscard]] std::vector<std::uint8_t> write_faction_choice(FactionChoice const& choice); // a test's client
 inline constexpr std::uint32_t no_watched_faction = 0xFFFFFFFF;
 [[nodiscard]] cm::expected<std::uint32_t, std::string> read_set_watched_faction(std::span<const std::uint8_t> body);
-[[nodiscard]] std::vector<std::uint8_t> write_weather_fine();
+enum class WeatherKind : std::uint8_t // as 1.12.1 says it
+{
+    fine,
+    rain,
+    snow,
+    sand,
+};
+// A number of the Weather table of 3.3.5a, whatever the version.
+[[nodiscard]] WeatherKind weather_kind(std::uint32_t state) noexcept; // fine: it has none of that number
+[[nodiscard]] bool has_weather(std::uint32_t state) noexcept;         // the client of this version; 1.12.1 is given what is the nearest
+inline constexpr std::uint32_t fine_weather = 1;
+struct Weather
+{
+    std::uint32_t state = fine_weather;
+    float grade = 0;
+
+    friend bool operator==(Weather const&, Weather const&) = default;
+};
+// One that its client does not have: fine. A client begins each world with a fine weather.
+[[nodiscard]] std::vector<std::uint8_t> write_weather(Weather const& weather, bool at_once);
 // SMSG_TRIGGER_CINEMATIC: u32, a film of CinematicSequences. Before the player's creation, the client keeps it and plays
 // it in place of the end of its loading screen.
 [[nodiscard]] std::vector<std::uint8_t> write_trigger_cinematic(std::uint32_t sequence);

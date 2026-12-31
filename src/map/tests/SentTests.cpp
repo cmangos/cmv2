@@ -7,7 +7,7 @@
 //
 // Recorded before the world was made of entities; one thing changed since: who loses sight of a player in the very turn it is found not to say
 // it stands (Orders.cpp) is told that it does, whatever their numbers. Four packets of the 95 000 of the second play. Then what a login and a
-// logout tell was made that of the official servers.
+// logout tell was made that of the official servers, and a fine weather is no more told at each zone.
 //
 // To record them again, when what is sent is meant to change: CM_RECORD=1, then read the difference.
 #define BOOST_TEST_MODULE map_sent

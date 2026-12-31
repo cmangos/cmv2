@@ -25,6 +25,8 @@ if(TARGET cm_map_sent_tests)
 endif()
 # From place to place on a map, and from one map to another.
 cm_add_test(cm_map_travel_tests DOMAINS map SOURCES tests/TravelTests.cpp LIBS cm::map EnTT::EnTT)
+# The weather: how it goes, whom it is told to and when. On real ground too with CM_REAL_TERRAIN, a folder cm_extract wrote.
+cm_add_test(cm_map_weather_tests DOMAINS map SOURCES tests/WeatherTests.cpp LIBS cm::map cm::paths EnTT::EnTT)
 # What it knows, its bar, its characteristics; casting, what stays on someone. On small tables; on the client's with CM_REAL_CLIENT_DATA.
 cm_add_test(cm_map_spells_tests DOMAINS map
     SOURCES tests/AurasTests.cpp tests/BookTests.cpp tests/CastingTests.cpp tests/CastRulesTests.cpp tests/ItemEffectsTests.cpp tests/SightLineTests.cpp tests/Main.cpp tests/StackedAurasTests.cpp tests/TalentsTests.cpp tests/VitalsTests.cpp LIBS cm::map cm::extract_manifest cm::paths EnTT::EnTT)

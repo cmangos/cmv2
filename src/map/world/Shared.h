@@ -8,6 +8,7 @@
 #include "map/world/Names.h"
 #include "map/world/Retention.h"
 #include "map/world/Subjects.h"
+#include "map/world/Weather.h"
 
 #include <chrono>
 #include <cmath>
@@ -35,6 +36,7 @@ struct Shared
     Names names{};
     Bodies bodies{};
     Goods goods{};
+    Weathers weathers{};
     std::uint32_t last_trade = 0; // its number, for the clients
     std::map<MapKey, std::unique_ptr<MapCopy>> maps{}; // those where somebody is
     std::map<Guid, std::unique_ptr<MapCopy>> road{};   // those who go from one to another, each alone on where it goes: Travel.h

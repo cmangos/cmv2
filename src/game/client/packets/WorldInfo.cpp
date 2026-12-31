@@ -7,6 +7,9 @@
 #include <cm/bytes/Reader.h>
 #include <cm/bytes/Writer.h>
 
+#include <algorithm>
+#include <array>
+
 namespace cm::client
 {
 
@@ -138,14 +141,81 @@ cm::expected<std::uint32_t, std::string> read_set_watched_faction(std::span<cons
     return index;
 }
 
-std::vector<std::uint8_t> write_weather_fine()
+namespace
 {
+
+struct WeatherRow
+{
+    std::uint32_t state = 0;
+    WeatherKind kind = WeatherKind::fine;
+    std::uint32_t sound = 0; // 1.12.1's client is told it, the others know it
+    Expansion since = Expansion::tbc;
+};
+constexpr std::array weathers{
+    WeatherRow{1, WeatherKind::fine},
+    WeatherRow{2, WeatherKind::rain}, // overcast
+    WeatherRow{3, WeatherKind::rain, 8533},
+    WeatherRow{4, WeatherKind::rain, 8534},
+    WeatherRow{5, WeatherKind::rain, 8535},
+    WeatherRow{6, WeatherKind::snow, 8536},
+    WeatherRow{7, WeatherKind::snow, 8537},
+    WeatherRow{8, WeatherKind::snow, 8538},
+    WeatherRow{21, WeatherKind::rain, 8535},
+    WeatherRow{22, WeatherKind::sand, 8558},
+    WeatherRow{41, WeatherKind::sand, 8556},
+    WeatherRow{42, WeatherKind::sand, 8557},
+    WeatherRow{61, WeatherKind::snow},
+    WeatherRow{81, WeatherKind::rain},
+    WeatherRow{83, WeatherKind::snow},
+    WeatherRow{84, WeatherKind::sand, 8556},
+    WeatherRow{85, WeatherKind::sand, 8556},
+    WeatherRow{86, WeatherKind::rain, 4994},
+    WeatherRow{87, WeatherKind::rain}, // spores
+    WeatherRow{90, WeatherKind::rain}, // leaves
+    WeatherRow{91, WeatherKind::rain},
+    WeatherRow{96, WeatherKind::snow, 8537, Expansion::wotlk},
+    WeatherRow{97, WeatherKind::snow, 8537, Expansion::wotlk},
+    WeatherRow{98, WeatherKind::snow, 0, Expansion::wotlk},
+    WeatherRow{99, WeatherKind::rain, 8535, Expansion::wotlk},
+    WeatherRow{100, WeatherKind::rain, 8535, Expansion::wotlk}, // red
+    WeatherRow{103, WeatherKind::sand, 8557, Expansion::wotlk},
+    WeatherRow{104, WeatherKind::sand, 0, Expansion::wotlk}, // the mist of a snowfall
+    WeatherRow{105, WeatherKind::sand, 8556, Expansion::wotlk},
+    WeatherRow{106, WeatherKind::sand, 8556, Expansion::wotlk},
+    WeatherRow{107, WeatherKind::sand, 8556, Expansion::wotlk},
+    WeatherRow{108, WeatherKind::rain, 8535, Expansion::wotlk}, // red
+};
+
+WeatherRow const* weather_row(std::uint32_t state) noexcept
+{
+    auto const at = std::ranges::find(weathers, state, &WeatherRow::state);
+    return at == weathers.end() ? nullptr : &*at;
+}
+
+} // namespace
+
+WeatherKind weather_kind(std::uint32_t state) noexcept
+{
+    auto const* const row = weather_row(state);
+    return row == nullptr ? WeatherKind::fine : row->kind;
+}
+
+bool has_weather(std::uint32_t state) noexcept
+{
+    auto const* const row = weather_row(state);
+    return row != nullptr && (before(Expansion::tbc) || since(row->since));
+}
+
+std::vector<std::uint8_t> write_weather(Weather const& weather, bool at_once)
+{
+    auto const told = has_weather(weather.state) ? weather : Weather{};
+    auto const kind = weather_kind(told.state);
     bytes::Writer w{13};
-    w.u32(0);
-    w.f32(0.0f);
+    w.u32(before(Expansion::tbc) ? static_cast<std::uint32_t>(kind) : told.state);
+    w.f32(kind == WeatherKind::fine ? 0 : std::clamp(told.grade, 0.0F, 1.0F));
     if (before(Expansion::tbc))
-        w.u32(0); // the sound: 1.12.1 only
-    w.u8(0);
+        w.u32(weather_row(told.state)->sound);
+    w.u8(at_once ? 1 : 0);
     return std::move(w).take();
 }
 
