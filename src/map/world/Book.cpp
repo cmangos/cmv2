@@ -271,6 +271,25 @@ void on_unlearn(MapCopy& m, entt::entity who, Arguments& words)
     system_line(m, who, forget_talent_spell(m, who, *id) || unlearn(m, who, *id) ? "You know it no more." : "You did not know it.");
 }
 
+// .maxskill
+void on_max_skill(MapCopy& m, entt::entity who, Arguments& words)
+{
+    if (!words.rest().empty())
+        return system_line(m, who, ".maxskill: all your skills, as high as they may be");
+    int raised = 0;
+    for (auto& row : m.registry().get<Character>(who).rows.character_skill)
+        if (row.skill_value < row.skill_max)
+        {
+            row.skill_value = row.skill_max;
+            ++raised;
+        }
+    if (raised == 0)
+        return system_line(m, who, "Your skills are as high as they may be.");
+    show_skills(m, who);
+    settle(m, who); // it misses less, and is missed more
+    system_line(m, who, std::format("Raised as high as they may be: {} of your skills.", raised));
+}
+
 } // namespace
 
 Magic const* magic(MapCopy const& m)
@@ -445,6 +464,7 @@ void book(Subjects& to)
     to.enters(&enter);
     to.command({"learn", &on_learn});
     to.command({"unlearn", &on_unlearn});
+    to.command({"maxskill", &on_max_skill});
 }
 
 } // namespace cm::map::world

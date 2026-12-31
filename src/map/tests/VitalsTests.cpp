@@ -189,6 +189,28 @@ BOOST_DATA_TEST_CASE(what_grows_with_the_level_and_what_raises_a_skill, each_ver
     BOOST_TEST(play.word(1, Field::PLAYER_SKILL_INFO_1_1, 5) == 0U);
 }
 
+// A new level raises how high its skills may be, not what they are worth.
+BOOST_DATA_TEST_CASE(all_its_skills_at_their_highest, each_version, version)
+{
+    Play play{version};
+    auto who = Play::character(1, warrior, {}, 10);
+    who.rows.character_skill = {{.skill_id = 162, .skill_value = 1, .skill_max = 300}, {.skill_id = 95, .skill_value = 1, .skill_max = 300}, {.skill_id = 186, .skill_value = 40, .skill_max = 75}};
+    play.enter(who);
+    BOOST_TEST(world::stats_of(play.map(1), play.entity(1))->defense == 1);
+    play.type(1, ".maxskill");
+    BOOST_TEST(play.lines(1).back() == "Raised as high as they may be: 3 of your skills.");
+    for (auto const& row : play.state(1).rows.character_skill)
+        BOOST_TEST(row.skill_value == row.skill_max);
+    BOOST_TEST(play.state(1).rows.character_skill.size() == 3U); // it learns none
+    BOOST_TEST(play.word(1, Field::PLAYER_SKILL_INFO_1_1, 1) == 0x012C012CU);
+    BOOST_TEST(play.word(1, Field::PLAYER_SKILL_INFO_1_1, 7) == 0x004B004BU);
+    BOOST_TEST(world::stats_of(play.map(1), play.entity(1))->defense == 300); // it counts at once
+    play.type(1, ".maxskill");
+    BOOST_TEST(play.lines(1).back() == "Your skills are as high as they may be.");
+    play.type(1, ".maxskill 5");
+    BOOST_TEST(play.lines(1).back() == ".maxskill: all your skills, as high as they may be");
+}
+
 // Not everybody's health in the same turn.
 BOOST_AUTO_TEST_CASE(what_comes_back_is_spread_over_the_turns)
 {
