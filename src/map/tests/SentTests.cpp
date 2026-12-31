@@ -233,7 +233,7 @@ std::vector<std::string> a_play(Expansion version)
     play.say(3, Opcode::CMSG_STANDSTATECHANGE, client::write_stand_state_request(1));
     play.say(3, Opcode::CMSG_STANDSTATECHANGE, client::write_stand_state_request(7));
     play.world->set_guild(1, 11, 3);
-    play.world->set_group(2, 1, true);
+    play.world->set_group(2, 1, 0, true);
     play.turn(2);
     play.say(1, Opcode::CMSG_NAME_QUERY, client::write_player_login(2));
     play.say(1, Opcode::CMSG_NAME_QUERY, client::write_player_login(77));

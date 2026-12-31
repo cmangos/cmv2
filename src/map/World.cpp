@@ -2,6 +2,7 @@
 #include "map/World.h"
 
 #include "map/world/Afar.h"
+#include "map/world/Groups.h"
 #include "map/world/Happenings.h"
 #include "map/world/Shared.h"
 #include "map/world/StatFields.h"
@@ -325,11 +326,11 @@ void World::set_guild(Guid guid, std::uint32_t guild, std::uint8_t rank)
         world::set_guild(*at.map, at.entity, guild, rank);
 }
 
-void World::set_group(Guid guid, std::uint32_t group, bool leads)
+void World::set_group(Guid guid, std::uint32_t group, std::uint8_t subgroup, bool leads)
 {
     VersionOf const scope{m_shared->version};
     if (auto const at = find(*m_shared, guid))
-        world::set_group(*at.map, at.entity, group, leads);
+        world::set_group(*at.map, at.entity, {.group = group, .subgroup = subgroup}, leads);
 }
 
 std::optional<link::msg::GameFacts> World::facts(Guid guid) const

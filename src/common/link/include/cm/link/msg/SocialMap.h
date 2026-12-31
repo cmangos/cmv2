@@ -22,6 +22,7 @@
 #include <cm/link/Messages.h>
 #include <cm/link/msg/Realm.h> // Faction
 #include <cm/link/msg/Social.h>
+#include <cm/link/msg/SocialGroup.h> // subgroup_count
 
 #include <cstdint>
 #include <string>
@@ -321,8 +322,8 @@ struct PlayerGuild
     friend bool operator==(PlayerGuild const&, PlayerGuild const&) = default;
 };
 
-// The social service → map (state): the group of a player it has in its world, a raid as a whole, and whether it leads it. Those of one group
-// see each other's ghosts. Said when it changes, and again of those who have one when the map comes back; until then, who comes in has none.
+// The social service → map (state): the group of a player it has in its world, a raid as a whole, its subgroup there, and whether it leads it. Those of
+// one group see each other's ghosts; some spells are for a subgroup, others for a whole raid. Said when it changes, and again of those who have one when the map comes back; until then, who comes in has none.
 struct PlayerGroup
 {
     static constexpr Opcode opcode{0x2107};
@@ -331,6 +332,7 @@ struct PlayerGroup
     std::uint8_t realm = 1;
     std::uint32_t character = limits::min_character;
     std::uint32_t group = 0; // 0: none
+    std::uint8_t subgroup = 0; // of a raid, from 0; a party is one
     bool leads = false;
 
     static void fields(auto& self, auto& io)
@@ -338,6 +340,7 @@ struct PlayerGroup
         io.u8(self.realm, limits::min_realm_id, limits::max_realm_id);
         io.u32(self.character, limits::min_character, limits::max_character);
         io.u32(self.group);
+        io.u8(self.subgroup, 0, subgroup_count - 1);
         io.boolean(self.leads);
     }
     friend bool operator==(PlayerGroup const&, PlayerGroup const&) = default;

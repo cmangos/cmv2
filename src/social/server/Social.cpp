@@ -126,8 +126,8 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
                 if (map && !map->notify(msg::PlayerGuild{.realm = id, .character = player.guid, .guild = guild, .rank = rank}))
                     map->close(); // it must know
             });
-            at->groups.set_map([this, id](Player const& player, std::uint32_t group, bool leads) {
-                if (map && !map->notify(msg::PlayerGroup{.realm = id, .character = player.guid, .group = group, .leads = leads}))
+            at->groups.set_map([this, id](Player const& player, Groups::OnMap const& its) {
+                if (map && !map->notify(msg::PlayerGroup{.realm = id, .character = player.guid, .group = its.group, .subgroup = its.subgroup, .leads = its.leads}))
                     map->close();
             });
             if (store && store->connection())

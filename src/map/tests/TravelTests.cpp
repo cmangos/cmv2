@@ -467,7 +467,7 @@ static void it_is_the_same_player_all_the_way_in(Expansion version)
     Play play{version};
     play.enter(1);
     play.world->set_guild(1, 9, 3);
-    play.world->set_group(1, 1, true);
+    play.world->set_group(1, 1, 0, true);
     play.say(1, Opcode::CMSG_MESSAGECHAT, client::write_chat_request({.type = ChatType::CHAT_MSG_AFK, .language = 0, .target = {}, .text = "tea"}).value());
     play.turn(100);
     auto const check = [&](std::string const& when, std::uint32_t map, int seconds) {

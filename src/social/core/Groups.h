@@ -65,8 +65,15 @@ public:
     // Asks the store: false without a link. `done` gets the answer, or nothing (the link failed).
     using StoreEdit = std::function<bool(link::msg::GroupEdit const&, std::function<void(std::optional<link::msg::GroupEditResult>)>)>;
 
-    // To the map of a player: its group (0: none), and whether it leads it.
-    using TellMap = std::function<void(Player const&, std::uint32_t group, bool leads)>;
+    // What the map of a player knows of it.
+    struct OnMap
+    {
+        std::uint32_t group = 0; // 0: none
+        std::uint8_t subgroup = 0;
+        bool leads = false;
+        friend bool operator==(OnMap const&, OnMap const&) = default;
+    };
+    using TellMap = std::function<void(Player const&, OnMap const&)>;
 
     Groups(RealmId realm, Distributor& distributor, Accounts const& accounts, Presence const& presence, RealmRules const& rules, People const& people, Mirrors const& mirrors,
         GroupLimits limits = {}, std::uint32_t seed = std::random_device{}());
@@ -181,7 +188,7 @@ private:
     std::map<GroupId, Icons> m_icons;
     std::map<GroupId, Clock::time_point> m_leader_away; // until when it leads all the same
     std::map<Guid, Quitting> m_quitting;
-    std::map<Guid, std::pair<GroupId, bool>> m_on_map;  // what the map of each knows: its group, whether it leads it; nothing: it has none
+    std::map<Guid, OnMap> m_on_map;    // what the map of each knows; nothing: it has none
     Clock::time_point m_now{};                          // of the last turn
     std::unordered_map<Guid, SessionId> m_here;         // those who were told of as playing
     std::unordered_map<Guid, link::msg::MemberStats> m_stats; // the last ones, all together

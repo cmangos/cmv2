@@ -1332,12 +1332,12 @@ BOOST_DATA_TEST_CASE(who_leads_its_group_is_marked, boost::unit_test::data::make
     play.enter(2);
     play.turn();
     play.talk(1, ChatType::CHAT_MSG_AFK, client::language_common, "tea");
-    play.world->set_group(1, 1, true);
-    play.world->set_group(99, 1, true); // nobody
+    play.world->set_group(1, 1, 0, true);
+    play.world->set_group(99, 1, 0, true); // nobody
     play.turn();
     for (Guid const who : {1U, 2U})
         BOOST_TEST(play.known(who).value(1, Field::PLAYER_FLAGS) == 3U);
-    play.world->set_group(1, 0, false);
+    play.world->set_group(1, 0, 0, false);
     play.turn();
     BOOST_TEST(play.known(2).value(1, Field::PLAYER_FLAGS) == 2U);
 }

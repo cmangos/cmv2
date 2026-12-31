@@ -203,7 +203,7 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
                 if (!there || there->ended)
                     return;
                 if (auto const at = there->realms.find(its.realm); at != there->realms.end())
-                    at->second.world->set_group(its.character, its.group, its.leads);
+                    at->second.world->set_group(its.character, its.group, its.subgroup, its.leads);
             });
             for (auto& [id, realm] : self->realms)
                 self->tell_realm(connection, id, realm);

@@ -599,27 +599,46 @@ BOOST_AUTO_TEST_CASE(one_of_the_last_two_goes)
     }
 }
 
-// Its map knows the group of each, and marks who leads: told when that changes, and again when the map comes back.
+// Its map knows the group of each, its subgroup there, and who leads: told when that changes, and again when the map comes back.
 BOOST_AUTO_TEST_CASE(the_map_knows_the_group_and_who_leads)
 {
-    using Told = std::vector<std::tuple<Guid, std::uint32_t, bool>>;
+    using Told = std::vector<std::tuple<Guid, std::uint32_t, int, bool>>;
     Told told;
-    realm->groups.set_map([&](Player const& player, std::uint32_t its_group, bool leads) { told.emplace_back(player.guid, its_group, leads); });
+    realm->groups.set_map([&](Player const& player, Groups::OnMap const& its) { told.emplace_back(player.guid, its.group, its.subgroup, its.leads); });
     realm->groups.tell_map(std::array{lea, ana, bob, eva});
-    BOOST_TEST((told == Told{{lea, 21, true}, {ana, 21, false}, {bob, 21, false}})); // Eva has none
+    BOOST_TEST((told == Told{{lea, 21, 0, true}, {ana, 21, 0, false}, {bob, 21, 1, false}})); // Eva has none
     told.clear();
     change({.change = msg::GroupChange::loot, .loot_threshold = 3});
     BOOST_TEST(told.empty());
     change({.change = msg::GroupChange::leader, .character = ana});
     std::ranges::sort(told);
-    BOOST_TEST((told == Told{{lea, 21, false}, {ana, 21, true}}));
+    BOOST_TEST((told == Told{{lea, 21, 0, false}, {ana, 21, 0, true}}));
     told.clear();
     come(ana, "Ana", relay_a, 22, map_1, 2); // anew: her map made her again
-    BOOST_TEST((told == Told{{ana, 21, true}}));
+    BOOST_TEST((told == Told{{ana, 21, 0, true}}));
+    told.clear();
+    change({.change = msg::GroupChange::member, .character = ana, .subgroup = 7, .flags = msg::group_member::assistant}); // moved
+    BOOST_TEST((told == Told{{ana, 21, 7, true}}));
+    told.clear();
+    change({.change = msg::GroupChange::member, .character = ana, .subgroup = 7}); // assistant no more: nothing for the map
+    BOOST_TEST(told.empty());
+    change({.change = msg::GroupChange::left, .character = bob});
+    BOOST_TEST((told == Told{{bob, 0, 0, false}}));
+    told.clear();
+    change({.change = msg::GroupChange::joined, .character = eva, .subgroup = 3, .name = "Eva"});
+    BOOST_TEST((told == Told{{eva, 21, 3, false}}));
+    told.clear();
+    cut(eva); // its map has it no more
+    BOOST_TEST(told.empty());
+    group.leader = ana;
+    group.members = {{lea, 0, 0, "Lea"}, {ana, 7, 0, "Ana"}, {cid, 1, 0, "Cid"}, {eva, 3, 0, "Eva"}}; // as the store has it by now
+    come(eva, "Eva", relay_a, 25, map_1, 2);
+    serve();
+    BOOST_TEST((told == Told{{eva, 21, 3, false}}));
     told.clear();
     change({.change = msg::GroupChange::disbanded});
     std::ranges::sort(told);
-    BOOST_TEST((told == Told{{lea, 0, false}, {ana, 0, false}, {bob, 0, false}}));
+    BOOST_TEST((told == Told{{lea, 0, 0, false}, {ana, 0, 0, false}, {eva, 0, 0, false}}));
 }
 
 // Who ignores one of its group does not hear it, and no invitation of it either; the others do.

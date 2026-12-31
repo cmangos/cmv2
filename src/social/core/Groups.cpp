@@ -204,12 +204,17 @@ void Groups::tell_map(Guid guid)
     if (!m_map || player == nullptr || !m_mirrors.ready(guid))
         return;
     auto const* const group = m_mirrors.group_of(guid);
-    std::pair<GroupId, bool> const now{group != nullptr ? group->id : 0, group != nullptr && group->leader == guid};
+    OnMap now;
+    if (group != nullptr)
+    {
+        auto const* const member = group->member(guid);
+        now = {.group = group->id, .subgroup = member != nullptr ? member->subgroup : std::uint8_t{0}, .leads = group->leader == guid};
+    }
     auto const known = m_on_map.find(guid);
-    if (now == (known == m_on_map.end() ? std::pair<GroupId, bool>{} : known->second))
+    if (now == (known == m_on_map.end() ? OnMap{} : known->second))
         return;
     m_on_map[guid] = now;
-    m_map(*player, now.first, now.second);
+    m_map(*player, now);
 }
 
 void Groups::tick(Clock::time_point now)

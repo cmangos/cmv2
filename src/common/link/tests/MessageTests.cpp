@@ -256,7 +256,7 @@ BOOST_AUTO_TEST_CASE(opcodes_are_unique_and_named)
     // 0x1850: 8. Following the lines: LogFollow 0x0108, LogLines 0x0109: 2. The name of any character:
     // NameQuery 0x1650: 1. The channels' game data: SocialGameData 0x2105: 1. The relay's realms and doors: 0x0A08, 0x0A09: 2.
     // Playing: 0x0D01, 0x0D02, 0x0D10-0x0D14: 7. Who plays through a relay: 0x200B, 0x200C: 2. The guild of a player: 0x2106: 1.
-    // Its account, to its map: 0x0D15: 1. An account erased: 0x0C05: 1. Whether it leads its group: 0x2107: 1.
+    // Its account, to its map: 0x0D15: 1. An account erased: 0x0C05: 1. Its group, its subgroup, whether it leads it: 0x2107: 1.
     // Renamed: 0x0D16: 1. The dungeon finder: 0x2007, 0x2088: 2.
     // The calendar: 0x1830, 0x2008, 0x2089: 3. The rules of a realm: 0x0B0B: 1.
     BOOST_TEST(seen.size() == 42u + 2u + 6u + 7u + 3u + 9u + 4u + 9u + 10u + 4u + 12u + 8u + 2u + 2u + 1u + 1u + 2u + 2u + 7u + 2u + 1u + 1u + 1u + 1u + 1u + 2u + 3u + 1u);
@@ -983,9 +983,21 @@ BOOST_AUTO_TEST_CASE(the_groups_and_the_guilds_are_bounded)
     BOOST_TEST(!encode(largest).has_value());
 }
 
+BOOST_AUTO_TEST_CASE(the_group_of_a_player)
+{
+    msg::PlayerGroup const its{.realm = 2, .character = 7, .group = 21, .subgroup = 7, .leads = true};
+    auto const bytes = encode(its);
+    BOOST_REQUIRE(bytes.has_value());
+    BOOST_TEST(bytes->size() == 11U);
+    auto const back = decode<msg::PlayerGroup>(*bytes);
+    BOOST_REQUIRE(back.has_value());
+    BOOST_TEST((*back == its));
+    BOOST_TEST(!encode(msg::PlayerGroup{.character = 7, .group = 21, .subgroup = 8}).has_value()); // a raid has eight
+}
+
 BOOST_AUTO_TEST_CASE(one_version)
 {
-    BOOST_TEST(protocol_version == 26);
+    BOOST_TEST(protocol_version == 27);
     BOOST_TEST(msg::Hello{}.version == protocol_version);
     BOOST_TEST(msg::Welcome{}.version == protocol_version);
 }

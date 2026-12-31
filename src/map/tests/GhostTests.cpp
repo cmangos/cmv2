@@ -389,9 +389,9 @@ BOOST_DATA_TEST_CASE(those_of_a_group_see_its_ghosts, each_version, version)
     for (Guid const guid : {1U, 2U, 3U})
         play.enter(guid, priest, {}, 30, yard_x + 50 + static_cast<float>(guid) * 10);
     play.turn();
-    play.world->set_group(1, 9, true);
-    play.world->set_group(2, 9, false);
-    play.world->set_group(3, 8, false); // of another
+    play.world->set_group(1, 9, 0, true);
+    play.world->set_group(2, 9, 1, false); // of another party of the raid
+    play.world->set_group(3, 8, 0, false); // of another
     play.die_and_release(1);
     play.go(1, yard_x + 10); // far from its corpse
     play.wait(3s);
@@ -407,10 +407,10 @@ BOOST_DATA_TEST_CASE(those_of_a_group_see_its_ghosts, each_version, version)
     play.die_and_release(1);
     play.wait(3s);
     BOOST_TEST(play.sees(2, 1));
-    play.world->set_group(1, 0, false);
+    play.world->set_group(1, 0, 0, false);
     play.turn();
     BOOST_TEST((!play.sees(2, 1) && !play.sees(3, 1)));
-    play.world->set_group(1, 8, false);
+    play.world->set_group(1, 8, 0, false);
     play.turn();
     BOOST_TEST((!play.sees(2, 1) && play.sees(3, 1) && play.sees(1, 3)));
 }
