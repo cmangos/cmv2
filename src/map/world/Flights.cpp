@@ -140,8 +140,11 @@ void fly_the_leg(MapCopy& m, entt::entity who, Flight& its, bool asked)
 {
     auto const here = m.place(who);
     auto const& points = its.course.legs.at(its.leg).points;
-    Leg leg{.curve = movement::Curve::flown(point(here), here.orientation, points), .move = {}, .facing = here.orientation,
-        .times = movement::passing_times(point(here), points, its.speed), .since = m.now()};
+    Leg leg;
+    leg.curve = movement::Curve::flown(point(here), here.orientation, points);
+    leg.facing = here.orientation;
+    leg.times = movement::passing_times(point(here), points, its.speed);
+    leg.since = m.now();
     leg.move.from = point(here);
     leg.move.points = points;
     leg.move.ms = std::max(leg.times.back(), 1U);
