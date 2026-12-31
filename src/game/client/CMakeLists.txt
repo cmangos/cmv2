@@ -21,6 +21,7 @@ add_library(cm_game_client STATIC
     packets/Combat.cpp
     packets/Compress.cpp
     packets/Death.cpp
+    packets/Dispels.cpp
     packets/Duels.cpp
     packets/Frame.cpp
     packets/Gossip.cpp
@@ -65,6 +66,7 @@ cm_add_test(cm_game_client_tests DOMAINS game
         tests/CombatTests.cpp
         tests/CreaturesTests.cpp
         tests/DeathTests.cpp
+        tests/DispelsTests.cpp
         tests/EnterTests.cpp
         tests/FrameTests.cpp
         tests/GroupTests.cpp
