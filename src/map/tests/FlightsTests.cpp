@@ -172,9 +172,15 @@ BOOST_DATA_TEST_CASE(what_it_cannot_pay, each_version, version)
     play.turn();
     play.type(1, ".taxi darkshire");
     BOOST_TEST(!play.flies(1));
-    BOOST_TEST(play.lines(1).back() == "You cannot pay for this flight.");
+    BOOST_TEST(play.lines(1).back() == "You cannot pay for this flight: .addmoney.");
     BOOST_TEST(play.money(1) == 739);
     BOOST_TEST(play.control(1).empty());
+    for (auto const* const none : {".addmoney", ".addmoney 0", ".addmoney 5 6", ".addmoney -740", ".addmoney 9999999999", ".addmoney -9223372036854775808"})
+        play.type(1, none);
+    BOOST_TEST(play.money(1) == 739);
+    play.type(1, ".addmoney 11");
+    BOOST_TEST(play.lines(1).back() == "750 copper in all.");
+    play.type(1, ".addmoney -11");
     play.type(1, ".taxi westfall");
     BOOST_TEST(play.money(1) == 629);
     play.world->remove(1);

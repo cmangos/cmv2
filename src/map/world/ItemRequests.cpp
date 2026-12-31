@@ -298,6 +298,17 @@ void add_item(MapCopy& m, entt::entity who, Arguments& words)
         system_line(m, who, std::format("{} of {}: there is no room for more.", fits, *count));
 }
 
+// .addmoney copper; below 0, it is taken
+void add_money(MapCopy& m, entt::entity who, Arguments& words)
+{
+    auto const copper = words.number<std::int64_t>();
+    if (!copper || *copper == 0 || !words.rest().empty())
+        return system_line(m, who, ".addmoney copper: 10000 for a gold; below 0, it is taken");
+    if (auto const done = settle(m, who, {.losses = {}, .gains = {}, .money = *copper}); !done)
+        return system_line(m, who, *copper < 0 ? "You have less." : "You could not carry it.");
+    system_line(m, who, std::format("{} copper in all.", m.registry().get<Character>(who).progress.money));
+}
+
 // .bank
 void bank(MapCopy& m, entt::entity who, Arguments& /*none*/)
 {
@@ -332,6 +343,7 @@ void item_requests(Subjects& to)
     to.packet(Opcode::CMSG_AUTOSTORE_BANK_ITEM, &on_withdraw);
     to.packet(Opcode::CMSG_BUY_BANK_SLOT, &on_buy_slot);
     to.command({"additem", &add_item});
+    to.command({"addmoney", &add_money});
     to.command({"bank", &bank});
     to.carries<Asked>();
 }

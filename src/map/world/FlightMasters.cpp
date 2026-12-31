@@ -166,7 +166,7 @@ std::string_view words_of(TaxiReply reply) noexcept
     case TaxiReply::busy: return "Not now: you fight, cast, fly already, are held, dead or leaving.";
     case TaxiReply::mounted: return "You are on a mount already.";
     case TaxiReply::shapeshifted: return "Not in this form.";
-    case TaxiReply::not_enough_money: return "You cannot pay for this flight.";
+    case TaxiReply::not_enough_money: return "You cannot pay for this flight: .addmoney.";
     case TaxiReply::same_node: return "You are there already.";
     case TaxiReply::too_far: return "The node is too far from here.";
     default: return "No flight goes there from here.";
