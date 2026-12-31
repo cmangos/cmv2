@@ -31,8 +31,10 @@ enum class Table : std::uint8_t
     quest_money,      // the same, in copper; its difficulty may be another
     spell_power,      // what the power of its caster adds to an effect of a spell, from 1 to 3 (game/combat/PowerShares.h)
     weather,          // what the weather of a place is like (rules/Climates.h)
+    flight_mount,     // what the creatures that carry the players look like, and how fast they go (gamedata/Flights.h)
+    flight_junction,  // where a flight of several paths leaves one for the next (the same)
 };
-inline constexpr std::size_t table_count = 10;
+inline constexpr std::size_t table_count = 12;
 
 struct ColumnDef
 {
@@ -62,6 +64,8 @@ inline constexpr std::array<std::string_view, 4> by_button{"game", "race", "clas
 inline constexpr std::array<std::string_view, 3> by_difficulty{"game", "level", "difficulty"};
 inline constexpr std::array<std::string_view, 3> by_effect{"game", "spell", "effect"};
 inline constexpr std::array<std::string_view, 2> by_area{"game", "area"};
+inline constexpr std::array<std::string_view, 2> by_creature{"game", "creature"};
+inline constexpr std::array<std::string_view, 2> by_path{"game", "path"};
 inline constexpr std::array experience{ColumnDef{"experience", 1, many}};
 inline constexpr std::array class_level{ColumnDef{"strength", 1, 10'000}, ColumnDef{"agility", 1, 10'000}, ColumnDef{"stamina", 1, 10'000}, ColumnDef{"intellect", 1, 10'000},
     ColumnDef{"spirit", 1, 10'000}, ColumnDef{"health", 1, 1'000'000}, ColumnDef{"mana", 0, 1'000'000}};
@@ -80,6 +84,10 @@ inline constexpr std::array spell_power{ColumnDef{"spell_share", 0, 10, true}, C
 // The kind: a number of the clients' Weather table. The rest: of a hundred.
 inline constexpr std::array weather{ColumnDef{"kind", 0, 0xFFFF}, ColumnDef{"spring", 0, 100, true}, ColumnDef{"summer", 0, 100, true}, ColumnDef{"autumn", 0, 100, true},
     ColumnDef{"winter", 0, 100, true}};
+// The display: a number of the clients' CreatureDisplayInfo table. The speed: 0, that of the rule flight.speed; the clients go no faster than 50.
+inline constexpr std::array flight_mount{ColumnDef{"display", 1, 0xFFFFFF}, ColumnDef{"speed", 0, 50, true}};
+// How many points of the path are left out, at each end.
+inline constexpr std::array flight_junction{ColumnDef{"from_start", 0, 1000}, ColumnDef{"from_end", 0, 1000}};
 } // namespace detail
 
 inline constexpr std::array<TableDef, table_count> tables{{
@@ -93,6 +101,8 @@ inline constexpr std::array<TableDef, table_count> tables{{
     {Table::quest_money, "quest_money", detail::by_difficulty, detail::quest_money},
     {Table::spell_power, "spell_power", detail::by_effect, detail::spell_power},
     {Table::weather, "weather", detail::by_area, detail::weather},
+    {Table::flight_mount, "flight_mount", detail::by_creature, detail::flight_mount},
+    {Table::flight_junction, "flight_junction", detail::by_path, detail::flight_junction},
 }};
 
 inline constexpr std::size_t most_keys = 4;

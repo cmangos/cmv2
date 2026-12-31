@@ -66,7 +66,7 @@ struct Base
         auto opened = file != nullptr ? store::Database::open(*file) : store::Database::connect(std::get<store::ServerOptions>(place));
         BOOST_REQUIRE_MESSAGE(opened, (opened ? std::string{} : store::describe(opened.error())));
         db = std::make_unique<store::Database>(std::move(*opened));
-        auto const made = store::migrate(*db, {0x54455354, {{1, "the rules", make_tables()}, {2, "the quests", {make_table(Table::quest_experience), make_table(Table::quest_money)}}, {3, "the spells", {make_table(Table::spell_power)}}, {4, "the weather", {make_table(Table::weather)}}}}, {.binary_version = "test", .now = 100, .backup = false});
+        auto const made = store::migrate(*db, {0x54455354, {{1, "the rules", make_tables()}, {2, "the quests", {make_table(Table::quest_experience), make_table(Table::quest_money)}}, {3, "the spells", {make_table(Table::spell_power)}}, {4, "the weather", {make_table(Table::weather)}}, {5, "the flights", {make_table(Table::flight_mount), make_table(Table::flight_junction)}}}}, {.binary_version = "test", .now = 100, .backup = false});
         BOOST_REQUIRE_MESSAGE(made, (made ? std::string{} : store::describe(made.error())));
         auto const written = write_originals(*db, whole);
         BOOST_REQUIRE_MESSAGE(written, (written ? std::string{} : store::describe(written.error())));
@@ -431,6 +431,46 @@ BOOST_AUTO_TEST_CASE(what_the_weather_is_like)
     BOOST_TEST((now.at(65535) == Climate{.state = 3, .chances = {3, 3, 3, 4.5}}));
     BOOST_TEST((game_of(whole, changes(*db).value(), realm, Expansion::wotlk).climates == wotlk));
     BOOST_TEST(!makes_sense({"weather", "1/12", "winter"}, How::sets, 101));
+}
+
+// The flights: read from their texts, a row for each creature and each path of each version, changed like any other table.
+BOOST_AUTO_TEST_CASE(how_the_taxis_fly)
+{
+    using link::Expansion;
+    using gamedata::FlightJunction;
+    using gamedata::FlightMount;
+    auto const mounts = gamedata::read_flight_mounts("# nothing\n* 541 6852 0 # a gryphon\nwotlk 26899 23522 45.5\n");
+    BOOST_TEST_REQUIRE(mounts.has_value());
+    BOOST_TEST((mounts->at(0) == gamedata::FlightMounts{{541, {.display = 6852, .speed = 0}}}));
+    BOOST_TEST((mounts->at(2).at(26899) == FlightMount{.display = 23522, .speed = 45.5}));
+    for (std::string const wrong : {"tbc 541 6852", "tbc 541 0 30", "tbc 541 6852 51", "tbc 541 6852 -1", "tbc 541 6852 30 1", "tbc 0 6852 30", "retail 541 6852 30", "tbc 541 6852 30\n* 541 6852 30"})
+        BOOST_TEST(!gamedata::read_flight_mounts(wrong).has_value(), wrong);
+    auto const junctions = gamedata::read_flight_junctions("tbc,wotlk 12 16 2\n");
+    BOOST_TEST_REQUIRE(junctions.has_value());
+    BOOST_TEST((junctions->at(0).empty() && junctions->at(1) == gamedata::FlightJunctions{{12, {.from_start = 16, .from_end = 2}}}));
+    for (std::string const wrong : {"tbc 12 16", "tbc 12 16 1001", "tbc 12 16 2 3", "tbc 0 16 2", "12 16 2", "tbc 12 1 1\ntbc 12 2 2"})
+        BOOST_TEST(!gamedata::read_flight_junctions(wrong).has_value(), wrong);
+
+    auto const& classic = original_game(Expansion::classic);
+    auto const& tbc = original_game(Expansion::tbc);
+    auto const& wotlk = original_game(Expansion::wotlk);
+    BOOST_TEST(wotlk.rules.of(Rule::flight_speed) == 30);
+    BOOST_TEST((classic.mounts.size() == 7U && tbc.mounts.size() == 28U && wotlk.mounts.size() == 61U));
+    BOOST_TEST((classic.mounts.at(541) == FlightMount{.display = 6852, .speed = 0}));
+    BOOST_TEST((wotlk.mounts.at(26899) == FlightMount{.display = 23522, .speed = 45}));
+    BOOST_TEST((wotlk.mounts.at(28625).speed == 20 && !tbc.mounts.contains(28625)));
+    BOOST_TEST((classic.junctions.size() == 182U && tbc.junctions.size() == 295U && wotlk.junctions.size() == 538U));
+    BOOST_TEST((classic.junctions.at(13) == FlightJunction{.from_start = 5, .from_end = 1}));
+    BOOST_TEST((wotlk.junctions.at(13) == FlightJunction{.from_start = 5, .from_end = 15}));
+
+    Cell const cell{"flight_mount", "2/541", "speed"};
+    BOOST_TEST(!makes_sense(cell, How::sets, 51));
+    BOOST_REQUIRE(makes_sense(cell, How::sets, 50));
+    BOOST_REQUIRE(change(*db, cell, realm, How::sets, 50, admin, 200).has_value());
+    BOOST_REQUIRE(change(*db, {"flight_junction", "2/12", "*"}, realm, How::sets, 0, admin, 200).has_value());
+    auto const now = game_of(whole, from_wire(to_wire(changes(*db).value(), realm)), every_realm, Expansion::wotlk);
+    BOOST_TEST((now.mounts.at(541) == FlightMount{.display = 6852, .speed = 50}));
+    BOOST_TEST((!now.junctions.contains(12) && now.junctions.size() + 1 == wotlk.junctions.size()));
 }
 
 // What a realm is told makes there what it makes here, to the last bit; and nothing of the others.

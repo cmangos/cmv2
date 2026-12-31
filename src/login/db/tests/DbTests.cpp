@@ -63,7 +63,7 @@ BOOST_AUTO_TEST_CASE(a_new_database_gets_the_latest_schema)
         BOOST_TEST(opened->migration.to == latest);
         BOOST_TEST(!opened->migration.backup.has_value());
         for (auto const* table : {"setting", "secret", "account", "account_ban", "ip_ban", "account_logon", "realm",
-                 "realm_build", "rule", "rule_change", "experience", "start_place", "quest_experience", "quest_money", "spell_power", "weather"})
+                 "realm_build", "rule", "rule_change", "experience", "start_place", "quest_experience", "quest_money", "spell_power", "weather", "flight_mount", "flight_junction"})
             BOOST_TEST(opened->db.table_exists(table).value_or(false), table);
     }
     // Reopened: nothing to do.
@@ -250,6 +250,34 @@ BOOST_AUTO_TEST_CASE(the_weather_comes_with_the_ninth_version)
     auto const add = "INSERT INTO weather (game_id, area_id, kind, spring, summer, autumn, winter) VALUES (1, 3521, 87, 100, 100, 100, 12.5)";
     BOOST_TEST(old->exec(add).has_value());
     BOOST_TEST(refused(old->exec(add))); // one row for each area
+}
+
+// The tenth: what carries the players in flight, and where their flights go from path to path. The table of the weather, the changes: still there.
+BOOST_AUTO_TEST_CASE(the_flights_come_with_the_tenth_version)
+{
+    auto ninth = db::schema();
+    ninth.migrations.resize(9);
+    auto tenth = db::schema();
+    tenth.migrations.resize(10);
+    BOOST_TEST(store::model_of(tenth).value().tables.size() == store::model_of(ninth).value().tables.size() + 2);
+
+    TestDatabase old{false};
+    BOOST_REQUIRE(store::migrate(*old, ninth, {.binary_version = "test", .now = 1, .backup = false}).has_value());
+    BOOST_REQUIRE(!old->table_exists("flight_mount").value());
+    BOOST_REQUIRE(old->exec("INSERT INTO rule_change (realm_id, table_name, row_key, column_name, multiplies, new_value, author_kind, author, changed_at) VALUES "
+                            "(3, 'weather', '1/12', 'winter', 0, '46', 0, 'mod', 9)").has_value());
+    auto const done = store::migrate(*old, tenth, {.binary_version = "test", .now = 2, .backup = false});
+    if (!done)
+        BOOST_FAIL(store::describe(done.error()));
+    BOOST_TEST(done->from == 9u);
+    BOOST_TEST(done->to == 10u);
+    BOOST_TEST(old->scalar_int64("SELECT COUNT(*) FROM rule_change WHERE new_value = '46'")->value_or(0) == 1);
+    for (auto const* const add : {"INSERT INTO flight_mount (game_id, creature_id, display, speed) VALUES (2, 26899, 23522, 45.5)",
+             "INSERT INTO flight_junction (game_id, path_id, from_start, from_end) VALUES (2, 12, 16, 2)"})
+    {
+        BOOST_TEST(old->exec(add).has_value(), add);
+        BOOST_TEST(refused(old->exec(add))); // one row for each
+    }
 }
 
 BOOST_AUTO_TEST_CASE(the_database_of_another_program_is_refused)

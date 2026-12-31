@@ -129,11 +129,15 @@ std::vector<store::Migration> migrations()
     eighth.push_back(rules::make_table(rules::Table::spell_power));
     std::vector<Operation> ninth;
     ninth.push_back(rules::make_table(rules::Table::weather));
+    std::vector<Operation> tenth;
+    tenth.push_back(rules::make_table(rules::Table::flight_mount));
+    tenth.push_back(rules::make_table(rules::Table::flight_junction));
     return {{1, "accounts, bans, logons, realms", std::move(first)}, {2, "the clients an account may use", std::move(second)},
         {3, "the state of a realm, its most players", std::move(third)}, {4, "the trash of the accounts", std::move(fourth)}, {5, "the client of a logon, the accounts of an address", std::move(fifth)}, {6, "the rules of the game", std::move(sixth)},
         {7, "what the quests give", std::move(seventh)},
         {8, "what power adds to the spells", std::move(eighth)},
-        {9, "what the weather is like", std::move(ninth)}};
+        {9, "what the weather is like", std::move(ninth)},
+        {10, "the flights of the taxis", std::move(tenth)}};
 }
 
 } // namespace

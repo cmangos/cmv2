@@ -6,6 +6,7 @@
 #include "game/combat/PowerShares.h"
 #include "game/rewards/Quests.h"
 #include "gamedata/BaseStats.h"
+#include "gamedata/Flights.h"
 #include "gamedata/StartBars.h"
 #include "gamedata/StartPlaces.h"
 #include "gamedata/StartStats.h"
@@ -35,6 +36,8 @@ struct Game // of a realm, all changes made
     rewards::QuestTables quests; // empty in the original: the program does not have them
     combat::PowerShares powers;  // of the spells
     Climates climates;           // by area: what the weather is like
+    gamedata::FlightMounts mounts;
+    gamedata::FlightJunctions junctions;
 };
 [[nodiscard]] AllRows const& the_originals(); // read once
 [[nodiscard]] Game const& original_game(link::Expansion version); // nothing changed; made once

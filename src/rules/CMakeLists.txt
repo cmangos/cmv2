@@ -13,7 +13,7 @@ target_compile_features(cm_rules PUBLIC cxx_std_23)
 target_link_libraries(cm_rules PUBLIC cm::bytes cm::store PRIVATE cm_warnings)
 
 include("${PROJECT_SOURCE_DIR}/cmake/CmEmbed.cmake")
-set(CM_RULE_TEXTS base_attributes base_pools experience power_shares start_bars start_places start_stats weather)
+set(CM_RULE_TEXTS base_attributes base_pools experience flight_junctions flight_mounts power_shares start_bars start_places start_stats weather)
 list(TRANSFORM CM_RULE_TEXTS PREPEND "${PROJECT_SOURCE_DIR}/data/")
 list(TRANSFORM CM_RULE_TEXTS APPEND ".txt")
 cm_embed("${CMAKE_CURRENT_BINARY_DIR}/Texts.cpp" cm::rules::text ${CM_RULE_TEXTS})

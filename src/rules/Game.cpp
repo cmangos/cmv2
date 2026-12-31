@@ -14,6 +14,8 @@ namespace cm::rules::text // made by the build
 extern const std::string_view base_attributes;
 extern const std::string_view base_pools;
 extern const std::string_view experience;
+extern const std::string_view flight_junctions;
+extern const std::string_view flight_mounts;
 extern const std::string_view power_shares;
 extern const std::string_view start_bars;
 extern const std::string_view start_places;
@@ -75,6 +77,12 @@ cm::expected<AllRows, std::string> originals()
     auto const climates = read_climates(text::weather);
     if (!climates)
         return cm::unexpected("weather: " + climates.error());
+    auto const mounts = gamedata::read_flight_mounts(text::flight_mounts);
+    if (!mounts)
+        return cm::unexpected("flight_mounts: " + mounts.error());
+    auto const junctions = gamedata::read_flight_junctions(text::flight_junctions);
+    if (!junctions)
+        return cm::unexpected("flight_junctions: " + junctions.error());
     AllRows out;
     auto const rows = [&](Table table) -> Rows& { return out.at(static_cast<std::size_t>(table)); };
     for (auto const version : versions)
@@ -109,6 +117,10 @@ cm::expected<AllRows, std::string> originals()
             values.insert(values.end(), one.chances.begin(), one.chances.end());
             rows(Table::weather)[{game, area}] = std::move(values);
         }
+        for (auto const& [creature, one] : mounts->at(static_cast<std::size_t>(version)))
+            rows(Table::flight_mount)[{game, creature}] = {static_cast<double>(one.display), one.speed};
+        for (auto const& [path, one] : junctions->at(static_cast<std::size_t>(version)))
+            rows(Table::flight_junction)[{game, path}] = {static_cast<double>(one.from_start), static_cast<double>(one.from_end)};
         each_kind([&](std::uint8_t race, std::uint8_t of_class) {
             Key const key{game, race, of_class};
             if (auto const at = places->of(version, race, of_class))
@@ -180,6 +192,12 @@ Game game_of(AllRows const& originals, std::vector<Change> const& changed, std::
     for (auto const& [key, v] : final_rows(Table::weather, originals, changed, realm))
         if (key[0] == game && key[1] <= 0xFFFFFFFF)
             out.climates[static_cast<std::uint32_t>(key[1])] = {.state = whole<std::uint32_t>(v[0]), .chances = {v[1], v[2], v[3], v[4]}};
+    for (auto const& [key, v] : final_rows(Table::flight_mount, originals, changed, realm))
+        if (key[0] == game && key[1] <= 0xFFFFFFFF)
+            out.mounts[static_cast<std::uint32_t>(key[1])] = {.display = whole<std::uint32_t>(v[0]), .speed = v[1]};
+    for (auto const& [key, v] : final_rows(Table::flight_junction, originals, changed, realm))
+        if (key[0] == game && key[1] <= 0xFFFFFFFF)
+            out.junctions[static_cast<std::uint32_t>(key[1])] = {.from_start = whole<std::uint32_t>(v[0]), .from_end = whole<std::uint32_t>(v[1])};
     return out;
 }
 

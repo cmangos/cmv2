@@ -54,6 +54,7 @@ enum class Rule : std::uint8_t
     weather_enabled,
     weather_interval,
     weather_rate,
+    flight_speed,
 };
 
 struct RuleDef
@@ -107,6 +108,7 @@ inline constexpr std::array<RuleDef, 39> all{{
     {Rule::weather_enabled, "weather.enabled", 1, 0, 1, "on/off", "Whether it rains, snows and blows; 0: fine everywhere, but where a game master says otherwise"},
     {Rule::weather_interval, "weather.interval", 1800, 10, 86400, "seconds", "How often the weather of a place may change, by one degree at a time"},
     {Rule::weather_rate, "weather.rate", 1, 0, 100, "times", "How much of the time it rains, snows or blows, as many times what the table weather says, all of it at most; a place where it always does is left alone"},
+    {Rule::flight_speed, "flight.speed", 30, 1, 50, "yards a second", "How fast the taxis fly, but for those of the table flight_mount that have a speed of their own"}, // the clients go no faster than 50
 }};
 
 [[nodiscard]] constexpr bool in_order() noexcept
