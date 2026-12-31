@@ -99,7 +99,7 @@ struct ProcOther
 struct Proc
 {
     ProcLine const* line = nullptr; // what of the aura goes off; null: only a charge that a miss burned
-    std::uint8_t place = 0;         // of the aura
+    std::uint16_t place = 0;        // of the aura
     ProcAct act = ProcAct::nothing;
     ProcTo to = ProcTo::self;       // never `side`: settled. A spell that goes to its own caster (Targets.h) is cast by who gets it, whoever that is
     bool instant = false;
@@ -114,21 +114,21 @@ class Procs
 public:
     struct Aura
     {
-        std::uint8_t place = 0;             // as the client is told
+        std::uint16_t place = 0;            // as the client is told; the higher goes off first
         std::span<const ProcLine> lines{};  // ProcTable::of()
         std::uint8_t effects = 7;           // those it has on this unit, a bit each
         std::uint16_t charges = 0;          // 0: it has none to count
         std::uint64_t caster = 0;           // as ProcBearer::id
         std::array<std::int32_t, 3> amounts{};
     };
-    // An aura comes, or comes again at the same place: its rest goes on then. One without lines is nothing here.
+    // An aura comes, or comes again at the same place: its rest goes on then, even while it has no effect. One without lines is nothing here.
     void put(Aura const& aura);
-    void take(std::uint8_t place);
+    void take(std::uint16_t place);
     void clear() noexcept;
 
     [[nodiscard]] std::uint32_t events() const noexcept { return m_events; } // all that is listened to
     [[nodiscard]] std::size_t size() const noexcept { return m_auras.size(); }
-    [[nodiscard]] std::uint16_t charges(std::uint8_t place) const noexcept;
+    [[nodiscard]] std::uint16_t charges(std::uint16_t place) const noexcept;
 
     using Dice = std::function<double()>; // 0 to 1, 1 never
     // What goes off, added to `out` in its order. The charges and the rests are counted here, at once: the same charge is never spent twice, even when

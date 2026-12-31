@@ -308,12 +308,12 @@ void Procs::put(Aura const& aura)
     for (auto const& line : aura.lines)
         if ((aura.effects >> line.effect & 1U) != 0)
             entry.events |= line.events;
-    if (entry.events != 0)
+    if (entry.events != 0 || entry.rests_until != 0)
         m_auras.insert(at, entry);
     count_events();
 }
 
-void Procs::take(std::uint8_t place)
+void Procs::take(std::uint16_t place)
 {
     if (std::erase_if(m_auras, [&](Entry const& entry) { return entry.aura.place == place; }) != 0)
         count_events();
@@ -325,7 +325,7 @@ void Procs::clear() noexcept
     m_events = 0;
 }
 
-std::uint16_t Procs::charges(std::uint8_t place) const noexcept
+std::uint16_t Procs::charges(std::uint16_t place) const noexcept
 {
     auto const at = std::ranges::find(m_auras, place, [](Entry const& entry) { return entry.aura.place; });
     return at == m_auras.end() ? std::uint16_t{0} : at->aura.charges;
