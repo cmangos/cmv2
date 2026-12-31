@@ -6,8 +6,11 @@
 #include "map/world/Logout.h"
 #include "map/world/Moves.h"
 #include "map/world/Shared.h"
+#include "map/world/Subjects.h"
 
 #include <algorithm>
+#include <optional>
+#include <utility>
 
 namespace cm::map::world
 {
@@ -31,7 +34,15 @@ struct Orders
     std::vector<Order> pending;
     bool rooted = false;
     std::uint64_t patience = 0; // the deadline of the last one
+    bool next_waits = false;    // for the end of this turn: root_behind_the_fields()
+    std::optional<std::uint32_t> waits{}; // the counter of the one that does
 };
+
+void send_what_waits(MapCopy& m, entt::entity who)
+{
+    if (auto const counter = std::exchange(m.registry().get<Orders>(who).waits, std::nullopt))
+        m.send(who, Opcode::SMSG_FORCE_MOVE_ROOT, client::write_move_order({.guid = m.ref(who).guid, .counter = *counter}));
+}
 
 // It does not say: it stands where it was. One that falls obeys when it touches the ground, however long that takes;
 // who logs out did not fall when it asked.
@@ -81,12 +92,20 @@ void order_root(MapCopy& m, entt::entity who, bool root)
         orders.pending.erase(orders.pending.begin()); // a client that obeys none
     orders.pending.push_back({orders.given, root});
     auto const counter = next_order(m, who);
-    m.send(who, root ? Opcode::SMSG_FORCE_MOVE_ROOT : Opcode::SMSG_FORCE_MOVE_UNROOT,
-        client::write_move_order({.guid = m.ref(who).guid, .counter = counter}));
+    if (root && orders.next_waits)
+        orders.waits = counter;
+    else
+        m.send(who, root ? Opcode::SMSG_FORCE_MOVE_ROOT : Opcode::SMSG_FORCE_MOVE_UNROOT, client::write_move_order({.guid = m.ref(who).guid, .counter = counter}));
+}
+
+void root_behind_the_fields(MapCopy& m, entt::entity who)
+{
+    m.registry().get<Orders>(who).next_waits = true;
 }
 
 std::uint32_t next_order(MapCopy& m, entt::entity who)
 {
+    send_what_waits(m, who); // they come in their order
     return m.registry().get<Orders>(who).given++;
 }
 
@@ -101,6 +120,11 @@ void orders(Subjects& to)
     to.packet(Opcode::CMSG_FORCE_MOVE_ROOT_ACK, &on_ack<true>);
     to.packet(Opcode::CMSG_FORCE_MOVE_UNROOT_ACK, &on_ack<false>);
     to.lands([](MapCopy& m, entt::entity who) { m.registry().emplace<Orders>(who); });
+    to.step(Step::send, [](MapCopy& m) { // after sight, that tells the fields
+        for (auto&& [who, its] : m.registry().view<Orders>().each())
+            if (std::exchange(its.next_waits, false))
+                send_what_waits(m, who);
+    });
 }
 
 } // namespace cm::map::world

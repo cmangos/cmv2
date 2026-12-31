@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "map/world/Duels.h"
 
+#include "game/client/packets/Chat.h"
 #include "game/client/packets/Duels.h"
 #include "map/world/Aboard.h"
 #include "map/world/Auras.h"
@@ -9,6 +10,7 @@
 #include "map/world/Fighting.h"
 #include "map/world/Flights.h"
 #include "map/world/Objects.h"
+#include "map/world/Orders.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
 #include "map/world/Spells.h"
@@ -83,6 +85,16 @@ void take_harm_of(MapCopy& m, entt::entity who, std::uint64_t by)
 
 // `loser`: who gave up, fled or was struck down; either of the two when it is called off. In the order of the official servers: over, the harm taken away,
 // it begs, the blow, the flag goes, the winner is named.
+// 1.12.1's client picks an animation when it hears of the aura, before it knows that this one kneels: it does so at the next one it picks, from where the one
+// before was. It knelt late, or got up in the middle and began again, with the official servers too. The same gesture just before, and the root behind the
+// fields, have it kneel once, from the start, whoever looks on.
+void kneel_at_once(MapCopy& m, entt::entity who)
+{
+    constexpr std::uint32_t beg = 20;
+    m.send(watchers(m, who, true), Opcode::SMSG_EMOTE, client::write_emote({.emote = beg, .unit = m.ref(who).guid}));
+    root_behind_the_fields(m, who);
+}
+
 void end(MapCopy& m, entt::entity loser, End how, std::function<void()> const& the_blow = {})
 {
     auto& r = m.registry();
@@ -106,7 +118,11 @@ void end(MapCopy& m, entt::entity loser, End how, std::function<void()> const& t
             cancel_attack(m, one);
         }
         if (how == End::lost)
+        {
+            if (client::before(link::Expansion::tbc))
+                kneel_at_once(m, loser);
             cast_by_itself(m, loser, begs);
+        }
         if (the_blow)
             the_blow();
     }

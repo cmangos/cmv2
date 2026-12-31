@@ -9,6 +9,8 @@ namespace cm::map::world
 {
 
 void order_root(MapCopy& m, entt::entity who, bool root);
+// If it is ordered to stand rooted in what follows of this turn, its client hears of it behind the fields that change with it, not before.
+void root_behind_the_fields(MapCopy& m, entt::entity who);
 // The number of its next order, whatever its kind: from 0 on each map.
 std::uint32_t next_order(MapCopy& m, entt::entity who);
 // Its client said it stands: it does not walk any more.

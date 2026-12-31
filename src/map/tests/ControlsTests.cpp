@@ -189,8 +189,8 @@ BOOST_DATA_TEST_CASE(who_begs_casts_no_more, each_version, version)
     }
 }
 
-// The end of a duel for who lost it, to the last packet, in the order of the official servers. The client makes it kneel at the first animation it picks
-// once it has the aura: its root, told to the others behind its fields, has that done.
+// The end of a duel for who lost it, to the last packet, in the order of the official servers; but for 1.12.1, whose client would have it kneel late, or twice:
+// the gesture before the aura, and its own root behind its fields.
 BOOST_DATA_TEST_CASE(who_loses_a_duel_kneels, each_version, version)
 {
     Held play{version};
@@ -211,8 +211,16 @@ BOOST_DATA_TEST_CASE(who_loses_a_duel_kneels, each_version, version)
                              : version == Expansion::tbc   ? "UPDATE_AURA_DURATION SET_EXTRA_AURA_INFO SPELL_START"
                                                            : "AURA_UPDATE SPELL_START";
     std::string const end = " SPELL_GO SPELLNONMELEEDAMAGELOG GAMEOBJECT_DESPAWN_ANIM DUEL_WINNER fields";
-    BOOST_TEST(told_to(2) == "DUEL_COMPLETE CANCEL_COMBAT ATTACKSTOP FORCE_MOVE_ROOT " + aura + end);
-    BOOST_TEST(told_to(3) == (version == Expansion::wotlk ? "ATTACKSTOP AURA_UPDATE SPELL_START" : "ATTACKSTOP SPELL_START") + end);
+    if (version == Expansion::classic)
+        BOOST_TEST(told_to(2) == "DUEL_COMPLETE CANCEL_COMBAT ATTACKSTOP EMOTE " + aura + end + " FORCE_MOVE_ROOT");
+    else
+        BOOST_TEST(told_to(2) == "DUEL_COMPLETE CANCEL_COMBAT ATTACKSTOP FORCE_MOVE_ROOT " + aura + end);
+    BOOST_TEST(told_to(3) == (version == Expansion::classic ? "ATTACKSTOP EMOTE SPELL_START" : version == Expansion::tbc ? "ATTACKSTOP SPELL_START" : "ATTACKSTOP AURA_UPDATE SPELL_START") + end);
+    if (version == Expansion::classic)
+    {
+        auto const played = client::read_emote_played(play.heard(3, Opcode::SMSG_EMOTE).at(0)).value();
+        BOOST_TEST((played.emote == 20U && played.unit == 2U));
+    }
     BOOST_TEST(play.flags(2) == unit::stunned);
     play.obey(true);
     BOOST_TEST(told_to(3).ends_with("fields " + std::string{client::to_string(Opcode::MSG_MOVE_ROOT).substr(5)}), told_to(3));
