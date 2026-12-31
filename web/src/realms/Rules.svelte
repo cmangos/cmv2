@@ -53,9 +53,12 @@
       if (now === turn) error = whyNot(failure);
     }
   }
+  // The realm comes anew with each word of the server: only another one, or the right to change it, begins again. What is typed would be gone else.
+  const which = $derived(realm);
+  const may = $derived(can);
   $effect(() => {
-    void realm;
-    void can;
+    void which;
+    void may;
     untrack(() => {
       drafts = {};
       wrong = '';
