@@ -25,12 +25,13 @@ Clock::duration flight(Place const& from, Place const& to, float speed)
 
 } // namespace
 
-Reaching all_reached(MapCopy& m, entt::entity who, entt::entity on, gamedata::Spell const& spell, spells::Caster const& how, bool hostile, bool triggered, client::SpellGo& go)
+Reaching all_reached(MapCopy& m, entt::entity who, entt::entity on, gamedata::Spell const& spell, spells::Caster const& how, bool hostile, bool triggered, client::SpellGo& go,
+    std::optional<std::int32_t> amount)
 {
     auto const reach = spells::reach_of(spell, on != entt::null);
     Reaching out{.others = {}, .own = reach.caster};
     auto const settle_for = [&](entt::entity one, std::uint8_t effects, bool strikes) {
-        auto const& sent = out.others.emplace_back(one, settled(m, {.spell = spell, .caster = who, .on = one, .effects = effects, .how = how, .hostile = strikes})).second;
+        auto const& sent = out.others.emplace_back(one, settled(m, {.spell = spell, .caster = who, .on = one, .effects = effects, .how = how, .hostile = strikes, .amount = amount})).second;
         if (sent.missed)
         {
             go.misses.push_back({.target = m.ref(one).guid, .why = *sent.missed});

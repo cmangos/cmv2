@@ -7,7 +7,9 @@
 #include "game/spells/Attributes.h"
 #include "map/world/AuraRules.h"
 #include "map/world/Death.h"
+#include "map/world/Happenings.h"
 #include "map/world/Immunities.h"
+#include "map/world/Shared.h"
 #include "map/world/Sight.h"
 #include "map/world/SpellDamage.h"
 #include "map/world/SpellModifiers.h"
@@ -47,6 +49,17 @@ std::int64_t part_of(std::uint32_t most, std::int64_t percent)
     return static_cast<std::int64_t>(most) * percent / 100;
 }
 
+// All the ticks of a channel are of one cast; those of another aura, each by itself.
+FromCast from_cast_of(MapCopy const& m, Tick const& it)
+{
+    auto const period = it.aura.periods.at(it.effect);
+    if (!spells::is_channelled(it.spell) || period == 0 || !it.aura.lasts)
+        return {};
+    constexpr std::uint32_t apart = 0x80000000; // from the numbers of the casts
+    return {.number = apart | (static_cast<std::uint32_t>(m.ref(it.on).guid) * 2654435761U ^ it.aura.id),
+        .shares = static_cast<std::uint8_t>(std::clamp<std::int64_t>(it.aura.lasts->count() / period, 1, 255))};
+}
+
 Taken take(MapCopy& m, Tick const& it, double amount)
 {
     bool const drains = it.kind == aura_kind::drains;
@@ -56,7 +69,7 @@ Taken take(MapCopy& m, Tick const& it, double amount)
             client::write_immune({.caster = it.aura.caster, .target = m.ref(it.on).guid, .spell = it.spell.id, .tick = true}));
         return {};
     }
-    return harm(m, {.spell = it.spell, .by = it.by, .on = it.on, .level = it.aura.level, .amount = std::max(amount, 0.0), .critical = is_critical_tick(m, it.by, it.on, it.spell), .tick = true},
+    return harm(m, {.spell = it.spell, .by = it.by, .on = it.on, .level = it.aura.level, .amount = std::max(amount, 0.0), .critical = is_critical_tick(m, it.by, it.on, it.spell), .tick = true, .from = from_cast_of(m, it)},
         [&](MapCopy& on, Hit const& hit, Taken const& taken) {
             if (!taken.landed)
                 return;
@@ -96,6 +109,8 @@ void heal(MapCopy& m, Tick const& it, std::int64_t amount)
     gain.amount = static_cast<std::uint32_t>(healed);
     gain.too_much = static_cast<std::uint32_t>(healed - give_health(m, it.on, healed));
     m.send(watchers(m, it.on, true), Opcode::SMSG_PERIODICAURALOG, client::write_periodic_heal_log(gain, it.kind, critical));
+    happened(m, SpellLanded{.by = it.by == entt::null ? EntityRef{} : m.ref(it.by), .on = m.ref(it.on), .spell = it.spell.id, .healed = gain.amount,
+        .gained = gain.amount - gain.too_much, .critical = critical, .tick = true, .from = from_cast_of(m, it)});
 }
 
 void give(MapCopy& m, Tick const& it, std::uint8_t power, std::int64_t amount)

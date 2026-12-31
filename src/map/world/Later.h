@@ -12,6 +12,7 @@
 #pragma once
 
 #include "game/client/packets/Spells.h"
+#include "map/world/Blows.h"
 #include "map/world/MapCopy.h"
 
 #include <array>
@@ -35,6 +36,7 @@ struct SentSpell
     bool flies = false;       // its auras come before its damage; else each effect in its turn
     std::optional<client::Miss> missed{}; // it does nothing then, but to be heard of
     std::uint32_t socket = 0; // of a glyph
+    FromCast from{};
 };
 using Land = void (*)(MapCopy& m, entt::entity from, entt::entity on, SentSpell const& sent);
 // `at` now or before: at the next turn.

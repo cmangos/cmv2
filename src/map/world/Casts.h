@@ -21,6 +21,8 @@ struct Cast // the one it casts, or channels
     bool channels = false;
     bool triggered = false; // by the world, not by its player: neither cost nor recovery, and not told as the others
     std::uint8_t pushed = 0; // times
+    bool by_a_proc = false;  // an aura set it off: triggered, and its start is not told
+    std::optional<std::int32_t> amount{}; // likewise: of its first effect
 };
 
 // All that the formulas ask of one who casts this spell.

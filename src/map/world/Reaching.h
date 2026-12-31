@@ -9,6 +9,7 @@
 #include "map/world/Effects.h"
 
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -21,8 +22,9 @@ struct Reaching
     std::uint8_t own = 0;    // effects, for who casts: a bit each; not settled here
     bool missed = false;     // the unit it is cast on
 };
-// `on`: that unit, another than who casts; null: none. `go`: whom it hits and misses, added.
-[[nodiscard]] Reaching all_reached(MapCopy& m, entt::entity who, entt::entity on, gamedata::Spell const& spell, spells::Caster const& how, bool hostile, bool triggered, client::SpellGo& go);
+// `on`: that unit, another than who casts; null: none. `go`: whom it hits and misses, added. `amount`: instead of that of the spell, what set it off said it.
+[[nodiscard]] Reaching all_reached(MapCopy& m, entt::entity who, entt::entity on, gamedata::Spell const& spell, spells::Caster const& how, bool hostile, bool triggered, client::SpellGo& go,
+    std::optional<std::int32_t> amount = {});
 // To the others: at the next turn, or after its flight to each.
 void send_to_others(MapCopy& m, entt::entity who, gamedata::Spell const& spell, Reaching const& reaching);
 

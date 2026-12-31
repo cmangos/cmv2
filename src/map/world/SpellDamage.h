@@ -58,6 +58,7 @@ struct Harm
     bool critical = false;
     bool tick = false;            // Hit::Kind::tick: `tell` says it then, or nobody does
     bool by_a_proc = false;
+    FromCast from{};
 };
 using TellHarm = std::function<void(MapCopy&, Hit const&, Taken const&)>;
 Taken harm(MapCopy& m, Harm const& harm, TellHarm const& tell = {});

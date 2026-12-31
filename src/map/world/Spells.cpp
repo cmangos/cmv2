@@ -13,6 +13,7 @@
 #include "map/world/Duels.h"
 #include "map/world/Effects.h"
 #include "map/world/Fighting.h"
+#include "map/world/Happenings.h"
 #include "map/world/Immunities.h"
 #include "map/world/Items.h"
 #include "map/world/Reaching.h"
@@ -31,6 +32,7 @@
 #include "map/world/WeaponBlows.h"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <utility>
 
@@ -48,6 +50,18 @@ namespace
 {
 
 constexpr std::uint32_t by_the_world = client::cast_flag::quiet | client::cast_flag::triggered;
+
+struct CastNumbers // of the map: FromCast::number
+{
+    std::uint32_t last = 0;
+};
+
+// Told by the spell alone (3.x, 519 of them, never mixed): through walls, it is `triggered` as well.
+std::uint32_t set_off_flags(gamedata::Spell const& spell)
+{
+    return client::cast_flag::quiet | client::cast_flag::no_start |
+           ((spell.attributes_ex_b & spells::attribute_ex_b::through_walls) != 0 ? client::cast_flag::triggered : 0U);
+}
 
 struct NotDone // spells said in the log already: of the map
 {
@@ -177,7 +191,7 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
     auto const caster = caster_of(m, who, spell);
 
     client::SpellGo go;
-    go.head = head_of(m, who, cast, client::cast_flag::go | (cast.triggered ? by_the_world : recovery_flag(spell)));
+    go.head = head_of(m, who, cast, client::cast_flag::go | (cast.by_a_proc ? set_off_flags(spell) : cast.triggered ? by_the_world : recovery_flag(spell)));
     go.server_ms = m.now_ms();
     go.targets = cast.targets;
     if (!cast.triggered)
@@ -215,8 +229,15 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
                 spent_mana(m, who);
         }
     }
+    FromCast const from{.number = ++m.registry().ctx().emplace<CastNumbers>().last, .cost = paid.amount,
+        .sets_off = cast.by_a_proc || (!cast.triggered && (!cast.item || spell.spell_class_mask != spells::ClassMask{}))}; // an item's own sets nothing off
     bool const hostile = on_unit && !is_helpful(spell) && may_strike(m, who, on);
-    auto const reaching = all_reached(m, who, on_unit ? on : entt::null, spell, caster, hostile, cast.triggered, go);
+    auto reaching = all_reached(m, who, on_unit ? on : entt::null, spell, caster, hostile, cast.triggered, go, cast.amount);
+    for (auto& [one, sent] : reaching.others)
+    {
+        sent.by_a_proc = cast.by_a_proc;
+        sent.from = from;
+    }
     bool const missed = reaching.missed;
     if (missed && paid.amount != 0)
         if (auto const back = given_back(m.shared().version, spell, caster, paid.amount); back != 0)
@@ -241,19 +262,23 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
     // when its flight is over.
     if (reaching.own != 0)
     {
-        auto own = settled(m, {.spell = spell, .caster = who, .on = who, .effects = reaching.own, .how = caster});
+        auto own = settled(m, {.spell = spell, .caster = who, .on = who, .effects = reaching.own, .how = caster, .amount = cast.amount});
+        own.by_a_proc = cast.by_a_proc;
+        own.from = from;
         own.socket = cast.item ? cast.item->socket : 0;
         land_spell(m, who, who, own);
     }
     if (at_once)
     {
         act_late(m, who, cast, spell);
-        tell_start(m, watchers(m, who, true), who, cast, spell, 0);
+        if (!cast.by_a_proc)
+            tell_start(m, watchers(m, who, true), who, cast, spell, 0);
     }
-    if (auto const done = client::write_cast_done(spell.id)) // 1.12.1: before the end, else its bar stays
+    if (auto const done = cast.by_a_proc ? std::nullopt : client::write_cast_done(spell.id)) // 1.12.1: before the end, else its bar stays
         m.send(who, Opcode::SMSG_CAST_RESULT, *done);
     if (auto const body = client::write_spell_go(go))
         m.send(watchers(m, who, true), Opcode::SMSG_SPELL_GO, *body);
+    happened(m, SpellGone{.by = m.ref(who), .on = m.ref(on_unit ? on : who), .spell = spell.id, .harmful = hostile, .by_a_proc = cast.by_a_proc, .from = from});
     if (is_finishing(spell) && !missed)
         lose_combo_points(m, who);
     if (!at_once)
@@ -427,7 +452,58 @@ void cast_by_itself(MapCopy& m, entt::entity who, std::uint32_t spell)
             .triggered = true}, *its, true);
 }
 
-std::string not_done_here(gamedata::Spell const& spell, Expansion version, bool on_unit, bool carries)
+bool cast_by_a_proc(MapCopy& m, entt::entity who, SetOff const& what)
+{
+    auto const* const spell = spell_of(m, what.spell);
+    if (spell == nullptr)
+        return false;
+    bool const on_unit = what.on != entt::null && what.on != who;
+    if (auto const why = not_done_here(*spell, m.shared().version, on_unit, true, m.shared().tables.get()); !why.empty())
+    {
+        say_not_done(m, *spell, "set off by an aura, " + why);
+        return false;
+    }
+    Cast cast{.spell = spell->id, .count = 0, .targets = {}, .on = {}, .item = {}, .since = m.now(), .until = m.now(), .from = m.place(who), .triggered = true,
+        .by_a_proc = true, .amount = what.amount};
+    if (on_unit)
+    {
+        cast.on = m.ref(what.on);
+        cast.targets.mask = client::target_flag::unit;
+        cast.targets.object = cast.on.guid;
+    }
+    return finish(m, who, cast, *spell, true);
+}
+
+namespace
+{
+
+std::string why_not_done(gamedata::Spell const& spell, Expansion version, bool on_unit, bool carries, Tables const* tables, int depth);
+
+// An aura that nothing here handles by itself, but that sets something off.
+std::string why_not_set_off(gamedata::Spell const& spell, std::size_t effect, Expansion version, Tables const* tables, int depth)
+{
+    auto const kind = spell.effect_aura.at(effect);
+    auto const refused = std::format("nothing does its aura {} yet", kind);
+    auto const* const procs = tables == nullptr ? nullptr : tables->procs(version);
+    // Of these kinds, what they set off is all they do: a dummy, a spell, damage, a script of its class, a spell with the amount of the effect.
+    if (procs == nullptr || tables->magic(version) == nullptr || depth > 3 || !std::ranges::contains(std::array<std::uint16_t, 5>{4, 42, 43, 112, 231}, kind))
+        return refused;
+    auto const lines = procs->of(spell.id);
+    auto const line = std::ranges::find(lines, effect, &spells::ProcLine::effect);
+    if (line == lines.end() || line->act == spells::ProcAct::breaks || line->act == spells::ProcAct::spend)
+        return refused;
+    if (line->act != spells::ProcAct::cast)
+        return {};
+    if (line->to == spells::ProcTo::pet)
+        return "what it sets off is for a pet";
+    auto const* const its = tables->magic(version)->spells.find(line->cast);
+    if (its == nullptr)
+        return refused;
+    auto const why = why_not_done(*its, version, spells::target_needed(*its).where == spells::Where::target, true, tables, depth + 1);
+    return why.empty() ? why : std::format("it sets off the spell {}, and there {}", its->id, why);
+}
+
+std::string why_not_done(gamedata::Spell const& spell, Expansion version, bool on_unit, bool carries, Tables const* tables, int depth)
 {
     if (spells::is_auto_repeat(spell))
         return "it goes with the blows";
@@ -448,7 +524,8 @@ std::string not_done_here(gamedata::Spell const& spell, Expansion version, bool 
             return std::format("nothing does its effect {} yet", effect);
         auto const kind = spell.effect_aura.at(i);
         if (effect == spell_effect::aura && !is_handled(version, kind))
-            return std::format("nothing does its aura {} yet", kind);
+            if (auto why = why_not_set_off(spell, i, version, tables, depth); !why.empty())
+                return why;
         if (effect == spell_effect::aura && spell.proc_charges != 0 && (kind == aura_kind::modifies || kind == aura_kind::modifies_a_part))
             return "nothing counts its charges yet";
         if (effect == spell_effect::aura && spell.proc_charges != 0 && kind == aura_kind::damage_taken)
@@ -458,6 +535,18 @@ std::string not_done_here(gamedata::Spell const& spell, Expansion version, bool 
             return std::format("whom its effect {} is for is not known here ({}, {})", effect, spell.implicit_target_a.at(i), spell.implicit_target_b.at(i));
     }
     return {};
+}
+
+} // namespace
+
+std::string not_done_here(gamedata::Spell const& spell, Expansion version, bool on_unit, bool carries, Tables const* tables)
+{
+    return why_not_done(spell, version, on_unit, carries, tables, 0);
+}
+
+std::string not_set_off_here(gamedata::Spell const& spell, std::size_t effect, Expansion version, Tables const* tables)
+{
+    return why_not_set_off(spell, effect, version, tables, 0);
 }
 
 bool cast(MapCopy& m, entt::entity who, client::CastRequest const& request, std::optional<ByItem> const& item)
@@ -479,7 +568,7 @@ bool cast(MapCopy& m, entt::entity who, client::CastRequest const& request, std:
         on = entt::null;
     bool const on_unit = on != entt::null && on != who;
     if ((item || knows(m, who, spell->id)) && !spells::is_passive(*spell))
-        if (auto const why = not_done_here(*spell, m.shared().version, on_unit, items_known(m.shared())); !why.empty())
+        if (auto const why = not_done_here(*spell, m.shared().version, on_unit, items_known(m.shared()), m.shared().tables.get()); !why.empty())
         {
             say_not_done(m, *spell, why);
             m.send(who, Opcode::SMSG_CAST_RESULT, client::write_cast_refused(request.spell, request.count, {CastResult::spell_unavailable}));

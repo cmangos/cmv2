@@ -5,6 +5,7 @@
 #pragma once
 
 #include "game/spells/ClassMasks.h"
+#include "game/spells/ProcTable.h"
 #include "game/spells/Stacking.h"
 #include "game/talents/Tree.h"
 #include "gamedata/BaseStats.h"
@@ -97,6 +98,8 @@ struct Growth
 inline constexpr std::string_view graveyards_file = "graveyards.txt";
 // Which spells the talents change, when somebody wrote what the clients before 3.3.5a lack: likewise.
 inline constexpr std::string_view spell_masks_file = "spell_masks.txt";
+// What sets off the auras that go off on an event, when somebody says it otherwise than we do: likewise (game/spells/ProcTable.h).
+inline constexpr std::string_view procs_file = "procs.txt";
 
 class Tables
 {
@@ -143,9 +146,12 @@ public:
     [[nodiscard]] gamedata::StartStats const& stats() const noexcept { return m_stats; }
     // Null: the client's data are not there.
     [[nodiscard]] Magic const* magic(link::Expansion version) const noexcept;
-    void set_magic(link::Expansion version, Magic magic);
+    // `procs`: more lines for its auras that go off on an event, over ours.
+    void set_magic(link::Expansion version, Magic magic, std::string_view procs = {});
     // Which of its auras go together on someone. Null: likewise.
     [[nodiscard]] spells::Stacking const* stacking(link::Expansion version) const noexcept;
+    // What sets off its auras. Null: likewise.
+    [[nodiscard]] spells::ProcTable const* procs(link::Expansion version) const noexcept;
     // Null: our tables are not there; a character then has what it begins with, whatever its level.
     [[nodiscard]] Growth const* growth(link::Expansion version) const noexcept;
     void set_growth(link::Expansion version, Growth growth);
@@ -172,6 +178,7 @@ private:
         gamedata::Table<gamedata::Title> titles;
         std::optional<Magic> magic;
         std::optional<spells::Stacking> stacking;
+        std::optional<spells::ProcTable> procs; // of `magic`
         std::optional<Growth> growth;
         std::shared_ptr<gamedata::ItemCards const> items;
         std::string items_why_not = "none were given";

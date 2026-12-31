@@ -67,6 +67,28 @@ struct Struck // or missed: given by one, taken by the other
     Hit hit{};
     Taken taken{};
 };
+struct SpellGone // it left: SMSG_SPELL_GO is told, nothing of it landed on another yet
+{
+    EntityRef by{};
+    EntityRef on{}; // whom it is cast on, itself too
+    std::uint32_t spell = 0;
+    bool harmful = false;
+    bool by_a_proc = false;
+    FromCast from{};
+};
+struct SpellLanded // on this one, all of it, and struck nobody: Struck says the others, and those that missed. A tick that heals too
+{
+    EntityRef by{}; // nobody: it is gone
+    EntityRef on{};
+    std::uint32_t spell = 0;
+    std::uint32_t healed = 0;
+    std::uint32_t gained = 0; // what of it was not too much
+    bool harmful = false;
+    bool critical = false;
+    bool tick = false;
+    bool by_a_proc = false;
+    FromCast from{};
+};
 struct CombatBegan
 {
     EntityRef who{};
@@ -86,7 +108,7 @@ struct LivesAgain
 {
     EntityRef who{};
 };
-using Happening = std::variant<AuraPut, AuraGone, Struck, CombatBegan, CombatEnded, Died, LivesAgain>;
+using Happening = std::variant<AuraPut, AuraGone, Struck, SpellGone, SpellLanded, CombatBegan, CombatEnded, Died, LivesAgain>;
 
 // F of each of them.
 template <template <class> class F, class Of>

@@ -14,6 +14,7 @@
 #include "map/world/Dispels.h"
 #include "map/world/Duels.h"
 #include "map/world/Fighting.h"
+#include "map/world/Happenings.h"
 #include "map/world/Immunities.h"
 #include "map/world/Interrupts.h"
 #include "map/world/Resisting.h"
@@ -100,6 +101,7 @@ struct Landing
     entt::entity caster = entt::null;
     entt::entity on = entt::null;
     SentSpell const& sent;
+    SpellLanded& done;
 };
 
 void heal(MapCopy& m, Landing const& it, std::int64_t amount, bool critical)
@@ -108,6 +110,9 @@ void heal(MapCopy& m, Landing const& it, std::int64_t amount, bool critical)
         amount = static_cast<std::int64_t>(static_cast<double>(amount) * critical_heal);
     amount = std::max<std::int64_t>(static_cast<std::int64_t>(healing_taken(m, it.on, static_cast<double>(amount))), 0);
     auto const healed = give_health(m, it.on, amount);
+    it.done.healed += static_cast<std::uint32_t>(amount);
+    it.done.gained += static_cast<std::uint32_t>(std::max<std::int64_t>(healed, 0));
+    it.done.critical = it.done.critical || critical;
     client::Gain const gain{.target = m.ref(it.on).guid, .caster = m.ref(it.caster).guid, .spell = it.spell.id, .amount = static_cast<std::uint32_t>(amount),
         .too_much = static_cast<std::uint32_t>(amount - healed)};
     m.send(watchers(m, it.on, true), Opcode::SMSG_SPELLHEALLOG, client::write_heal_log(gain, critical));
@@ -143,6 +148,8 @@ void put(MapCopy& m, Landing const& it, std::uint8_t effects)
     auto const its = put_aura(m, it.on, cast);
     if (its == 0)
         return; // a better one is there
+    if (auto const left = spells::charges(it.spell, how); left != 0) // it is the last of its unit
+        m.registry().get<Auras>(it.on).all.back().charges = static_cast<std::uint16_t>(std::min<std::uint32_t>(left, UINT16_MAX));
     if (cast.harmful && it.on != it.caster)
         holds(m, it.on, its, it.spell, it.sent.by_a_proc);
     purge(m, it.on, it.spell);
@@ -204,7 +211,7 @@ double aura_amount(MapCopy const& m, entt::entity caster, gamedata::Spell const&
 
 SentSpell settled(MapCopy& m, Leaving const& leaving)
 {
-    auto const& [spell, caster, on, effects, given, hostile] = leaving;
+    auto const& [spell, caster, on, effects, given, hostile, instead] = leaving;
     auto how = given;
     how.combo_points = combo_points(m, caster, on == caster ? entt::entity{entt::null} : on);
     SentSpell out{.spell = spell.id, .effects = effects, .level = level_of(m, caster), .points = how.combo_points, .harmful = hostile,
@@ -225,7 +232,7 @@ SentSpell settled(MapCopy& m, Leaving const& leaving)
     {
         if (!is_there(out.effects, i) || is_weapon_damage(spell.effect.at(i)))
             continue;
-        double amount = spells::amount(spell, i, how).at(roll(m));
+        double amount = instead && i == 0 ? *instead : spells::amount(spell, i, how).at(roll(m));
         if (spell.effect.at(i) == spell_effect::damage)
         {
             auto const dice = is_finishing(spell) ? static_cast<double>(roll(m)) : 0;
@@ -260,7 +267,7 @@ void land_spell(MapCopy& m, entt::entity from, entt::entity on, SentSpell const&
     auto const it_missed = [&](client::Miss why) { // the two fight, and it is heard of; not between friends
         if (sent.harmful)
             strike(m, {.by = from, .on = on, .hit = {.kind = strikes_with_a_weapon(*spell) ? Hit::Kind::ability : Hit::Kind::magic, .hand = hand_of(*spell),
-                                                 .spell = spell->id, .schools = spells::schools_of(*spell), .missed = why, .by_a_proc = sent.by_a_proc}});
+                                                 .spell = spell->id, .schools = spells::schools_of(*spell), .missed = why, .by_a_proc = sent.by_a_proc, .from = sent.from}});
     };
     if (sent.missed)
         return it_missed(*sent.missed);
@@ -278,7 +285,8 @@ void land_spell(MapCopy& m, entt::entity from, entt::entity on, SentSpell const&
         }
         effects = without(effects, kept.effects);
     }
-    Landing const it{.spell = *spell, .caster = from, .on = on, .sent = sent};
+    SpellLanded done{.by = m.ref(from), .on = m.ref(on), .spell = spell->id, .harmful = sent.harmful, .by_a_proc = sent.by_a_proc, .from = sent.from};
+    Landing const it{.spell = *spell, .caster = from, .on = on, .sent = sent, .done = done};
     auto auras = auras_among(*spell, effects);
     if (sent.flies && auras != 0)
         put(m, it, std::exchange(auras, std::uint8_t{0}));
@@ -293,13 +301,15 @@ void land_spell(MapCopy& m, entt::entity from, entt::entity on, SentSpell const&
         {
             if (std::exchange(struck, true))
                 continue; // one blow for all of them
-            harm(m, {.spell = *spell, .by = from, .on = on, .level = sent.level, .amount = sent.damage, .critical = sent.critical, .by_a_proc = sent.by_a_proc});
+            harm(m, {.spell = *spell, .by = from, .on = on, .level = sent.level, .amount = sent.damage, .critical = sent.critical, .by_a_proc = sent.by_a_proc, .from = sent.from});
             if (life_of(m, on) != Life::alive || (sent.harmful && !may_strike(m, from, on)))
                 return; // it died, or its duel is over: the rest is lost
         }
         else if (spell->effect.at(i) != spell_effect::aura)
             do_one(m, it, i);
     }
+    if (!struck && (sent.harmful || is_helpful(*spell))) // what one that harms gives its caster besides is no event
+        happened(m, done);
 }
 
 bool is_done_here(gamedata::Spell const& spell, std::size_t effect) noexcept

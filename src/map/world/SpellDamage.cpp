@@ -224,7 +224,7 @@ Taken harm(MapCopy& m, Harm const& harm, TellHarm const& tell)
 
     auto const kind = ability ? Hit::Kind::ability : Hit::Kind::magic;
     Hit const hit{.kind = harm.tick ? Hit::Kind::tick : kind, .hand = ability ? hand_of(spell) : Hit::Hand::main, .spell = spell.id, .schools = schools,
-        .critical = harm.critical, .by_a_proc = harm.by_a_proc, .damage = damage.total, .absorbed = told.absorbed, .resisted = told.resisted, .blocked = damage.blocked};
+        .critical = harm.critical, .by_a_proc = harm.by_a_proc, .damage = damage.total, .absorbed = told.absorbed, .resisted = told.resisted, .blocked = damage.blocked, .from = harm.from};
     Journal const journal = tell ? Journal{[&](MapCopy& on, Taken const& taken) { tell(on, hit, taken); }} : Journal{};
     auto const taken = strike(m, {.by = harm.by, .on = harm.on, .hit = hit}, journal);
     if (ability && taken.landed && !taken.died && (schools & combat::physical) != 0)

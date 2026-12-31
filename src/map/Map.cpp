@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <format>
+#include <span>
 #include <utility>
 
 namespace cm::map
@@ -37,6 +38,14 @@ constexpr std::uint64_t corpses_low = 100; // numbers of corpses to come: more a
 constexpr std::uint32_t corpses_asked = 500;
 constexpr auto release_step = 10ms; // between two wakes for the movements that are held
 constexpr std::uint64_t relay_id = 1; // there is one: the social service names it so too
+
+std::string numbers(std::span<const std::uint32_t> all)
+{
+    std::string out;
+    for (auto const one : all)
+        out += (out.empty() ? "" : " ") + std::to_string(one);
+    return out;
+}
 
 msg::LeaveReason told_as(WorldLeftReason why)
 {
@@ -435,6 +444,11 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
             log.warning("{}: no animation for the emotes, and what is ours alone is known of the races: {}", about.name, lacks);
         if (!tables->item_cards(about.expansion))
             log.info("{}: nothing is known of the items, nobody can move his nor is given what he begins with: {}", about.name, tables->items_why_not(about.expansion));
+        if (auto const* const procs = tables->procs(about.expansion); procs != nullptr)
+        {
+            log.info("{}: {}", about.name, procs->told());
+            log.debug("{}: the auras that wait for a script: {}", about.name, numbers(procs->scripts()));
+        }
         if (auto const* const terrain = tables->terrain(about.expansion); terrain == nullptr)
             log.info("{}: neither the ground nor the walls are known: the spells go through them, and the weather is that of whole zones", about.name);
         else

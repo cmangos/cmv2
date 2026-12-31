@@ -70,6 +70,7 @@ struct Leaving
     std::uint8_t effects = 0;     // for that one, a bit each
     spells::Caster const& how;
     bool hostile = false;         // it may be struck by it
+    std::optional<std::int32_t> amount{}; // of its first effect, instead of what its row says: an aura set it off
 };
 // Of an effect that is an aura, `amount` its own: with what the power and the talents of its caster make of it.
 [[nodiscard]] double aura_amount(MapCopy const& m, entt::entity caster, gamedata::Spell const& spell, std::size_t i, spells::Caster const& how, double amount);

@@ -5,6 +5,7 @@
 #include "map/world/AuraRules.h"
 #include "map/world/Auras.h"
 #include "map/world/Book.h"
+#include "map/world/Procs.h"
 #include "map/world/Shared.h"
 #include "map/world/Subjects.h"
 
@@ -82,6 +83,7 @@ void refresh_modifiers(MapCopy& m, entt::entity who)
         }
     }
     r.emplace_or_replace<Changing>(who, Changing{std::move(now)});
+    its_auras_changed(m, who); // made at the same times
 }
 
 void tell_modifiers(MapCopy& m, entt::entity who)

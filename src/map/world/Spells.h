@@ -19,6 +19,7 @@
 #include "gamedata/Spells.h"
 #include "map/world/MapCopy.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -43,13 +44,25 @@ bool cast(MapCopy& m, entt::entity who, client::CastRequest const& request, std:
 bool stop_casting(MapCopy& m, entt::entity who, spells::CastResult why);
 // What the world makes it cast on itself, at once: nothing is checked.
 void cast_by_itself(MapCopy& m, entt::entity who, std::uint32_t spell);
+// What an aura sets off: at once and for nothing, as cast_by_itself(), but its end alone is told. `on`: entt::null, or whom it is for; the caller looked at
+// its side and its life. False: it is not done here, and the log says so once.
+struct SetOff
+{
+    std::uint32_t spell = 0;
+    entt::entity on = entt::null;
+    std::optional<std::int32_t> amount{}; // of its first effect, instead of what its row says
+};
+bool cast_by_a_proc(MapCopy& m, entt::entity who, SetOff const& what);
 // It was hit while it cast.
 void push_back(MapCopy& m, entt::entity who);
 
 // No wall and no hill between them: the one place that says it. Always, where the ground is not known. The doors are not looked at yet.
 [[nodiscard]] bool in_line_of_sight(MapCopy const& m, Place const& from, Place const& to);
 
-// Why it cannot be cast here whoever asks, for the log; empty: it can.
-[[nodiscard]] std::string not_done_here(gamedata::Spell const& spell, link::Expansion version, bool on_unit, bool carries);
+// Why it cannot be cast here whoever asks, for the log; empty: it can. `tables`: with them, an aura that sets something off is looked at too: it can be cast
+// if what it sets off can.
+[[nodiscard]] std::string not_done_here(gamedata::Spell const& spell, link::Expansion version, bool on_unit, bool carries, Tables const* tables = nullptr);
+// The same of an effect that is an aura which is_handled() leaves out; empty: it sets something off, and that is done here.
+[[nodiscard]] std::string not_set_off_here(gamedata::Spell const& spell, std::size_t effect, link::Expansion version, Tables const* tables);
 
 } // namespace cm::map::world

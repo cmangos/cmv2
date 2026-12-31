@@ -140,7 +140,7 @@ BookChange between(MapCopy const& m, entt::entity who, std::vector<std::uint32_t
 std::string unmade(MapCopy const& m, gamedata::Spell const& spell)
 {
     if (!spells::is_passive(spell) && !spells::has_effect(spell, spell_effect::learn))
-        return not_done_here(spell, m.shared().version, false, true);
+        return not_done_here(spell, m.shared().version, false, true, m.shared().tables.get());
     for (std::size_t i = 0; i < 3; ++i)
     {
         auto const effect = spell.effect.at(i);
@@ -158,7 +158,8 @@ std::string unmade(MapCopy const& m, gamedata::Spell const& spell)
             return "which spells it changes is not known";
         if (!changes_spells && !is_handled(m.shared().version, kind) && !cm::stats::raise_skill(aura, skills) &&
             !cm::stats::aura_lines(m.shared().version, aura, {cm::stats::Source::Kind::passive, spell.id}, lines))
-            return std::format("nothing does its aura {} yet", kind);
+            if (auto why = not_set_off_here(spell, i, m.shared().version, m.shared().tables.get()); !why.empty())
+                return why;
     }
     return {};
 }

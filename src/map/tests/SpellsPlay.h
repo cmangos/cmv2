@@ -156,7 +156,28 @@ inline constexpr std::uint32_t takes_more = 60310; // half as much again, of all
 inline constexpr std::uint32_t untouchable = 60311; // immune to what is physical
 inline constexpr std::uint32_t heroic = 60313;     // in place of the next swing: 30 more
 inline constexpr std::uint32_t nimble = 60312;     // a passive: dodges, and strikes critically, ten times more in a hundred
+inline constexpr std::uint32_t avenges = 60800;     // passives, that set something off. When it strikes critically, before that is told...
+inline constexpr std::uint32_t avenged = 60801;     // ...stronger, on oneself
+inline constexpr std::uint32_t unbridled = 60802;   // when it strikes...
+inline constexpr std::uint32_t gives_rage = 60803;  // ...ten of rage
+inline constexpr std::uint32_t enlightens = 60804;  // on an enemy: who strikes it...
+inline constexpr std::uint32_t enlightened = 60805; // ...has mana, through walls
+inline constexpr std::uint32_t burns_back = 60806;  // on oneself, twice: who strikes it takes 30
+inline constexpr std::uint32_t arcane_mind = 60807; // when a spell of its harms...
+inline constexpr std::uint32_t arcane_power = 60808; // ...an aura on oneself
+inline constexpr std::uint32_t sparks = 60809;      // when it strikes...
+inline constexpr std::uint32_t spark = 60810;       // ...a spell that harms
+inline constexpr std::uint32_t illuminated = 60811; // a heal: three fifths of what it cost
+inline constexpr std::uint32_t begins_nothing = 60812; // when it strikes, a spell that is not done here
+inline constexpr std::uint32_t for_nothing = 60813; // the same, as something one casts
+inline constexpr std::uint32_t suffers = 60814;     // a shock makes the pain last
+inline constexpr std::uint32_t warms_up = 60815;    // ten of rage every few seconds
+inline constexpr std::uint32_t slowly = 60816;      // ten of rage when a tick of its harms
+inline constexpr std::uint32_t sends_back = 60817;  // an aura that nothing does here; an event only spends its charge
 } // namespace id
+
+// What the client does not say of these.
+inline constexpr std::string_view small_procs = "* 60800 0 on=crit\n* 60804 0 to=other\n* 60811 0 of=cost part=60\n* 60814 0 bits=11:1 to=other do=renew cast_bits=6:8000\n";
 
 inline gamedata::Spell spell(std::uint32_t number, std::string_view name)
 {
@@ -286,6 +307,8 @@ inline Magic small_magic(Expansion version)
     }
     bolt.speed = 28;
     shock.mechanic = 11;
+    shock.spell_class_set = 11;
+    shock.spell_class_mask = {1, 0, 0};
     make(id::drains, "Drains", {{.effect = 9, .target = an_enemy, .amount = 20}}).range_index = 5;
     auto& together = make(id::together, "Together", {{.effect = 2, .target = an_enemy, .amount = 20}, {.effect = 30, .target = itself, .amount = 25, .misc = 0}});
     together.range_index = 5;
@@ -549,6 +572,44 @@ inline Magic small_magic(Expansion version)
     grows.effect_real_points_per_level[0] = 2;
     grows.base_level = 0;
     make(id::skilled, "Anticipation", {{.effect = 6, .target = itself, .amount = 5, .aura = 98, .misc = 95}}).attributes = 0x40;
+    // What sets something off: 42 a spell, 43 its own damage.
+    auto const passive = [&](std::uint32_t number, std::string_view name, std::uint32_t events, Effect const& effect) -> gamedata::Spell& {
+        auto& out = make(number, name, {effect});
+        out.attributes = 0x40;
+        out.proc_type_mask = events;
+        out.proc_chance = 100;
+        return out;
+    };
+    auto const sets_off = [](std::uint32_t what) { return Effect{.effect = 6, .target = 1, .amount = 0, .aura = 42, .trigger = static_cast<std::int32_t>(what)}; };
+    passive(id::avenges, "Avenges", 0x14, sets_off(id::avenged)).attributes_ex_c = 0x80000;
+    passive(id::unbridled, "Unbridled", 0x14, sets_off(id::gives_rage));
+    passive(id::arcane_mind, "Arcane Mind", 0x10000, sets_off(id::arcane_power));
+    passive(id::sparks, "Sparks", 0x4, sets_off(id::spark));
+    passive(id::illuminated, "Illuminated", 0x4000, sets_off(id::enlightened));
+    passive(id::begins_nothing, "Begins Nothing", 0x4, sets_off(id::drains));
+    passive(id::suffers, "Suffers", 0x10000, {.effect = 6, .target = itself, .aura = 4});
+    passive(id::warms_up, "Warms Up", 0x1, sets_off(id::gives_rage));
+    passive(id::slowly, "Slowly", 0x40000, sets_off(id::gives_rage));
+    auto& for_nothing = passive(id::for_nothing, "For Nothing", 0x4, sets_off(id::drains));
+    auto& enlightens = passive(id::enlightens, "Enlightens", 0x8, sets_off(id::enlightened));
+    enlightens.implicit_target_a[0] = an_enemy;
+    enlightens.range_index = 5;
+    auto& burns_back = passive(id::burns_back, "Burns Back", 0x8, {.effect = 6, .target = itself, .amount = 30, .aura = 43});
+    burns_back.proc_charges = 2;
+    burns_back.school_mask = 4;
+    auto& sends_back = passive(id::sends_back, "Sends Back", 0x8, {.effect = 6, .target = itself, .amount = 100, .aura = 28, .misc = 127});
+    sends_back.proc_charges = 1;
+    for (auto* const one : {&for_nothing, &enlightens, &burns_back, &sends_back})
+    {
+        one->attributes = 0;
+        one->duration_index = 30;
+        one->start_recovery_time = 0;
+    }
+    make(id::avenged, "Avenged", {{.effect = 6, .target = itself, .amount = 7, .aura = 29, .misc = 0}}).duration_index = 8;
+    make(id::arcane_power, "Arcane Power", {{.effect = 6, .target = itself, .amount = 7, .aura = 29, .misc = 3}}).duration_index = 8;
+    make(id::gives_rage, "Gives Rage", {{.effect = 30, .target = itself, .amount = 100, .misc = 1}});
+    make(id::enlightened, "Enlightened", {{.effect = 30, .target = itself, .amount = 25, .misc = 0}}).attributes_ex_b = 0x4;
+    make(id::spark, "Spark", {{.effect = 2, .target = an_enemy, .amount = 5}}).range_index = 5;
     for (std::uint32_t number = 61'000; number < 61'050; ++number) // fifty of a kind each
     {
         auto& one = make(number, "", {{.effect = 6, .target = itself, .amount = 1, .aura = 29, .misc = 0}});
@@ -611,7 +672,7 @@ public:
         shared_tables->set_start_places(gamedata::StartPlaces::parse("* * * 1 0 12 -8900 -100 80 0 9").value());
         shared_tables->set_start_bars(gamedata::StartBars::parse("* * 1 0:78 72:78 73:99999 83:item117").value());
         if (with == With::everything)
-            shared_tables->set_magic(version, small_magic(version));
+            shared_tables->set_magic(version, small_magic(version), small_procs);
         open();
     }
     void open()

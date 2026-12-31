@@ -167,6 +167,11 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
             game.magic.emplace(std::move(*skills), std::move(*spells), std::move(*talents), std::move(masks));
             if (auto const wrong = settle_stacking(*game.magic, game.stacking); !wrong.empty())
                 say(wrong);
+            auto notes = spells::ProcNotes::own(version);
+            if (auto const file = client_data / procs_file; std::filesystem::exists(file, error))
+                if (auto const added = notes.add_from(file); !added)
+                    say(added.error());
+            game.procs.emplace(game.magic->spells, game.magic->masks, notes);
         }
         else
             say(!skills ? skills.error() : !spells ? spells.error() : talents.error());
@@ -280,11 +285,21 @@ Magic const* Tables::magic(Expansion version) const noexcept
     return magic ? &*magic : nullptr;
 }
 
-void Tables::set_magic(Expansion version, Magic magic)
+void Tables::set_magic(Expansion version, Magic magic, std::string_view procs)
 {
     auto& its = game(version);
     its.magic = std::move(magic);
     its.why_not += settle_stacking(*its.magic, its.stacking);
+    auto notes = spells::ProcNotes::own(version);
+    if (auto const added = notes.add(procs); !added)
+        its.why_not += added.error();
+    its.procs.emplace(its.magic->spells, its.magic->masks, notes);
+}
+
+spells::ProcTable const* Tables::procs(Expansion version) const noexcept
+{
+    auto const& procs = m_games.at(static_cast<std::size_t>(version)).procs;
+    return procs ? &*procs : nullptr;
 }
 
 spells::Stacking const* Tables::stacking(Expansion version) const noexcept

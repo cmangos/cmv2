@@ -26,6 +26,15 @@
 namespace cm::map::world
 {
 
+// What a blow, a heal, a tick remembers of the cast it comes from: for what they set off.
+struct FromCast
+{
+    std::uint32_t number = 0;   // the same for all that one cast does; 0: not told
+    std::uint32_t cost = 0;     // what it took of a power
+    std::uint8_t shares = 1;    // of a channel: how many ticks it makes
+    bool sets_off = true;       // false: an item's own spell, that sets nothing off
+};
+
 // All there is to know of a blow, once it is settled.
 struct Hit
 {
@@ -55,6 +64,7 @@ struct Hit
     std::uint32_t absorbed = 0;
     std::int32_t resisted = 0;
     std::uint32_t blocked = 0;
+    FromCast from{};
 
     [[nodiscard]] bool direct() const noexcept { return kind == Kind::weapon || kind == Kind::ability || kind == Kind::magic; }
 };

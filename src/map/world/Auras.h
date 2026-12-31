@@ -49,6 +49,7 @@ struct Aura
     std::uint8_t level = 1;   // its caster's
     std::uint8_t stacks = 1;
     std::uint8_t slot = no_slot;
+    std::uint16_t charges = 0; // left, of one that counts them: Procs.h
     bool harmful = false;
     bool fixed = false; // its amounts are its item's: no level changes them
     std::uint32_t bears = 0; // damage before it breaks; 0: no matter how much (Controls.h)
