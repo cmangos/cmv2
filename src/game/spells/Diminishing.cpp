@@ -342,22 +342,22 @@ std::uint32_t held_ms(Expansion version, gamedata::Spell const& spell, Diminishi
     return static_cast<std::uint32_t>(ms);
 }
 
-bool Diminishing::forgotten(One const& one, std::uint64_t now_ms) const noexcept
+bool Diminishing::forgotten(One const& one, std::uint64_t now_ms, DiminishingTimes const& times) noexcept
 {
-    return one.holding == 0 && now_ms >= one.since_ms + m_times.forgotten_ms;
+    return one.holding == 0 && now_ms >= one.since_ms + times.forgotten_ms;
 }
 
-std::uint8_t Diminishing::before(DiminishingGroup group, std::uint64_t now_ms) const noexcept
+std::uint8_t Diminishing::before(DiminishingGroup group, std::uint64_t now_ms, DiminishingTimes const& times) const noexcept
 {
     auto const one = std::ranges::find(m_groups, group, &One::group);
-    return one == m_groups.end() || forgotten(*one, now_ms) ? std::uint8_t{0} : one->count;
+    return one == m_groups.end() || forgotten(*one, now_ms, times) ? std::uint8_t{0} : one->count;
 }
 
-void Diminishing::began(DiminishingGroup group, std::uint64_t now_ms)
+void Diminishing::began(DiminishingGroup group, std::uint64_t now_ms, DiminishingTimes const& times)
 {
     if (group == Group::none || group == Group::limited)
         return;
-    clean(now_ms);
+    clean(now_ms, times);
     auto one = std::ranges::find(m_groups, group, &One::group);
     if (one == m_groups.end())
         one = m_groups.insert(one, One{.since_ms = now_ms, .group = group});
@@ -378,9 +378,9 @@ void Diminishing::ended(DiminishingGroup group, std::uint64_t now_ms) noexcept
     one->since_ms = now_ms;
 }
 
-void Diminishing::clean(std::uint64_t now_ms) noexcept
+void Diminishing::clean(std::uint64_t now_ms, DiminishingTimes const& times) noexcept
 {
-    std::erase_if(m_groups, [&](One const& one) { return forgotten(one, now_ms); });
+    std::erase_if(m_groups, [&](One const& one) { return forgotten(one, now_ms, times); });
 }
 
 } // namespace cm::spells

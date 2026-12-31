@@ -80,16 +80,14 @@ struct Lasting
 class Diminishing
 {
 public:
-    explicit Diminishing(DiminishingTimes times = {}) noexcept : m_times{times} {}
-
     // How many of the group count at this moment. None is forgotten while one still holds.
-    [[nodiscard]] std::uint8_t before(DiminishingGroup group, std::uint64_t now_ms) const noexcept;
+    [[nodiscard]] std::uint8_t before(DiminishingGroup group, std::uint64_t now_ms, DiminishingTimes const& times = {}) const noexcept;
     // One holds from now on: only one that landed, and was not refused.
-    void began(DiminishingGroup group, std::uint64_t now_ms);
+    void began(DiminishingGroup group, std::uint64_t now_ms, DiminishingTimes const& times = {});
     // It holds no more, for whatever reason.
     void ended(DiminishingGroup group, std::uint64_t now_ms) noexcept;
     // Forgets those that count no more.
-    void clean(std::uint64_t now_ms) noexcept;
+    void clean(std::uint64_t now_ms, DiminishingTimes const& times = {}) noexcept;
     [[nodiscard]] bool empty() const noexcept { return m_groups.empty(); }
 
 private:
@@ -100,10 +98,9 @@ private:
         std::uint8_t count = 0;
         std::uint8_t holding = 0;
     };
-    [[nodiscard]] bool forgotten(One const& one, std::uint64_t now_ms) const noexcept;
+    [[nodiscard]] static bool forgotten(One const& one, std::uint64_t now_ms, DiminishingTimes const& times) noexcept;
 
     std::vector<One> m_groups; // two or three
-    DiminishingTimes m_times;
 };
 
 } // namespace cm::spells

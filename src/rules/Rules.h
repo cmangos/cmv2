@@ -22,6 +22,8 @@ enum class Rule : std::uint8_t
     duel_answer_time,
     duel_flag_display,
     combat_leave_time,
+    combat_control_time,
+    combat_control_forget,
     death_release_time,
     death_delay_step,
     death_delay_count,
@@ -59,7 +61,7 @@ struct RuleDef
     std::string_view description;
 };
 
-inline constexpr std::array<RuleDef, 31> all{{
+inline constexpr std::array<RuleDef, 33> all{{
     {Rule::duel_countdown, "duel.countdown", 3, 1, 60, "seconds", "Between the moment a duel is accepted and its beginning"}, // below 1, the clients count for ever
     {Rule::duel_leave_distance, "duel.leave_distance", 50, 5, 500, "yards", "Who goes farther than this from the flag of its duel is told to come back"},
     {Rule::duel_return_distance, "duel.return_distance", 40, 5, 500, "yards", "How near the flag it must come back"},
@@ -67,6 +69,8 @@ inline constexpr std::array<RuleDef, 31> all{{
     {Rule::duel_answer_time, "duel.answer_time", 65, 5, 600, "seconds", "A duel nobody answers is called off after this (the clients refuse by themselves after 60)"},
     {Rule::duel_flag_display, "duel.flag_display", 787, 1, 65535, "model", "What the flag of a duel looks like: a number of the clients' GameObjectDisplayInfo. One they do not have: they show nothing"},
     {Rule::combat_leave_time, "combat.leave_time", 5, 0, 600, "seconds", "How long one stays in combat after the last blow or hostile spell; it ends within the two seconds that follow"},
+    {Rule::combat_control_time, "combat.control_time", 10, 1, 600, "seconds", "What stuns, frightens or roots a player holds it no longer than this when another player cast it (since 2.4.3)"},
+    {Rule::combat_control_forget, "combat.control_forget", 15, 0, 600, "seconds", "The same again holds half as long, then a quarter, then not at all; it is whole again this long after the end of the last"},
     {Rule::death_release_time, "death.release_time", 360, 1, 3600, "seconds", "Who is dead and does not release its spirit is released after this (its client always shows 6 minutes)"},
     {Rule::death_delay_step, "death.delay_step", 30, 0, 600, "seconds", "How much longer a ghost waits for its corpse with each death that follows another soon; the first one: nothing"},
     {Rule::death_delay_count, "death.delay_count", 4, 0, 20, "deaths", "How many of them count, at most: 4 of 30 seconds, two minutes. 0: nobody ever waits"},
