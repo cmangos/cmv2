@@ -5,6 +5,7 @@
 #include "gamedata/ClientData.h"
 
 #include <functional>
+#include <vector>
 
 namespace cm::map
 {
@@ -74,6 +75,24 @@ void read_growth(Expansion version, gamedata::ClientData* client, std::optional<
             say(rates.error());
     }
     out.emplace(*base, gamedata::StatTables::without_client(version));
+}
+
+// What is wrong with the text, if something is: the client's own lines are known all the same.
+std::string settle_stacking(Magic const& magic, std::optional<spells::Stacking>& out)
+{
+    std::vector<std::array<std::uint32_t, 9>> talents;
+    for (auto const& talent : magic.talents.talents.rows())
+        talents.push_back(talent.spells);
+    std::string wrong;
+    auto its = spells::Stacking::make(magic.spells, talents, spells::exclusive_auras());
+    if (!its)
+    {
+        wrong = "exclusive_auras.txt: " + its.error();
+        its = spells::Stacking::make(magic.spells, talents, {});
+    }
+    if (its)
+        out.emplace(std::move(*its));
+    return wrong;
 }
 
 } // namespace
@@ -146,6 +165,8 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
                 if (auto const added = masks.add_from(file); !added)
                     say(added.error());
             game.magic.emplace(std::move(*skills), std::move(*spells), std::move(*talents), std::move(masks));
+            if (auto const wrong = settle_stacking(*game.magic, game.stacking); !wrong.empty())
+                say(wrong);
         }
         else
             say(!skills ? skills.error() : !spells ? spells.error() : talents.error());
@@ -261,7 +282,15 @@ Magic const* Tables::magic(Expansion version) const noexcept
 
 void Tables::set_magic(Expansion version, Magic magic)
 {
-    game(version).magic = std::move(magic);
+    auto& its = game(version);
+    its.magic = std::move(magic);
+    its.why_not += settle_stacking(*its.magic, its.stacking);
+}
+
+spells::Stacking const* Tables::stacking(Expansion version) const noexcept
+{
+    auto const& stacking = m_games.at(static_cast<std::size_t>(version)).stacking;
+    return stacking ? &*stacking : nullptr;
 }
 
 Growth const* Tables::growth(Expansion version) const noexcept

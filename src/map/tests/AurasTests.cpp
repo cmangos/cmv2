@@ -6,7 +6,6 @@
 #include "game/client/packets/Movement.h"
 #include "game/client/packets/Speeds.h"
 #include "map/world/Moves.h"
-#include "map/world/AuraRules.h"
 #include "map/world/Speeds.h"
 
 using namespace cm;
@@ -166,11 +165,12 @@ BOOST_DATA_TEST_CASE(what_takes_whose_place, each_version, version)
     play.put(1, id::fortitude, 2);
     BOOST_TEST(play.refused(1) == play.number(spells::CastResult::aura_bounced));
     BOOST_TEST(play.on(2) == (Ids{id::battle_stance, id::prayer_of_fortitude}), boost::test_tools::per_element());
-    // Both priests heal.
+    // Both priests heal, since the 2.0.
     play.put(1, id::renew, 2);
     play.put(3, id::renew, 2);
     play.put(3, id::renew, 2);
-    BOOST_TEST(play.on(2) == (Ids{id::battle_stance, id::prayer_of_fortitude, id::renew, id::renew}), boost::test_tools::per_element());
+    BOOST_TEST(play.on(2) == (version == Expansion::classic ? Ids{id::battle_stance, id::prayer_of_fortitude, id::renew} : Ids{id::battle_stance, id::prayer_of_fortitude, id::renew, id::renew}),
+        boost::test_tools::per_element());
     // One more each time, and no more than three.
     auto const strength = play.field(1, Field::UNIT_FIELD_STAT0);
     for (auto const more : {2U, 4U, 6U, 6U})
@@ -478,28 +478,6 @@ BOOST_DATA_TEST_CASE(any_row_breaks_no_entry, each_version, version)
         play.told.clear();
     }
     BOOST_TEST(play.state(1).rows.character_sheet.has_value());
-}
-
-BOOST_AUTO_TEST_CASE(the_families_of_which_one_at_a_time)
-{
-    auto const make = [](std::uint32_t number, std::uint8_t family, std::uint32_t mask, std::uint16_t aura, std::int32_t misc) {
-        auto out = spell(number, number == 1 ? "one" : "another");
-        add(out, {.effect = 6, .target = 21, .amount = 5, .aura = aura, .misc = misc});
-        out.spell_class_set = family;
-        out.spell_class_mask = {mask, 0, 0};
-        return out;
-    };
-    auto const might = make(19740, 10, 0x10000002, 99, 0);
-    auto const kings = make(20217, 10, 0x11000000, 137, -1);
-    BOOST_TEST(world::takes_the_place(kings, might, true));
-    BOOST_TEST(!world::takes_the_place(kings, might, false)); // two paladins
-    auto const ice = make(7302, 3, 0x02080000, 22, 1);
-    auto const mage = make(6117, 3, 0x10000000, 22, 126);
-    BOOST_TEST(world::takes_the_place(mage, ice, true));
-    auto const intellect = make(1459, 3, 0x400, 29, 3);
-    BOOST_TEST(!world::takes_the_place(mage, intellect, true));
-    // The bit that too many of a family share is no line.
-    BOOST_TEST(!world::same_line(make(1, 5, 0x80000000, 22, 1), make(2, 5, 0x80000000, 22, 1)));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

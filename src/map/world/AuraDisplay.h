@@ -4,9 +4,15 @@
 
 #include "map/world/MapCopy.h"
 
+#include <cstdint>
+
 namespace cm::map::world
 {
 
+struct Auras;
+
+// The first that is free for such an aura; Aura::no_slot: none, it is not shown.
+[[nodiscard]] std::uint8_t free_slot(Auras const& auras, bool harmful);
 // Its form: what it looks like, the power it has.
 void show_form(MapCopy& m, entt::entity who);
 // What changed since its clients were last told.

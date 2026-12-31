@@ -64,6 +64,8 @@ struct Leaving
     spells::Caster const& how;
     bool hostile = false;         // it may be struck by it
 };
+// Of an effect that is an aura, `amount` its own: with what the power and the talents of its caster make of it.
+[[nodiscard]] double aura_amount(MapCopy const& m, entt::entity caster, gamedata::Spell const& spell, std::size_t i, spells::Caster const& how, double amount);
 [[nodiscard]] SentSpell settled(MapCopy& m, Leaving const& leaving);
 // All it does to that one: a Land of Later.h. Not to go home.
 void land_spell(MapCopy& m, entt::entity from, entt::entity on, SentSpell const& sent);

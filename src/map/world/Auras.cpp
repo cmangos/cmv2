@@ -4,11 +4,12 @@
 #include "game/client/packets/Auras.h"
 #include "game/client/packets/Vitals.h"
 #include "game/spells/Attributes.h"
-#include "game/spells/Formulas.h"
 #include "map/world/AuraDisplay.h"
 #include "map/world/AuraRules.h"
+#include "map/world/AuraWeighing.h"
 #include "map/world/Book.h"
 #include "map/world/Emotes.h"
+#include "map/world/OwnAuras.h"
 #include "map/world/Recoveries.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
@@ -20,7 +21,6 @@
 #include "map/world/Travel.h"
 
 #include <algorithm>
-#include <bitset>
 #include <utility>
 
 namespace cm::map::world
@@ -54,19 +54,6 @@ void it_is_gone(MapCopy& m, entt::entity who, Aura const& aura, Ending why)
 {
     if (aura.origin == Aura::Origin::cast)
         happened(m, AuraGone{.on = m.ref(who), .caster = aura.caster, .aura = aura.id, .spell = aura.spell, .harmful = aura.harmful, .why = why});
-}
-
-std::uint8_t free_slot(Auras const& auras, bool harmful)
-{
-    std::bitset<256> taken;
-    for (auto const& aura : auras.all)
-        taken.set(aura.slot);
-    // In 3.3.5a any slot will do: a flag says that it harms.
-    bool const apart = harmful && client::before(link::Expansion::wotlk);
-    for (unsigned slot = apart ? client::buff_slots() : 0U, end = harmful ? client::aura_slots() : client::buff_slots(); slot < end; ++slot)
-        if (!taken.test(slot))
-            return static_cast<std::uint8_t>(slot);
-    return Aura::no_slot;
 }
 
 // --- To come and to go ---
@@ -117,55 +104,6 @@ void leave_form(MapCopy& m, entt::entity who, Ending why)
     auras.form_aura = 0;
 }
 
-std::array<std::int32_t, 3> amounts_of(gamedata::Spell const& spell, std::uint8_t level, spells::Modifiers const* modifiers)
-{
-    std::array<std::int32_t, 3> out{};
-    spells::Caster caster;
-    caster.level = spells::spell_level(spell, level);
-    caster.modifiers = modifiers;
-    for (std::size_t i = 0; i < 3; ++i)
-        out.at(i) = spells::amount(spell, i, caster).at(0);
-    return out;
-}
-
-std::uint8_t aura_effects(gamedata::Spell const& spell)
-{
-    std::uint8_t out = 0;
-    for (std::size_t i = 0; i < 3; ++i)
-        if (spell.effect_aura.at(i) != 0 && puts_an_aura(spell.effect.at(i)))
-            out = static_cast<std::uint8_t>(out | 1U << i);
-    return out;
-}
-
-void add_own(MapCopy& m, entt::entity who, gamedata::Spell const& spell, Aura::Origin origin, WornSpell const& worn = {})
-{
-    auto effects = aura_effects(spell);
-    for (std::size_t i = 0; i < 3; ++i)
-        if (!acts_on_who_has_it(spell.effect.at(i)))
-            effects = static_cast<std::uint8_t>(effects & ~(1U << i));
-    if (effects == 0)
-        return;
-    auto const level = level_of(m, who);
-    auto& auras = auras_of(m, who);
-    Aura aura;
-    aura.id = ++auras.last_id;
-    aura.spell = spell.id;
-    aura.caster = m.ref(who).guid;
-    aura.origin = origin;
-    aura.effects = effects;
-    aura.level = level;
-    aura.amounts = amounts_of(spell, level, modifiers_of(m, who));
-    aura.source = worn.source;
-    if (passive_is_shown(m.shared().version, spell))
-        aura.slot = free_slot(auras, false);
-    if (worn.amount != 0)
-    {
-        aura.fixed = true;
-        aura.amounts.fill(worn.amount);
-    }
-    auras.all.push_back(aura);
-}
-
 void take_form(MapCopy& m, entt::entity who, std::uint8_t form, std::uint32_t aura)
 {
     auto& auras = auras_of(m, who);
@@ -200,7 +138,7 @@ void wake(MapCopy& m, entt::entity who, Deadline const& /*deadline*/)
             {
                 aura->next.at(i) += milliseconds{aura->periods.at(i)};
                 auto const copy = *aura;
-                if (auto const* const spell = spell_of(m, copy.spell))
+                if (auto const* const spell = (copy.effects >> i & 1U) != 0 ? spell_of(m, copy.spell) : nullptr) // one that is beaten keeps its hours
                     tick(m, who, copy, *spell, i);
             }
         if (auto const* const aura = find(); aura != nullptr && aura->lasts && aura->until <= now)
@@ -226,14 +164,15 @@ void load(MapCopy& m, entt::entity who)
         auras.unknown_effects = rows.character_aura_effect;
         return;
     }
+    std::vector<std::pair<gen::CharacterAuraRow, gamedata::Spell const*>> kept;
     for (auto const& row : rows.character_aura)
-    {
-        auto const* const spell = spell_of(m, static_cast<std::uint32_t>(row.spell_id));
-        if (spell == nullptr)
-        {
+        if (auto const* const spell = spell_of(m, static_cast<std::uint32_t>(row.spell_id)))
+            kept.emplace_back(row, spell);
+        else
             auras.unknown.push_back(row);
-            continue;
-        }
+    std::ranges::stable_sort(kept, {}, [](auto const& one) { return one.first.aura_index; }); // as they came: of two that are equal it counts
+    for (auto const& [row, spell] : kept)
+    {
         auto const form = form_of(*spell);
         bool const ends = row.max_duration_ms > 0;
         if (spells::is_passive(*spell) || (ends && row.remaining_ms <= 0) || (spell->aura_interrupt_flags & ends_out_of_the_world) != 0 ||
@@ -258,7 +197,7 @@ void load(MapCopy& m, entt::entity who)
             auto const i = static_cast<std::size_t>(effect.effect_index);
             if (spell->effect_aura.at(i) == 0)
                 continue;
-            aura.effects = static_cast<std::uint8_t>(aura.effects | 1U << i);
+            aura.laid = static_cast<std::uint8_t>(aura.laid | 1U << i);
             aura.amounts.at(i) = effect.base_points;
             aura.periods.at(i) = static_cast<std::uint32_t>(std::max(effect.periodic_time_ms, 0));
             if (aura.periods.at(i) == 0)
@@ -274,8 +213,17 @@ void load(MapCopy& m, entt::entity who)
                     aura.next.at(i) = now + left % period;
             }
         }
-        if (aura.effects == 0)
+        if (aura.laid == 0)
             continue;
+        // By the rules of today: those it was kept with may have been others.
+        aura.slot = free_slot(auras, aura.harmful);
+        auto const welcome = welcome_of(m, who, aura);
+        if (welcome.refused)
+            continue;
+        std::erase_if(auras.all, [&](Aura const& other) {
+            return other.id == welcome.instead_of || std::ranges::contains(welcome.family, other.id) || std::ranges::contains(welcome.beaten, other.id);
+        });
+        aura.effects = welcome.acting;
         aura.slot = free_slot(auras, aura.harmful);
         auras.all.push_back(aura);
         if (form != 0)
@@ -345,7 +293,7 @@ void save(MapCopy const& m, entt::entity who, Character& to)
         rows.character_aura.push_back({.aura_index = index, .spell_id = static_cast<std::int32_t>(aura.spell), .caster_guid = aura.caster, .item_id = {},
             .stack_count = aura.stacks, .charges = 0, .max_duration_ms = left ? aura.lasts->count() : -1, .remaining_ms = left ? left->count() : -1});
         for (std::int16_t i = 0; i < 3; ++i)
-            if ((aura.effects >> i & 1U) != 0)
+            if ((aura.laid >> i & 1U) != 0)
                 rows.character_aura_effect.push_back({.aura_index = index, .effect_index = i, .base_points = aura.amounts.at(static_cast<std::size_t>(i)),
                     .periodic_time_ms = static_cast<std::int32_t>(aura.periods.at(static_cast<std::size_t>(i)))});
     }
@@ -368,51 +316,59 @@ std::optional<milliseconds> left_of(Aura const& aura, Clock::time_point now) noe
     return std::max(std::chrono::ceil<milliseconds>(aura.until - now), milliseconds{0});
 }
 
-void put_aura(MapCopy& m, entt::entity on, AuraCast const& cast)
+std::uint32_t put_aura(MapCopy& m, entt::entity on, AuraCast const& cast)
 {
     if (cast.effects == 0)
-        return;
+        return 0;
     auto const now = m.now();
-    auto const form = form_of(cast.spell);
-    if (form != 0)
-        leave_form(m, on, Ending::replaced);
     auto& auras = auras_of(m, on);
     Aura aura;
-    aura.slot = Aura::no_slot;
-    std::vector<std::uint32_t> gone;
-    for (auto const& other : auras.all)
-    {
-        auto const* const spell = other.origin == Aura::Origin::cast ? spell_of(m, other.spell) : nullptr;
-        if (spell == nullptr || !takes_the_place(cast.spell, *spell, cast.caster == other.caster))
-            continue;
-        if (other.spell == cast.spell.id && other.caster == cast.caster) // the same, once more
-        {
-            aura.id = other.id;
-            aura.slot = other.slot;
-            aura.periods = other.periods;
-            aura.next = other.next;
-            aura.stacks = static_cast<std::uint8_t>(std::min<unsigned>(other.stacks + 1U, std::clamp<unsigned>(cast.spell.cumulative_aura, 1, 255)));
-        }
-        gone.push_back(other.id);
-        if (other.id != aura.id)
-            it_is_gone(m, on, other, Ending::replaced);
-    }
-    std::erase_if(auras.all, [&](Aura const& other) { return std::ranges::contains(gone, other.id); });
-    bool const again = aura.id != 0;
-    bool const keeps_its_pace = again && cast.spell.cumulative_aura != 0;
-    bool const at_once = client::since(link::Expansion::tbc) && (cast.spell.attributes_ex_e & spells::attribute_ex_e::ticks_at_once) != 0;
-    if (!again)
-    {
-        aura.id = ++auras.last_id;
-        aura.slot = free_slot(auras, cast.harmful);
-    }
     aura.spell = cast.spell.id;
     aura.caster = cast.caster;
-    aura.effects = cast.effects;
+    aura.laid = cast.effects;
     aura.level = cast.level;
     aura.harmful = cast.harmful;
     aura.amounts = cast.amounts;
     aura.lasts = cast.lasts;
+    aura.slot = free_slot(auras, cast.harmful);
+    auto const welcome = welcome_of(m, on, aura);
+    if (welcome.refused)
+        return 0;
+    aura.effects = welcome.acting;
+
+    auto const form = form_of(cast.spell);
+    if (form != 0) // the same one too: it is taken anew
+        remove_aura(m, on, auras.form_aura, Ending::replaced);
+    for (auto const id : welcome.family)
+        remove_aura(m, on, id, Ending::replaced);
+    auto const same = std::ranges::find(auras.all, welcome.instead_of, &Aura::id);
+    bool const again = same != auras.all.end();
+    if (again)
+    {
+        aura.id = same->id;
+        aura.slot = same->slot;
+        aura.periods = same->periods;
+        aura.next = same->next;
+        aura.stacks = static_cast<std::uint8_t>(std::min<unsigned>(same->stacks + 1U, std::clamp<unsigned>(cast.spell.cumulative_aura, 1, 255)));
+        if (same->caster != cast.caster) // a pile stays its first one's
+        {
+            aura.caster = same->caster;
+            aura.level = same->level;
+        }
+        auras.all.erase(same);
+    }
+    else
+    {
+        aura.id = ++auras.last_id;
+        aura.slot = free_slot(auras, cast.harmful);
+    }
+    for (auto const id : welcome.beaten)
+        remove_aura(m, on, id, Ending::replaced);
+    if (aura.slot == Aura::no_slot) // they were all taken
+        aura.slot = free_slot(auras, cast.harmful);
+
+    bool const keeps_its_pace = again && cast.spell.cumulative_aura != 0;
+    bool const at_once = client::since(link::Expansion::tbc) && (cast.spell.attributes_ex_e & spells::attribute_ex_e::ticks_at_once) != 0;
     if (cast.lasts)
         aura.until = now + *cast.lasts;
     for (std::size_t i = 0; i < 3; ++i)
@@ -435,6 +391,7 @@ void put_aura(MapCopy& m, entt::entity on, AuraCast const& cast)
     if ((cast.spell.aura_interrupt_flags & spells::aura_interrupt::standing) != 0 && stand_state(m, on) == 0)
         stand(m, on, 1);
     happened(m, AuraPut{.on = m.ref(on), .caster = aura.caster, .aura = aura.id, .spell = aura.spell, .stacks = aura.stacks, .harmful = aura.harmful, .again = again});
+    return aura.id;
 }
 
 void put_by_itself(MapCopy& m, entt::entity who, std::uint32_t spell)
@@ -445,37 +402,6 @@ void put_by_itself(MapCopy& m, entt::entity who, std::uint32_t spell)
     auto const level = level_of(m, who);
     put_aura(m, who, {.spell = *its, .caster = m.ref(who).guid, .level = level, .effects = aura_effects(*its), .harmful = !is_helpful(*its),
         .amounts = amounts_of(*its, level, modifiers_of(m, who))});
-}
-
-void put_passive(MapCopy& m, entt::entity who, gamedata::Spell const& spell)
-{
-    if (!std::ranges::any_of(auras_of(m, who).all, [&](Aura const& aura) { return aura.origin == Aura::Origin::passive && aura.spell == spell.id; }))
-        add_own(m, who, spell, Aura::Origin::passive);
-}
-
-void forget_passive(MapCopy& m, entt::entity who, std::uint32_t spell)
-{
-    if (auto* const auras = m.registry().try_get<Auras>(who))
-        std::erase_if(auras->all, [&](Aura const& aura) { return aura.origin == Aura::Origin::passive && aura.spell == spell; });
-}
-
-void wear_spells(MapCopy& m, entt::entity who, std::vector<WornSpell> spells)
-{
-    std::erase_if(auras_of(m, who).all, [&](Aura const& aura) {
-        if (aura.origin != Aura::Origin::worn)
-            return false;
-        auto const there = std::ranges::find_if(spells, [&](WornSpell const& one) {
-            return one.source == aura.source && one.spell == aura.spell && (one.amount != 0) == aura.fixed &&
-                   (one.amount == 0 || std::ranges::contains(aura.amounts, one.amount));
-        });
-        if (there == spells.end())
-            return true;
-        spells.erase(there);
-        return false;
-    });
-    for (auto const& one : spells)
-        if (auto const* const spell = spell_of(m, one.spell))
-            add_own(m, who, *spell, Aura::Origin::worn, one);
 }
 
 bool remove_aura(MapCopy& m, entt::entity who, std::uint32_t id, Ending why)
@@ -535,10 +461,16 @@ void shorten_aura(MapCopy& m, entt::entity who, std::uint32_t spell, std::uint64
 void settle(MapCopy& m, entt::entity who)
 {
     show_form(m, who);
+    weigh_again(m, who);
     // A talent may change what another gives: again, until nothing moves. In the clients' data twice is enough.
     refresh_modifiers(m, who);
-    for (int again = 0; again < 3 && level_passives(m, who); ++again)
+    for (int again = 0; again < 3; ++again)
+    {
+        bool const other_amounts = level_passives(m, who);
+        if (!weigh_again(m, who) && !other_amounts)
+            break;
         refresh_modifiers(m, who);
+    }
     refresh_stats(m, who);
     refresh_speeds(m, who);
     tell_modifiers(m, who);
@@ -546,37 +478,10 @@ void settle(MapCopy& m, entt::entity who)
     mark_fragile(m, who);
 }
 
-bool level_passives(MapCopy& m, entt::entity who)
-{
-    bool other = false;
-    auto const level = level_of(m, who);
-    for (auto& aura : auras_of(m, who).all)
-        if (auto const* const spell = aura.origin != Aura::Origin::cast ? spell_of(m, aura.spell) : nullptr)
-        {
-            aura.level = level;
-            if (!aura.fixed)
-            {
-                auto const before = std::exchange(aura.amounts, amounts_of(*spell, level, modifiers_of(m, who)));
-                other = other || before != aura.amounts;
-            }
-        }
-    return other;
-}
-
 bool has_aura(MapCopy const& m, entt::entity who, std::uint32_t spell)
 {
     auto const* const auras = m.registry().try_get<Auras>(who);
     return auras != nullptr && std::ranges::contains(auras->all, spell, &Aura::spell);
-}
-
-bool has_a_better(MapCopy const& m, entt::entity who, gamedata::Spell const& spell, std::uint64_t caster)
-{
-    auto const* const auras = m.registry().try_get<Auras>(who);
-    return auras != nullptr && std::ranges::any_of(auras->all, [&](Aura const& aura) {
-        auto const* const other = aura.origin == Aura::Origin::cast ? spell_of(m, aura.spell) : nullptr;
-        return other != nullptr && other->id != spell.id && same_line(spell, *other) && takes_the_place(spell, *other, aura.caster == caster) &&
-               other->spell_level > spell.spell_level;
-    });
 }
 
 bool acts(MapCopy const& m, entt::entity who, Aura const& aura, gamedata::Spell const& spell)

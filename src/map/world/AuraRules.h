@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// What the kinds of auras are, which take the place of which, what goes with a form: rules alone, no world.
+// What the kinds of auras are, what goes with a form: rules alone, no world.
 #pragma once
 
 #include "gamedata/Spells.h"
@@ -50,6 +50,7 @@ inline constexpr std::uint16_t critical_ticks = 286;   // of the spells it names
 inline constexpr std::int32_t last_form = 64;
 
 [[nodiscard]] bool puts_an_aura(std::uint8_t effect) noexcept;
+[[nodiscard]] std::uint8_t aura_effects(gamedata::Spell const& spell); // those of its effects that do, a bit each
 // Of a passive: it acts on who has it, not only on its pet, its enemies, its owner.
 [[nodiscard]] bool acts_on_who_has_it(std::uint8_t effect) noexcept;
 // A passive that is laid on a group or a raid too: who has it shows it, in 3.3.5a, and a group's in 1.12.1. Any other is never shown.
@@ -58,11 +59,6 @@ inline constexpr std::int32_t last_form = 64;
 [[nodiscard]] bool is_handled(link::Expansion version, std::uint16_t aura) noexcept;
 // For who has it. By what it changes, for the auras handled here; the client's own rule is not in its data.
 [[nodiscard]] bool is_helpful(gamedata::Spell const& spell) noexcept;
-
-// Ranks of one spell, or its form for a group: one family, one bit of it at least, and the same effect.
-[[nodiscard]] bool same_line(gamedata::Spell const& a, gamedata::Spell const& b) noexcept;
-// Put on who has `there`, `comes` takes its place.
-[[nodiscard]] bool takes_the_place(gamedata::Spell const& comes, gamedata::Spell const& there, bool same_caster) noexcept;
 
 // The spells whose passives a form has while it lasts; 0: no more.
 [[nodiscard]] std::array<std::uint32_t, 2> passives_of_form(std::uint8_t form) noexcept;

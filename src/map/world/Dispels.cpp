@@ -115,7 +115,7 @@ void give(MapCopy& m, entt::entity thief, Aura const& stolen)
     if (spell == nullptr)
         return;
     auto const left = left_of(stolen, m.now());
-    put_aura(m, thief, {.spell = *spell, .caster = m.ref(thief).guid, .level = stolen.level, .effects = stolen.effects, .harmful = false,
+    put_aura(m, thief, {.spell = *spell, .caster = m.ref(thief).guid, .level = stolen.level, .effects = stolen.laid, .harmful = false,
         .amounts = stolen.amounts, .periods = stolen.periods, .lasts = left ? std::min(*left, longest_theft) : longest_theft});
 }
 

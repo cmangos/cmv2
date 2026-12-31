@@ -13,36 +13,6 @@ namespace cm::map::world
 namespace
 {
 
-// Bits that too many spells of a family share to mean a line: a common one of the older clients.
-constexpr std::uint32_t common_bit = 0x80000000;
-
-// Of these, a caster has one at a time on someone: by the family and the bits of its spells.
-struct OneAtATime
-{
-    std::uint8_t family = 0;
-    std::uint32_t first = 0;
-    std::uint32_t second = 0;
-};
-constexpr std::array one_at_a_time{
-    OneAtATime{3, 0x12040000, 0},           // a mage's armours: frost and ice, mage, molten
-    OneAtATime{5, 0, 0x20000020},           // a warlock's: demon, fel
-    OneAtATime{9, 0x00380000, 0x00440000},  // a hunter's aspects
-    OneAtATime{10, 0x11010102, 0},          // a paladin's blessings
-    OneAtATime{11, 0x00000400, 0x00000020}, // a shaman's shields
-};
-
-bool among(gamedata::Spell const& spell, OneAtATime const& these) noexcept
-{
-    return spell.spell_class_set == these.family && ((spell.spell_class_mask[0] & these.first) != 0 || (spell.spell_class_mask[1] & these.second) != 0);
-}
-
-bool comes_back(gamedata::Spell const& spell) noexcept // every few seconds
-{
-    return std::ranges::any_of(spell.effect_aura, [](std::uint16_t kind) {
-        return harms_by_ticks(kind) || kind == aura_kind::heals || kind == 23 || kind == aura_kind::gives_power || kind == 64;
-    });
-}
-
 struct FormPassives
 {
     std::uint8_t form = 0;
@@ -99,6 +69,15 @@ bool puts_an_aura(std::uint8_t effect) noexcept
 {
     // On a unit; then on a group, a raid, one's pet, friends, enemies, an owner, around who casts.
     return effect == 6 || effect == 35 || effect == 65 || effect == 119 || effect == 128 || effect == 129 || effect == 143;
+}
+
+std::uint8_t aura_effects(gamedata::Spell const& spell)
+{
+    std::uint8_t out = 0;
+    for (std::size_t i = 0; i < 3; ++i)
+        if (spell.effect_aura.at(i) != 0 && puts_an_aura(spell.effect.at(i)))
+            out = static_cast<std::uint8_t>(out | 1U << i);
+    return out;
 }
 
 bool acts_on_who_has_it(std::uint8_t effect) noexcept
@@ -158,30 +137,6 @@ bool is_helpful(gamedata::Spell const& spell) noexcept
             return false;
     // Cast on an enemy, it harms.
     return std::ranges::none_of(spell.implicit_target_a, [](std::uint8_t target) { return target == 6 || target == 15 || target == 16 || target == 24; });
-}
-
-bool same_line(gamedata::Spell const& a, gamedata::Spell const& b) noexcept
-{
-    if (a.id == b.id)
-        return true;
-    if (a.spell_class_set != b.spell_class_set)
-        return false;
-    bool const bits = ((a.spell_class_mask[0] & b.spell_class_mask[0] & ~common_bit) | (a.spell_class_mask[1] & b.spell_class_mask[1]) |
-                          (a.spell_class_mask[2] & b.spell_class_mask[2])) != 0;
-    if (!bits && (a.name.empty() || a.name != b.name))
-        return false;
-    for (std::size_t i = 0; i < 3; ++i)
-        for (std::size_t j = 0; j < 3; ++j)
-            if (a.effect_aura.at(i) != 0 && a.effect_aura.at(i) == b.effect_aura.at(j) && a.effect_misc_value.at(i) == b.effect_misc_value.at(j))
-                return true;
-    return false;
-}
-
-bool takes_the_place(gamedata::Spell const& comes, gamedata::Spell const& there, bool same_caster) noexcept
-{
-    if (same_line(comes, there))
-        return same_caster || !comes_back(comes);
-    return same_caster && std::ranges::any_of(one_at_a_time, [&](OneAtATime const& these) { return among(comes, these) && among(there, these); });
 }
 
 std::array<std::uint32_t, 2> passives_of_form(std::uint8_t form) noexcept

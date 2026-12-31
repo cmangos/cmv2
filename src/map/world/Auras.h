@@ -5,9 +5,8 @@
 //   shown      what was cast, each in a slot of its own while it lasts, the harmful ones apart; never a passive. Before 3.3.5a in the unit's
 //              fields, in 3.3.5a by SMSG_AURA_UPDATE. How long it lasts: to the one who has it before 3.3.5a, to who put it too in 2.4.3, to
 //              all who see it in 3.3.5a
-//   stacking   the same spell of the same caster begins again, one stack more when it stacks. Another rank, or the same for many (a prayer
-//              of fortitude), takes its place; not one that comes back every few seconds, when another cast it: two priests' both heal.
-//              Of some families one caster has one at a time: a paladin's blessings, a mage's armours...
+//   stacking   which stay, which leave, which is refused, which are there but do nothing: AuraWeighing.h. The same of the same caster begins
+//              again, one stack more when it stacks; of some, all casters feed one pile, that stays its first one's
 //   the form   one at a time. A warrior is never without a stance
 //   in time    each keeps the hour it ends, and that of its next tick (Ticks.h). One deadline for all of them, the nearest. On the road between two
 //              maps no time goes by for it
@@ -45,7 +44,8 @@ struct Aura
     std::uint64_t caster = 0;
     Origin origin = Origin::cast;
     std::uint32_t source = 0; // of one that is worn: WornSpell
-    std::uint8_t effects = 0; // those of the spell that are auras, a bit each
+    std::uint8_t laid = 0;    // the effects of the spell that it has, a bit each
+    std::uint8_t effects = 0; // of these, those that act: a better aura may put the others out for a time
     std::uint8_t level = 1;   // its caster's
     std::uint8_t stacks = 1;
     std::uint8_t slot = no_slot;
@@ -82,7 +82,8 @@ struct AuraCast
     std::array<std::uint32_t, 3> periods{};
     std::optional<std::chrono::milliseconds> lasts{};
 };
-void put_aura(MapCopy& m, entt::entity on, AuraCast const& cast);
+// Its number; 0: it was refused, something better is there. It is the last of its unit then.
+std::uint32_t put_aura(MapCopy& m, entt::entity on, AuraCast const& cast);
 // Of itself, for good, without a cast: what being a ghost is. Nothing when the spell is not known here.
 void put_by_itself(MapCopy& m, entt::entity who, std::uint32_t spell);
 inline constexpr std::uint32_t wisp_spell = 20584; // a night elf's ghost: it looks so too
@@ -115,7 +116,8 @@ bool level_passives(MapCopy& m, entt::entity who);
 
 [[nodiscard]] std::uint8_t form_of(gamedata::Spell const& spell) noexcept; // 0: none
 [[nodiscard]] bool has_aura(MapCopy const& m, entt::entity who, std::uint32_t spell);
-// A better one of the same kind is there, that this cast would not take the place of.
+// This spell, cast by this one now, would come to nothing: all it does there is an aura that a better one refuses (AuraWeighing.cpp). Any spell may be
+// asked for, one that harms too; one that strikes or heals as well is never refused, nor one of an area.
 [[nodiscard]] bool has_a_better(MapCopy const& m, entt::entity who, gamedata::Spell const& spell, std::uint64_t caster);
 // It acts, as its unit is now: a passive may ask for a form, a weapon.
 [[nodiscard]] bool acts(MapCopy const& m, entt::entity who, Aura const& aura, gamedata::Spell const& spell);

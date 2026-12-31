@@ -5,6 +5,7 @@
 #pragma once
 
 #include "game/spells/ClassMasks.h"
+#include "game/spells/Stacking.h"
 #include "game/talents/Tree.h"
 #include "gamedata/BaseStats.h"
 #include "gamedata/Characters.h"
@@ -143,6 +144,8 @@ public:
     // Null: the client's data are not there.
     [[nodiscard]] Magic const* magic(link::Expansion version) const noexcept;
     void set_magic(link::Expansion version, Magic magic);
+    // Which of its auras go together on someone. Null: likewise.
+    [[nodiscard]] spells::Stacking const* stacking(link::Expansion version) const noexcept;
     // Null: our tables are not there; a character then has what it begins with, whatever its level.
     [[nodiscard]] Growth const* growth(link::Expansion version) const noexcept;
     void set_growth(link::Expansion version, Growth growth);
@@ -168,6 +171,7 @@ private:
         gamedata::Factions factions;
         gamedata::Table<gamedata::Title> titles;
         std::optional<Magic> magic;
+        std::optional<spells::Stacking> stacking;
         std::optional<Growth> growth;
         std::shared_ptr<gamedata::ItemCards const> items;
         std::string items_why_not = "none were given";

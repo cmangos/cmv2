@@ -149,7 +149,7 @@ bool purge(MapCopy& m, entt::entity who, gamedata::Spell const& spell)
     std::vector<std::uint32_t> out;
     for (auto const& aura : m.registry().get<Auras>(who).all)
         if (auto const* const there = aura.harmful && aura.origin == Aura::Origin::cast ? spell_of(m, aura.spell) : nullptr;
-            there != nullptr && there->id != spell.id && spells::rids_of(spell, *there, aura.effects))
+            there != nullptr && there->id != spell.id && spells::rids_of(spell, *there, aura.laid))
             out.push_back(aura.id);
     for (auto const id : out)
         remove_aura(m, who, id);

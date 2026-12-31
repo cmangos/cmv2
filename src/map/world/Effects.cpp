@@ -130,9 +130,11 @@ void put(MapCopy& m, Landing const& it, std::uint8_t effects)
             cast.periods.at(i) = spells::period(it.spell, i, how);
             cast.amounts.at(i) = it.sent.amounts.at(i);
         }
-    put_aura(m, it.on, cast);
+    auto const its = put_aura(m, it.on, cast);
+    if (its == 0)
+        return; // a better one is there
     if (cast.harmful && it.on != it.caster)
-        holds(m, it.on, m.registry().get<Auras>(it.on).all.back().id, it.spell, it.sent.by_a_proc);
+        holds(m, it.on, its, it.spell, it.sent.by_a_proc);
     purge(m, it.on, it.spell);
     settle(m, it.on);
 }
@@ -176,6 +178,19 @@ float roll(MapCopy& m)
     return (dice != nullptr ? *dice : context.emplace<Dice>()).roll();
 }
 
+double aura_amount(MapCopy const& m, entt::entity caster, gamedata::Spell const& spell, std::size_t i, spells::Caster const& how, double amount)
+{
+    switch (spell.effect_aura.at(i))
+    {
+    case aura_kind::heals: return modified(spell, how, Op::periodic_damage, amount + added_by_power(m, caster, spell, i, how, PowerOf::healing));
+    case aura_kind::harms:
+    case aura_kind::drains: return damage_of(m, caster, spell, i, how, amount, true);
+    case aura_kind::absorbs:
+    case aura_kind::absorbs_for_mana: return amount + added_by_power(m, caster, spell, i, how, PowerOf::damage);
+    default: return amount;
+    }
+}
+
 SentSpell settled(MapCopy& m, Leaving const& leaving)
 {
     auto const& [spell, caster, on, effects, how, hostile] = leaving;
@@ -203,12 +218,8 @@ SentSpell settled(MapCopy& m, Leaving const& leaving)
             amount = std::max(0.0, modified(spell, how, Op::damage, amount + added_by_power(m, caster, spell, i, how, PowerOf::healing)));
             heals = true;
         }
-        else if (spell.effect.at(i) == spell_effect::aura && spell.effect_aura.at(i) == aura_kind::heals)
-            amount = modified(spell, how, Op::periodic_damage, amount + added_by_power(m, caster, spell, i, how, PowerOf::healing));
-        else if (spell.effect.at(i) == spell_effect::aura && (spell.effect_aura.at(i) == aura_kind::harms || spell.effect_aura.at(i) == aura_kind::drains))
-            amount = damage_of(m, caster, spell, i, how, amount, true);
-        else if (spell.effect.at(i) == spell_effect::aura && (spell.effect_aura.at(i) == aura_kind::absorbs || spell.effect_aura.at(i) == aura_kind::absorbs_for_mana))
-            amount += added_by_power(m, caster, spell, i, how, PowerOf::damage);
+        else if (spell.effect.at(i) == spell_effect::aura)
+            amount = aura_amount(m, caster, spell, i, how, amount);
         out.amounts.at(i) = static_cast<std::int32_t>(std::lround(amount));
     }
     if (heals || (harms && on != caster))

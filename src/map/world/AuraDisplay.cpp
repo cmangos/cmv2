@@ -10,6 +10,7 @@
 #include "map/world/Subjects.h"
 
 #include <algorithm>
+#include <bitset>
 #include <utility>
 
 namespace cm::map::world
@@ -32,6 +33,7 @@ struct Told
         std::uint8_t stacks = 0;
         std::uint64_t caster = 0;
         Clock::time_point until{};
+        std::uint8_t effects = 0; // that act
         friend bool operator==(One const&, One const&) = default;
     };
     std::vector<One> all;
@@ -112,7 +114,7 @@ std::vector<Told::One> told_now(Auras const& auras)
     std::vector<Told::One> out;
     for (auto const& aura : auras.all)
         if (aura.slot != Aura::no_slot)
-            out.push_back({aura.slot, aura.id, aura.spell, aura.stacks, aura.caster, aura.until});
+            out.push_back({aura.slot, aura.id, aura.spell, aura.stacks, aura.caster, aura.until, aura.effects});
     std::ranges::sort(out, {}, &Told::One::slot);
     return out;
 }
@@ -154,8 +156,16 @@ void tell_changes(MapCopy& m, entt::entity who)
             continue;
         auto const& aura = *std::ranges::find(shown, one.slot, &client::ShownAura::slot);
         changes.push_back(aura);
+        if (before != told->all.end())
+        {
+            auto as_before = one;
+            as_before.effects = before->effects;
+            if (as_before == *before)
+                continue; // put out, or acting again: its time is what it was
+        }
         tell_time(m, who, aura, before != told->all.end() && before->id == one.id && before->stacks == one.stacks);
     }
+    std::ranges::sort(changes, {}, &client::ShownAura::slot);
     if (client::since(link::Expansion::wotlk) && !changes.empty())
         m.send(watchers(m, who, true), Opcode::SMSG_AURA_UPDATE, client::write_aura_update(m.ref(who).guid, changes));
     told->all = std::move(now);
@@ -191,6 +201,19 @@ void seen(MapCopy const& m, entt::entity viewer, entt::entity what)
 }
 
 } // namespace
+
+std::uint8_t free_slot(Auras const& auras, bool harmful)
+{
+    std::bitset<256> taken;
+    for (auto const& aura : auras.all)
+        taken.set(aura.slot);
+    // In 3.3.5a any slot will do: a flag says that it harms.
+    bool const apart = harmful && client::before(link::Expansion::wotlk);
+    for (unsigned slot = apart ? client::buff_slots() : 0U, end = harmful ? client::aura_slots() : client::buff_slots(); slot < end; ++slot)
+        if (!taken.test(slot))
+            return static_cast<std::uint8_t>(slot);
+    return Aura::no_slot;
+}
 
 void show_form(MapCopy& m, entt::entity who)
 {
