@@ -161,6 +161,7 @@ void look_around(MapCopy& m, entt::entity ground)
     auto const caster = m.find(area.caster);
     if (spell == nullptr || caster == entt::null)
         return;
+    auto const itself = m.ref(ground);
     auto const there = enemies_within(m, caster, m.place(ground), area.radius, looks(*spell, false));
     std::vector<Inside> now;
     now.reserve(there.size());
@@ -176,6 +177,12 @@ void look_around(MapCopy& m, entt::entity ground)
                 fight(m, caster, who);
             now.push_back({.who = ref, .aura = comes_in(m, area, *spell, caster, who)});
         }
+    }
+    if (m.find(itself) == entt::null)
+    {
+        for (auto const& one : now) // what it did there took it away
+            goes_out(m, entt::null, area, one);
+        return;
     }
     m.registry().get<Patch>(ground).inside = now;
     for (auto const& one : area.inside)
@@ -228,17 +235,22 @@ void due(MapCopy& m, entt::entity ground, Deadline const& deadline)
     auto const area = [&]() -> Patch& { return m.registry().get<Patch>(ground); };
     if (area().deadline != deadline.number)
         return;
+    auto const itself = m.ref(ground);
     for (std::size_t i = 0; i < 3; ++i)
         while (area().periods.at(i) != milliseconds{0} && area().next.at(i) <= m.now() && area().next.at(i) <= area().until)
         {
             area().next.at(i) += area().periods.at(i);
             tick_there(m, ground, i);
+            if (m.find(itself) == entt::null)
+                return; // what it did there took it away
         }
     if (area().until <= m.now())
         return take(m, ground);
     if (area().look <= m.now())
     {
         look_around(m, ground);
+        if (m.find(itself) == entt::null)
+            return;
         while (area().look <= m.now())
             area().look += between_looks;
     }
