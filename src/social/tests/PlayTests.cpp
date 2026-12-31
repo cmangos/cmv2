@@ -151,6 +151,15 @@ BOOST_AUTO_TEST_CASE(who_is_there)
 BOOST_AUTO_TEST_CASE(who_is_in_a_zone_by_its_name)
 {
     SocialBench bench;
+    // Where Bella walked is said by her map, what is asked by the relay: the first answer may be of the moment before.
+    auto const finds = [](Player& asker, std::vector<std::string_view> const& words, std::string const& name) {
+        return eventually([&] {
+            if (SocialBench::who(asker, {}, words) == std::vector{name})
+                return true;
+            std::this_thread::sleep_for(relay::who_every); // asked sooner, it is not answered
+            return false;
+        });
+    };
     for (auto const version : versions)
     {
         BOOST_TEST_CONTEXT(link::to_string(version))
@@ -162,8 +171,8 @@ BOOST_AUTO_TEST_CASE(who_is_in_a_zone_by_its_name)
             BOOST_TEST(SocialBench::notice(anna).notice == ChannelNotice::you_joined);
             SocialBench::join(bella, 1, "General - Westfall");
             BOOST_TEST(SocialBench::notice(bella).notice == ChannelNotice::you_joined);
-            BOOST_TEST((SocialBench::who(anna, {}, {"marche"}) == std::vector<std::string>{"Bella"}));
-            BOOST_TEST((SocialBench::who(bella, {}, {"elwynn", "nn"}) == std::vector<std::string>{"Anna"}));
+            BOOST_TEST(finds(anna, {"marche"}, "Bella"));
+            BOOST_TEST(finds(bella, {"elwynn", "nn"}, "Anna"));
             BOOST_REQUIRE(eventually([&] { return anna.heard(); }));
             std::this_thread::sleep_for(relay::who_every);
             BOOST_TEST(SocialBench::who(anna, {}, {"westfall"}).empty()); // not in French
