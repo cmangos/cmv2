@@ -9,7 +9,10 @@
 #include "terrain/SceneryFile.h"
 #include "terrain/TerrainFile.h"
 
+#include <cm/paths/Paths.h>
+
 #include <cmath>
+#include <cstdlib>
 #include <random>
 
 using namespace cm;
@@ -242,6 +245,61 @@ BOOST_DATA_TEST_CASE(who_comes_meanwhile, each_version, version)
     BOOST_TEST_REQUIRE(play.has(2, id::fear));
     BOOST_TEST(play.control() == std::vector<int>{0}, boost::test_tools::per_element());
     BOOST_TEST(world::is_driven(play.map(2), play.entity(2)));
+}
+
+// Around Northshire abbey, on the ground of the clients, when CM_REAL_CLIENT_DATA says where it is.
+BOOST_DATA_TEST_CASE(on_the_ground_of_the_clients, each_version, version)
+{
+    auto const* const where = std::getenv("CM_REAL_CLIENT_DATA");
+    std::array<std::uint32_t, 1> const maps{0};
+    auto ground = where == nullptr ? terrain::Terrains{} : terrain::Terrains::open(paths::from_utf8(where), version, maps);
+    if (ground.maps() == 0)
+    {
+        BOOST_TEST_MESSAGE("no terrain in CM_REAL_CLIENT_DATA: passed over");
+        return;
+    }
+    Afraid play{version, std::move(ground)};
+    auto const& terrain = *play.shared_tables->terrain(version);
+    std::mt19937 engine{11};
+    auto const dice = [&engine] { return static_cast<float>(engine() >> 8U) / static_cast<float>(1U << 24U); };
+    std::vector<float> lengths;
+    int nowhere = 0;
+    for (int i = 0; i < 60; ++i)
+    {
+        auto const x = home_x + (dice() * 200) - 100;
+        auto const y = home_y + (dice() * 200) - 100;
+        auto const at = terrain.at(0, x, y, home_z + 40);
+        if (at.ground != terrain::Ground::known || at.water)
+            continue;
+        play.type(3, std::format(".go {} {} {}", x, y, at.height));
+        play.say(3, Opcode::MSG_MOVE_TELEPORT_ACK, client::write_teleport_ack({.guid = 3, .counter = client::read_teleport(play.heard(3, Opcode::MSG_MOVE_TELEPORT_ACK).back())->order.counter}, 0));
+        play.map(3).registry().ctx().get<world::Dice>().roll = dice;
+        play.told.clear();
+        play.lay(id::fear, 3);
+        auto const all = play.moves(3);
+        BOOST_TEST_REQUIRE(!all.empty());
+        if (all.size() < 2)
+            ++nowhere;
+        else
+        {
+            float length = 0;
+            auto from = all[1].from;
+            for (auto const& to : all[1].points)
+            {
+                length += std::hypot(to.x - from.x, to.y - from.y);
+                BOOST_TEST(std::abs(terrain.at(0, to.x, to.y, to.z + 1).height - to.z) < 0.6F); // to a quarter of a yard each way, on a slope
+                from = to;
+            }
+            lengths.push_back(length);
+        }
+        play.take(id::fear, 3);
+    }
+    std::ranges::sort(lengths);
+    BOOST_TEST_REQUIRE(lengths.size() > 20U);
+    BOOST_TEST_MESSAGE(std::format("{}: {} ways, {} nowhere; the shortest {:.1f} yards, half of them {:.1f}, the longest {:.1f}", link::to_string(version), lengths.size(), nowhere, lengths.front(),
+        lengths.at(lengths.size() / 2), lengths.back()));
+    BOOST_TEST(nowhere <= 5);
+    BOOST_TEST(lengths.at(lengths.size() / 2) > 15.0F);
 }
 
 BOOST_AUTO_TEST_SUITE_END()
