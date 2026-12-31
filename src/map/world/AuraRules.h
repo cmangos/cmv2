@@ -37,6 +37,7 @@ inline constexpr std::uint16_t swims_faster = 58;
 inline constexpr std::uint16_t pacifies_and_silences = 60;
 inline constexpr std::uint16_t disarms = 67;
 inline constexpr std::uint16_t absorbs = 69;           // damage of its schools
+inline constexpr std::uint16_t immune_to_mechanic = 77; // the other immunities: game/spells/Immunities.h
 inline constexpr std::uint16_t damage_taken = 87;      // percent, of its schools
 inline constexpr std::uint16_t harms_a_part = 89;      // of all the health of who has it, every few seconds
 inline constexpr std::uint16_t absorbs_for_mana = 97;

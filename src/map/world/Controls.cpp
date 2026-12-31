@@ -48,6 +48,7 @@ constexpr std::uint32_t other_hand_disarmed = 0x00000080;
 constexpr std::uint32_t ranged_disarmed = 0x00000400;
 } // namespace flag_2
 constexpr std::uint32_t frozen = 0x00000008; // UNIT_FIELD_AURASTATE
+constexpr std::uint32_t not_shielded = 0x00020000; // likewise, by a priest: 2.4.3 alone. 1.12.1 has an immunity for it, 3.3.5a looks for the aura
 
 constexpr std::uint8_t bit(Hold why) noexcept
 {
@@ -86,7 +87,7 @@ struct Controls // of its auras, that act
     std::uint8_t holds = 0; // Hold
     std::uint32_t flags = 0;
     std::uint32_t flags_2 = 0;
-    bool frozen = false;
+    std::uint32_t states = 0;
     Drive drive = Drive::none;
     std::uint64_t by = 0; // whom it flees
 };
@@ -94,6 +95,7 @@ struct Controls // of its auras, that act
 Controls controls_of(MapCopy const& m, entt::entity who)
 {
     constexpr std::uint8_t frost = 0x10; // a bit for each school
+    constexpr std::int32_t shield = 19;  // a mechanic
     Controls out;
     for (auto const& aura : m.registry().get<Auras>(who).all)
     {
@@ -109,7 +111,7 @@ Controls controls_of(MapCopy const& m, entt::entity who)
             case aura_kind::stuns:
             case aura_kind::roots:
                 out.holds |= bit(spell->effect_aura.at(i) == aura_kind::stuns ? Hold::stun : Hold::root);
-                out.frozen = out.frozen || (spells::schools_of(*spell) & frost) != 0;
+                out.states |= (spells::schools_of(*spell) & frost) != 0 ? frozen : 0U;
                 break;
             case aura_kind::frightens:
                 out.flags |= flag::fleeing;
@@ -124,6 +126,9 @@ Controls controls_of(MapCopy const& m, entt::entity who)
             case aura_kind::silences: out.flags |= flag::silenced; break;
             case aura_kind::pacifies: out.flags |= flag::pacified; break;
             case aura_kind::pacifies_and_silences: out.flags |= flag::pacified | flag::silenced; break;
+            case aura_kind::immune_to_mechanic:
+                out.states |= m.shared().version == link::Expansion::tbc && spell->effect_misc_value.at(i) == shield ? not_shielded : 0U;
+                break;
             case aura_kind::disarms: out.flags |= flag::disarmed; break;
             case aura_kind::disarms_other_hand: out.flags_2 |= flag_2::other_hand_disarmed; break;
             case aura_kind::disarms_ranged: out.flags_2 |= flag_2::ranged_disarmed; break;
@@ -228,7 +233,7 @@ void refresh_controls(MapCopy& m, entt::entity who)
     set_bits(m, who, Field::UNIT_FIELD_FLAGS, now.flags, flag::of_auras);
     if (client::present(Field::UNIT_FIELD_FLAGS_2))
         set_bits(m, who, Field::UNIT_FIELD_FLAGS_2, now.flags_2, flag_2::other_hand_disarmed | flag_2::ranged_disarmed);
-    set_bits(m, who, Field::UNIT_FIELD_AURASTATE, now.frozen ? frozen : 0U, frozen);
+    set_bits(m, who, Field::UNIT_FIELD_AURASTATE, now.states, frozen | not_shielded);
 }
 
 void refresh_drive(MapCopy& m, entt::entity who)

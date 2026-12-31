@@ -179,8 +179,10 @@ BOOST_DATA_TEST_CASE(of_the_classes, each_version, version)
         BOOST_TEST(!refused(spell), spell);
     for (std::uint32_t const spell : {845U, 2643U, 421U, 1449U, 120U, 20116U, 10U}) // for several: cleave, multi-shot, chain lightning, arcane explosion, cone of cold, consecration, blizzard
         BOOST_TEST(!refused(spell), spell);
+    for (std::uint32_t const spell : {17U, 75U}) // power word: shield, auto shot
+        BOOST_TEST(!refused(spell), spell);
     BOOST_TEST(refused(772) == (version != Expansion::classic)); // rend: the weapon has a part in it since 2.4.3
-    for (std::uint32_t const spell : {17U, 100U, 980U, 603U, 23881U, 5308U}) // power word: shield, charge, curse of agony, curse of doom, bloodthirst, execute
+    for (std::uint32_t const spell : {100U, 980U, 603U, 23881U, 5308U}) // charge, curse of agony, curse of doom, bloodthirst, execute
         BOOST_TEST(refused(spell), spell);
 
     // A frostbolt of the first rank, from a mage of level 60.

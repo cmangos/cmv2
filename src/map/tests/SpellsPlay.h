@@ -177,6 +177,8 @@ inline constexpr std::uint32_t sends_back = 60817;  // an aura that nothing does
 inline constexpr std::uint32_t only_counts = 60818; // an event only spends its charge: nobody says what it is for
 inline constexpr std::uint32_t retorts = 60819;     // a passive: ten of rage when it is dodged
 inline constexpr std::uint32_t shoots = 61400;      // with a bow, again and again
+inline constexpr std::uint32_t soul_shield = 61402; // on a friend: 100 of any damage; then no other for a while
+inline constexpr std::uint32_t weakened_soul = 6788;
 inline constexpr std::uint32_t wand = 61401;        // with a wand, likewise: a step or another spell ends it
 } // namespace id
 
@@ -407,6 +409,25 @@ inline Magic small_magic(Expansion version)
         one->duration_index = 30;
         one->start_recovery_time = 0;
     }
+    auto& soul = make(id::soul_shield, "Soul Shield", {{.effect = 6, .target = a_friend, .amount = 100, .aura = 69, .misc = 127}});
+    soul.attributes_ex_b = 0x280000;
+    soul.spell_class_set = 6;
+    soul.spell_class_mask = {1, 0, 0};
+    soul.mechanic = 19;
+    soul.range_index = 5;
+    soul.duration_index = 30;
+    soul.start_recovery_time = 0;
+    if (version == Expansion::tbc)
+        soul.exclude_target_aura_state = 18;
+    if (version == Expansion::wotlk)
+        soul.exclude_target_aura_spell = id::weakened_soul;
+    auto& weakened = make(id::weakened_soul, "Weakened Soul", {{.effect = 6, .target = 25, .amount = 0, .aura = 77, .misc = 19}});
+    weakened.attributes = version == Expansion::classic ? 0x04000000 : 0x24000000;
+    weakened.attributes_ex_b = 4;
+    weakened.mechanic = 19;
+    weakened.range_index = 5;
+    weakened.duration_index = 8;
+    weakened.start_recovery_time = 0;
     make(id::lucky, "Lucky", {{.effect = 6, .target = itself, .amount = 50, .aura = 57}}).attributes = 0x40;
     make(id::resists_fire, "Resists Fire", {{.effect = 6, .target = itself, .amount = 150, .aura = 22, .misc = 4}}).attributes = 0x40;
     make(id::resists_frost, "Resists Frost", {{.effect = 6, .target = itself, .amount = 150, .aura = 22, .misc = 16}}).attributes = 0x40;

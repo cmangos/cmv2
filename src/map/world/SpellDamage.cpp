@@ -255,6 +255,13 @@ bool does_nothing(gamedata::Spell const& spell, std::size_t effect) noexcept
            (spell.effect.at(effect) == spell_effect::script && (spell.spell_class_mask[0] & 0x04U) != 0); // Immolate
 }
 
+std::uint32_t goes_along(gamedata::Spell const& spell) noexcept
+{
+    constexpr std::uint8_t priest = 6;
+    constexpr std::uint32_t weakened_soul = 6788;
+    return spell.spell_class_set == priest && (spell.spell_class_mask[0] & 1U) != 0 && spells::has_aura(spell, aura_kind::absorbs) ? weakened_soul : 0;
+}
+
 std::string_view left_to_a_script(gamedata::Spell const& spell, link::Expansion version) noexcept
 {
     constexpr std::uint32_t wyvern_sting = 1721; // Spell::spell_icon
@@ -284,7 +291,6 @@ std::string_view left_to_a_script(gamedata::Spell const& spell, link::Expansion 
         Line{warlock, {0, 0x00000002, 0}, "it may not be for a player, and calls a demon"}, // Curse of Doom
         Line{warlock, {0, 0x00000100, 0}, "it strikes who takes it away"},                 // Unstable Affliction
         Line{priest, {0, 0x00000002, 0}, "it strikes back who casts it"},                  // Shadow Word: Death
-        Line{priest, {0x00000001, 0, 0}, "whom it protects may not be for a while after"}, // Power Word: Shield
         Line{paladin, {0, 0x00000008, 0}, "it counts the stacks of another spell"},        // Judgement of Vengeance
         Line{shaman, {0, 0x00001000, 0}, "it is critical on who burns"},                   // Lava Burst
         Line{warrior, {0, 0x00000400, 0}, "its amount is a part of the attack power"},                    // Bloodthirst

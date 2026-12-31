@@ -8,6 +8,7 @@
 # What is not here gets nothing.
 #
 # From CMaNGOS (its spell_template and its code), and from what the clients of 2.4.3 and 3.3.5a say of their spells, which wins where the two differ.
+# The shields of 3.3.5a, for which both say nothing: about four fifths of the power, as the official servers (measured).
 #
 # game  spell  effect  spell  attack  dice
 classic    10 1  0.042    0 0  # Blizzard, rank 1
@@ -1794,12 +1795,17 @@ tbc     45299 1  0.325    0 0  # Chain Lightning, rank 3
 tbc     45300 1  0.325    0 0  # Chain Lightning, rank 4
 tbc     45301 1  0.325    0 0  # Chain Lightning, rank 5
 tbc     45302 1  0.325    0 0  # Chain Lightning, rank 6
+wotlk      17 1  0.3832   0 0  # Power Word: Shield, rank 1
+wotlk     543 1  0.8068   0 0  # Fire Ward, rank 1
+wotlk     592 1  0.5648   0 0  # Power Word: Shield, rank 2
+wotlk     600 1  0.7463   0 0  # Power Word: Shield, rank 3
 wotlk     703 1  0        0.07 0  # Garrote, rank 1
 wotlk     879 1  0        0.15 0  # Exorcism, rank 1
 wotlk    1079 1  0        0/0.01/0.02/0.03/0.04/0.05 0  # Rip, rank 1
 wotlk    1454 1  0.5      0 0  # Life Tap, rank 1
 wotlk    1455 1  0.5      0 0  # Life Tap, rank 2
 wotlk    1456 1  0.5      0 0  # Life Tap, rank 3
+wotlk    1463 1  0.8053   0 0  # Mana Shield, rank 1
 wotlk    1495 1  0        0.2 0  # Mongoose Bite, rank 1
 wotlk    1776 1  0        0.21 0  # Gouge
 wotlk    1777 1  0        0.2 0  # Gouge, rank 2
@@ -1819,9 +1825,14 @@ wotlk    3009 1  0        0.07 0  # Claw, rank 8
 wotlk    3010 1  0        0.07 0  # Claw, rank 7
 wotlk    3044 1  0        0.15 0  # Arcane Shot, rank 1
 wotlk    3674 1  0        0.02 0  # Black Arrow, rank 1
+wotlk    3747 1  0.8068   0 0  # Power Word: Shield, rank 4
 wotlk    5308 1  0        0.2 0  # Execute, rank 1
 wotlk    5614 1  0        0.15 0  # Exorcism, rank 2
 wotlk    5615 1  0        0.15 0  # Exorcism, rank 3
+wotlk    6065 1  0.8068   0 0  # Power Word: Shield, rank 5
+wotlk    6066 1  0.8068   0 0  # Power Word: Shield, rank 6
+wotlk    6143 1  0.8068   0 0  # Frost Ward, rank 1
+wotlk    6229 1  0.8068   0 0  # Shadow Ward, rank 1
 wotlk    6343 1  0        0.12 0  # Thunder Clap, rank 1
 wotlk    6572 1  0        0.31 0  # Revenge, rank 1
 wotlk    6574 1  0        0.31 0  # Revenge, rank 2
@@ -1832,6 +1843,12 @@ wotlk    7379 1  0        0.31 0  # Revenge, rank 3
 wotlk    8198 1  0        0.12 0  # Thunder Clap, rank 2
 wotlk    8204 1  0        0.12 0  # Thunder Clap, rank 3
 wotlk    8205 1  0        0.12 0  # Thunder Clap, rank 4
+wotlk    8457 1  0.8068   0 0  # Fire Ward, rank 2
+wotlk    8458 1  0.8068   0 0  # Fire Ward, rank 3
+wotlk    8461 1  0.8068   0 0  # Frost Ward, rank 2
+wotlk    8462 1  0.8068   0 0  # Frost Ward, rank 3
+wotlk    8494 1  0.8053   0 0  # Mana Shield, rank 2
+wotlk    8495 1  0.8053   0 0  # Mana Shield, rank 3
 wotlk    8623 1  0        0/0.03/0.06/0.09/0.12/0.15 0.04  # Eviscerate, rank 5
 wotlk    8624 1  0        0/0.03/0.06/0.09/0.12/0.15 0.04  # Eviscerate, rank 6
 wotlk    8629 1  0        0.2 0  # Gouge, rank 3
@@ -1853,10 +1870,20 @@ wotlk    9894 1  0        0/0.01/0.02/0.03/0.04/0.05 0  # Rip, rank 5
 wotlk    9896 1  0        0/0.01/0.02/0.03/0.04/0.05 0  # Rip, rank 6
 wotlk    9904 1  0        0.01 0  # Rake, rank 4
 wotlk    9904 2  0        0.06 0  # Rake, rank 4
+wotlk   10177 1  0.8068   0 0  # Frost Ward, rank 4
+wotlk   10191 1  0.8053   0 0  # Mana Shield, rank 4
+wotlk   10192 1  0.8053   0 0  # Mana Shield, rank 5
+wotlk   10193 1  0.8053   0 0  # Mana Shield, rank 6
+wotlk   10223 1  0.8068   0 0  # Fire Ward, rank 4
+wotlk   10225 1  0.8068   0 0  # Fire Ward, rank 5
 wotlk   10312 1  0        0.15 0  # Exorcism, rank 4
 wotlk   10313 1  0        0.15 0  # Exorcism, rank 5
 wotlk   10314 1  0        0.15 0  # Exorcism, rank 6
 wotlk   10318 1  0        0.07 0  # Holy Wrath, rank 2
+wotlk   10898 1  0.8068   0 0  # Power Word: Shield, rank 7
+wotlk   10899 1  0.8068   0 0  # Power Word: Shield, rank 8
+wotlk   10900 1  0.8068   0 0  # Power Word: Shield, rank 9
+wotlk   10901 1  0.8068   0 0  # Power Word: Shield, rank 10
 wotlk   11273 1  0        0/0.015/0.024/0.03/0.034286/0.0375 0  # Rupture, rank 4
 wotlk   11274 1  0        0/0.015/0.024/0.03/0.034286/0.0375 0  # Rupture, rank 5
 wotlk   11275 1  0        0/0.015/0.024/0.03/0.034286/0.0375 0  # Rupture, rank 6
@@ -1871,6 +1898,7 @@ wotlk   11336 1  0        0.1 0  # Instant Poison V, rank 5
 wotlk   11337 1  0        0.1 0  # Instant Poison VI, rank 6
 wotlk   11353 1  0        0.03 0  # Deadly Poison III, rank 3
 wotlk   11354 1  0        0.03 0  # Deadly Poison IV, rank 4
+wotlk   11426 1  0.8068   0 0  # Ice Barrier, rank 1
 wotlk   11580 1  0        0.12 0  # Thunder Clap, rank 5
 wotlk   11581 1  0        0.12 0  # Thunder Clap, rank 6
 wotlk   11600 1  0        0.31 0  # Revenge, rank 4
@@ -1878,7 +1906,12 @@ wotlk   11601 1  0        0.31 0  # Revenge, rank 5
 wotlk   11687 1  0.5      0 0  # Life Tap, rank 4
 wotlk   11688 1  0.5      0 0  # Life Tap, rank 5
 wotlk   11689 1  0.5      0 0  # Life Tap, rank 6
+wotlk   11739 1  0.8068   0 0  # Shadow Ward, rank 2
+wotlk   11740 1  0.8068   0 0  # Shadow Ward, rank 3
 wotlk   12809 2  0        0.38 0  # Concussion Blow
+wotlk   13031 1  0.8068   0 0  # Ice Barrier, rank 2
+wotlk   13032 1  0.8068   0 0  # Ice Barrier, rank 3
+wotlk   13033 1  0.8068   0 0  # Ice Barrier, rank 4
 wotlk   13218 2  0        0.04 0  # Wound Poison, rank 1
 wotlk   13222 2  0        0.04 0  # Wound Poison II, rank 2
 wotlk   13223 2  0        0.04 0  # Wound Poison III, rank 3
@@ -1968,6 +2001,8 @@ wotlk   25009 1  0        0.049 0  # Lightning Breath, rank 3
 wotlk   25010 1  0        0.049 0  # Lightning Breath, rank 4
 wotlk   25011 1  0        0.049 0  # Lightning Breath, rank 5
 wotlk   25012 1  0        0.049 0  # Lightning Breath, rank 6
+wotlk   25217 1  0.8068   0 0  # Power Word: Shield, rank 11
+wotlk   25218 1  0.8068   0 0  # Power Word: Shield, rank 12
 wotlk   25234 1  0        0.2 0  # Execute, rank 6
 wotlk   25236 1  0        0.2 0  # Execute, rank 7
 wotlk   25264 1  0        0.12 0  # Thunder Clap, rank 7
@@ -1996,6 +2031,9 @@ wotlk   27050 1  0        0.07 0  # Bite, rank 9
 wotlk   27051 1  0        0.07 0  # Demoralizing Screech, rank 5
 wotlk   27060 2  0        0.014 0  # Scorpid Poison, rank 5
 wotlk   27067 1  0        0.2 0  # Counterattack, rank 4
+wotlk   27128 1  0.8068   0 0  # Fire Ward, rank 6
+wotlk   27131 1  0.8053   0 0  # Mana Shield, rank 7
+wotlk   27134 1  0.8068   0 0  # Ice Barrier, rank 5
 wotlk   27138 1  0        0.15 0  # Exorcism, rank 7
 wotlk   27139 1  0        0.07 0  # Holy Wrath, rank 3
 wotlk   27173 1  0        0.04 0  # Consecration, rank 6
@@ -2004,6 +2042,9 @@ wotlk   27180 1  0        0.15 0  # Hammer of Wrath, rank 4
 wotlk   27187 1  0        0.03 0  # Deadly Poison VII, rank 7
 wotlk   27189 2  0        0.04 0  # Wound Poison V, rank 5
 wotlk   27222 1  0.5      0 0  # Life Tap, rank 7
+wotlk   27607 1  0.8068   0 0  # Power Word: Shield, rank 10
+wotlk   28609 1  0.8068   0 0  # Frost Ward, rank 5
+wotlk   28610 1  0.8068   0 0  # Shadow Ward, rank 4
 wotlk   30357 1  0        0.31 0  # Revenge, rank 8
 wotlk   31016 1  0        0/0.03/0.06/0.09/0.12/0.15 0.04  # Eviscerate, rank 9
 wotlk   31018 1  0        0/0.07/0.14/0.21/0.28/0.35 0  # Ferocious Bite, rank 5
@@ -2015,6 +2056,8 @@ wotlk   32645 1  0        0/0.09/0.18/0.27/0.36/0.45 0  # Envenom, rank 1
 wotlk   32684 1  0        0/0.09/0.18/0.27/0.36/0.45 0  # Envenom, rank 2
 wotlk   32699 1  0        0.07 0  # Avenger's Shield, rank 2
 wotlk   32700 1  0        0.07 0  # Avenger's Shield, rank 3
+wotlk   32796 1  0.8068   0 0  # Frost Ward, rank 6
+wotlk   33405 1  0.8068   0 0  # Ice Barrier, rank 6
 wotlk   33745 1  0        0.01 0  # Lacerate, rank 1
 wotlk   33745 2  0        0.01 0  # Lacerate, rank 1
 wotlk   34120 1  0        0.1 0  # Steady Shot, rank 2
@@ -2038,6 +2081,12 @@ wotlk   42234 1  0        0.0837 0  # Volley, rank 4
 wotlk   42243 1  0        0.0837 0  # Volley, rank 1
 wotlk   42244 1  0        0.0837 0  # Volley, rank 2
 wotlk   42245 1  0        0.0837 0  # Volley, rank 3
+wotlk   43010 1  0.8068   0 0  # Fire Ward, rank 7
+wotlk   43012 1  0.8068   0 0  # Frost Ward, rank 7
+wotlk   43019 1  0.8053   0 0  # Mana Shield, rank 8
+wotlk   43020 1  0.8053   0 0  # Mana Shield, rank 9
+wotlk   43038 1  0.8068   0 0  # Ice Barrier, rank 7
+wotlk   43039 1  0.8068   0 0  # Ice Barrier, rank 8
 wotlk   45477 1  0        0.1 0  # Icy Touch, rank 1
 wotlk   46968 2  0        0.75 0  # Shockwave
 wotlk   47470 1  0        0.2 0  # Execute, rank 8
@@ -2046,6 +2095,10 @@ wotlk   47501 1  0        0.12 0  # Thunder Clap, rank 8
 wotlk   47502 1  0        0.12 0  # Thunder Clap, rank 9
 wotlk   47632 1  0        0.15 0  # Death Coil
 wotlk   47633 1  0        0.15 0  # Death Coil
+wotlk   47890 1  0.8068   0 0  # Shadow Ward, rank 5
+wotlk   47891 1  0.8068   0 0  # Shadow Ward, rank 6
+wotlk   48065 1  0.8068   0 0  # Power Word: Shield, rank 13
+wotlk   48066 1  0.8068   0 0  # Power Word: Shield, rank 14
 wotlk   48567 1  0        0.01 0  # Lacerate, rank 2
 wotlk   48567 2  0        0.01 0  # Lacerate, rank 2
 wotlk   48568 1  0        0.01 0  # Lacerate, rank 3

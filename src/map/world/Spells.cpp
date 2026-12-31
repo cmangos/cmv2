@@ -284,6 +284,8 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
     if (!at_once)
         act_late(m, who, cast, spell);
     send_to_others(m, who, spell, reaching);
+    if (auto const along = goes_along(spell); along != 0 && !missed)
+        cast_by_a_spell(m, who, along, on_unit ? on : who);
     if (reaching.ground != 0)
         lay(m, {.spell = spell, .caster = who, .effects = reaching.ground, .at = reaching.where, .since_ms = go.server_ms, .how = caster});
     if (spells::has_effect(spell, spell_effect::teleport))

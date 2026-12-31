@@ -85,6 +85,8 @@ struct Shields
 // What is left in them; those that are empty end. `mana`: what they cost.
 void keep(MapCopy& m, entt::entity who, Shields const& shields, std::uint32_t mana);
 
+// Another spell that its caster casts with it on the same one, that no row names: after a Power Word: Shield, no other for a while. 0: none.
+[[nodiscard]] std::uint32_t goes_along(gamedata::Spell const& spell) noexcept;
 // Something of the spell is in no row, and is for a script: why, for the log. Empty: its rows say it all.
 [[nodiscard]] std::string_view left_to_a_script(gamedata::Spell const& spell, link::Expansion version) noexcept;
 

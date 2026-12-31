@@ -207,7 +207,10 @@ double aura_amount(MapCopy const& m, entt::entity caster, gamedata::Spell const&
     case aura_kind::harms:
     case aura_kind::drains: return damage_of(m, caster, spell, i, how, amount, true);
     case aura_kind::absorbs:
-    case aura_kind::absorbs_for_mana: return amount + added_by_power(m, caster, spell, i, how, PowerOf::damage);
+    case aura_kind::absorbs_for_mana: {
+        constexpr std::uint8_t priest = 6; // Spell::spell_class_set: what heals makes its shields stronger, what harms those of the others
+        return amount + added_by_power(m, caster, spell, i, how, spell.spell_class_set == priest ? PowerOf::healing : PowerOf::damage);
+    }
     default: return amount;
     }
 }
