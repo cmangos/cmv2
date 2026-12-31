@@ -30,6 +30,8 @@ void move(MapCopy& m, entt::entity who, client::MovementInfo info, client::Opcod
 void root_at_once(MapCopy& m, entt::entity who);
 // It stands where its last movement put it, whatever its client says.
 void halt(MapCopy& m, entt::entity who);
+// It is brought there, by a way that all who see it know, its own client too: nobody is told.
+void carry(MapCopy& m, entt::entity who, Place const& place);
 // It stands there from now on; those who see it are told, its own client is not. How it is then.
 client::MovementInfo set_down(MapCopy& m, entt::entity who, Place const& place);
 

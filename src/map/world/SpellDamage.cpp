@@ -257,6 +257,9 @@ bool does_nothing(gamedata::Spell const& spell, std::size_t effect) noexcept
 
 std::string_view left_to_a_script(gamedata::Spell const& spell, link::Expansion version) noexcept
 {
+    constexpr std::uint32_t wyvern_sting = 1721; // Spell::spell_icon
+    if (spell.spell_icon == wyvern_sting && spells::has_aura(spell, aura_kind::stuns))
+        return "its poison comes when its sleep ends";
     struct Line // spells of a family, by their bits
     {
         std::uint8_t family = 0;

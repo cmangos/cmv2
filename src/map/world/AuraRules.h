@@ -31,6 +31,7 @@ inline constexpr std::uint16_t faster = 31;
 inline constexpr std::uint16_t slower = 33;
 inline constexpr std::uint16_t form = 36;
 inline constexpr std::uint16_t drains = 53;            // health, for who cast it
+inline constexpr std::uint16_t transforms = 56;         // looks like a creature
 inline constexpr std::uint16_t swims_faster = 58;
 inline constexpr std::uint16_t pacifies_and_silences = 60;
 inline constexpr std::uint16_t disarms = 67;
@@ -73,6 +74,7 @@ inline constexpr std::int32_t last_form = 64;
 
 // The spells whose passives a form has while it lasts; 0: no more.
 [[nodiscard]] std::array<std::uint32_t, 2> passives_of_form(std::uint8_t form) noexcept;
+[[nodiscard]] std::uint32_t looks_of_creature(std::uint32_t entry) noexcept; // of those that the players' spells make of someone; 0: another one
 [[nodiscard]] std::uint32_t looks_of_form(std::uint8_t form, std::uint8_t race) noexcept; // the model; 0: its own
 [[nodiscard]] std::optional<std::uint8_t> power_of_form(std::uint8_t form) noexcept;       // nothing: its class's
 [[nodiscard]] std::uint8_t power_of_class(std::uint8_t class_id) noexcept;

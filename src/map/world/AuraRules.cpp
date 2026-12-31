@@ -5,6 +5,7 @@
 #include "game/stats/Sources.h"
 
 #include <algorithm>
+#include <utility>
 #include <vector>
 
 namespace cm::map::world
@@ -57,6 +58,19 @@ constexpr std::array looks{
     Looks{31, 15374, 15375},
 };
 constexpr std::uint8_t tauren = 6;
+
+// What a mage makes of others: the client names the creature, and not what it looks like.
+constexpr std::array creatures{
+    std::pair{16372U, 856U},   // a sheep
+    std::pair{16371U, 16356U}, // a pig
+    std::pair{16377U, 16359U}, // a turtle
+    std::pair{16779U, 1060U},  // a cow
+    std::pair{2914U, 1206U},   // a serpent
+    std::pair{32570U, 28067U}, // a black cat
+    std::pair{32789U, 328U},   // a rabbit
+    std::pair{32822U, 22191U}, // a turkey
+    std::pair{13321U, 6297U},  // a frog
+};
 
 } // namespace
 
@@ -115,6 +129,9 @@ bool is_handled(link::Expansion version, std::uint16_t aura) noexcept
     case aura_kind::modifies:
     case aura_kind::modifies_a_part:
     case aura_kind::stuns:
+    case aura_kind::frightens:
+    case aura_kind::confuses:
+    case aura_kind::transforms:
     case aura_kind::roots:
     case aura_kind::silences:
     case aura_kind::pacifies:
@@ -153,6 +170,12 @@ std::array<std::uint32_t, 2> passives_of_form(std::uint8_t form) noexcept
 {
     auto const at = std::ranges::find(passives, form, &FormPassives::form);
     return at == passives.end() ? std::array<std::uint32_t, 2>{} : at->spells;
+}
+
+std::uint32_t looks_of_creature(std::uint32_t entry) noexcept
+{
+    auto const at = std::ranges::find(creatures, entry, &std::pair<std::uint32_t, std::uint32_t>::first);
+    return at == creatures.end() ? 0 : at->second;
 }
 
 std::uint32_t looks_of_form(std::uint8_t form, std::uint8_t race) noexcept

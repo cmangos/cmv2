@@ -3,6 +3,7 @@
 
 #include "game/client/packets/Auras.h"
 #include "game/spells/Attributes.h"
+#include "map/world/AuraEffects.h"
 #include "map/world/AuraRules.h"
 #include "map/world/Auras.h"
 #include "map/world/Book.h"
@@ -225,7 +226,11 @@ void show_form(MapCopy& m, entt::entity who)
         set_byte(m, who, Field::UNIT_FIELD_BYTES_1, 2, form);
     auto const& identity = m.registry().get<Character>(who).identity;
     constexpr std::uint32_t wisp = 10045;
-    auto const looks = has_aura(m, who, wisp_spell) ? wisp : looks_of_form(form, identity.race);
+    auto looks = has_aura(m, who, wisp_spell) ? wisp : looks_of_form(form, identity.race);
+    each_effect(m, who, aura_kind::transforms, [&](std::int64_t, std::uint32_t entry, auto const&...) { // the last one
+        if (auto const its = looks_of_creature(entry); its != 0)
+            looks = its;
+    });
     m.set(who, Field::UNIT_FIELD_DISPLAYID, looks != 0 ? looks : m.get(who, Field::UNIT_FIELD_NATIVEDISPLAYID), m.by(who));
     count_powers(m, who); // those of the form it had
     set_byte(m, who, Field::UNIT_FIELD_BYTES_0, 3, power_of_form(form).value_or(power_of_class(identity.class_id)));

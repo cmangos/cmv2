@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// What takes a player's control away: stunned, rooted, silenced, pacified, disarmed. Made again from its auras by settle(); and all that keeps a player where
+// What takes a player's control away: stunned, rooted, silenced, pacified, disarmed, afraid, confused. Made again from its auras by settle(); and all that keeps a player where
 // it stands, whatever it is: its death, its logout, a film, an aura. It has one root for all of them:
 //
 //   it comes      a cast that it forbids is stopped (SMSG_SPELL_FAILURE), its client is ordered to stand rooted, then it is told of the aura, then of its flags
@@ -13,7 +13,10 @@
 //   damage        ends some of them, not at the first blow: their client's rows say that they listen to it. What they bear is drawn when they come,
 //                 by the level of who they hold (measured in 3.x, supposed of the others); every blow and every tick counts, not what a shield took
 //
-// Not here yet: to flee, to wander, to be charmed. Nobody is moved by the server.
+//   afraid,       it casts nothing, and the server makes it flee or wander: Drives.h
+//   confused
+//
+// Not here yet: to be charmed.
 #pragma once
 
 #include "gamedata/Spells.h"
@@ -37,11 +40,14 @@ enum class Hold : std::uint8_t // a bit each
 void hold(MapCopy& m, entt::entity who, Hold why, bool on);
 // No more, and its client knows it by itself.
 void forget_hold(MapCopy& m, entt::entity who, Hold why);
+// It may go nowhere, for whatever reason.
+[[nodiscard]] bool is_held(MapCopy const& m, entt::entity who);
 // Rooted, and no more than that.
 [[nodiscard]] bool may_turn(MapCopy const& m, entt::entity who);
 
-// From its auras: settle() calls it.
+// From its auras: settle() calls it. The second one once its speed is made again: what leads it goes at that speed.
 void refresh_controls(MapCopy& m, entt::entity who);
+void refresh_drive(MapCopy& m, entt::entity who);
 
 // The hands whose weapon was taken away: 1 the main one, 2 the other, 4 the ranged one.
 [[nodiscard]] std::uint8_t disarmed_hands(MapCopy const& m, entt::entity who);

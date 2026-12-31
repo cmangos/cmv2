@@ -6,6 +6,7 @@
 #include "map/world/Clocks.h"
 #include "map/world/Controls.h"
 #include "map/world/Death.h"
+#include "map/world/Drives.h"
 #include "map/world/Emotes.h"
 #include "map/world/Orders.h"
 #include "map/world/Retention.h"
@@ -145,6 +146,8 @@ void root_at_once(MapCopy& m, entt::entity who)
 
 void move(MapCopy& m, entt::entity who, MovementInfo info, Opcode told, bool relayed)
 {
+    if (is_driven(m, who))
+        return; // it leads itself no more
     if (is_landing(m, who))
         return; // still where it was before it was sent elsewhere
     auto& motion = m.registry().get<Motion>(who);
@@ -203,6 +206,21 @@ void halt(MapCopy& m, entt::entity who)
     motion.still = true;
     let_go(m, who);
     tell_moved(m, who, info, Opcode::MSG_MOVE_ROOT);
+}
+
+void carry(MapCopy& m, entt::entity who, Place const& place)
+{
+    auto& motion = m.registry().get<Motion>(who);
+    motion.last.flags &= f::root;
+    motion.last.x = place.x;
+    motion.last.y = place.y;
+    motion.last.z = place.z;
+    motion.last.orientation = place.orientation;
+    motion.told_ms = m.now_ms();
+    motion.still = true;
+    motion.ground = place;
+    motion.top = place.z;
+    m.put(who, place);
 }
 
 MovementInfo set_down(MapCopy& m, entt::entity who, Place const& place)

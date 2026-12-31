@@ -9,12 +9,14 @@
 #include "map/world/Book.h"
 #include "map/world/Casts.h"
 #include "map/world/Death.h"
+#include "map/world/Drives.h"
 #include "map/world/Effects.h"
 #include "map/world/Moves.h"
 #include "map/world/Orders.h"
 #include "map/world/Shared.h"
 #include "map/world/Stats.h"
 #include "map/world/Subjects.h"
+#include "map/world/Travel.h"
 
 #include <algorithm>
 #include <array>
@@ -35,6 +37,9 @@ constexpr std::uint32_t silenced = 0x00002000;
 constexpr std::uint32_t pacified = 0x00020000;
 constexpr std::uint32_t stunned = 0x00040000;
 constexpr std::uint32_t disarmed = 0x00200000;
+constexpr std::uint32_t confused = 0x00400000;
+constexpr std::uint32_t fleeing = 0x00800000;
+constexpr std::uint32_t of_auras = silenced | pacified | disarmed | confused | fleeing; // and of nothing else
 } // namespace flag
 namespace flag_2 // UNIT_FIELD_FLAGS_2, in 3.3.5a
 {
@@ -64,7 +69,11 @@ void change(MapCopy& m, entt::entity who, std::uint8_t to, bool told)
     auto& its = m.registry().get<Holds>(who);
     auto const before = std::exchange(its.by, to);
     if (told && (before != 0) != (to != 0))
+    {
+        if (to != 0)
+            stop_on_its_way(m, who);
         order_root(m, who, to != 0);
+    }
     set_bits(m, who, Field::UNIT_FIELD_FLAGS, (to & cannot_act) != 0 ? flag::stunned : 0U, flag::stunned);
 }
 
@@ -74,6 +83,8 @@ struct Controls // of its auras, that act
     std::uint32_t flags = 0;
     std::uint32_t flags_2 = 0;
     bool frozen = false;
+    Drive drive = Drive::none;
+    std::uint64_t by = 0; // whom it flees
 };
 
 Controls controls_of(MapCopy const& m, entt::entity who)
@@ -96,6 +107,16 @@ Controls controls_of(MapCopy const& m, entt::entity who)
                 out.holds |= bit(spell->effect_aura.at(i) == aura_kind::stuns ? Hold::stun : Hold::root);
                 out.frozen = out.frozen || (spells::schools_of(*spell) & frost) != 0;
                 break;
+            case aura_kind::frightens:
+                out.flags |= flag::fleeing;
+                if (out.drive != Drive::wanders)
+                    out.drive = Drive::flees;
+                out.by = aura.caster; // the last one
+                break;
+            case aura_kind::confuses:
+                out.flags |= flag::confused;
+                out.drive = Drive::wanders;
+                break;
             case aura_kind::silences: out.flags |= flag::silenced; break;
             case aura_kind::pacifies: out.flags |= flag::pacified; break;
             case aura_kind::pacifies_and_silences: out.flags |= flag::pacified | flag::silenced; break;
@@ -110,11 +131,11 @@ Controls controls_of(MapCopy const& m, entt::entity who)
 }
 
 // What it casts, or channels, that it may not any more.
-bool stop_what_it_casts(MapCopy& m, entt::entity who, bool stunned, bool silenced)
+bool stop_what_it_casts(MapCopy& m, entt::entity who, bool all, bool silenced)
 {
     auto const* const cast = m.registry().try_get<Cast>(who);
     auto const* const spell = cast == nullptr ? nullptr : spell_of(m, cast->spell);
-    return spell != nullptr && (stunned || (silenced && spell->prevention_type == spells::prevention::silence)) &&
+    return spell != nullptr && (all || (silenced && spell->prevention_type == spells::prevention::silence)) &&
            stop_casting(m, who, spells::CastResult::interrupted);
 }
 
@@ -164,6 +185,7 @@ void arrive(MapCopy& m, entt::entity who)
 {
     if (m.registry().get<Holds>(who).by != 0)
         order_root(m, who, true);
+    refresh_drive(m, who);
 }
 
 } // namespace
@@ -192,16 +214,31 @@ void refresh_controls(MapCopy& m, entt::entity who)
     auto now = controls_of(m, who);
     if (auto const* const its = m.registry().try_get<Holds>(who)) // else it is not on its map yet: land()
     {
-        bool const stunned = (now.holds & ~its->by & bit(Hold::stun)) != 0;
-        bool const silenced = (now.flags & ~m.get(who, Field::UNIT_FIELD_FLAGS) & flag::silenced) != 0;
-        if ((stunned || silenced) && stop_what_it_casts(m, who, stunned, silenced))
+        auto const flags = m.get(who, Field::UNIT_FIELD_FLAGS);
+        bool const all = (now.holds & ~its->by & bit(Hold::stun)) != 0 || (now.flags & ~flags & (flag::fleeing | flag::confused)) != 0;
+        bool const silenced = (now.flags & ~flags & flag::silenced) != 0;
+        if ((all || silenced) && stop_what_it_casts(m, who, all, silenced))
             now = controls_of(m, who); // the end of a channel takes auras away, and may have settled this one
         change(m, who, static_cast<std::uint8_t>((m.registry().get<Holds>(who).by & ~of_auras) | now.holds), true);
     }
-    set_bits(m, who, Field::UNIT_FIELD_FLAGS, now.flags, flag::silenced | flag::pacified | flag::disarmed);
+    set_bits(m, who, Field::UNIT_FIELD_FLAGS, now.flags, flag::of_auras);
     if (client::present(Field::UNIT_FIELD_FLAGS_2))
         set_bits(m, who, Field::UNIT_FIELD_FLAGS_2, now.flags_2, flag_2::other_hand_disarmed | flag_2::ranged_disarmed);
     set_bits(m, who, Field::UNIT_FIELD_AURASTATE, now.frozen ? frozen : 0U, frozen);
+}
+
+void refresh_drive(MapCopy& m, entt::entity who)
+{
+    if (!m.registry().all_of<Holds>(who) || is_on_the_road(m, who))
+        return;
+    auto const now = controls_of(m, who);
+    drive(m, who, now.drive, now.by);
+}
+
+bool is_held(MapCopy const& m, entt::entity who)
+{
+    auto const* const its = m.registry().try_get<Holds>(who);
+    return its != nullptr && its->by != 0;
 }
 
 std::uint8_t disarmed_hands(MapCopy const& m, entt::entity who)

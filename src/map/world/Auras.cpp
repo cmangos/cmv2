@@ -477,6 +477,7 @@ void settle(MapCopy& m, entt::entity who)
     }
     refresh_stats(m, who);
     refresh_speeds(m, who);
+    refresh_drive(m, who);
     tell_modifiers(m, who);
     show_auras(m, who);
     mark_fragile(m, who);

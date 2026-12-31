@@ -35,6 +35,7 @@ add_library(cm_game_client STATIC
     packets/MoveOrders.cpp
     packets/Movement.cpp
     packets/Objects.cpp
+    packets/Paths.cpp
     packets/People.cpp
     packets/Ping.cpp
     packets/Queries.cpp
@@ -77,6 +78,7 @@ cm_add_test(cm_game_client_tests DOMAINS game
         tests/LfgTests.cpp
         tests/MovementTests.cpp
         tests/ObjectsTests.cpp
+        tests/PathsTests.cpp
         tests/PeopleTests.cpp
         tests/SpeedsTests.cpp
         tests/SpellsTests.cpp
