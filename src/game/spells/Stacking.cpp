@@ -172,7 +172,8 @@ private:
         std::uint16_t group = 0;
         if (what == "family")
         {
-            auto const [at, fresh] = m_families.try_emplace(name, Family{std::uint64_t{1} << std::min<std::size_t>(m_families.size(), mount_bit), whose == "target"});
+            auto const bit = std::uint64_t{1} << std::min<std::size_t>(m_families.size(), mount_bit);
+            auto const [at, fresh] = m_families.try_emplace(name, Family{bit, whose == "target"});
             if (fresh && m_families.size() > mount_bit)
                 return "too many families";
             if (at->second.on_target != (whose == "target"))

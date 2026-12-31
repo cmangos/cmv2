@@ -3,7 +3,8 @@
 // Numbers in, an answer out: nothing is changed here.
 //
 //   a line       the ranks of one spell, and its form for a whole group: a prayer of fortitude is a rank of the word of fortitude. The stronger
-//                takes the place of the weaker, the last come of two that are equal; a weaker one is refused. From the client's tables: the ranks it chains, the talents, and the spells of one name in one class
+//                takes the place of the weaker, the last come of two that are equal; a weaker one is refused. From the client's tables: the ranks it
+//                chains, the talents, and the spells of one name in one class
 //   a family     one at a time: on someone whoever cast it (a mage's armours, food), or of one caster (a paladin's blessings, a hunter's stings)
 //   a group      effects that do not add up: a scroll of strength, a horn of winter, a totem. One acts, the strongest. Of two that are equal, the last
 //                come; but when one is of an area, that of the lowest slot. An aura of an area whose effects are beaten stays, put out, and acts
