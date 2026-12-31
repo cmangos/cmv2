@@ -6,9 +6,12 @@
 
 #include "login/api/Admin.h"
 #include "login/api/Commands.h"
+#include "rules/Database.h"
+#include "rules/Game.h"
 #include "rules/Rules.h"
 #include "login/db/Accounts.h"
 #include "login/db/Database.h"
+#include "login/db/Image.h"
 #include "login/db/Settings.h"
 #include "login/db/tests/TestData.h"
 #include "login/protocol/MemorySources.h"
@@ -17,6 +20,7 @@
 #include <cm/admin/Envelope.h>
 #include <cm/crypto/Srp6.h>
 #include <cm/crypto/Totp.h>
+#include <cm/link/Limits.h>
 
 #include <boost/json/parse.hpp>
 #include <boost/json/serialize.hpp>
@@ -283,6 +287,7 @@ BOOST_AUTO_TEST_CASE(commands_are_answered_later)
     BOOST_TEST(!api.keys.find("PLAYER", start_time).has_value());
     BOOST_TEST(api::is_long_read("account.list"));
     BOOST_TEST(api::is_long_read("ban.list"));
+    BOOST_TEST(api::is_long_read("rule.rows"));
     BOOST_TEST(!api::is_long_read("account.create"));
 }
 
@@ -971,6 +976,314 @@ BOOST_AUTO_TEST_CASE(the_rules_of_the_game)
         BOOST_TEST(api.error("rule.set", with("value", wrong)) == "invalid_argument", wrong);
     BOOST_TEST(api.error("rule.show", {{"name", "no.such"}}) == "not_found");
     BOOST_TEST(api.error("rule.set", {{"name", "duel.leave_distance"}, {"value", "60"}, {"realm", "nowhere"}}) == "not_found");
+}
+
+namespace
+{
+
+// The commands of the rules that are tables, as somebody types them.
+struct Tables : Api
+{
+    static json::object cell(std::string_view table, std::string_view row, std::string_view column = {}, std::string_view realm = {})
+    {
+        json::object out{{"table", table}, {"row", row}};
+        if (!column.empty())
+            out["column"] = column;
+        if (!realm.empty())
+            out["realm"] = realm;
+        return out;
+    }
+    static json::object with(json::object args, std::string_view name, json::value value)
+    {
+        args[name] = std::move(value);
+        return args;
+    }
+    json::object set(std::string_view table, std::string_view row, std::string_view column, std::string_view value, std::string_view realm = {})
+    {
+        return ok("rule.cell.set", with(cell(table, row, column, realm), "value", json::value(value)));
+    }
+    std::string refused(std::string_view table, std::string_view row, std::string_view column, std::string_view value, std::string_view realm = {})
+    {
+        return error("rule.cell.set", with(cell(table, row, column, realm), "value", json::value(value)));
+    }
+    json::object row(std::string_view table, std::string_view wanted, std::string_view realm = {})
+    {
+        auto const rows = ok("rule.rows", cell(table, wanted, {}, realm)).at("rows").as_array();
+        BOOST_REQUIRE(rows.size() == 1U);
+        return rows.at(0).as_object();
+    }
+    std::int64_t takes(std::string_view realm = {}, std::string_view wanted = "1/10") { return row("experience", wanted, realm).at("experience").as_int64(); }
+    std::int64_t written() { return value("SELECT count(*) FROM rule_change"); }
+};
+
+std::int64_t original_experience(link::Expansion version, std::uint8_t level) { return rules::original_game(version).base->experience(level); }
+
+} // namespace
+
+// One value of one row, for all the realms or for one, which comes first; the original comes back.
+BOOST_FIXTURE_TEST_CASE(a_value_of_a_table_of_the_rules, Tables)
+{
+    auto const original = original_experience(link::Expansion::tbc, 10);
+    BOOST_TEST(takes() == original);
+    auto const answer = set("experience", "1/10", "experience", "5000");
+    BOOST_TEST(answer.at("table").as_string() == "experience");
+    BOOST_TEST(answer.at("row").as_string() == "1/10");
+    BOOST_TEST(answer.at("experience").as_int64() == 5000);
+    BOOST_TEST((answer.at("original") == json::array{original}));
+    BOOST_TEST((answer.at("changed") == json::array{"experience"}));
+    BOOST_TEST(set("experience", "1/010", "experience", "3000", "ORCHARD").at("row").as_string() == "1/10"); // the same row, however it is typed
+    BOOST_TEST(takes("1") == 3000);
+    BOOST_TEST(takes("4") == 5000); // the other realm of that game
+    BOOST_TEST(takes() == 5000);
+    set("experience", "1/10", "experience", "6000"); // for all, and last: that realm keeps its own
+    BOOST_TEST(takes("Orchard") == 3000);
+    BOOST_TEST(takes("4") == 6000);
+    BOOST_TEST(takes({}, "0/10") == original_experience(link::Expansion::classic, 10)); // nothing of the other games, nor of the other levels
+    BOOST_TEST(takes({}, "1/11") == original_experience(link::Expansion::tbc, 11));
+    // Who, and for whom.
+    auto const for_one = row("experience", "1/10", "4").at("changes").as_array();
+    BOOST_TEST_REQUIRE(for_one.size() == 1U);
+    BOOST_TEST(for_one.at(0).at("by").as_string() == "administrator tester");
+    BOOST_TEST(for_one.at(0).at("at").as_int64() == start_time);
+    BOOST_TEST(row("experience", "1/10").at("changes").as_array().size() == 2U);
+    // Told to who plays by them: what the login service has in its memory.
+    db::begin_tracking();
+    auto const back = ok("rule.cell.reset", cell("experience", "1/10", "experience", "1"));
+    auto const noted = db::end_tracking(db, start_time).value();
+    BOOST_TEST_REQUIRE(noted.rules.has_value());
+    BOOST_TEST(noted.rules->size() == 1U);
+    BOOST_TEST(back.at("experience").as_int64() == 6000); // that of all the realms again
+    BOOST_TEST(ok("rule.cell.reset", cell("experience", "1/10")).at("experience").as_int64() == original);
+    BOOST_TEST(!row("experience", "1/10").contains("changes"));
+    BOOST_TEST(written() == 0);
+    // Noted too when it is set.
+    db::begin_tracking();
+    set("experience", "1/10", "experience", "5000");
+    BOOST_TEST(db::end_tracking(db, start_time).value().rules.has_value());
+}
+
+BOOST_FIXTURE_TEST_CASE(the_tables_of_the_rules_are_listed, Tables)
+{
+    set("experience", "1/10", "experience", "5000");
+    set("experience", "1/11", "experience", "5000", "1");
+    set("experience", "1/12", "experience", "5000", "1");
+    auto const list = [&](std::string_view realm) { return ok("rule.tables", realm.empty() ? json::object{} : json::object{{"realm", realm}}).at("tables").as_array(); };
+    auto const all = list("");
+    BOOST_TEST_REQUIRE(all.size() == rules::tables.size());
+    for (std::size_t i = 0; i < all.size(); ++i)
+    {
+        auto const& one = all.at(i).as_object();
+        auto const& def = rules::tables.at(i);
+        BOOST_TEST(one.at("name").as_string() == def.name);
+        BOOST_TEST(one.at("rows").as_int64() == std::ssize(rules::the_originals().at(i)));
+        BOOST_TEST(one.at("keys").as_array().size() == def.keys.size());
+        BOOST_TEST(one.at("columns").as_array().size() == def.values.size());
+        BOOST_TEST(one.at("bounds").as_array().size() == def.values.size());
+    }
+    BOOST_TEST(all.at(0).at("changes").as_int64() == 1);
+    BOOST_TEST(list("1").at(0).at("changes").as_int64() == 2); // its own
+    BOOST_TEST(list("2").at(0).at("changes").as_int64() == 0);
+    auto const bounds = all.at(0).at("bounds").as_array().at(0).as_object();
+    BOOST_TEST((bounds.at("min").as_int64() == 1 && bounds.at("max").as_int64() == 0x7FFFFFFF && bounds.at("whole").as_bool()));
+}
+
+// 79 levels, and every table there is, a part at a time.
+BOOST_FIXTURE_TEST_CASE(the_rows_of_a_table_of_the_rules, Tables)
+{
+    auto const levels = ok("rule.rows", {{"table", "experience"}, {"version", "wotlk"}});
+    BOOST_TEST(levels.at("total").as_int64() == 79);
+    BOOST_TEST(levels.at("rows").as_array().size() == 79U);
+    BOOST_TEST(!levels.contains("next"));
+    BOOST_TEST(levels.at("rows").as_array().at(9).at("row").as_string() == "2/10"); // in the order of the numbers
+    BOOST_TEST(ok("rule.rows", {{"table", "experience"}, {"realm", "2"}}).at("total").as_int64() == 59); // the game it plays
+    for (auto const& def : rules::tables)
+    {
+        std::int64_t offset = 0;
+        rules::Rows seen;
+        for (bool more = true; more;)
+        {
+            auto const part = ok("rule.rows", {{"table", def.name}, {"offset", offset}, {"limit", 1000}});
+            for (auto const& one : part.at("rows").as_array())
+            {
+                std::vector<double> values;
+                for (auto const& column : def.values)
+                {
+                    auto const& its = one.at(column.name);
+                    values.push_back(its.is_string() ? double{std::stof(std::string{its.as_string()})} : static_cast<double>(its.as_int64()));
+                }
+                BOOST_TEST_REQUIRE(seen.emplace(rules::key_of(def, std::string_view{one.at("row").as_string()}).value(), std::move(values)).second);
+            }
+            more = part.contains("next");
+            if (more)
+            {
+                BOOST_TEST_REQUIRE(part.at("next").as_int64() > offset);
+                offset = part.at("next").as_int64();
+            }
+        }
+        BOOST_TEST((seen == rules::the_originals().at(static_cast<std::size_t>(def.table))), def.name);
+    }
+    // The buttons of the human warriors, then those of nobody.
+    auto const bar = ok("rule.rows", {{"table", "start_button"}, {"row", "2/1/1"}});
+    BOOST_TEST(bar.at("total").as_int64() == std::ssize(rules::original_game(link::Expansion::wotlk).bars.of(link::Expansion::wotlk, 1, 1)));
+    for (auto const& one : bar.at("rows").as_array())
+        BOOST_TEST(std::string_view{one.at("row").as_string()}.starts_with("2/1/1/")); // not 2/1/11
+    BOOST_TEST(row("start_place", "0/1/1").at("x").as_string() == "-8949.95");
+    BOOST_TEST(ok("rule.rows", {{"table", "class_level"}, {"changed", true}}).at("total").as_int64() == 0);
+    set("class_level", "2/1/80", "stamina", "200");
+    set("class_level", "2/1/80", "health", "9000");
+    set("class_level", "2/2/80", "health", "9000", "3");
+    BOOST_TEST(ok("rule.rows", {{"table", "class_level"}, {"changed", true}}).at("total").as_int64() == 2);
+    BOOST_TEST(ok("rule.rows", {{"table", "class_level"}, {"changed", true}, {"realm", "1"}}).at("total").as_int64() == 0); // it plays another game
+    auto const warrior = row("class_level", "2/1/80");
+    BOOST_TEST((warrior.at("changed") == json::array{"stamina", "health"}));
+    BOOST_TEST(warrior.at("original").as_array().size() == 7U);
+}
+
+// An answer is never too long for who reads it, whatever was changed.
+BOOST_FIXTURE_TEST_CASE(the_rows_come_in_parts_that_can_be_read, Tables)
+{
+    BOOST_TEST_REQUIRE(rules::the_originals().at(static_cast<std::size_t>(rules::Table::class_level)).contains(rules::Key{2, 1, 60}));
+    std::string sql;
+    for (int level = 1; level <= 60; ++level)
+        for (int author = 0; author < 200; ++author)
+            sql += std::format("{} (0, 'class_level', '2/1/{}', 'mana', 0, '1', 0, '{:a<60}{}', 0)", sql.empty() ? "" : ",", level, "", author);
+    BOOST_REQUIRE(db.execute_script("INSERT INTO rule_change (realm_id, table_name, row_key, column_name, multiplies, new_value, author_kind, author, changed_at) VALUES" + sql).has_value());
+    std::int64_t offset = 0;
+    std::int64_t rows = 0;
+    int parts = 0;
+    for (bool more = true; more; ++parts)
+    {
+        auto const part = ok("rule.rows", {{"table", "class_level"}, {"row", "2/1"}, {"offset", offset}});
+        BOOST_TEST(json::serialize(part).size() < (std::size_t{1} << 20U) + 1000);
+        rows += std::ssize(part.at("rows").as_array());
+        more = part.contains("next");
+        if (more)
+            offset = part.at("next").as_int64();
+        BOOST_TEST_REQUIRE((!more || offset == rows));
+    }
+    BOOST_TEST(rows == 80);
+    BOOST_TEST(parts > 1);
+}
+
+BOOST_FIXTURE_TEST_CASE(what_makes_no_sense_in_a_table_of_the_rules, Tables)
+{
+    BOOST_TEST(refused("nothing", "1/10", "experience", "5") == "not_found");
+    BOOST_TEST(refused("rule", "xp.rate", "value", "5") == "not_found"); // those have their own commands
+    for (std::string const wrong : {"10", "1/10/1", "1/x", "1/", "/10", "1/-1", "-1/10", "tbc/10", "1/10 "})
+        BOOST_TEST(refused("experience", wrong, "experience", "5") == "invalid_argument", wrong);
+    for (std::string const wrong : {"3/10", "1/70", "1/0", "0/60"}) // no such game; no such level in it
+        BOOST_TEST(refused("experience", wrong, "experience", "5") == "not_found", wrong);
+    BOOST_TEST(refused("race_bonus", "0/10", "strength", "5") == "not_found"); // no blood elf in 1.12.1
+    BOOST_TEST(refused("start_button", "0/1/1/120", "action", "78") == "not_found"); // past the last button of its client
+    BOOST_TEST(refused("experience", "1/10", "health", "5") == "not_found");
+    BOOST_TEST(refused("class_level", "1/1/10", "Health", "5") == "not_found");
+    for (std::string const wrong : {"0", "-5", "2147483648", "1.5", "many", "", "1e999", "nan", " 5"})
+        BOOST_TEST(refused("experience", "1/10", "experience", wrong) == "invalid_argument", wrong);
+    BOOST_TEST(refused("start_place", "1/1/1", "x", "17067") == "invalid_argument");
+    BOOST_TEST(refused("experience", "1/10", "experience", "5", "nowhere") == "not_found");
+    BOOST_TEST(refused("experience", "2/10", "experience", "5", "1") == "invalid_argument"); // that realm plays another game
+    BOOST_TEST(error("rule.rows", {{"table", "nothing"}}) == "not_found");
+    BOOST_TEST(error("rule.rows", cell("experience", "1/99")) == "not_found");
+    BOOST_TEST(error("rule.rows", cell("experience", "1/10", {}, "nowhere")) == "not_found");
+    BOOST_TEST(error("rule.cell.reset", cell("experience", "1/99")) == "not_found");
+    BOOST_TEST(error("rule.cell.reset", cell("experience", "1/10", "health")) == "not_found");
+    BOOST_TEST(error("rule.tables", {{"realm", "nowhere"}}) == "not_found");
+    BOOST_TEST(written() == 0);
+    // Said so that one can do better.
+    auto const said = [&](std::string_view row, std::string_view column, std::string_view value) {
+        return run("rule.cell.set", with(cell("experience", row, column), "value", json::value(value))).error().message;
+    };
+    BOOST_TEST(said("1/10", "experience", "1.5") == "value: a whole number from 1 to 2147483647");
+    BOOST_TEST(said("10", "experience", "5") == "row: game, level, as 1/10");
+    BOOST_TEST(said("1/70", "experience", "5") == "row: no level 70 in experience for that game: 1 to 69");
+    BOOST_TEST(said("1/10", "health", "5") == "no such column in experience: experience");
+}
+
+// A button more is there once both its values are given; one of the original may be taken out, and comes back.
+BOOST_FIXTURE_TEST_CASE(a_row_more_and_a_row_less, Tables)
+{
+    auto const buttons = [&] { return ok("rule.tables").at("tables").as_array().at(static_cast<std::size_t>(rules::Table::start_button)).at("rows").as_int64(); };
+    auto const before = buttons();
+    auto const half = set("start_button", "2/1/1/20", "action", "78");
+    BOOST_TEST(half.at("state").as_string() == "incomplete");
+    BOOST_TEST((half.at("missing") == json::array{"is_item"}));
+    BOOST_TEST(half.at("action").is_null());
+    BOOST_TEST(buttons() == before);
+    BOOST_TEST(row("start_button", "2/1/1/20").at("state").as_string() == "incomplete"); // seen, although it is not there
+    auto const whole = set("start_button", "2/1/1/20", "is_item", "0");
+    BOOST_TEST(whole.at("state").as_string() == "new");
+    BOOST_TEST(whole.at("action").as_int64() == 78);
+    BOOST_TEST(buttons() == before + 1);
+    auto const none = ok("rule.cell.reset", cell("start_button", "2/1/1/20")); // both values at once
+    BOOST_TEST(none.at("state").as_string() == "not there");
+    BOOST_TEST(buttons() == before);
+    BOOST_TEST(written() == 0);
+
+    BOOST_TEST(set("start_button", "2/1/1/0", "*", "0", "3").at("state").as_string() == "taken out");
+    BOOST_TEST(row("start_button", "2/1/1/0", "3").at("state").as_string() == "taken out");
+    BOOST_TEST(row("start_button", "2/1/1/0").at("is_item").as_int64() == 0); // elsewhere it is there
+    BOOST_TEST(refused("start_button", "2/1/1/0", "*", "1") == "invalid_argument");
+    BOOST_TEST(refused("start_button", "2/1/1/21", "*", "0") == "not_found"); // nothing to take out
+    BOOST_TEST(!ok("rule.cell.reset", cell("start_button", "2/1/1/0", "*", "3")).contains("state"));
+    // Nobody could play without it.
+    BOOST_TEST(refused("experience", "1/10", "*", "0") == "conflict");
+    BOOST_TEST(refused("class_level", "2/1/20", "*", "0", "3") == "conflict");
+    BOOST_TEST(set("start_place", "1/10/3", "*", "0").at("state").as_string() == "taken out"); // no blood elf hunter begins any more
+    BOOST_TEST(written() == 1);
+}
+
+// A mod and an event stay when an administrator takes back what was changed by hand.
+BOOST_FIXTURE_TEST_CASE(what_others_changed_in_a_table_stays, Tables)
+{
+    rules::Cell const level{.table = "experience", .row = "1/10", .column = "experience"};
+    BOOST_REQUIRE(rules::change(db, level, rules::every_realm, rules::How::sets, 4000, {.who = rules::Who::mod, .name = "long way"}, 5).has_value());
+    BOOST_REQUIRE(rules::change(db, level, rules::every_realm, rules::How::multiplies, 0.5, {.who = rules::Who::event, .name = "week-end"}, 5).has_value());
+    BOOST_TEST(takes() == 2000);
+    BOOST_TEST(set("experience", "1/10", "experience", "3000").at("experience").as_int64() == 1500);
+    BOOST_TEST((row("experience", "1/10").at("by") == json::array{"mod long way", "administrator tester", "event week-end"}));
+    BOOST_TEST(ok("rule.cell.reset", cell("experience", "1/10")).at("experience").as_int64() == 2000);
+    BOOST_TEST(written() == 2);
+}
+
+// What a realm is told has a limit: a change more, and its map would hear of none.
+BOOST_FIXTURE_TEST_CASE(a_realm_has_no_more_changes_than_can_be_told, Tables)
+{
+    auto const fill = [&](int realm, std::size_t count) {
+        for (std::size_t done = 0; done < count;)
+        {
+            std::string sql;
+            for (std::size_t i = 0; i < 1000 && done < count; ++i, ++done)
+                sql += std::format("{} ({}, 'experience', '1/10', 'experience', 0, '5', 0, '{}', 0)", sql.empty() ? "" : ",", realm, done);
+            BOOST_REQUIRE(db.execute_script("INSERT INTO rule_change (realm_id, table_name, row_key, column_name, multiplies, new_value, author_kind, author, changed_at) VALUES" + sql).has_value());
+        }
+    };
+    constexpr std::size_t half = link::limits::rule_changes / 2;
+    fill(0, half);
+    fill(1, link::limits::rule_changes - half - 1);
+    BOOST_TEST(set("experience", "1/11", "experience", "5", "1").at("experience").as_int64() == 5); // the last one there is room for
+    BOOST_TEST(refused("experience", "1/12", "experience", "5", "1") == "conflict");
+    BOOST_TEST(refused("experience", "1/12", "experience", "5") == "conflict"); // that realm would be told of it too
+    BOOST_TEST(set("experience", "1/11", "experience", "6", "1").at("experience").as_int64() == 6); // in the place of another
+    BOOST_TEST(set("experience", "1/12", "experience", "5", "4").at("experience").as_int64() == 5); // another realm
+}
+
+// Who only reads changes nothing: these two are answered where nothing can be written.
+BOOST_FIXTURE_TEST_CASE(the_tables_are_read_where_nothing_can_be_written, Tables)
+{
+    for (std::string_view const name : {"rule.tables", "rule.rows", "rule.cell.set", "rule.cell.reset"})
+    {
+        auto const* const command = admin::find_command(api::login_commands(), name);
+        BOOST_TEST_REQUIRE((command != nullptr));
+        BOOST_TEST(command->writes == name.starts_with("rule.cell."), name);
+        BOOST_TEST(api::is_long_read(name) == !command->writes, name);
+    }
+    if (db.engine() != store::Engine::sqlite)
+        return;
+    set("experience", "1/10", "experience", "5000");
+    BOOST_REQUIRE(db.execute_script("PRAGMA query_only = ON").has_value());
+    BOOST_TEST(takes("1") == 5000);
+    BOOST_TEST(ok("rule.tables").at("tables").as_array().size() == rules::tables.size());
+    BOOST_REQUIRE(db.execute_script("PRAGMA query_only = OFF").has_value());
 }
 
 BOOST_AUTO_TEST_SUITE_END()

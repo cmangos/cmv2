@@ -134,6 +134,17 @@ BOOST_AUTO_TEST_CASE(replies_for_people)
     BOOST_TEST(!services.contains("history"), services);
 }
 
+// The rows of a table of the rules, whichever its columns: the original beside, in one cell.
+BOOST_AUTO_TEST_CASE(the_rows_of_the_rules_for_people)
+{
+    CommandSpec const rows{"rule.rows", "", {}, false};
+    auto const text = cli::render(rows, json::parse(R"({"table":"class_level","total":2,"rows":[{"row":"1/1/9","health":80,"mana":0},
+        {"row":"1/1/10","health":90,"mana":5,"changed":["health","mana"],"original":[89,0],"by":["administrator cyb"],"changes":[{"by":"administrator cyb","sets":90}]}]})"));
+    BOOST_TEST(text.contains("  row     health  mana  changed      original  by\n"), text);
+    BOOST_TEST(text.contains("  1/1/9   80      0\n"), text);
+    BOOST_TEST(text.contains("  1/1/10  90      5     health mana  89 0      administrator cyb\n"), text);
+}
+
 BOOST_AUTO_TEST_CASE(accounts_bans_and_realms_for_people)
 {
     auto const show = [](std::string_view command, char const* reply) {

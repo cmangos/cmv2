@@ -1,0 +1,1 @@
+{"op":"cmd","id":42,"name":"rule.cell.set","args":{"table":"start_place","row":"2/5/5","column":"x","value":"-12.5","realm":"Fuzz"}}

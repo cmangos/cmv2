@@ -222,8 +222,23 @@ constexpr std::array rule_list_args{ArgSpec{.name = "begins", .type = ArgType::t
 constexpr std::array rule_args{rule_name, for_realm};
 constexpr std::array rule_set_args{rule_name,
     ArgSpec{.name = "value", .type = ArgType::text, .help = "a number", .required = true, .positional = true, .max_length = 32}, for_realm};
+constexpr ArgSpec rule_table{.name = "table", .type = ArgType::text, .help = "its name (cm rule tables)", .required = true, .positional = true, .max_length = link::limits::rule_word};
+constexpr ArgSpec rule_row{.name = "row", .type = ArgType::text, .help = "its keys (cm rule tables), the game first: 1/10 is 2.4.3, level 10", .required = true, .positional = true,
+    .max_length = link::limits::rule_row};
+constexpr std::array rule_tables_args{for_realm};
+constexpr std::array rule_rows_args{rule_table,
+    ArgSpec{.name = "row", .type = ArgType::text, .help = "this row, or those whose keys begin so", .positional = true, .max_length = link::limits::rule_row},
+    ArgSpec{.name = "version", .type = ArgType::choice, .help = "of this version of the game alone (default: that of the realm)", .min = 0, .max = 2, .choices = expansions}, for_realm,
+    ArgSpec{.name = "changed", .type = ArgType::boolean, .help = "only those that somebody changed"},
+    ArgSpec{.name = "limit", .type = ArgType::integer, .help = "at most this many (default 100); `next` says where the rest begins", .min = 1, .max = 1000},
+    ArgSpec{.name = "offset", .type = ArgType::integer, .help = "skip this many", .min = 0, .max = 1'000'000'000}};
+constexpr std::array rule_cell_set_args{rule_table, rule_row,
+    ArgSpec{.name = "column", .type = ArgType::text, .help = "which of its values; '*' is the whole row, that 0 takes out", .required = true, .positional = true, .max_length = link::limits::rule_word},
+    ArgSpec{.name = "value", .type = ArgType::text, .help = "a number", .required = true, .positional = true, .max_length = 32}, for_realm};
+constexpr std::array rule_cell_reset_args{rule_table, rule_row,
+    ArgSpec{.name = "column", .type = ArgType::text, .help = "which of its values (default: all of them)", .positional = true, .max_length = link::limits::rule_word}, for_realm};
 
-constexpr std::array<CommandSpec, 23> own_commands{{
+constexpr std::array<CommandSpec, 27> own_commands{{
     {"account.create", "create an account", account_create_args, true},
     {"account.delete", "put an account in the trash: it can be given back for account.trash_days, then it is erased", account_name_only, true},
     {"account.restore", "take an account back from the trash, with its characters", account_name_only, true},
@@ -248,6 +263,10 @@ constexpr std::array<CommandSpec, 23> own_commands{{
     {"rule.show", "show a rule, and who changed it", rule_args, false},
     {"rule.set", "change a rule; the original is kept", rule_set_args, true},
     {"rule.reset", "take back what was changed of a rule by hand", rule_args, true},
+    {"rule.tables", "list the rules that are tables: their keys, their columns, how many rows and changes they have", rule_tables_args, false},
+    {"rule.rows", "show the rows of such a table: what they are worth, the original, who changed them", rule_rows_args, false},
+    {"rule.cell.set", "change a value of such a table; the original is kept. A row that is not in it is there once all its values are given", rule_cell_set_args, true},
+    {"rule.cell.reset", "take back what was changed of a row by hand, or of one of its values", rule_cell_reset_args, true},
 }};
 
 // The generic commands (setting.*, status, api.*) after its own.
@@ -262,7 +281,8 @@ std::span<const CommandSpec> login_commands() noexcept
 
 bool is_long_read(std::string_view command) noexcept
 {
-    return command == "account.list" || command == "account.history" || command == "ban.list" || command == "status";
+    return command == "account.list" || command == "account.history" || command == "ban.list" || command == "status" || command == "rule.tables" ||
+           command == "rule.rows";
 }
 
 } // namespace cm::login::api

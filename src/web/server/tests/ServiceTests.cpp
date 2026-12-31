@@ -800,6 +800,13 @@ BOOST_AUTO_TEST_CASE(an_order_reaches_its_service_and_its_answer_comes_back)
     BOOST_TEST(ask_for(browser, "account.empty_trash", {{"yes", true}, {"name", "ANN"}}).error() == "invalid_argument");
     BOOST_TEST(login.orders().size() == 5U);
     BOOST_TEST(login.orders().back() == R"(account.empty_trash {"yes":true,"count":2})");
+    BOOST_TEST(ask_for(browser, "rule.tables", {{"realm", "1"}}).status == 200);
+    BOOST_TEST(ask_for(browser, "rule.rows", {{"table", "experience"}, {"row", "1/10"}, {"version", "tbc"}, {"realm", "1"}, {"changed", true}, {"limit", 5}, {"offset", 0}}).status == 200);
+    BOOST_TEST(ask_for(browser, "rule.cell.set", {{"table", "experience"}, {"row", "1/10"}, {"column", "experience"}, {"value", "5000"}, {"realm", "1"}}).status == 200);
+    BOOST_TEST(login.orders().back() == R"(rule.cell.set {"table":"experience","row":"1/10","column":"experience","value":"5000","realm":"1"})");
+    BOOST_TEST(ask_for(browser, "rule.cell.reset", {{"table", "experience"}, {"row", "1/10"}, {"column", "experience"}, {"realm", "1"}}).status == 200);
+    BOOST_TEST(ask_for(browser, "rule.rows", {{"table", "experience"}, {"value", "5000"}}).error() == "invalid_argument");
+    BOOST_TEST(server.said("asks rule.cell.set"), server.all_said());
     // Who asked for it is written.
     BOOST_TEST(server.said("admin from 127.0.0.1 asks service.restart service=\"login\""), server.all_said());
 

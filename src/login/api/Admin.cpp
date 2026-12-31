@@ -586,13 +586,20 @@ public:
             [admin](Args const& args, Caller const&, admin::Dispatcher::Done done) { set_realm(admin, args, std::move(done)); });
         add("realm.list", &Admin::realm_list);
         add("realm.delete", &Admin::realm_delete);
-        for (auto const* const name : {"rule.list", "rule.show", "rule.set", "rule.reset"})
+        for (auto const* const name : {"rule.list", "rule.show", "rule.set", "rule.reset", "rule.tables", "rule.rows", "rule.cell.set", "rule.cell.reset"})
             if (auto const* const spec = admin::find_command(login_commands(), name); spec != nullptr)
                 dispatcher.add_async(name, [admin, spec](Args const& args, Caller const& caller, admin::Dispatcher::Done done) {
                     auto handler = prepare_rule(*spec, args, caller.name.substr(0, 64),
-                        [](store::Database& db, std::string_view given) -> cm::expected<std::int64_t, ApiError> {
+                        [](store::Database& db, std::string_view given) -> cm::expected<RealmFound, ApiError> {
                             auto const found = find_realm(db, given);
-                            return found ? cm::expected<std::int64_t, ApiError>{found->id} : cm::unexpected(found.error());
+                            if (!found)
+                                return cm::unexpected(found.error());
+                            RealmFound out{.id = found->id, .game = std::nullopt};
+                            if (auto const read = for_rows(db.query("SELECT expansion FROM realm WHERE realm_id = ?", found->id),
+                                    [&](store::Statement const& row) { out.game = row.int64(0); });
+                                !read)
+                                return cm::unexpected(read.error());
+                            return out;
                         },
                         admin->now());
                     if (!handler)

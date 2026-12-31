@@ -107,8 +107,9 @@ Without them the server runs, and players log in and play the characters they ha
 the administration page say what is missing and what to type. A running server takes them as soon as they are there. Where a new
 character begins, its health, its mana, its first action bar, what a level gives and what it takes are not in the client: the
 program has them, and writes them in the database of the accounts and the realms. What you want otherwise, for all your realms or
-for one, goes beside them in its table `rule_change`, by `cm rule` for the rules that are a number: those who play have it within a
-second, an update keeps it, and the original comes back when you take it away.
+for one, goes beside them in its table `rule_change`, by `cm rule`: `cm rule set` for a rule that is a number, `cm rule cell set` for
+a value of one of these tables (`cm rule cell set experience 1/10 experience 5000 --realm 2`; `cm rule tables` lists them). Those who
+play have it within a second, an update keeps it, and the original comes back when you take it away.
 
 The players come on two ports: 3724 (login) and 8085 (the game, one port for the three versions). Both must be open to them.
 

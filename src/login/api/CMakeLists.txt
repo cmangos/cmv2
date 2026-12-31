@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: MIT
-# Its commands: accounts, bans, realms.
+# Its commands: accounts, bans, realms, the rules of the game.
 add_library(cm_login_api STATIC Admin.cpp Commands.cpp Rules.cpp)
 add_library(cm::login_api ALIAS cm_login_api)
 target_compile_features(cm_login_api PUBLIC cxx_std_23)
-target_link_libraries(cm_login_api PUBLIC cm::admin cm::login_db cm::login_protocol PRIVATE cm::link cm_warnings)
+target_link_libraries(cm_login_api PUBLIC cm::admin cm::login_db cm::login_protocol PRIVATE cm::link cm::rules_game cm_warnings)
 
 cm_login_add_tests(cm_login_api_tests SOURCES tests/ApiTests.cpp LIBS cm::login_api cm_login_testdata)
 if(TARGET cm_login_api_tests)

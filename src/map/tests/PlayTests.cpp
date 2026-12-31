@@ -11,6 +11,8 @@
 #include "game/client/packets/Gossip.h"
 #include "game/client/packets/Trade.h"
 #include "game/client/packets/Transfer.h"
+#include "game/client/packets/Update.h"
+#include "rules/Game.h"
 
 #include <cm/store/Database.h>
 
@@ -127,6 +129,49 @@ BOOST_AUTO_TEST_CASE(the_rules_of_a_realm)
     becomes(tbc, "300");
     bench.ok("rule.reset", {{"name", "xp.rate"}, {"realm", std::to_string(realm_of(Expansion::tbc))}});
     becomes(tbc, "200");
+}
+
+// One row of a table, for one realm alone: its map plays by it at once, for who is there already.
+BOOST_AUTO_TEST_CASE(what_a_level_takes_on_one_realm)
+{
+    PlayBench bench;
+    auto& tbc = bench.master_in_world(Expansion::tbc, "Maria");
+    auto& wotlk = bench.master_in_world(Expansion::wotlk, "Clara");
+    // What a level 10 has after 1000 of experience: a level more, where it takes 1000.
+    auto const level_after = [&](Player& player) {
+        auto const version = player.version();
+        std::string const name = version == Expansion::tbc ? "Maria" : "Clara";
+        PlayBench::type(player, ".level 10");
+        PlayBench::type(player, ".addxp 1000");
+        PlayBench::log_out(player); // it is written then
+        auto const level = bench.stored(version, name).at("level").as_int64();
+        bench.enter(player);
+        return level;
+    };
+    BOOST_TEST(level_after(tbc) == 10);
+    BOOST_TEST(level_after(wotlk) == 10);
+    auto const cell = [](Expansion version) {
+        return json::object{{"table", "experience"}, {"row", std::format("{}/10", static_cast<int>(version))}, {"column", "experience"}, {"realm", std::to_string(realm_of(version))}};
+    };
+    auto thousand = cell(Expansion::tbc);
+    thousand["value"] = "1000";
+    BOOST_TEST(bench.ok("rule.cell.set", thousand).at("experience").as_int64() == 1000);
+    // Its client is told, without a word from it.
+    auto const told = [&](std::uint32_t wanted) {
+        VersionOf const scope{Expansion::tbc};
+        auto const place = client::slot(client::Field::PLAYER_NEXT_LEVEL_XP)->position;
+        for (auto body = tbc.wait_for(Opcode::SMSG_UPDATE_OBJECT, 5s); body; body = tbc.wait_for(Opcode::SMSG_UPDATE_OBJECT, 5s))
+            if (auto const now = client::read_values_update(*body); now && place < now->values.size() && now->set[place] && now->values[place] == wanted)
+                return true;
+        return false;
+    };
+    BOOST_TEST(told(1000));
+    BOOST_TEST(level_after(tbc) == 11);
+    BOOST_TEST(level_after(wotlk) == 10);
+    PlayBench::type(tbc, ".level 10");
+    bench.ok("rule.cell.reset", cell(Expansion::tbc));
+    BOOST_TEST(told(rules::original_game(Expansion::tbc).base->experience(10)));
+    BOOST_TEST(level_after(tbc) == 10);
 }
 
 BOOST_AUTO_TEST_CASE(a_player_comes_in_leaves_and_comes_back_to_the_same_place)

@@ -67,7 +67,10 @@ constexpr std::array<std::string_view, 2> of_player{"realm", "character"};
 constexpr std::array<std::string_view, 2> of_rules{"realm", "details"};
 constexpr std::array<std::string_view, 2> of_a_rule{"name", "realm"};
 constexpr std::array<std::string_view, 3> of_a_rule_change{"name", "value", "realm"};
-constexpr std::array<Allowed, 31> allowed{{
+constexpr std::array<std::string_view, 7> of_rows{"table", "row", "version", "realm", "changed", "limit", "offset"};
+constexpr std::array<std::string_view, 5> of_a_cell_change{"table", "row", "column", "value", "realm"};
+constexpr std::array<std::string_view, 4> of_a_cell{"table", "row", "column", "realm"};
+constexpr std::array<Allowed, 35> allowed{{
     {"service.start", admin::Service::supervisor, of_service},
     {"service.stop", admin::Service::supervisor, of_service},
     {"service.restart", admin::Service::supervisor, of_service},
@@ -78,6 +81,10 @@ constexpr std::array<Allowed, 31> allowed{{
     {"rule.list", admin::Service::login, of_rules, true},
     {"rule.set", admin::Service::login, of_a_rule_change},
     {"rule.reset", admin::Service::login, of_a_rule},
+    {"rule.tables", admin::Service::login, of_a_realm, true},
+    {"rule.rows", admin::Service::login, of_rows, true},
+    {"rule.cell.set", admin::Service::login, of_a_cell_change},
+    {"rule.cell.reset", admin::Service::login, of_a_cell},
     {"char.count", admin::Service::store, of_a_realm, true, true},
     {"char.list", admin::Service::store, of_characters, true},
     {"char.restore", admin::Service::store, of_character_back},
