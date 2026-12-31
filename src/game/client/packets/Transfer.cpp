@@ -11,10 +11,15 @@
 namespace cm::client
 {
 
-std::vector<std::uint8_t> write_transfer_pending(std::uint32_t map)
+std::vector<std::uint8_t> write_transfer_pending(std::uint32_t map, std::optional<ByShip> const& by)
 {
-    bytes::Writer w{4};
+    bytes::Writer w{12};
     w.u32(map);
+    if (by)
+    {
+        w.u32(by->ship);
+        w.u32(by->from);
+    }
     return std::move(w).take();
 }
 
@@ -35,13 +40,26 @@ std::vector<std::uint8_t> write_transfer_aborted(std::uint32_t map, TransferAbor
     return std::move(w).take();
 }
 
-cm::expected<std::uint32_t, std::string> read_transfer_pending(std::span<const std::uint8_t> body)
+cm::expected<Pending, std::string> read_transfer(std::span<const std::uint8_t> body)
 {
     bytes::Reader r{body};
-    auto const map = r.u32();
+    Pending out{.map = r.u32(), .by = {}};
+    if (r.ok() && !r.at_end())
+    {
+        auto const ship = r.u32();
+        out.by = ByShip{.ship = ship, .from = r.u32()};
+    }
     if (!r.ok() || !r.at_end())
+        return cm::unexpected(std::string{"SMSG_TRANSFER_PENDING: neither 4 bytes nor 12"});
+    return out;
+}
+
+cm::expected<std::uint32_t, std::string> read_transfer_pending(std::span<const std::uint8_t> body)
+{
+    auto const read = read_transfer(body);
+    if (!read || read->by)
         return cm::unexpected(std::string{"SMSG_TRANSFER_PENDING: not a map alone"});
-    return map;
+    return read->map;
 }
 
 cm::expected<WorldPosition, std::string> read_new_world(std::span<const std::uint8_t> body)

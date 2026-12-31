@@ -54,7 +54,14 @@ public:
     [[nodiscard]] std::uint32_t period_ms() const noexcept { return m_ways.empty() ? 0 : m_ways.back().leg.end_ms; } // 0: nowhere
     [[nodiscard]] std::size_t legs() const noexcept { return m_ways.size(); }
     [[nodiscard]] Leg leg(std::size_t which) const { return m_ways.at(which).leg; }
+    [[nodiscard]] std::size_t leg_at(std::uint32_t clock_ms) const noexcept; // cheaper than at(). Nowhere: 0, of none
     [[nodiscard]] Ship at(std::uint32_t clock_ms) const noexcept;
+    struct Stop // by the clock of its path, below period_ms()
+    {
+        std::uint32_t arrives_ms = 0;
+        std::uint32_t leaves_ms = 0;
+    };
+    [[nodiscard]] std::vector<Stop> stops() const; // in the order of its way
 
 private:
     struct Run // from a stop, or the beginning, to the next, or the end

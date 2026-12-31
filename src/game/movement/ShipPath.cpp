@@ -120,13 +120,31 @@ float ShipPath::gone(float passed, float all, bool from_stop, bool to_stop) cons
     return single(before + single(since * single(0.5 * (2 * top - since * more))));
 }
 
+std::size_t ShipPath::leg_at(std::uint32_t clock_ms) const noexcept
+{
+    auto const period = period_ms();
+    if (period == 0)
+        return 0;
+    return static_cast<std::size_t>(std::ranges::upper_bound(m_ways, clock_ms % period, {}, [](Way const& one) { return one.leg.end_ms; }) - m_ways.begin());
+}
+
+std::vector<ShipPath::Stop> ShipPath::stops() const
+{
+    std::vector<Stop> out;
+    for (auto const& way : m_ways)
+        for (auto const& run : way.runs)
+            if (run.wait_ms != 0)
+                out.push_back({.arrives_ms = run.arrives_ms, .leaves_ms = run.arrives_ms + run.wait_ms});
+    return out;
+}
+
 ShipPath::Ship ShipPath::at(std::uint32_t clock_ms) const noexcept
 {
     auto const period = period_ms();
     if (period == 0)
         return {};
     auto const time = clock_ms % period;
-    auto const way = std::ranges::upper_bound(m_ways, time, {}, [](Way const& one) { return one.leg.end_ms; });
+    auto const way = m_ways.begin() + static_cast<std::ptrdiff_t>(leg_at(clock_ms));
     Ship out{.leg = static_cast<std::size_t>(way - m_ways.begin()), .map = way->leg.map};
     auto left = way->leg.start_ms;
     float begun = 0;

@@ -112,6 +112,19 @@ BOOST_AUTO_TEST_CASE(its_period_and_its_legs_to_the_millisecond)
     BOOST_TEST(ShipPath(nodes, 8, 3).period_ms() == 360171U);
 }
 
+BOOST_AUTO_TEST_CASE(its_legs_and_its_stops_by_the_clock)
+{
+    ShipPath const path{nodes, 30, 1};
+    for (std::uint32_t const clock : {0U, 136523U, 136524U, 146722U, 233852U, 233853U, 4'000'000'000U})
+        BOOST_TEST(path.leg_at(clock) == path.at(clock).leg);
+    BOOST_TEST((path.leg_at(136523) == 0U && path.leg_at(136524) == 1U && path.leg_at(233853) == 0U));
+    auto const stops = path.stops();
+    BOOST_TEST(!stops.empty());
+    for (auto const& stop : stops)
+        BOOST_TEST((path.at(stop.arrives_ms).moored && path.at(stop.leaves_ms - 1).moored && !path.at(stop.arrives_ms - 1).moored && !path.at(stop.leaves_ms).moored));
+    BOOST_TEST((ShipPath{}.stops().empty() && ShipPath{}.leg_at(5) == 0U));
+}
+
 BOOST_AUTO_TEST_CASE(where_it_is)
 {
     check(ShipPath{nodes, 30, 1}, fast);

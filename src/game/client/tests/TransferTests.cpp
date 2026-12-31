@@ -18,7 +18,7 @@ BOOST_AUTO_TEST_SUITE(transfer)
 BOOST_AUTO_TEST_CASE(to_another_map_as_the_official_servers_said_it)
 {
     ScopedVersion const version{Expansion::tbc};
-    BOOST_TEST(same_bytes("12020000", read_transfer_pending, write_transfer_pending) == 530U);
+    BOOST_TEST(same_bytes("12020000", read_transfer_pending, [](std::uint32_t map) { return write_transfer_pending(map); }) == 530U);
     auto const outland = same_bytes("120200002c482d46bcfbdcc51da4b8411cf81040", read_new_world, write_new_world);
     BOOST_TEST(outland.map == 530U);
     BOOST_TEST(outland.x == 11090.04296875F);
@@ -27,6 +27,21 @@ BOOST_AUTO_TEST_CASE(to_another_map_as_the_official_servers_said_it)
     BOOST_TEST(outland.orientation == 2.265143394470215F);
     ScopedVersion const later{Expansion::wotlk};
     BOOST_TEST(same_bytes("e6000000e976e443845e0842e02d88c2e5cb9640", read_new_world, write_new_world).map == 230U);
+}
+
+// Aboard a ship: its kind and the map it leaves, then a place on it.
+BOOST_AUTO_TEST_CASE(by_a_ship_as_the_official_servers_said_it)
+{
+    ScopedVersion const version{Expansion::wotlk};
+    auto const official = from_hex("3b02000048e8020000000000");
+    auto const pending = read_transfer(official).value();
+    BOOST_TEST(write_transfer_pending(pending.map, pending.by) == official, boost::test_tools::per_element());
+    BOOST_TEST((pending.map == 571U && pending.by == ByShip{.ship = 190536, .from = 0}));
+    auto const on_it = same_bytes("3b0200004a36b7401cbb9e404c291741b9ab9840", read_new_world, write_new_world);
+    BOOST_TEST((on_it.map == 571U && on_it.x == 5.7253771F && on_it.z == 9.4475822F));
+    for (auto const* const wrong : {"3b02000048e80200", "3b02000048e802000000000000"})
+        BOOST_TEST(!read_transfer(from_hex(wrong)).has_value(), wrong);
+    BOOST_TEST(!read_transfer_pending(from_hex("3b02000048e8020000000000")).has_value());
 }
 
 BOOST_AUTO_TEST_CASE(why_it_does_not_go_there)

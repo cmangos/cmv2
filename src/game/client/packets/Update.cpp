@@ -24,11 +24,13 @@ constexpr std::uint8_t type_item = 1;
 constexpr std::uint8_t type_container = 2;
 constexpr std::uint8_t type_player = 4;
 constexpr std::uint8_t flag_self = 0x01;
+constexpr std::uint8_t flag_transport = 0x02;
 constexpr std::uint8_t flag_low_guid = 0x08;
 constexpr std::uint8_t flag_high_guid = 0x10;
 constexpr std::uint8_t flag_living = 0x20;
 constexpr std::uint8_t flag_has_position = 0x40;
 constexpr std::uint16_t flag_position = 0x100; // 3.3.5a: carried or not
+constexpr std::uint16_t flag_rotation = 0x200; // 3.3.5a: an object's
 constexpr std::size_t max_mask_blocks = 0x32;
 constexpr float pitch_speed = 3.1415927f; // 3.3.5a, rad/s: as every player has
 
@@ -427,8 +429,8 @@ cm::expected<UpdateBlocks, std::string> read_update_blocks(std::span<const std::
     bytes::Reader r{body};
     auto const blocks = r.u32();
     auto const transport = before(Expansion::wotlk) ? r.u8() : std::uint8_t{0};
-    if (!r.ok() || blocks == 0 || blocks > 1000 || transport != 0)
-        return cm::unexpected(std::string{"SMSG_UPDATE_OBJECT: no block, or a transport"});
+    if (!r.ok() || blocks == 0 || blocks > 1000 || transport > 1)
+        return cm::unexpected(std::string{"SMSG_UPDATE_OBJECT: no block, or a head that no server writes"});
     UpdateBlocks out;
     for (std::uint32_t b = 0; b < blocks; ++b)
     {
@@ -449,7 +451,7 @@ cm::expected<UpdateBlocks, std::string> read_update_blocks(std::span<const std::
         o.type_id = r.u8();
         o.flags = since(Expansion::wotlk) ? r.u16() : std::uint16_t{r.u8()};
         bool const placed = since(Expansion::wotlk) && (o.flags & flag_position) != 0; // a corpse
-        if ((o.flags & ~(flag_self | flag_low_guid | flag_high_guid | flag_living | flag_has_position | (placed ? flag_position : 0))) != 0)
+        if ((o.flags & ~(flag_self | flag_low_guid | flag_high_guid | flag_living | flag_has_position | flag_transport | flag_rotation | (placed ? flag_position : 0))) != 0)
             return cm::unexpected(std::string{"SMSG_UPDATE_OBJECT: update flags of no player and no item"});
         if (o.flags & flag_living)
         {
@@ -492,6 +494,10 @@ cm::expected<UpdateBlocks, std::string> read_update_blocks(std::span<const std::
             r.u32();
         if (o.flags & flag_high_guid)
             r.u32();
+        if (o.flags & flag_transport)
+            o.path_ms = r.u32();
+        if (o.flags & flag_rotation)
+            r.u64();
         auto const mask_blocks = r.u8();
         if (mask_blocks > max_mask_blocks)
             return cm::unexpected(std::string{"SMSG_UPDATE_OBJECT: too many mask blocks"});
@@ -516,6 +522,9 @@ cm::expected<UpdateBlocks, std::string> read_update_blocks(std::span<const std::
         return cm::unexpected(std::string{"SMSG_UPDATE_OBJECT: cut short"});
     if (!r.at_end())
         return cm::unexpected(std::string{"SMSG_UPDATE_OBJECT: bytes after its blocks"});
+    bool const has_one = std::ranges::any_of(out.created, [](CreatedObject const& one) { return is_transport_guid(detail::process_expansion(), one.guid); });
+    if (before(Expansion::wotlk) && (transport != 0) != has_one)
+        return cm::unexpected(std::string{"SMSG_UPDATE_OBJECT: its head is wrong about the transports"});
     return out;
 }
 

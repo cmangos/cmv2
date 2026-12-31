@@ -40,11 +40,9 @@
 //   CMSG_PAGE_TEXT_QUERY           u32 page, u64 what is read (an object, an item)
 //   SMSG_PAGE_TEXT_QUERY_RESPONSE  u32 page, its text, u32 the next one (0: none)
 //
-// The ships and the zeppelins (type 15) are written as any transport, but nothing here makes them sail. They will ask
-// for: their path (TaxiPathNode.dbc: legs over several maps, stops) and its period, the same clock for all (in 3.3.5a
-// the period is their level's field, and `progress` = time % period / period); their GUID;
-// telling them to a whole map, whatever the distance, and first in their update; the passengers' own movement (their
-// place aboard, in the blocks of units and players); and the change of map aboard.
+// The ships and the zeppelins (type 15) are written as any transport: their client moves them (movement/ShipPath.h), by the same clock for all. Told at
+// 0, 0, 0, with their orientation then; in 3.3.5a the period is their level's field, and `progress` = time % period / period. The answer about one, before
+// which the client keeps it still, has fields: its path, its speed, its acceleration, 0, 0, how the water rocks it, 0.
 #pragma once
 
 #include "game/client/packets/Update.h"

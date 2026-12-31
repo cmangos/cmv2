@@ -179,6 +179,7 @@ struct CreatedObject
     std::uint64_t guid = 0;
     std::uint8_t type_id = 0;
     std::uint16_t flags = 0;
+    std::uint32_t path_ms = 0; // a transport's: the time of its path
     Movement movement;
     MovementInfo motion; // a living object's movement, as written (but for the flag of its path)
     bool moves = false;  // along a path
@@ -189,7 +190,7 @@ struct CreatedObject
 [[nodiscard]] cm::expected<CreatedObject, std::string> read_create_active_player(std::span<const std::uint8_t> body);
 [[nodiscard]] cm::expected<std::vector<CreatedObject>, std::string> read_create_objects(
     std::span<const std::uint8_t> body);
-// An update of blocks that create objects, perhaps after one block of objects out of range.
+// An update of blocks that create objects, perhaps after one block of objects out of range. Before 3.3.5a its head must say whether one is a transport.
 struct UpdateBlocks
 {
     std::vector<std::uint64_t> out_of_range;
