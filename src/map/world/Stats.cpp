@@ -256,8 +256,8 @@ void come_back(MapCopy& m, entt::entity who, Deadline const& /*deadline*/)
         rate = times(Rule::regen_mana) * (regen.spell && m.now() - *regen.spell < slowed_by_a_spell ? stats->mana_regen_casting : stats->mana_regen);
         break;
     case 3: rate = times(Rule::regen_energy) * stats->energy_regen; break;
-    case 1: rate = fights ? 0 : -times(Rule::power_rage_loss) * stats->rage_decay; break;
-    case 6: rate = fights ? 0 : -times(Rule::power_runic_loss) * stats->rage_decay; break;
+    case 1: rate = stats->rage_regen - (fights ? 0 : times(Rule::power_rage_loss) * stats->rage_decay); break;
+    case 6: rate = stats->runic_regen - (fights ? 0 : times(Rule::power_runic_loss) * stats->rage_decay); break;
     default: break;
     }
     auto const most = power_most(m, who, power);

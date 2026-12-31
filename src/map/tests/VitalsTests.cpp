@@ -3,6 +3,7 @@
 #include "map/tests/SpellsPlay.h"
 
 #include "game/client/packets/Vitals.h"
+#include "map/world/Fighting.h"
 #include "map/world/Runes.h"
 #include "map/world/StatFields.h"
 
@@ -451,6 +452,39 @@ BOOST_AUTO_TEST_CASE(its_client_is_told_how_fast_its_mana_is)
         BOOST_TEST((now(2.5) == std::pair{15.F, 5.F}));
         BOOST_TEST((now(0) == std::pair{0.F, 0.F}));
     }
+}
+
+// As the official servers told it: 2.5 for a quarter more of energy, 4 for 2 points of runic power in five seconds, of combat or not.
+BOOST_AUTO_TEST_CASE(what_acts_on_its_powers)
+{
+    Play play{Expansion::wotlk};
+    play.enter(1, rogue, {id::vitality}, 60);
+    play.enter(2, warrior, {id::anger}, 60);
+    play.enter(3, 6, {id::butchery}, 60);
+    auto const told = [&](Guid who, std::uint16_t power) {
+        return std::pair{std::bit_cast<float>(play.word(who, Field::UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER, power)),
+            std::bit_cast<float>(play.word(who, Field::UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER, power))};
+    };
+    BOOST_TEST((told(1, 3) == std::pair{2.5F, 2.5F}));
+    BOOST_TEST((told(2, 1) == std::pair{3.4F, 3.4F}));
+    BOOST_TEST((told(3, 6) == std::pair{4.F, 4.F}));
+    BOOST_TEST((told(1, 1) == std::pair{0.F, 0.F}));
+    BOOST_TEST((told(2, 3) == std::pair{0.F, 0.F}));
+    rules::Rules other;
+    BOOST_TEST((other.set(rules::Rule::regen_energy, 2) && other.set(rules::Rule::power_runic_loss, 0)));
+    play.world->set_rules(other);
+    BOOST_TEST((told(1, 3) == std::pair{15.F, 15.F})); // 25 in all
+    BOOST_TEST((told(3, 6) == std::pair{16.5F, 4.F}));
+    play.world->set_rules({});
+    // And so it is given. 8.5 lost each second, as seen: 17 each time.
+    after(play, 3, Field::UNIT_FIELD_POWER7, 500, 100ms);
+    BOOST_TEST(about(500 - after(play, 3, Field::UNIT_FIELD_POWER7, 500, 40s), 340U));
+    BOOST_TEST(about(500 - after(play, 2, Field::UNIT_FIELD_POWER2, 500, 40s), 364U));
+    BOOST_TEST(about(after(play, 1, Field::UNIT_FIELD_POWER4, 0, 4s), 50U));
+    for (Guid const who : {2, 3})
+        play.map(who).set(play.entity(who), Field::UNIT_FIELD_FLAGS, play.field(who, Field::UNIT_FIELD_FLAGS) | world::in_combat_flag, {});
+    BOOST_TEST(about(after(play, 3, Field::UNIT_FIELD_POWER7, 500, 40s) - 500, 160U));
+    BOOST_TEST(about(after(play, 2, Field::UNIT_FIELD_POWER2, 500, 40s) - 500, 136U));
 }
 
 // Blood, unholy, frost; two of each.

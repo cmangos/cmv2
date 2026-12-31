@@ -434,11 +434,14 @@ bool aura_lines(Expansion expansion, AuraEffect const& aura, Source source, std:
             return false;
         lines.add(Channel::health_regen_combat, Stage::bonus, amount);
         return true;
-    case 85: // MOD_POWER_REGEN: mana only, for five seconds
-        if (aura.misc != 0)
-            return false;
-        lines.add(Channel::mana_regen, Stage::bonus, amount);
-        return true;
+    case 85: // MOD_POWER_REGEN: for five seconds
+        switch (aura.misc)
+        {
+        case 0: lines.add(Channel::mana_regen, Stage::bonus, amount); return true;
+        case 1: lines.add(Channel::rage_regen, Stage::bonus, amount); return true;
+        case 6: lines.add(Channel::runic_regen, Stage::bonus, amount); return true;
+        default: return false;
+        }
     case 88: lines.add(Channel::health_regen, Stage::percent, amount); return true;
     case 99: lines.add(Channel::attack_power, Stage::bonus, amount); return true;
     case 101: lines.each(Channel::armor, 7, mask & resisted, Stage::percent, amount); return true;

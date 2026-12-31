@@ -69,6 +69,8 @@ enum class Channel : std::uint8_t
     health_regen_combat, // `base`: percent of the spirit's part kept in combat; `bonus`: for five seconds, always
     energy_regen,        // `percent`
     rage_decay,          // `percent`
+    rage_regen,          // `bonus`: in tenths, for five seconds
+    runic_regen,         // likewise
     rune_regen,          // of a kind of runes; `percent`
     armor_penetration = rune_regen + 4, // percent
     rating,              // rating

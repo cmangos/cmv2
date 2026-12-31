@@ -464,6 +464,8 @@ private:
             static_cast<float>(std::max(0.0, health * std::max(0.0, combat.base) / 100 + combat.bonus() / 5));
         m_out.energy_regen = static_cast<float>(energy_a_second * total(Channel::energy_regen).factor);
         m_out.rage_decay = static_cast<float>(rage_a_second * total(Channel::rage_decay).factor);
+        m_out.rage_regen = static_cast<float>(flat(Channel::rage_regen) / 5);
+        m_out.runic_regen = static_cast<float>(flat(Channel::runic_regen) / 5);
         for (std::size_t kind = 0; kind < m_out.rune_regen.size(); ++kind)
             m_out.rune_regen[kind] = static_cast<float>(runes_a_second * total(Channel::rune_regen, kind).factor);
     }

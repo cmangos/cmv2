@@ -125,17 +125,21 @@ void show_regeneration(MapCopy& m, entt::entity who, cm::stats::Stats const& s)
     auto const casting = s.mana_regen_casting * rate(Rule::regen_mana);
     real(Field::PLAYER_FIELD_MOD_MANA_REGEN, mana);
     real(Field::PLAYER_FIELD_MOD_MANA_REGEN_INTERRUPT, casting);
-    // 3.3.5a, for each power: what comes on top of what its client knows, that of the original game; the second one, in combat.
+    // 3.3.5a, for each power: what makes the difference with what its client knows, 10 of energy won a second, 12.5 tenths of the two others lost.
+    // The second one, in combat: nothing is lost there.
     constexpr std::uint16_t rage = 1;
     constexpr std::uint16_t energy = 3;
     constexpr std::uint16_t runic_power = 6;
+    constexpr double known_energy = 10;
+    constexpr double known_loss = 12.5;
     real(Field::UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER, mana);
     real(Field::UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER, casting);
-    auto const more_energy = s.energy_regen * (rate(Rule::regen_energy) - 1);
-    real(Field::UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER, more_energy, energy);
-    real(Field::UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER, more_energy, energy);
-    real(Field::UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER, s.rage_decay * (1 - rate(Rule::power_rage_loss)), rage);
-    real(Field::UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER, s.rage_decay * (1 - rate(Rule::power_runic_loss)), runic_power);
+    for (auto const field : {Field::UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER, Field::UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER})
+        real(field, s.energy_regen * rate(Rule::regen_energy) - known_energy, energy);
+    real(Field::UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER, known_loss + s.rage_regen - s.rage_decay * rate(Rule::power_rage_loss), rage);
+    real(Field::UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER, s.rage_regen, rage);
+    real(Field::UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER, known_loss + s.runic_regen - s.rage_decay * rate(Rule::power_runic_loss), runic_power);
+    real(Field::UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER, s.runic_regen, runic_power);
     // Its client shows by them how long a rune takes; at 0, that it is ready at once.
     for (std::uint16_t kind = 0; kind < s.rune_regen.size(); ++kind)
         real(Field::PLAYER_RUNE_REGEN_1, s.rune_regen.at(kind), kind);
