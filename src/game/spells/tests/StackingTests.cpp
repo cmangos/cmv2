@@ -518,8 +518,8 @@ BOOST_AUTO_TEST_CASE(the_groups_of_our_table)
     auto const ours = of_ours(Expansion::wotlk, together);
     for (auto const& pair : together)
     {
-        auto const group = ours.find(pair.one)->groups.at(pair.effect);
-        BOOST_TEST((group != 0 && group == ours.find(pair.other)->groups.at(pair.its)), std::format("{} and {}", pair.one, pair.other));
+        auto const its_group = ours.find(pair.one)->groups.at(pair.effect);
+        BOOST_TEST((its_group != 0 && its_group == ours.find(pair.other)->groups.at(pair.its)), std::format("{} and {}", pair.one, pair.other));
     }
     // A faerie fire adds to a sunder armour, agility to strength.
     BOOST_TEST(ours.find(770)->groups.at(0) != ours.find(58567)->groups.at(0));

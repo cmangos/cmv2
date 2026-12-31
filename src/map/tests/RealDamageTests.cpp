@@ -54,7 +54,6 @@ BOOST_DATA_TEST_CASE(who_parries, each_version, version)
         BOOST_TEST_MESSAGE("CM_REAL_CLIENT_DATA is not set: passed over");
         return;
     }
-    constexpr std::uint8_t warrior = 1;
     constexpr std::uint32_t parry = 3127;
     constexpr std::uint32_t common = 668;
     constexpr std::uint32_t dispel_magic = 527;
