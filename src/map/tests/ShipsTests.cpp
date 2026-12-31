@@ -802,6 +802,20 @@ BOOST_DATA_TEST_CASE(straight_on_its_deck, each_version, version)
     BOOST_TEST(play.place(1).z < home_z + 1);
 }
 
+// The terrain of another map alone, or none in its files: where it says that it stood is believed.
+BOOST_DATA_TEST_CASE(without_the_terrain_of_its_map, each_version, version)
+{
+    Sailors play{version};
+    play.shared_tables->set_terrain(version, terrain::Terrains{});
+    play.arrive(1, home_x + 2);
+    play.turn();
+    play.board(1, on_deck);
+    BOOST_TEST_REQUIRE(play.is_aboard(1));
+    auto const at = play.state(1).place;
+    BOOST_TEST(static_cast<float>(at.pos_x) == home_x + 2);
+    BOOST_TEST(static_cast<float>(at.pos_z) == home_z);
+}
+
 BOOST_DATA_TEST_CASE(what_its_command_says, each_version, version)
 {
     Sailors play{version};
@@ -875,7 +889,7 @@ BOOST_DATA_TEST_CASE(on_the_ways_of_the_clients, each_version, version)
         };
         board();
         BOOST_TEST_REQUIRE(world::is_aboard(play.map(1), play.entity(1)), ship->kind.name);
-        if (has_terrain)
+        if (has_terrain && all->terrain(version)->map(at.map) != nullptr)
         {
             auto const& ashore = play.map(1).registry().get<world::Aboard>(play.entity(1)).ashore.place;
             auto const floor = all->terrain(version)->at(at.map, ashore.x, ashore.y, ashore.z + 2);

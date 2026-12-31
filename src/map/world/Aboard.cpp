@@ -39,7 +39,7 @@ bool is_ashore(MapCopy const& m, Place const& at)
 {
     constexpr float a_step = 4;
     auto const* const terrain = m.shared().tables->terrain(m.shared().version);
-    if (terrain == nullptr)
+    if (terrain == nullptr || terrain->map(m.key().map) == nullptr)
         return true;
     auto const floor = terrain->at(m.key().map, at.x, at.y, at.z + a_step);
     if (floor.ground == terrain::Ground::building || floor.ground == terrain::Ground::hole)
