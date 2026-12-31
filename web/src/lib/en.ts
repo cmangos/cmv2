@@ -380,6 +380,8 @@ export const en = {
   'rule.sight.distance.help': 'The farther, the more a crowd costs the server.',
   'rule.sight.margin': 'Margin before they are lost',
   'rule.sight.margin.help': 'Else they would blink at the edge.',
+  'rule.sight.transport': 'One sees the ships and the zeppelins up to',
+  'rule.sight.transport.help': 'Apart, as they come from afar. The official servers: 300 in 2.x, 1250 in 3.x.',
   'rule.chat.say_distance': 'To speak',
   'rule.chat.yell_distance': 'To yell',
   'rule.chat.emote_distance': 'Emotes',

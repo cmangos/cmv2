@@ -381,6 +381,8 @@ export const fr: Record<Key, string> = {
   'rule.sight.distance.help': 'Plus c’est loin, plus une foule coûte au serveur.',
   'rule.sight.margin': 'Marge avant de les perdre de vue',
   'rule.sight.margin.help': 'Évite qu’ils clignotent à la limite.',
+  'rule.sight.transport': 'On voit les bateaux et les zeppelins jusqu’à',
+  'rule.sight.transport.help': 'À part, car ils viennent de loin. Les serveurs officiels : 300 en 2.x, 1250 en 3.x.',
   'rule.chat.say_distance': 'Parler',
   'rule.chat.yell_distance': 'Crier',
   'rule.chat.emote_distance': 'Émotes',
