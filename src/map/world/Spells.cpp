@@ -12,6 +12,7 @@
 #include "map/world/Duels.h"
 #include "map/world/Effects.h"
 #include "map/world/Fighting.h"
+#include "map/world/Immunities.h"
 #include "map/world/Items.h"
 #include "map/world/Later.h"
 #include "map/world/Recoveries.h"
@@ -22,6 +23,7 @@
 #include "map/world/SpellDamage.h"
 #include "map/world/SpellModifiers.h"
 #include "map/world/Stats.h"
+#include "map/world/Swings.h"
 #include "map/world/Talents.h"
 #include "map/world/Travel.h"
 
@@ -73,6 +75,11 @@ Refusal refusal(MapCopy const& m, entt::entity who, gamedata::Spell const& spell
     }
     if (auto const refused = spells::check(magic(m)->spells, spell, now.caster, now.state, cooldowns_of(m, who), now.request))
         return refused;
+    bool const on_unit = now.target && on != who;
+    auto const reach = spells::reach_of(spell, on_unit);
+    if (auto const why = immunity_refusal(m, who, on_unit ? on : who, spell, on_unit ? reach.target : reach.caster, on_unit && now.target->aimed.attackable);
+        why != CastResult::none)
+        return {why};
     if (spells::has_effect(spell, spell_effect::teleport) && !has_a_home(m, who))
         return {CastResult::bad_targets};
     if (raises_the_dead(spell) && (!now.target || now.target->aimed.alive || !now.target->aimed.helpable))
@@ -82,9 +89,9 @@ Refusal refusal(MapCopy const& m, entt::entity who, gamedata::Spell const& spell
     if (spells::has_effect(spell, spell_effect::duel))
         if (auto const why = duel_refusal(m, who, on); why != CastResult::none)
             return {why};
-    if (now.target && on != who && !now.target->aimed.attackable)
+    if (on_unit && !now.target->aimed.attackable)
         for (std::size_t i = 0; i < 3; ++i)
-            if (spell.effect.at(i) == spell_effect::damage && (spells::reach_of(spell, true).target >> i & 1U) != 0)
+            if (spell.effect.at(i) == spell_effect::damage && (reach.target >> i & 1U) != 0)
                 return {CastResult::bad_targets};
     if (auto const why = glyph_refusal(m, who, spell, item ? item->socket : 0))
         return why;
@@ -189,8 +196,8 @@ Clock::duration flight(Place const& from, Place const& to, float speed)
     return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>{static_cast<double>(yards) / static_cast<double>(speed)});
 }
 
-// Everything went well: it is paid, done, told. `at_once`: nobody heard of it yet.
-void finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell const& spell, bool at_once)
+// Everything went well: it is paid, done, told. `at_once`: nobody heard of it yet. False: what it uses up could not be taken, and that was said.
+bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell const& spell, bool at_once)
 {
     auto const& data = magic(m)->spells;
     auto const guid = m.ref(who).guid;
@@ -212,9 +219,9 @@ void finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
         {
             auto const why = cast.item ? Refusal{CastResult::item_gone} : Refusal{CastResult::reagents, static_cast<std::uint32_t>(spell.reagent.front())};
             if (!at_once)
-                return fail_at_its_end(m, who, cast, why);
+                return fail_at_its_end(m, who, cast, why), false;
             give_back_global(m, who, cast.spell); // nobody heard of it
-            return refuse(m, who, cast.spell, cast.count, why);
+            return refuse(m, who, cast.spell, cast.count, why), false;
         }
     }
     if (!cast.item && !cast.triggered && (spell.attributes_ex_f & spells::attribute_ex_f::takes_nothing) == 0)
@@ -286,6 +293,16 @@ void finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
         send_later(m, who, on, m.now() + (sent->flies ? flight(m.place(who), m.place(on), spell.speed) : Clock::duration{}), *sent, &land_spell);
     if (spells::has_effect(spell, spell_effect::teleport))
         go_home(m, who); // last: it may be elsewhere then
+    return true;
+}
+
+// What it does to the swings of who asked for it. The spells that begin an attack do nothing here: its client asks for it by itself, and the official servers
+// wait until it does. Those that end it always say so, whether or not it was attacking.
+void after_its_cast(MapCopy& m, entt::entity who, gamedata::Spell const& spell, bool at_once)
+{
+    swings_after_cast(m, who, spell, at_once);
+    if ((spell.attributes & spells::attribute::ends_attack) != 0)
+        cancel_attack(m, who);
 }
 
 void cast_over(MapCopy& m, entt::entity who, Deadline const& deadline)
@@ -308,7 +325,8 @@ void cast_over(MapCopy& m, entt::entity who, Deadline const& deadline)
     now.request.cast_ms = static_cast<std::uint32_t>(std::chrono::duration_cast<milliseconds>(cast.until - cast.since).count());
     if (auto const refused = refusal(m, who, *spell, now, on, cast.item))
         return fail_at_its_end(m, who, cast, refused);
-    finish(m, who, cast, *spell, false);
+    if (finish(m, who, cast, *spell, false))
+        after_its_cast(m, who, *spell, false);
 }
 
 // --- What its client asks ---
@@ -498,7 +516,9 @@ bool cast(MapCopy& m, entt::entity who, client::CastRequest const& request, std:
         spell->id, item ? item->kind : 0, {.global_category = recovery.global_category, .global_ms = recovery.global_ms}, time_of(m.now()));
     if (ms == 0)
     {
-        finish(m, who, begun, *spell, true);
+        if (!finish(m, who, begun, *spell, true))
+            return false;
+        after_its_cast(m, who, *spell, true);
         return true;
     }
     tell_start(m, watchers(m, who, true), who, begun, *spell, ms);

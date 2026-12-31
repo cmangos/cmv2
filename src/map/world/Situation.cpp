@@ -9,6 +9,7 @@
 #include "map/world/Book.h"
 #include "map/world/Casts.h"
 #include "map/world/Death.h"
+#include "map/world/Dispels.h"
 #include "map/world/Emotes.h"
 #include "map/world/Fighting.h"
 #include "map/world/Items.h"
@@ -150,37 +151,6 @@ bool is_in_front(Place const& of, Place const& what)
     return std::cos(angle) >= 0;
 }
 
-// Which effects of the spell would find something to take away from `on`.
-std::optional<std::uint8_t> to_dispel(MapCopy const& m, gamedata::Spell const& spell, entt::entity on, bool friendly)
-{
-    constexpr std::uint8_t dispels = 38;
-    constexpr std::uint8_t dispels_a_mechanic = 108;
-    constexpr std::uint8_t steals = 126;
-    constexpr std::uint32_t any_of_four = 7; // magic, curses, diseases, poisons: 1 to 4
-    auto const* const auras = m.registry().try_get<Auras>(on);
-    std::uint8_t out = 0;
-    bool one = false;
-    for (std::size_t i = 0; i < spell.effect.size(); ++i)
-    {
-        auto const effect = spell.effect.at(i);
-        if (effect != dispels && effect != dispels_a_mechanic && effect != steals)
-            continue;
-        one = true;
-        auto const what = static_cast<std::uint32_t>(spell.effect_misc_value.at(i));
-        auto const goes = [&](Aura const& aura) {
-            auto const* const its = aura.origin == Aura::Origin::cast ? spell_of(m, aura.spell) : nullptr;
-            if (its == nullptr)
-                return false;
-            if (effect == dispels_a_mechanic)
-                return its->mechanic == what || std::ranges::contains(its->effect_mechanic, what);
-            return aura.harmful == friendly && (its->dispel_type == what || (what == any_of_four && its->dispel_type >= 1 && its->dispel_type <= 4));
-        };
-        if (auras != nullptr && std::ranges::any_of(auras->all, goes))
-            out = static_cast<std::uint8_t>(out | 1U << i);
-    }
-    return one ? std::optional{out} : std::nullopt;
-}
-
 spells::TargetState target_state(MapCopy const& m, entt::entity who, entt::entity on, gamedata::Spell const& spell)
 {
     auto const& r = m.registry();
@@ -205,7 +175,8 @@ spells::TargetState target_state(MapCopy const& m, entt::entity who, entt::entit
     out.in_sight = itself || in_line_of_sight(m, here, there);
     out.in_front = itself || is_in_front(here, there);
     out.behind = itself || !is_in_front(there, here);
-    out.to_dispel = to_dispel(m, spell, on, itself || out.aimed.helpable);
+    if (std::ranges::any_of(spell.effect, takes_auras_away))
+        out.to_dispel = would_take_away(m, who, on, spell);
     out.better_aura = other != nullptr && is_helpful(spell) && std::ranges::any_of(spell.effect, puts_an_aura) && has_a_better(m, on, spell, m.ref(who).guid);
     out.distance = distance(here.x - there.x, here.y - there.y, here.z - there.z);
     out.aim.friendly = out.aimed.helpable;

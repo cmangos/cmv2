@@ -29,44 +29,45 @@ constexpr std::int32_t hatchet = 304;
 
 namespace its
 {
-constexpr std::uint32_t stealth = 60'101; // what one has, that an action ends
-constexpr std::uint32_t unseen = 60'102;
-constexpr std::uint32_t with_an_item = 60'103;
-constexpr std::uint32_t late = 60'104;
-constexpr std::uint32_t plain = 60'111; // what one does
-constexpr std::uint32_t from_stealth = 60'112;
-constexpr std::uint32_t while_unseen = 60'113;
-constexpr std::uint32_t no_action = 60'114;
-constexpr std::uint32_t beside = 60'115;
-constexpr std::uint32_t portal = 60'116; // stopped by a blow
-constexpr std::uint32_t stealthed_only = 60'117;
-constexpr std::uint32_t facing = 60'118;
-constexpr std::uint32_t from_behind = 60'119;
-constexpr std::uint32_t in_water = 60'120;
-constexpr std::uint32_t outside = 60'121;
-constexpr std::uint32_t mana_comes = 60'122;
-constexpr std::uint32_t costs_mana = 60'123;
-constexpr std::uint32_t takes_nothing = 60'124;
-constexpr std::uint32_t takes_two = 60'125;
-constexpr std::uint32_t quiet = 60'126;
-constexpr std::uint32_t slow_heal = 60'127; // that a silence keeps from
-constexpr std::uint32_t shoots = 60'128;
-constexpr std::uint32_t chops = 60'129; // asks for an axe in hand
-constexpr std::uint32_t great = 60'130;        // far above whom it is for
-constexpr std::uint32_t great_for_all = 60'131;
-constexpr std::uint32_t great_to_the_end = 60'132; // likewise, and takes a while
-constexpr std::uint32_t better = 60'133;       // two ranks of one
-constexpr std::uint32_t worse = 60'134;
-constexpr std::uint32_t worse_all_the_same = 60'135;
-constexpr std::uint32_t silences = 60'141;
-constexpr std::uint32_t stuns = 60'142;
-constexpr std::uint32_t frees = 60'143;
-constexpr std::uint32_t cleans = 60'144;
-constexpr std::uint32_t sick = 60'145;
-constexpr std::uint32_t quick_channel = 60'146;
-constexpr std::uint32_t harmless = 60'147;     // on an enemy, and no fight for all that
-constexpr std::uint32_t harmless_too = 60'148;
-constexpr std::uint32_t second = 60'149; // of a second, for all: its recovery
+constexpr std::uint32_t stealth = 60'401; // what one has, that an action ends
+constexpr std::uint32_t unseen = 60'402;
+constexpr std::uint32_t with_an_item = 60'403;
+constexpr std::uint32_t late = 60'404;
+constexpr std::uint32_t plain = 60'411; // what one does
+constexpr std::uint32_t from_stealth = 60'412;
+constexpr std::uint32_t while_unseen = 60'413;
+constexpr std::uint32_t no_action = 60'414;
+constexpr std::uint32_t beside = 60'415;
+constexpr std::uint32_t portal = 60'416; // stopped by a blow
+constexpr std::uint32_t stealthed_only = 60'417;
+constexpr std::uint32_t facing = 60'418;
+constexpr std::uint32_t from_behind = 60'419;
+constexpr std::uint32_t in_water = 60'420;
+constexpr std::uint32_t outside = 60'421;
+constexpr std::uint32_t mana_comes = 60'422;
+constexpr std::uint32_t costs_mana = 60'423;
+constexpr std::uint32_t takes_nothing = 60'424;
+constexpr std::uint32_t takes_two = 60'425;
+constexpr std::uint32_t quiet = 60'426;
+constexpr std::uint32_t slow_heal = 60'427; // that a silence keeps from
+constexpr std::uint32_t shoots = 60'428;
+constexpr std::uint32_t chops = 60'429; // asks for an axe in hand
+constexpr std::uint32_t great = 60'430;        // far above whom it is for
+constexpr std::uint32_t great_for_all = 60'431;
+constexpr std::uint32_t better = 60'433;       // two ranks of one
+constexpr std::uint32_t worse = 60'434;
+constexpr std::uint32_t worse_all_the_same = 60'435;
+constexpr std::uint32_t silences = 60'441;
+constexpr std::uint32_t stuns = 60'442;
+constexpr std::uint32_t frees = 60'443;
+constexpr std::uint32_t cleans = 60'444;
+constexpr std::uint32_t sick = 60'445;
+constexpr std::uint32_t quick_channel = 60'446;
+constexpr std::uint32_t harmless = 60'447;     // on an enemy, and no fight for all that
+constexpr std::uint32_t harmless_too = 60'448;
+constexpr std::uint32_t second = 60'449; // of a second, for all: its recovery
+constexpr std::uint32_t ends_attack = 60'450;
+constexpr std::uint32_t shields = 60'451; // what it leaves keeps the next one away
 } // namespace its
 
 std::vector<gamedata::Spell> own_spells(Expansion version)
@@ -148,12 +149,11 @@ std::vector<gamedata::Spell> own_spells(Expansion version)
     chops.equipped_item_class = 2;
     chops.equipped_item_subclass = 1;
     chops.attributes_ex_c = 0x400;
-    for (auto const& [number, ex_b, time] : {std::tuple{its::great, 0U, 0}, std::tuple{its::great_for_all, 0x8U, 0}, std::tuple{its::great_to_the_end, 0U, 16}})
+    for (auto const& [number, ex_b] : {std::pair{its::great, 0U}, std::pair{its::great_for_all, 0x8U}})
     {
         auto& one = make(number, {{.effect = 6, .target = a_friend, .amount = 1, .aura = 29, .misc = 0}});
         one.spell_level = 48;
         one.attributes_ex_b = ex_b;
-        one.casting_time_index = static_cast<std::uint16_t>(time);
     }
     for (auto const& [number, level, ex_d] : {std::tuple{its::better, 10, 0U}, std::tuple{its::worse, 1, 0U}, std::tuple{its::worse_all_the_same, 1, 0x100000U}})
     {
@@ -184,6 +184,11 @@ std::vector<gamedata::Spell> own_spells(Expansion version)
     auto& second = make(its::second, {gives});
     second.start_recovery_time = 1000;
     second.start_recovery_category = 133;
+    make(its::ends_attack, {gives}).attributes = 0x100000;
+    auto& shields = make(its::shields, {strength, {.effect = 6, .target = itself, .aura = 77, .misc = 19}});
+    shields.mechanic = 19;
+    shields.attributes_ex_b = 0x200000;
+    shields.mana_cost = 10;
     return all;
 }
 
@@ -635,6 +640,14 @@ BOOST_DATA_TEST_CASE(what_holds_it, each_version, version)
     BOOST_TEST(play.ask(its::frees) == -1);
 }
 
+BOOST_DATA_TEST_CASE(nothing_to_take_away, each_version, version)
+{
+    Three play{version};
+    BOOST_TEST(play.ask(its::cleans, 2) == play.number(CastResult::nothing_to_dispel));
+    play.put(its::sick, 2);
+    BOOST_TEST(play.ask(its::cleans, 2) == -1);
+}
+
 BOOST_DATA_TEST_CASE(ranks_on_someone_else, each_version, version)
 {
     Three play{version};
@@ -693,6 +706,23 @@ BOOST_AUTO_TEST_CASE(the_mana_that_comes_back)
         return play.mana();
     };
     BOOST_TEST(after(its::mana_comes) > after(its::costs_mana));
+}
+
+// Told so whether or not it attacks.
+BOOST_DATA_TEST_CASE(one_that_ends_the_attack, each_version, version)
+{
+    Three play{version};
+    BOOST_TEST(play.ask(its::ends_attack) == -1);
+    BOOST_TEST(play.names(1).ends_with("SMSG_SPELL_GO SMSG_CANCEL_COMBAT SMSG_ATTACKSTOP"));
+}
+
+BOOST_DATA_TEST_CASE(nothing_is_paid_for_what_would_do_nothing, each_version, version)
+{
+    Three play{version};
+    BOOST_TEST(play.ask(its::shields) == -1);
+    auto const mana = play.mana();
+    BOOST_TEST(play.ask(its::shields) == play.number(CastResult::immune));
+    BOOST_TEST(play.mana() == mana);
 }
 
 BOOST_DATA_TEST_CASE(no_fight_for_that, each_version, version)

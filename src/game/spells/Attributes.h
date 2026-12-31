@@ -31,6 +31,7 @@ inline constexpr std::uint32_t outdoors = 0x00008000;
 inline constexpr std::uint32_t not_shapeshifted = 0x00010000;
 inline constexpr std::uint32_t stealthed = 0x00020000;
 inline constexpr std::uint32_t npc_level_scaling = 0x00080000;
+inline constexpr std::uint32_t ends_attack = 0x00100000; // that of who casts it
 inline constexpr std::uint32_t while_dead = 0x00800000;
 inline constexpr std::uint32_t while_mounted = 0x01000000;
 inline constexpr std::uint32_t recovery_on_event = 0x02000000; // it recovers from when its aura ends
