@@ -47,6 +47,7 @@ enum class Rule : std::uint8_t
     power_runic_loss,
     sight_distance,
     sight_margin,
+    sight_transport,
     chat_say_distance,
     chat_yell_distance,
     chat_emote_distance,
@@ -72,7 +73,7 @@ struct RuleDef
     std::string_view description;
 };
 
-inline constexpr std::array<RuleDef, 44> all{{
+inline constexpr std::array<RuleDef, 45> all{{
     {Rule::duel_countdown, "duel.countdown", 3, 1, 60, "seconds", "Between the moment a duel is accepted and its beginning"}, // below 1, the clients count for ever
     {Rule::duel_leave_distance, "duel.leave_distance", 50, 5, 500, "yards", "Who goes farther than this from the flag of its duel is told to come back"},
     {Rule::duel_return_distance, "duel.return_distance", 40, 5, 500, "yards", "How near the flag it must come back"},
@@ -105,6 +106,7 @@ inline constexpr std::array<RuleDef, 44> all{{
     {Rule::power_runic_loss, "power.runic_loss", 1, 0, 100, "times", "The runic power, likewise (3.3.5a)"},
     {Rule::sight_distance, "sight.distance", 100, 20, 533, "yards", "Players and what stands in the world come into view this far; the farther, the more a crowd costs"},
     {Rule::sight_margin, "sight.margin", 25, 0, 200, "yards", "How much farther they must go to be out of view again: else they would blink at the edge"},
+    {Rule::sight_transport, "sight.transport", 300, 100, 5000, "yards", "Ships and zeppelins come into view this far, whatever sight.distance says (the official servers of 3.3.5a: 1250)"},
     {Rule::chat_say_distance, "chat.say_distance", 25, 1, 533, "yards", "How far one hears who speaks"},
     {Rule::chat_yell_distance, "chat.yell_distance", 300, 1, 1000, "yards", "How far one hears who yells"},
     {Rule::chat_emote_distance, "chat.emote_distance", 25, 1, 533, "yards", "How far the line of an emote is read, /wave or /me"},

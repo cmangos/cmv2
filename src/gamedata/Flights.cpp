@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
-#include <locale>
 #include <ranges>
 #include <set>
 #include <sstream>
@@ -53,43 +52,12 @@ bool carries(FlightNode const& node, std::array<std::uint32_t, 2> const& any) no
     return std::ranges::contains(any, node.horde_mount) || std::ranges::contains(any, node.alliance_mount);
 }
 
-// The lines of a text of ours: a set of versions, two numbers and then `numbers`, that f keeps: whether it takes them.
-template <class Map, class ReadRest>
-cm::expected<std::array<Map, link::expansion_count>, std::string> read_lines(std::string_view text, std::string_view expected, ReadRest const& read_rest)
-{
-    std::array<Map, link::expansion_count> out;
-    std::istringstream lines{std::string{text}};
-    std::size_t number = 0;
-    for (std::string line; std::getline(lines, line);)
-    {
-        ++number;
-        line.resize(std::min(line.find('#'), line.size()));
-        std::istringstream words{line};
-        words.imbue(std::locale::classic());
-        std::string versions;
-        if (!(words >> versions))
-            continue;
-        std::uint32_t key = 0;
-        typename Map::mapped_type one;
-        std::string rest;
-        words >> key;
-        bool const good = read_rest(words, one);
-        auto const of_versions = text::set_of(versions, true);
-        if (!words || (words >> rest) || !of_versions || key == 0 || !good)
-            return cm::unexpected(std::format("line {}: expected \"{}\"", number, expected));
-        for (std::size_t version = 0; version < out.size(); ++version)
-            if ((*of_versions >> version & 1U) != 0 && !out.at(version).emplace(key, one).second)
-                return cm::unexpected(std::format("line {}: {} is there already", number, key));
-    }
-    return out;
-}
-
 } // namespace
 
 cm::expected<std::array<FlightJunctions, link::expansion_count>, std::string> read_flight_junctions(std::string_view text)
 {
     constexpr std::uint32_t most = 1000;
-    return read_lines<FlightJunctions>(text, "game path from_start from_end", [](std::istream& words, FlightJunction& one) {
+    return text::read_lines<FlightJunctions>(text, "game path from_start from_end", [](std::istream& words, FlightJunction& one) {
         words >> one.from_start >> one.from_end;
         return one.from_start <= most && one.from_end <= most;
     });
@@ -98,7 +66,7 @@ cm::expected<std::array<FlightJunctions, link::expansion_count>, std::string> re
 cm::expected<std::array<FlightMounts, link::expansion_count>, std::string> read_flight_mounts(std::string_view text)
 {
     constexpr double fastest = 50;
-    return read_lines<FlightMounts>(text, "game creature display speed", [](std::istream& words, FlightMount& one) {
+    return text::read_lines<FlightMounts>(text, "game creature display speed", [](std::istream& words, FlightMount& one) {
         words >> one.display >> one.speed;
         return one.display != 0 && one.speed >= 0 && one.speed <= fastest;
     });

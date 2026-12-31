@@ -17,6 +17,7 @@ extern const std::string_view experience;
 extern const std::string_view flight_junctions;
 extern const std::string_view flight_mounts;
 extern const std::string_view power_shares;
+extern const std::string_view ships;
 extern const std::string_view start_bars;
 extern const std::string_view start_places;
 extern const std::string_view start_stats;
@@ -83,6 +84,9 @@ cm::expected<AllRows, std::string> originals()
     auto const junctions = gamedata::read_flight_junctions(text::flight_junctions);
     if (!junctions)
         return cm::unexpected("flight_junctions: " + junctions.error());
+    auto const ships = gamedata::read_ship_kinds(text::ships);
+    if (!ships)
+        return cm::unexpected("ships: " + ships.error());
     AllRows out;
     auto const rows = [&](Table table) -> Rows& { return out.at(static_cast<std::size_t>(table)); };
     for (auto const version : versions)
@@ -121,6 +125,8 @@ cm::expected<AllRows, std::string> originals()
             rows(Table::flight_mount)[{game, creature}] = {static_cast<double>(one.display), one.speed};
         for (auto const& [path, one] : junctions->at(static_cast<std::size_t>(version)))
             rows(Table::flight_junction)[{game, path}] = {static_cast<double>(one.from_start), static_cast<double>(one.from_end)};
+        for (auto const& [ship, one] : ships->at(static_cast<std::size_t>(version)))
+            rows(Table::ship)[{game, ship}] = {static_cast<double>(one.path), static_cast<double>(one.speed), static_cast<double>(one.acceleration), static_cast<double>(one.display), static_cast<double>(one.rocks)};
         each_kind([&](std::uint8_t race, std::uint8_t of_class) {
             Key const key{game, race, of_class};
             if (auto const at = places->of(version, race, of_class))
@@ -198,6 +204,16 @@ Game game_of(AllRows const& originals, std::vector<Change> const& changed, std::
     for (auto const& [key, v] : final_rows(Table::flight_junction, originals, changed, realm))
         if (key[0] == game && key[1] <= 0xFFFFFFFF)
             out.junctions[static_cast<std::uint32_t>(key[1])] = {.from_start = whole<std::uint32_t>(v[0]), .from_end = whole<std::uint32_t>(v[1])};
+    static auto const named = gamedata::read_ship_kinds(text::ships); // a name is no number: it is no rule
+    for (auto const& [key, v] : final_rows(Table::ship, originals, changed, realm))
+        if (key[0] == game && key[1] > 0 && key[1] <= 0xFFFFFF)
+        {
+            auto const number = static_cast<std::uint32_t>(key[1]);
+            auto& one = out.ships[number] = {.path = whole<std::uint32_t>(v[0]), .speed = whole<std::uint32_t>(v[1]), .acceleration = whole<std::uint32_t>(v[2]), .display = whole<std::uint32_t>(v[3]), .rocks = whole<std::uint32_t>(v[4]), .name = {}};
+            if (named)
+                if (auto const& ours = named->at(static_cast<std::size_t>(version)); ours.contains(number))
+                    one.name = ours.at(number).name;
+        }
     return out;
 }
 

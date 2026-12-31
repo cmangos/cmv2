@@ -2,6 +2,7 @@
 #include "gamedata/Transports.h"
 
 #include "gamedata/PathNodes.h"
+#include "gamedata/TextTable.h"
 
 #include <algorithm>
 #include <array>
@@ -57,6 +58,17 @@ cm::expected<Transports, std::string> Transports::read(ClientData& client)
     for (auto const& step : steps->rows())
         out.m_lifts[step.entry].push_back({.time_ms = step.time_ms, .offset = {step.at[0], step.at[1], step.at[2]}});
     return out;
+}
+
+cm::expected<std::array<ShipKinds, link::expansion_count>, std::string> read_ship_kinds(std::string_view text)
+{
+    constexpr std::uint32_t fastest = 100;
+    return text::read_lines<ShipKinds>(text, "game ship path speed acceleration display rocks name", [](std::istream& words, ShipKind& one) {
+        words >> one.path >> one.speed >> one.acceleration >> one.display >> one.rocks >> std::ws;
+        std::getline(words, one.name);
+        one.name.erase(one.name.find_last_not_of(" \t\r") + 1);
+        return !one.name.empty() && one.path != 0 && one.speed > 0 && one.speed <= fastest && one.acceleration > 0 && one.acceleration <= fastest && one.display != 0;
+    });
 }
 
 std::span<movement::ShipNode const> Transports::ship(std::uint32_t path) const

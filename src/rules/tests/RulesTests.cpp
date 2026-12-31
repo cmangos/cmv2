@@ -66,7 +66,7 @@ struct Base
         auto opened = file != nullptr ? store::Database::open(*file) : store::Database::connect(std::get<store::ServerOptions>(place));
         BOOST_REQUIRE_MESSAGE(opened, (opened ? std::string{} : store::describe(opened.error())));
         db = std::make_unique<store::Database>(std::move(*opened));
-        auto const made = store::migrate(*db, {0x54455354, {{1, "the rules", make_tables()}, {2, "the quests", {make_table(Table::quest_experience), make_table(Table::quest_money)}}, {3, "the spells", {make_table(Table::spell_power)}}, {4, "the weather", {make_table(Table::weather)}}, {5, "the flights", {make_table(Table::flight_mount), make_table(Table::flight_junction)}}}}, {.binary_version = "test", .now = 100, .backup = false});
+        auto const made = store::migrate(*db, {0x54455354, {{1, "the rules", make_tables()}, {2, "the quests", {make_table(Table::quest_experience), make_table(Table::quest_money)}}, {3, "the spells", {make_table(Table::spell_power)}}, {4, "the weather", {make_table(Table::weather)}}, {5, "the flights", {make_table(Table::flight_mount), make_table(Table::flight_junction)}}, {6, "the ships", {make_table(Table::ship)}}}}, {.binary_version = "test", .now = 100, .backup = false});
         BOOST_REQUIRE_MESSAGE(made, (made ? std::string{} : store::describe(made.error())));
         auto const written = write_originals(*db, whole);
         BOOST_REQUIRE_MESSAGE(written, (written ? std::string{} : store::describe(written.error())));
@@ -471,6 +471,33 @@ BOOST_AUTO_TEST_CASE(how_the_taxis_fly)
     auto const now = game_of(whole, from_wire(to_wire(changes(*db).value(), realm)), every_realm, Expansion::wotlk);
     BOOST_TEST((now.mounts.at(541) == FlightMount{.display = 6852, .speed = 50}));
     BOOST_TEST((!now.junctions.contains(12) && now.junctions.size() + 1 == wotlk.junctions.size()));
+}
+
+// The ships: likewise. Their names are of the program, and no rule; one that a server adds has none.
+BOOST_AUTO_TEST_CASE(which_ships_sail)
+{
+    using link::Expansion;
+    auto const ships = gamedata::read_ship_kinds("# nothing\ntbc,wotlk 176231 292 30 1 3015 1  Ship (The Lady Mehley) # a remark\n");
+    BOOST_TEST_REQUIRE(ships.has_value());
+    gamedata::ShipKind const mehley{.path = 292, .speed = 30, .acceleration = 1, .display = 3015, .rocks = 1, .name = "Ship (The Lady Mehley)"};
+    BOOST_TEST((ships->at(0).empty() && ships->at(1) == gamedata::ShipKinds{{176231, mehley}} && ships->at(1) == ships->at(2)));
+    for (std::string const wrong : {"tbc 1 292 30 1 3015 1", "tbc 1 0 30 1 3015 1 A", "tbc 1 292 0 1 3015 1 A", "tbc 1 292 30 0 3015 1 A", "tbc 1 292 101 1 3015 1 A", "tbc 1 292 30 1 0 1 A", "tbc 0 292 30 1 3015 1 A",
+             "retail 1 292 30 1 3015 1 A", "tbc 1 292 2.5 1 3015 1 A", "tbc 1 292 30 1 3015 1 A\ntbc 1 292 30 1 3015 1 B"})
+        BOOST_TEST(!gamedata::read_ship_kinds(wrong).has_value(), wrong);
+
+    auto const& wotlk = original_game(Expansion::wotlk);
+    BOOST_TEST((original_game(Expansion::classic).ships.size() == 9U && original_game(Expansion::tbc).ships.size() == 10U && wotlk.ships.size() == 20U));
+    BOOST_TEST((wotlk.ships.at(190536) == gamedata::ShipKind{.path = 965, .speed = 21, .acceleration = 1, .display = 7446, .rocks = 1, .name = "Ship, Icebreaker (Stormwind's Pride)"}));
+    BOOST_TEST(wotlk.rules.of(Rule::sight_transport) == 300);
+
+    Cell const cell{"ship", "2/176231", "speed"};
+    BOOST_TEST(!makes_sense(cell, How::sets, 0));
+    BOOST_TEST(!makes_sense(cell, How::sets, 101));
+    BOOST_REQUIRE(change(*db, cell, realm, How::sets, 15, admin, 200).has_value());
+    BOOST_REQUIRE(change(*db, {"ship", "2/190549", "*"}, realm, How::sets, 0, admin, 200).has_value());
+    auto const now = game_of(whole, from_wire(to_wire(changes(*db).value(), realm)), every_realm, Expansion::wotlk);
+    BOOST_TEST((now.ships.at(176231).speed == 15 && now.ships.at(176231).name == "Ship (The Lady Mehley)"));
+    BOOST_TEST((!now.ships.contains(190549) && now.ships.size() + 1 == wotlk.ships.size()));
 }
 
 // What a realm is told makes there what it makes here, to the last bit; and nothing of the others.

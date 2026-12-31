@@ -1,0 +1,46 @@
+# The ships and the zeppelins of the open world: which there are, their way, how fast they go, what they look like. The clients know the points of the ways
+# (TaxiPathNode), and work out by themselves where a ship is; they do not say which ones sail. In the program; the realms may have it otherwise
+# (rules/Tables.h, ship).
+#
+# game: classic (1.12.1), tbc (2.4.3), wotlk (3.3.5a), several between commas, or *
+# ship: its number, that of its kind: the clients ask for its name by it
+# path: a number of the clients' TaxiPathNode table
+# speed, acceleration: in yards a second, and a second more, whole numbers. With others than these it still is where its clients have it, once they
+#   forgot what they were told of it before (their cache)
+# display: a number of the clients' GameObjectDisplayInfo table
+# rocks: how the water rocks it: a number of the clients' TransportPhysics table; 0: it does not
+# the rest of the line: its name
+#
+# From CMaNGOS; the times of those of 3.3.5a are those of the official servers, to the millisecond. Those of the raids and of the battlegrounds, that wait for
+# an order, are not here.
+#
+# game           ship  path speed acceleration display rocks  name
+classic         20808   241    30            1    3015     0  Ship (The Maiden's Fancy)
+tbc,wotlk       20808   241    30            1    3015     1  Ship (The Maiden's Fancy)
+*              164871   302    30            1    3031     0  Zeppelin (The Thundercaller)
+*              175080   285    30            1    3031     0  Zeppelin (The Iron Eagle)
+classic,tbc    176231   292    30            1    3015     0  Ship (The Lady Mehley)
+wotlk          176231   292    30            1    3015     1  Ship (The Lady Mehley)
+classic        176244   293    30            1    3015     0  Ship, Night Elf (Moonspray)
+tbc            176244   293    30            1    7087     0  Ship, Night Elf (Moonspray)
+wotlk          176244   293    30            1    7087     1  Ship, Night Elf (Moonspray)
+classic,tbc    176310   295    30            1    3015     0  Ship (The Bravery)
+wotlk          176310   967    30            1    3015     1  Ship (The Bravery)
+*              176495   301    30            1    3031     0  Zeppelin (The Purple Princess)
+classic        177233   303    30            1    3015     0  Ship, Night Elf (Feathermoon Ferry)
+tbc            177233   777    30            1    7087     0  Ship, Night Elf (Feathermoon Ferry)
+wotlk          177233   777    30            1    7087     1  Ship, Night Elf (Feathermoon Ferry)
+classic,tbc    181056   436     1            1    6637     0  Naxxramas
+tbc            181646   503    30            1    7087     0  Ship, Night Elf (Elune's Blessing)
+wotlk          181646   503    30            1    7087     1  Ship, Night Elf (Elune's Blessing)
+wotlk          181688   964    15            1    7446     1  Ship, Icebreaker (Northspear)
+wotlk          181689   737    30            1    7546     0  Zeppelin, Horde (Cloudkisser)
+wotlk          186238   712    30            1    7546     0  Zeppelin, Horde (The Mighty Wind)
+wotlk          186371   727    10            1    3031     0  Zeppelin
+wotlk          187038   778    20            1    7570     1  Sister Mercy
+wotlk          187568   799    30            1    7636     0  Turtle (Walker of Waves)
+wotlk          188511  1079    30            1    7636     0  Turtle (Green Island)
+wotlk          190536   965    21            1    7446     1  Ship, Icebreaker (Stormwind's Pride)
+wotlk          190549  1221    30            1    3031     0  The Zephyr
+wotlk          192241  1095     2            1    8253    61  Orgrim's Hammer
+wotlk          192242  1094     2            1    8254    61  The Skybreaker

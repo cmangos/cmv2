@@ -10,6 +10,7 @@
 #include "gamedata/StartBars.h"
 #include "gamedata/StartPlaces.h"
 #include "gamedata/StartStats.h"
+#include "gamedata/Transports.h"
 #include "rules/Climates.h"
 #include "rules/Database.h"
 
@@ -38,6 +39,7 @@ struct Game // of a realm, all changes made
     Climates climates;           // by area: what the weather is like
     gamedata::FlightMounts mounts;
     gamedata::FlightJunctions junctions;
+    gamedata::ShipKinds ships; // one that a server adds has no name
 };
 [[nodiscard]] AllRows const& the_originals(); // read once
 [[nodiscard]] Game const& original_game(link::Expansion version); // nothing changed; made once

@@ -33,8 +33,9 @@ enum class Table : std::uint8_t
     weather,          // what the weather of a place is like (rules/Climates.h)
     flight_mount,     // what the creatures that carry the players look like, and how fast they go (gamedata/Flights.h)
     flight_junction,  // where a flight of several paths leaves one for the next (the same)
+    ship,             // the ships and the zeppelins that sail, their way, how fast they go (gamedata/Transports.h)
 };
-inline constexpr std::size_t table_count = 12;
+inline constexpr std::size_t table_count = 13;
 
 struct ColumnDef
 {
@@ -66,6 +67,7 @@ inline constexpr std::array<std::string_view, 3> by_effect{"game", "spell", "eff
 inline constexpr std::array<std::string_view, 2> by_area{"game", "area"};
 inline constexpr std::array<std::string_view, 2> by_creature{"game", "creature"};
 inline constexpr std::array<std::string_view, 2> by_path{"game", "path"};
+inline constexpr std::array<std::string_view, 2> by_ship{"game", "ship"};
 inline constexpr std::array experience{ColumnDef{"experience", 1, many}};
 inline constexpr std::array class_level{ColumnDef{"strength", 1, 10'000}, ColumnDef{"agility", 1, 10'000}, ColumnDef{"stamina", 1, 10'000}, ColumnDef{"intellect", 1, 10'000},
     ColumnDef{"spirit", 1, 10'000}, ColumnDef{"health", 1, 1'000'000}, ColumnDef{"mana", 0, 1'000'000}};
@@ -88,6 +90,8 @@ inline constexpr std::array weather{ColumnDef{"kind", 0, 0xFFFF}, ColumnDef{"spr
 inline constexpr std::array flight_mount{ColumnDef{"display", 1, 0xFFFFFF}, ColumnDef{"speed", 0, 50, true}};
 // How many points of the path are left out, at each end.
 inline constexpr std::array flight_junction{ColumnDef{"from_start", 0, 1000}, ColumnDef{"from_end", 0, 1000}};
+// Whole numbers: the clients are told no others, and keep what they were told of a ship in their cache. The path, the display, how the water rocks it: numbers of the clients' TaxiPathNode, GameObjectDisplayInfo and TransportPhysics tables.
+inline constexpr std::array ship{ColumnDef{"path", 1, 0xFFFF}, ColumnDef{"speed", 1, 100}, ColumnDef{"acceleration", 1, 100}, ColumnDef{"display", 1, 0xFFFF}, ColumnDef{"rocks", 0, 0xFFFF}};
 } // namespace detail
 
 inline constexpr std::array<TableDef, table_count> tables{{
@@ -103,6 +107,7 @@ inline constexpr std::array<TableDef, table_count> tables{{
     {Table::weather, "weather", detail::by_area, detail::weather},
     {Table::flight_mount, "flight_mount", detail::by_creature, detail::flight_mount},
     {Table::flight_junction, "flight_junction", detail::by_path, detail::flight_junction},
+    {Table::ship, "ship", detail::by_ship, detail::ship},
 }};
 
 inline constexpr std::size_t most_keys = 4;
