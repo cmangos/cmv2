@@ -75,14 +75,14 @@ std::vector<std::uint8_t> write_energize_log(Gain const& gain, std::uint8_t powe
     return out;
 }
 
-std::vector<std::uint8_t> write_periodic_heal_log(Gain const& heal, std::uint32_t aura)
+std::vector<std::uint8_t> write_periodic_heal_log(Gain const& heal, std::uint32_t aura, bool critical)
 {
     auto out = head(heal);
     append_u32(out, 1);
     append_u32(out, aura);
     append_heal(out, heal);
     if (since(Expansion::wotlk))
-        out.push_back(0);
+        out.push_back(critical ? 1 : 0);
     return out;
 }
 

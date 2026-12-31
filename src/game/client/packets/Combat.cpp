@@ -305,6 +305,49 @@ std::vector<std::uint8_t> write_spell_damage(SpellDamage const& damage)
     return std::move(w).take();
 }
 
+std::vector<std::uint8_t> write_periodic_damage_log(SpellDamage const& damage, std::uint32_t aura)
+{
+    bytes::Writer w{64};
+    put_guid(w, damage.target);
+    put_guid(w, damage.caster);
+    w.u32(damage.spell);
+    w.u32(1);
+    w.u32(aura);
+    w.u32(damage.damage);
+    if (since(Expansion::wotlk))
+        w.u32(damage.overkill);
+    w.u32(give_school(damage.schools));
+    w.u32(damage.absorbed);
+    w.i32(damage.resisted);
+    if (since(Expansion::wotlk))
+        w.u8((damage.flags & spell_damage_flag::critical) != 0 ? 1 : 0);
+    return std::move(w).take();
+}
+
+cm::expected<DamageTick, std::string> read_periodic_damage_log(std::span<const std::uint8_t> body)
+{
+    bytes::Reader r{body};
+    DamageTick out;
+    auto& damage = out.damage;
+    damage.tick = true;
+    damage.target = read_packed_guid(r);
+    damage.caster = read_packed_guid(r);
+    damage.spell = r.u32();
+    bool const one = r.u32() == 1;
+    out.aura = r.u32();
+    damage.damage = r.u32();
+    if (since(Expansion::wotlk))
+        damage.overkill = r.u32();
+    bool const school_known = take_school(r.u32(), damage.schools);
+    damage.absorbed = r.u32();
+    damage.resisted = r.i32();
+    if (since(Expansion::wotlk) && r.u8() != 0)
+        damage.flags = spell_damage_flag::critical;
+    if (!r.at_end() || !one || !school_known)
+        return wrong("SMSG_PERIODICAURALOG");
+    return out;
+}
+
 cm::expected<SpellDamage, std::string> read_spell_damage(std::span<const std::uint8_t> body)
 {
     bytes::Reader r{body};

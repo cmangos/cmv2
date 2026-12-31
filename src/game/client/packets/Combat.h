@@ -14,6 +14,9 @@
 //       u32 (3.3.5a: u8) what became of whom, u32 not read, u32 spell, u32 blocked (3.3.5a: flag 0x2000), 3.3.5a: u32 rage (flag 0x800000)
 //   SMSG_SPELLNONMELEEDAMAGELOG  packed GUID whom, packed GUID who, u32 spell, u32 damage, 3.3.5a: u32 more than it had left; u8 school,
 //                                u32 absorbed, i32 resisted, u8 a tick of an aura, u8 not read, u32 blocked, u32 flags, u8 0
+//   SMSG_PERIODICAURALOG         a tick of an aura that harms (those that give: Vitals.h): packed GUID whom, packed GUID who, u32 spell, u32 count, each:
+//                                u32 kind of aura (3, 89), u32 damage, 3.3.5a: u32 more than it had left; u32 school, u32 absorbed, i32 resisted,
+//                                3.3.5a: u8 critical
 //   SMSG_SPELLLOGMISS            u32 spell, u64 who, u8 0, u32 count, each: u64 whom, u8 why
 //   SMSG_SPELLBREAKLOG           3.3.5a (2.4.3 reads it, but was sent none): packed GUID whom, packed GUID who, u32 the spell that broke them (0: a weapon), u8 not read, u32 count,
 //                                each: u32 the spell of the aura, u8 it harmed
@@ -168,6 +171,8 @@ struct SpellDamage
     friend bool operator==(SpellDamage const&, SpellDamage const&) = default;
 };
 [[nodiscard]] std::vector<std::uint8_t> write_spell_damage(SpellDamage const& damage);
+// `aura`: 3 or 89. What is blocked is not told, and no flag but that it is critical.
+[[nodiscard]] std::vector<std::uint8_t> write_periodic_damage_log(SpellDamage const& damage, std::uint32_t aura);
 
 struct SpellLogMiss
 {
@@ -214,6 +219,13 @@ struct BrokenAuras
 // Refused: the numbers for the developers of the client (flag 1), that two official captures have and a server does not send.
 [[nodiscard]] cm::expected<Strike, std::string> read_strike(std::span<const std::uint8_t> body);
 [[nodiscard]] cm::expected<SpellDamage, std::string> read_spell_damage(std::span<const std::uint8_t> body);
+struct DamageTick
+{
+    SpellDamage damage;
+    std::uint32_t aura = 0;
+};
+// Of one that harms, alone in its packet.
+[[nodiscard]] cm::expected<DamageTick, std::string> read_periodic_damage_log(std::span<const std::uint8_t> body);
 [[nodiscard]] cm::expected<SpellLogMiss, std::string> read_spell_log_miss(std::span<const std::uint8_t> body);
 [[nodiscard]] cm::expected<BrokenAuras, std::string> read_broken_auras(std::span<const std::uint8_t> body);
 

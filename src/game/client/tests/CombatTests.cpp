@@ -146,6 +146,41 @@ BOOST_AUTO_TEST_CASE(official_damage_of_spells)
     }
 }
 
+// The units have other numbers here.
+BOOST_AUTO_TEST_CASE(official_ticks)
+{
+    auto const tick_of = [](std::string_view hex, std::uint32_t aura) {
+        return same_bytes(hex, read_periodic_damage_log, [aura](DamageTick const& tick) {
+            BOOST_TEST(tick.aura == aura);
+            return write_periodic_damage_log(tick.damage, tick.aura);
+        }).damage;
+    };
+    {
+        ScopedVersion const version{Expansion::wotlk};
+        BOOST_TEST((tick_of("01050106bebd00000100000003000000090600000000000001000000000000000000000000", 3) ==
+                    SpellDamage{.target = 5, .caster = 6, .spell = 48574, .damage = 1545, .schools = 1, .tick = true}));
+        BOOST_TEST((tick_of("010501062a46000001000000030000005c0200000000000004000000000000004c00000001", 3) ==
+                    SpellDamage{.target = 5, .caster = 6, .spell = 17962, .damage = 604, .schools = 4, .resisted = 76, .tick = true, .flags = spell_damage_flag::critical}));
+        BOOST_TEST((tick_of("010501068cc200000100000003000000000000000000000001000000340100000000000000", 3) ==
+                    SpellDamage{.target = 5, .caster = 6, .spell = 49804, .damage = 0, .schools = 1, .absorbed = 308, .tick = true}));
+        BOOST_TEST((tick_of("01050106b1310000010000000300000045010000f300000001000000000000000000000000", 3) ==
+                    SpellDamage{.target = 5, .caster = 6, .spell = 12721, .damage = 325, .overkill = 243, .schools = 1, .tick = true}));
+        BOOST_TEST(tick_of("01050106941201000100000059000000061d00000000000010000000000000000000000000", 89).damage == 7430U);
+    }
+    {
+        ScopedVersion const version{Expansion::tbc};
+        BOOST_TEST((tick_of("010501064f6a000001000000030000006d000000020000000000000067000000", 3) ==
+                    SpellDamage{.target = 5, .caster = 6, .spell = 27215, .damage = 109, .schools = 2, .resisted = 103, .tick = true}));
+        BOOST_TEST((tick_of("01050106997e000001000000030000000000000005000000ce06000000000000", 3) ==
+                    SpellDamage{.target = 5, .caster = 6, .spell = 32409, .damage = 0, .schools = 5, .absorbed = 1742, .tick = true}));
+    }
+    ScopedVersion const version{Expansion::classic}; // the number of its school: 3 is nature
+    BOOST_TEST((tick_of("0105010666220000" "01000000" "03000000" "0d000000" "03000000" "00000000" "04000000", 3) ==
+                SpellDamage{.target = 5, .caster = 6, .spell = 8806, .damage = 13, .schools = 8, .resisted = 4, .tick = true}));
+    auto const heal = [] { ScopedVersion const newer{Expansion::wotlk}; return read_periodic_damage_log(from_hex("010501068b00000001000000080000000900000000000000000000000000")); }();
+    BOOST_TEST(!heal); // not one that harms
+}
+
 BOOST_AUTO_TEST_CASE(every_school_by_its_number_or_its_mask)
 {
     for (auto const expansion : all_versions)

@@ -9,6 +9,7 @@
 //                          u8 critical, since 2.4.3 u8 0
 //   SMSG_SPELLENERGIZELOG  packed GUID, packed GUID, u32 spell, u32 which power, u32 amount
 //   SMSG_PERIODICAURALOG   packed GUID of whom it is on, packed GUID of who put it, u32 spell, u32 count, each: u32 kind of aura, then
+//                            3, 89: Combat.h
 //                            8, 20: u32 healed, 3.3.5a: u32 too much, u32 absorbed, u8 critical
 //                            21, 24: u32 which power, u32 amount
 //
@@ -50,7 +51,7 @@ struct Gain // of health or of a power, by a spell
 [[nodiscard]] std::vector<std::uint8_t> write_heal_log(Gain const& heal, bool critical);
 [[nodiscard]] std::vector<std::uint8_t> write_energize_log(Gain const& gain, std::uint8_t power);
 // `aura`: 8 or 20.
-[[nodiscard]] std::vector<std::uint8_t> write_periodic_heal_log(Gain const& heal, std::uint32_t aura);
+[[nodiscard]] std::vector<std::uint8_t> write_periodic_heal_log(Gain const& heal, std::uint32_t aura, bool critical = false);
 // `aura`: 21 or 24.
 [[nodiscard]] std::vector<std::uint8_t> write_periodic_energize_log(Gain const& gain, std::uint32_t aura, std::uint8_t power);
 [[nodiscard]] std::vector<std::uint8_t> write_power_update(std::uint64_t unit, std::uint8_t power, std::uint32_t value);
