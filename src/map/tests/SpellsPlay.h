@@ -138,6 +138,9 @@ inline constexpr std::uint32_t critical_pains = 60206; // 3.3.5a: the ticks of t
 inline constexpr std::uint32_t agony = 980;            // a script's
 inline constexpr std::uint32_t bleeds = 60207;         // of a weapon
 inline constexpr std::uint32_t no_shadow = 60208;      // no damage of it
+inline constexpr std::uint32_t with_the_swing = 60480; // mud, in place of the next swing
+inline constexpr std::uint32_t mine = 60481;           // two ranks of what one puts on oneself
+inline constexpr std::uint32_t mine_2 = 60482;
 inline constexpr std::uint32_t once_only = 60009; // makes the next spell quicker
 } // namespace id
 
@@ -284,6 +287,21 @@ inline Magic small_magic(Expansion version)
     auto& stab = make(id::stab, "Stab", {{.effect = 2, .target = an_enemy, .amount = 20}});
     stab.range_index = 5;
     stab.defense_type = 2;
+    auto& swung = make(id::with_the_swing, "With The Swing", {{.effect = 6, .target = an_enemy, .amount = -30, .aura = 33}});
+    swung.attributes = 0x404;
+    swung.power_type = 1;
+    swung.mana_cost = 150;
+    swung.start_recovery_time = 0;
+    swung.duration_index = 8;
+    for (auto const number : {id::mine, id::mine_2})
+    {
+        auto& one = make(number, "Mine", {{.effect = 6, .target = itself, .amount = 1, .aura = 29, .misc = 1}});
+        one.spell_level = number == id::mine ? 1 : 10;
+        one.spell_class_set = 6;
+        one.spell_class_mask = {0x200000, 0, 0};
+        one.duration_index = 30;
+        one.start_recovery_time = 0;
+    }
     auto& incinerate = make(id::incinerate, "Incinerate", {{.effect = 2, .target = an_enemy, .amount = 20}});
     incinerate.range_index = 5;
     incinerate.defense_type = 1;

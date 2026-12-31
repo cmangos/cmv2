@@ -160,33 +160,10 @@ void fail_at_its_end(MapCopy& m, entt::entity who, Cast const& cast, Refusal con
     tell_failed(m, who, cast, why, Failed::at_its_end);
 }
 
-// --- What an action takes away ---
-
-// The auras it has that end when it does one of these (Spell::aura_interrupt_flags): stealth, a feigned death... Not those of the very spell it casts.
-void act(MapCopy& m, entt::entity who, gamedata::Spell const& spell, std::uint32_t what)
-{
-    constexpr std::uint8_t stealth = 5; // Spell::dispel_type
-    constexpr std::uint8_t invisibility = 6;
-    auto const guid = m.ref(who).guid;
-    std::vector<std::uint32_t> out;
-    for (auto const& aura : m.registry().get<Auras>(who).all)
-    {
-        auto const* const its = aura.origin == Aura::Origin::cast ? spell_of(m, aura.spell) : nullptr;
-        if (its == nullptr || (its->aura_interrupt_flags & what) == 0 || (its->id == spell.id && aura.caster == guid) ||
-            ((spell.attributes_ex & spells::attribute_ex::while_stealthed) != 0 && its->dispel_type == stealth) ||
-            ((spell.attributes_ex_b & spells::attribute_ex_b::while_invisible) != 0 && its->dispel_type == invisibility))
-            continue;
-        out.push_back(aura.id);
-    }
-    for (auto const id : out)
-        remove_aura(m, who, id);
-    if (!out.empty())
-        settle(m, who);
-}
 void act_late(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell const& spell)
 {
     if (!cast.triggered && (spell.attributes_ex_b & spells::attribute_ex_b::no_action) == 0)
-        act(m, who, spell, spells::aura_interrupt::late_action);
+        end_by_an_action(m, who, spell, spells::aura_interrupt::late_action);
 }
 
 // From centre to centre, however near: measured, the official servers had no least distance.
@@ -329,6 +306,35 @@ void cast_over(MapCopy& m, entt::entity who, Deadline const& deadline)
         after_its_cast(m, who, *spell, false);
 }
 
+// --- One that goes with the next swing ---
+
+Cast swung(MapCopy const& m, entt::entity who, entt::entity on, NextSwing const& its)
+{
+    Cast out{.spell = its.spell, .count = its.count, .targets = {}, .on = {}, .item = {}, .since = m.now(), .until = m.now(), .from = m.place(who)};
+    if (on == entt::null)
+        return out;
+    out.on = m.ref(on);
+    out.targets.mask = client::target_flag::unit;
+    out.targets.object = out.on.guid;
+    return out;
+}
+bool goes_with_the_swing(MapCopy& m, entt::entity who, entt::entity on, NextSwing const& its)
+{
+    auto const* const spell = spell_of(m, its.spell);
+    auto const cast = swung(m, who, on, its);
+    if (spell == nullptr)
+        return false;
+    Situation now{m, who, *spell, on, cast.targets};
+    now.request.finishing = true;
+    if (auto const refused = refusal(m, who, *spell, now, on, {}))
+        return fail_at_its_end(m, who, cast, refused), false;
+    return finish(m, who, cast, *spell, false);
+}
+void does_not_go(MapCopy& m, entt::entity who, NextSwing const& its)
+{
+    tell_failed(m, who, swung(m, who, entt::null, its), {CastResult::interrupted}, Failed::stopped);
+}
+
 // --- What its client asks ---
 
 void on_cast(MapCopy& m, entt::entity who, Packet const& packet)
@@ -343,6 +349,8 @@ void on_cancel_cast(MapCopy& m, entt::entity who, Packet const& packet)
     auto const* const cast = m.registry().try_get<Cast>(who);
     if (asked && cast != nullptr && !cast->channels && cast->spell == asked->spell)
         stop_casting(m, who, CastResult::interrupted);
+    else if (asked)
+        give_up_the_swing(m, who, asked->spell);
 }
 
 // Those who cast and took a step.
@@ -430,7 +438,7 @@ void cast_by_itself(MapCopy& m, entt::entity who, std::uint32_t spell)
 
 std::string not_done_here(gamedata::Spell const& spell, Expansion version, bool on_unit, bool carries)
 {
-    if (spells::is_next_swing(spell) || spells::is_auto_repeat(spell))
+    if (spells::is_auto_repeat(spell))
         return "it goes with the blows";
     if (!carries && (std::ranges::any_of(spell.reagent, [](auto const item) { return item > 0; }) || spell.totem != std::array<std::uint32_t, 2>{} ||
                         spell.required_totem_category != std::array<std::uint16_t, 2>{}))
@@ -503,9 +511,18 @@ bool cast(MapCopy& m, entt::entity who, client::CastRequest const& request, std:
 
     auto const recovery = spells::recovery(data, *spell, now.caster, item ? item->recovery : spells::ItemRecovery{});
     if (item)
-        act(m, who, *spell, spells::aura_interrupt::use_of_item);
+        end_by_an_action(m, who, *spell, spells::aura_interrupt::use_of_item);
     if ((spell->attributes_ex_b & spells::attribute_ex_b::no_action) == 0)
-        act(m, who, *spell, spells::aura_interrupt::action);
+        end_by_an_action(m, who, *spell, spells::aura_interrupt::action);
+    if (spells::is_next_swing(*spell))
+    {
+        cooldowns_of(m, who).start(spell->id, 0, {.global_category = recovery.global_category, .global_ms = recovery.global_ms}, time_of(m.now()));
+        // The one it takes the place of is told of before.
+        give_up_the_swing(m, who, waiting_for_the_swing(m, who) == nullptr ? 0 : waiting_for_the_swing(m, who)->spell);
+        tell_start(m, watchers(m, who, true), who, {.spell = spell->id, .count = request.count, .targets = request.targets, .on = {}, .item = {}, .since = {}, .until = {}, .from = {}}, *spell, 0);
+        wait_for_the_swing(m, who, {.spell = spell->id, .count = request.count, .strike = &goes_with_the_swing, .lost = &does_not_go});
+        return true;
+    }
     if (auto const* const held = r.try_get<Cast>(who); held != nullptr && held->channels)
         if (auto const* const channel = spell_of(m, held->spell); channel == nullptr || ms != 0 || spells::cuts_channel(*spell, *channel))
             end_channel(m, who);

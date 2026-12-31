@@ -7,6 +7,7 @@
 //   begun      all who see it are told; who comes to see it meanwhile too. The global cooldown runs from there
 //              What its caster has that an action ends (stealth, a feigned death) goes before that is told, and the channel it held
 //   stopped    by its player, by a step, by leaving its map; put back by a blow (push_back(), from Blows.h)
+//              One that goes with the next swing of the main hand is told, then waits for it (Swings.h), and keeps no other from being cast
 //   ended      checked again, then paid, then its recovery begins, then it does what it does
 //
 // Between two players only; nobody can be harmed but by who may strike it (Fighting.h). Without the client's data, everything is refused.

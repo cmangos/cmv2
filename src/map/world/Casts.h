@@ -27,6 +27,10 @@ struct Cast // the one it casts, or channels
 [[nodiscard]] spells::Caster caster_of(MapCopy const& m, entt::entity who, gamedata::Spell const& spell);
 void refuse(MapCopy const& m, entt::entity who, std::uint32_t spell, std::uint8_t count, spells::Refusal const& why);
 
+// AuraBreaks.cpp. What it has that ends when it does one of these (Spell::aura_interrupt_flags): stealth, a feigned death... Not what the very spell it casts
+// gave it.
+void end_by_an_action(MapCopy& m, entt::entity who, gamedata::Spell const& spell, std::uint32_t what);
+
 // Channels.cpp. Its time begins: shown, told.
 void begin_channel(MapCopy& m, entt::entity who, Cast cast, std::uint32_t ms);
 void end_channel(MapCopy& m, entt::entity who);

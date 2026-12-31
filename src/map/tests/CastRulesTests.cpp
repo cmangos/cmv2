@@ -216,7 +216,7 @@ struct Three : Play
         shared_tables->set_magic(version, more_magic(version, own_spells(version)));
         shared_tables->set_item_cards(version, gamedata::ItemCards::parse(cards).value());
         open();
-        std::vector<std::uint32_t> known{id::lesser_heal, id::evocation, id::fortitude, id::renew, id::duel};
+        std::vector<std::uint32_t> known{id::lesser_heal, id::evocation, id::fortitude, id::renew, id::duel, id::mine, id::mine_2};
         for (auto const& one : own_spells(version))
             known.push_back(one.id);
         auto who = character(1, priest, known);
@@ -623,6 +623,8 @@ BOOST_DATA_TEST_CASE(under_the_open_sky, each_version, version)
     BOOST_TEST(play.ask(its::outside) == (wotlk ? -1 : play.number(CastResult::only_outdoors)));
     play.shared_tables->set_terrain(version, floored(version, 0x8000));
     BOOST_TEST(play.ask(its::outside) == (wotlk ? play.number(CastResult::only_outdoors) : -1));
+    play.shared_tables->set_terrain(version, floored(version, 0x2008));
+    BOOST_TEST(play.ask(its::outside) == (wotlk ? -1 : play.number(CastResult::only_outdoors)));
 }
 
 BOOST_DATA_TEST_CASE(what_holds_it, each_version, version)
@@ -658,6 +660,9 @@ BOOST_DATA_TEST_CASE(ranks_on_someone_else, each_version, version)
     play.turn();
     BOOST_TEST(play.ask(its::worse, 2) == play.number(CastResult::aura_bounced));
     BOOST_TEST(play.ask(its::worse_all_the_same, 2) == -1);
+    // On oneself, by a spell that names nobody.
+    BOOST_TEST(play.ask(id::mine_2) == -1);
+    BOOST_TEST(play.ask(id::mine) == play.number(CastResult::aura_bounced));
 }
 
 // --- What it carries, what it pays ---

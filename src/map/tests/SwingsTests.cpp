@@ -701,6 +701,75 @@ BOOST_DATA_TEST_CASE(a_spell_that_waits_for_the_swing, each_version, version)
     BOOST_TEST(done == 2);
 }
 
+// The swing begins again when a spell goes that breaks its rhythm.
+BOOST_DATA_TEST_CASE(a_cast_makes_it_begin_again, each_version, version)
+{
+    Swordplay play{version};
+    play.here().set(play.entity(1), Field::UNIT_FIELD_POWER1, 1000, {});
+    play.attack(1, 2);
+    BOOST_TEST(play.rhythm(1, 1s) == "1");
+    play.cast(1, id::lesser_heal, 1);
+    BOOST_TEST(play.rhythm(1, 1500ms).empty());
+    BOOST_TEST(!world::is_casting(play.here(), play.entity(1)));
+    BOOST_TEST(play.rhythm(1, 2500ms) == "20"); // else at once: it was due since half a second
+}
+
+// One of the spells of the clients that go with the swing, from its request on.
+BOOST_DATA_TEST_CASE(a_spell_in_place_of_the_swing, each_version, version)
+{
+    Swordplay play{version};
+    world::learn(play.here(), play.entity(1), id::with_the_swing);
+    auto const rage = [&](std::uint32_t is) { play.here().set(play.entity(1), Field::UNIT_FIELD_POWER2, is, {}); };
+    auto const has = [&] { return world::has_aura(play.here(), play.entity(2), id::with_the_swing); };
+    play.here().set(play.entity(1), Field::UNIT_FIELD_POWER1, 1000, {});
+    play.told.clear();
+    play.cast(1, id::with_the_swing, 2);
+    BOOST_TEST(play.refused(1) == play.number(spells::CastResult::no_power));
+    rage(300);
+    play.attack(1, 2);
+    BOOST_TEST(play.rhythm(1, 1s) == "1");
+    play.told.clear();
+    play.cast(1, id::with_the_swing, 2, 4);
+    BOOST_TEST(play.names(1) == "SMSG_SPELL_START");
+    BOOST_TEST(play.names(3) == "SMSG_SPELL_START");
+    play.cast(1, id::lesser_heal, 1); // it keeps no other from being cast
+    BOOST_TEST(world::is_casting(play.here(), play.entity(1)));
+    play.say(1, Opcode::CMSG_CANCEL_CAST, client::write_cancel_cast({.spell = id::lesser_heal}));
+    BOOST_TEST_REQUIRE(world::waiting_for_the_swing(play.here(), play.entity(1)) != nullptr);
+    play.told.clear();
+    auto const before = play.field(1, Field::UNIT_FIELD_POWER2);
+    BOOST_TEST(play.rhythm(1, 1500ms).empty()); // in place of the one that was due
+    BOOST_TEST(play.heard(3, Opcode::SMSG_SPELL_GO).size() == 1U);
+    BOOST_TEST(int{client::read_spell_go(play.heard(1, Opcode::SMSG_SPELL_GO).at(0)).value().head.count} == (version == Expansion::wotlk ? 4 : 0));
+    BOOST_TEST(has());
+    BOOST_TEST(play.field(1, Field::UNIT_FIELD_POWER2) <= before - 150); // paid then
+
+    // Nothing left to pay with when its time comes: it fails, and the hand strikes.
+    rage(150);
+    play.told.clear();
+    play.cast(1, id::with_the_swing, 2);
+    rage(0);
+    BOOST_TEST(!play.rhythm(1, 2s).empty());
+    BOOST_TEST(play.refused(1) == play.number(spells::CastResult::no_power));
+    BOOST_TEST(play.heard(3, Opcode::SMSG_SPELL_FAILED_OTHER).size() == 1U);
+    BOOST_TEST(play.heard(3, Opcode::SMSG_SPELL_FAILURE).empty());
+
+    // Given up, by its client, and with the attack.
+    for (bool const by_name : {true, false})
+    {
+        rage(150);
+        play.cast(1, id::with_the_swing, 2);
+        play.told.clear();
+        if (by_name)
+            play.say(1, Opcode::CMSG_CANCEL_CAST, client::write_cancel_cast({.spell = id::with_the_swing}));
+        else
+            play.stop(1);
+        BOOST_TEST(play.heard(3, Opcode::SMSG_SPELL_FAILURE).size() == 1U);
+        BOOST_TEST(play.refused(1) == play.number(spells::CastResult::interrupted));
+        BOOST_TEST(world::waiting_for_the_swing(play.here(), play.entity(1)) == nullptr);
+    }
+}
+
 namespace
 {
 std::vector<Clock::time_point> shot;
