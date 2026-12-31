@@ -88,12 +88,14 @@ void disturb_its_cast(MapCopy& m, Blow const& blow)
 {
     auto const* const cast = m.registry().try_get<Cast>(blow.on);
     auto const* const spell = cast == nullptr ? nullptr : spell_of(m, cast->spell);
-    if (spell == nullptr || (cast->channels && blow.by == blow.on))
+    if (cast != nullptr && (spell == nullptr || (cast->channels && blow.by == blow.on)))
         return;
     if (auto const* const by = blow.hit.spell == 0 ? nullptr : spell_of(m, blow.hit.spell);
         by != nullptr && ((by->attributes_ex_c & spells::attribute_ex_c::as_a_tick) != 0 || (by->attributes_ex_g & spells::attribute_ex_g::disturbs_no_cast) != 0))
         return;
-    if (!cast->channels && (spell->interrupt_flags & spells::interrupt::damage) != 0)
+    if (cast == nullptr)
+        push_back(m, blow.on); // what it shoots, if it does
+    else if (!cast->channels && (spell->interrupt_flags & spells::interrupt::damage) != 0)
         stop_casting(m, blow.on, spells::CastResult::interrupted_combat);
     else if (cast->channels || (spell->attributes_ex_f & spells::attribute_ex_f::never_put_back) == 0)
         push_back(m, blow.on);

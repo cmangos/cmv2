@@ -32,6 +32,7 @@ inline constexpr char const* weapons = "100\tA sword of 2.0\t\titem_class=2 item
                                 "105\tA shield\t\titem_class=4 item_subclass=6 inventory_type=14 block=30 max_durability=20\n"
                                 "106\tA bow\t\titem_class=2 item_subclass=2 inventory_type=15 delay_ms=2500 damage_min_1=50 damage_max_1=50 max_durability=20\n"
                                 "108\tAn arrow\t\titem_class=6 item_subclass=2 inventory_type=24 display_id=5996 stackable=200\n"
+                                "109\tA wand of 1.5, of fire\t\titem_class=2 item_subclass=19 inventory_type=26 delay_ms=1500 damage_min_1=60 damage_max_1=60 damage_school_1=2 max_durability=20\n"
                                 "107\tA plate\t\titem_class=4 item_subclass=4 inventory_type=5 armor=5500 max_durability=20\n";
 inline constexpr std::uint8_t main_hand = 15;
 inline constexpr std::uint8_t off_hand = 16;
@@ -76,9 +77,9 @@ public:
     static Character fighter(Guid guid, Held const& held, float x)
     {
         auto who = character(guid, warrior, {id::duel, id::flurry, id::until_it_strikes, id::lesser_heal, id::defends, id::sinister, id::backstab, id::eviscerate, id::hamstring, id::off_handed,
-            id::bash, id::overpower, id::premeditation, id::slice, id::hammer, id::shot, id::heroic, id::takes_more, id::untouchable, id::barrier, id::mana_barrier, id::fireball}, 60, x);
+            id::bash, id::overpower, id::premeditation, id::slice, id::hammer, id::shot, id::heroic, id::takes_more, id::untouchable, id::barrier, id::mana_barrier, id::fireball, id::shoots, id::wand, id::shock, id::frostbolt}, 60, x);
         who.rows.character_sheet->outfit_given = true;
-        for (auto const skill : {43, 95, 162})
+        for (auto const skill : {43, 45, 95, 162, 228})
             who.rows.character_skill.push_back({.skill_id = static_cast<decltype(link::msg::gen::CharacterSkillRow::skill_id)>(skill), .skill_value = 300, .skill_max = 300});
         for (auto const& [slot, entry] : held)
         {

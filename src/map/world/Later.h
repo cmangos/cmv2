@@ -36,6 +36,7 @@ struct SentSpell
     bool flies = false;       // its auras come before its damage; else each effect in its turn
     std::optional<client::Miss> missed{}; // it does nothing then, but to be heard of
     std::uint32_t socket = 0; // of a glyph
+    std::uint8_t schools = 0; // when its row does not say them: a wand's (Shots.h); 0: it does
     FromCast from{};
 };
 using Land = void (*)(MapCopy& m, entt::entity from, entt::entity on, SentSpell const& sent);

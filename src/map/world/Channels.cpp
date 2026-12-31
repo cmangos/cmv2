@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// A spell that lasts as long as its caster holds it: how it is told, shown and ended.
+// A spell that lasts as long as its caster holds it: how it is told, shown and ended. And what a blow does to one that is held, or cast.
 #include "game/spells/Attributes.h"
 #include "map/world/Auras.h"
 #include "map/world/Book.h"
@@ -9,6 +9,7 @@
 #include "map/world/Subjects.h"
 
 #include <algorithm>
+#include <chrono>
 #include <utility>
 
 namespace cm::map::world
@@ -99,7 +100,7 @@ void push_channel_back(MapCopy& m, entt::entity who)
 {
     auto& cast = m.registry().get<Cast>(who);
     auto const* const spell = spell_of(m, cast.spell);
-    if (spell == nullptr || (spell->channel_interrupt_flags & 0x4000U) == 0)
+    if (spell == nullptr || (spell->channel_interrupt_flags & 0x4000U) == 0 || (client::since(Expansion::wotlk) && cast.pushed >= 2))
         return;
     auto const all = std::chrono::duration_cast<milliseconds>(cast.until - cast.since);
     auto const less = client::since(Expansion::wotlk) ? all / 4 : milliseconds{blow_before_wotlk(cast.pushed)};
@@ -113,6 +114,21 @@ void push_channel_back(MapCopy& m, entt::entity who)
     cast.deadline = m.later(cast.until, who, &channel_over);
     auto const left = static_cast<std::uint32_t>(std::chrono::duration_cast<milliseconds>(cast.until - m.now()).count());
     tell_channel(m, who, Opcode::MSG_CHANNEL_UPDATE, client::write_channel_update(m.ref(who).guid, left));
+}
+
+Clock::duration put_back(MapCopy& m, entt::entity who, Cast& cast)
+{
+    bool const wotlk = client::since(Expansion::wotlk);
+    if (wotlk && cast.pushed >= 2)
+        return {}; // twice at most
+    // Never longer than it was at first.
+    auto const more = std::min<Clock::duration>(milliseconds{wotlk ? 500 : blow_before_wotlk(cast.pushed)}, m.now() - cast.since);
+    ++cast.pushed;
+    cast.since += more;
+    cast.until += more;
+    m.send(watchers(m, who, true), Opcode::SMSG_SPELL_DELAYED,
+        client::write_spell_delayed(m.ref(who).guid, static_cast<std::uint32_t>(std::chrono::duration_cast<milliseconds>(more).count())));
+    return more;
 }
 
 void channels(Subjects& to)

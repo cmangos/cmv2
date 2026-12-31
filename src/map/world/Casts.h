@@ -4,6 +4,8 @@
 
 #include "map/world/Spells.h"
 
+#include <vector>
+
 namespace cm::map::world
 {
 
@@ -24,11 +26,29 @@ struct Cast // the one it casts, or channels
     bool by_a_proc = false;  // an aura set it off: triggered
     bool without_a_start = false; // likewise: its end alone is told
     std::optional<std::int32_t> amount{}; // likewise: of its first effect
+    bool repeats = false; // by itself, its player asked for the first one: Shots.h
 };
 
 // All that the formulas ask of one who casts this spell.
 [[nodiscard]] spells::Caster caster_of(MapCopy const& m, entt::entity who, gamedata::Spell const& spell);
 void refuse(MapCopy const& m, entt::entity who, std::uint32_t spell, std::uint8_t count, spells::Refusal const& why);
+
+// Its steps, one by one. What the checks ask, then what they leave to who has the world.
+class Situation;
+[[nodiscard]] spells::Refusal refusal(MapCopy const& m, entt::entity who, gamedata::Spell const& spell, Situation& now, entt::entity on, std::optional<ByItem> const& item);
+void tell_start(MapCopy const& m, std::vector<std::uint64_t> to, entt::entity who, Cast const& cast, gamedata::Spell const& spell, std::uint32_t ms);
+// Everything went well: it is paid, done, told. `at_once`: nobody heard of it yet. False: what it uses up could not be taken, and that was said.
+bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell const& spell, bool at_once);
+// To its player; to all, itself too. As the official servers: what fails when it ends is not said as what is stopped before. Only the latter has
+// SMSG_SPELL_FAILURE, first, and that one never gives the reason of a check.
+enum class Failed : std::uint8_t
+{
+    at_its_end,
+    stopped,
+};
+void tell_failed(MapCopy const& m, entt::entity who, Cast const& cast, spells::Refusal const& why, Failed how);
+// A blow makes it last longer, and that is told: by how much; 0: not any more (Channels.cpp). Its deadline is for who has it.
+Clock::duration put_back(MapCopy& m, entt::entity who, Cast& cast);
 
 // AuraBreaks.cpp. What it has that ends when it does one of these (Spell::aura_interrupt_flags): stealth, a feigned death... Not what the very spell it casts
 // gave it.

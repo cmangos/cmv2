@@ -38,7 +38,7 @@ cm_add_test(cm_map_items_tests DOMAINS map items SOURCES tests/ItemsTests.cpp LI
 # What it chooses to show, its reputations, its titles; to look at another one.
 cm_add_test(cm_map_sheet_tests DOMAINS map SOURCES tests/InspectTests.cpp tests/Main.cpp tests/ReputationTests.cpp tests/TitlesTests.cpp LIBS cm::map EnTT::EnTT)
 # Two that fight: the duel, the blows, the swings of their weapons, the damage of spells (on the client's too, with CM_REAL_CLIENT_DATA), who is in combat, what is on its way, what is heard of all that.
-cm_add_test(cm_map_duels_tests DOMAINS map SOURCES tests/AbilitiesTests.cpp tests/BlowsTests.cpp tests/ChargesTests.cpp tests/ControlsTests.cpp tests/DamageTests.cpp tests/DrivesTests.cpp tests/DuelsTests.cpp tests/HappeningsTests.cpp tests/ImmunitiesTests.cpp tests/LaterTests.cpp tests/Main.cpp tests/ProcsTests.cpp tests/RealCastsTests.cpp tests/RealChargesTests.cpp tests/RealDamageTests.cpp tests/RealProcsTests.cpp tests/TicksTests.cpp tests/SwingsTests.cpp LIBS cm::map cm::extract_manifest cm::paths EnTT::EnTT)
+cm_add_test(cm_map_duels_tests DOMAINS map SOURCES tests/AbilitiesTests.cpp tests/BlowsTests.cpp tests/ChargesTests.cpp tests/ControlsTests.cpp tests/DamageTests.cpp tests/DrivesTests.cpp tests/DuelsTests.cpp tests/HappeningsTests.cpp tests/ImmunitiesTests.cpp tests/LaterTests.cpp tests/Main.cpp tests/ProcsTests.cpp tests/RealCastsTests.cpp tests/RealChargesTests.cpp tests/RealDamageTests.cpp tests/RealProcsTests.cpp tests/ShotsTests.cpp tests/TicksTests.cpp tests/SwingsTests.cpp LIBS cm::map cm::extract_manifest cm::paths EnTT::EnTT)
 if(TARGET cm_map_duels_tests)
     target_compile_definitions(cm_map_duels_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data")
 endif()

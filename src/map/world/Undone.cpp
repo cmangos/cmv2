@@ -108,8 +108,8 @@ std::string why_not_put(gamedata::Spell const& spell, std::size_t effect, Asked 
 
 std::string whole(gamedata::Spell const& spell, bool on_unit, Asked const& asked)
 {
-    if (spells::is_auto_repeat(spell))
-        return "it goes with the blows";
+    if (spells::is_auto_repeat(spell) && asked.depth > 0)
+        return "it repeats itself, for who asks for it"; // Shots.h
     if (!asked.carries && (std::ranges::any_of(spell.reagent, [](auto const item) { return item > 0; }) || spell.totem != std::array<std::uint32_t, 2>{} ||
                               spell.required_totem_category != std::array<std::uint16_t, 2>{}))
         return "it takes something, or asks for a tool";

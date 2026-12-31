@@ -19,6 +19,7 @@
 #include "map/world/Interrupts.h"
 #include "map/world/Resisting.h"
 #include "map/world/Shared.h"
+#include "map/world/Shots.h"
 #include "map/world/Sight.h"
 #include "map/world/SpellDamage.h"
 #include "map/world/Spells.h"
@@ -218,6 +219,8 @@ SentSpell settled(MapCopy& m, Leaving const& leaving)
     how.combo_points = combo_points(m, caster, on == caster ? entt::entity{entt::null} : on);
     SentSpell out{.spell = spell.id, .effects = effects, .level = level_of(m, caster), .points = how.combo_points, .harmful = hostile,
         .flies = on != caster && spell.speed > 0};
+    if (auto const* const row = spell_of(m, spell.id); row != nullptr && spells::schools_of(*row) != spells::schools_of(spell))
+        out.schools = spells::schools_of(spell);
     auto const kept = kept_away(m, caster, on, spell, effects, hostile, how);
     out.missed = missed_by(m, caster, on, spell, how, {.hostile = hostile, .immune = kept.whole});
     if (out.missed)
@@ -264,9 +267,11 @@ SentSpell settled(MapCopy& m, Leaving const& leaving)
 
 void land_spell(MapCopy& m, entt::entity from, entt::entity on, SentSpell const& sent)
 {
-    auto const* const spell = spell_of(m, sent.spell);
+    auto const* spell = spell_of(m, sent.spell);
     if (spell == nullptr) // the tables were changed meanwhile
         return;
+    if (sent.schools != 0)
+        spell = &of_schools(m, *spell, sent.schools);
     auto const it_missed = [&](client::Miss why) { // the two fight, and it is heard of; not between friends
         if (sent.harmful)
             strike(m, {.by = from, .on = on, .hit = {.kind = strikes_with_a_weapon(*spell) ? Hit::Kind::ability : Hit::Kind::magic, .hand = hand_of(*spell),

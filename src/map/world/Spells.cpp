@@ -24,6 +24,7 @@
 #include "map/world/Resisting.h"
 #include "map/world/Runes.h"
 #include "map/world/Shared.h"
+#include "map/world/Shots.h"
 #include "map/world/Sight.h"
 #include "map/world/Situation.h"
 #include "map/world/SpellDamage.h"
@@ -67,7 +68,8 @@ std::uint32_t set_off_flags(gamedata::Spell const& spell)
            ((spell.attributes_ex_b & spells::attribute_ex_b::through_walls) != 0 ? client::cast_flag::triggered : 0U);
 }
 
-// What the checks ask, then what they leave to who has the world.
+} // namespace
+
 Refusal refusal(MapCopy const& m, entt::entity who, gamedata::Spell const& spell, Situation& now, entt::entity on, std::optional<ByItem> const& item)
 {
     now.request.now = time_of(m.now());
@@ -110,6 +112,9 @@ Refusal refusal(MapCopy const& m, entt::entity who, gamedata::Spell const& spell
     return {};
 }
 
+namespace
+{
+
 client::CastHead head_of(MapCopy const& m, entt::entity who, Cast const& cast, std::uint32_t flags)
 {
     auto const guid = m.ref(who).guid;
@@ -118,16 +123,18 @@ client::CastHead head_of(MapCopy const& m, entt::entity who, Cast const& cast, s
 
 // 3.3.5a: its client begins no global cooldown when it hears of the spell, it did when it asked. The official servers do not say so of
 // those of one second: a rogue's, a cat's.
-std::uint32_t recovery_flag(gamedata::Spell const& spell)
+std::uint32_t recovery_flag(Cast const& cast, gamedata::Spell const& spell)
 {
     constexpr std::uint32_t one_second = 1000;
-    return client::since(Expansion::wotlk) && spell.start_recovery_time != one_second ? client::cast_flag::no_global : 0U;
+    return client::since(Expansion::wotlk) && !cast.repeats && spell.start_recovery_time != one_second ? client::cast_flag::no_global : 0U;
 }
+
+} // namespace
 
 void tell_start(MapCopy const& m, std::vector<std::uint64_t> to, entt::entity who, Cast const& cast, gamedata::Spell const& spell, std::uint32_t ms)
 {
     client::SpellStart start;
-    start.head = head_of(m, who, cast, client::cast_flag::start | (cast.triggered ? by_the_world : recovery_flag(spell)));
+    start.head = head_of(m, who, cast, client::cast_flag::start | (cast.triggered ? by_the_world : recovery_flag(cast, spell)));
     start.cast_ms = ms;
     start.targets = cast.targets;
     if (!cast.triggered)
@@ -138,13 +145,6 @@ void tell_start(MapCopy const& m, std::vector<std::uint64_t> to, entt::entity wh
 
 // --- Its end ---
 
-// To its player; to all, itself too. As the official servers: what fails when it ends is not said as what is stopped before. Only the latter has
-// SMSG_SPELL_FAILURE, first, and that one never gives the reason of a check.
-enum class Failed : std::uint8_t
-{
-    at_its_end,
-    stopped,
-};
 void tell_failed(MapCopy const& m, entt::entity who, Cast const& cast, Refusal const& why, Failed how)
 {
     auto const guid = m.ref(who).guid;
@@ -153,6 +153,9 @@ void tell_failed(MapCopy const& m, entt::entity who, Cast const& cast, Refusal c
     refuse(m, who, cast.spell, cast.count, why);
     m.send(watchers(m, who, true), Opcode::SMSG_SPELL_FAILED_OTHER, client::write_spell_failed_other(guid, cast.spell, cast.count, why.result));
 }
+
+namespace
+{
 
 // What did not happen gives it back: so does its client, whatever it is told of its failure.
 void give_back_global(MapCopy& m, entt::entity who, std::uint32_t spell)
@@ -173,7 +176,8 @@ void act_late(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell co
         end_by_an_action(m, who, spell, spells::aura_interrupt::late_action);
 }
 
-// Everything went well: it is paid, done, told. `at_once`: nobody heard of it yet. False: what it uses up could not be taken, and that was said.
+} // namespace
+
 bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell const& spell, bool at_once)
 {
     auto const& data = magic(m)->spells;
@@ -182,7 +186,7 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
     auto const caster = caster_of(m, who, spell);
 
     client::SpellGo go;
-    go.head = head_of(m, who, cast, client::cast_flag::go | (cast.without_a_start ? set_off_flags(spell) : cast.triggered ? by_the_world : recovery_flag(spell)));
+    go.head = head_of(m, who, cast, client::cast_flag::go | (cast.without_a_start ? set_off_flags(spell) : cast.triggered ? by_the_world : recovery_flag(cast, spell)));
     go.server_ms = MapCopy::ms_at(cast.since); // when it was begun; and that of what it lays on the ground
     go.targets = cast.targets;
     if (!cast.triggered)
@@ -287,6 +291,9 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
     return true;
 }
 
+namespace
+{
+
 // What it does to the swings of who asked for it. The spells that begin an attack do nothing here: its client asks for it by itself, and the official servers
 // wait until it does. Those that end it always say so, whether or not it was attacking.
 void after_its_cast(MapCopy& m, entt::entity who, gamedata::Spell const& spell, bool at_once)
@@ -363,7 +370,7 @@ void on_cancel_cast(MapCopy& m, entt::entity who, Packet const& packet)
     auto const* const cast = m.registry().try_get<Cast>(who);
     if (asked && cast != nullptr && !cast->channels && cast->spell == asked->spell)
         stop_casting(m, who, CastResult::interrupted);
-    else if (asked)
+    else if (asked && !give_up_the_shot(m, who, asked->spell))
         give_up_the_swing(m, who, asked->spell);
 }
 
@@ -487,6 +494,8 @@ bool cast(MapCopy& m, entt::entity who, client::CastRequest const& request, std:
             m.send(who, Opcode::SMSG_CAST_RESULT, client::write_cast_refused(request.spell, request.count, {CastResult::spell_unavailable}));
             return false;
         }
+    if (spells::is_auto_repeat(*spell))
+        return ask_to_shoot(m, who, *spell, request, on);
     Situation now{m, who, *spell, on, request.targets};
     auto const& data = magic(m)->spells;
     auto const ms = spells::cast_time(data, *spell, now.caster);
@@ -516,6 +525,8 @@ bool cast(MapCopy& m, entt::entity who, client::CastRequest const& request, std:
     if (auto const* const held = r.try_get<Cast>(who); held != nullptr && held->channels)
         if (auto const* const channel = spell_of(m, held->spell); channel == nullptr || ms != 0 || spells::cuts_channel(*spell, *channel))
             end_channel(m, who);
+    if ((spell->attributes_ex_d & spells::attribute_ex_d::while_casting) == 0)
+        shots_give_way(m, who);
 
     Cast begun{.spell = spell->id, .count = request.count, .targets = request.targets, .on = on == entt::null ? EntityRef{} : m.ref(on), .item = item,
         .since = m.now(), .until = m.now() + milliseconds{ms}, .from = m.place(who)};
@@ -561,22 +572,11 @@ void push_back(MapCopy& m, entt::entity who)
     auto* const cast = m.registry().try_get<Cast>(who);
     auto const* const spell = cast == nullptr ? nullptr : spell_of(m, cast->spell);
     if (spell == nullptr)
-        return;
-    bool const wotlk = client::since(Expansion::wotlk);
-    if (wotlk && cast->pushed >= 2)
-        return; // twice at most
+        return put_back_the_shot(m, who);
     if (cast->channels)
         return push_channel_back(m, who);
-    if ((spell->interrupt_flags & spells::interrupt::pushed_back) == 0)
-        return;
-    // Never longer than it was at first.
-    auto const more = std::min<Clock::duration>(milliseconds{wotlk ? 500 : blow_before_wotlk(cast->pushed)}, m.now() - cast->since);
-    ++cast->pushed;
-    cast->since += more;
-    cast->until += more;
-    cast->deadline = m.later(cast->until, who, &cast_over);
-    m.send(watchers(m, who, true), Opcode::SMSG_SPELL_DELAYED,
-        client::write_spell_delayed(m.ref(who).guid, static_cast<std::uint32_t>(std::chrono::duration_cast<milliseconds>(more).count())));
+    if ((spell->interrupt_flags & spells::interrupt::pushed_back) != 0 && put_back(m, who, *cast) != Clock::duration{})
+        cast->deadline = m.later(cast->until, who, &cast_over);
 }
 
 void spells(Subjects& to)

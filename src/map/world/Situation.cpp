@@ -274,6 +274,9 @@ spells::Caster caster_of(MapCopy const& m, entt::entity who, gamedata::Spell con
     {
         out.cast_speed = stats->cast_time_factor;
         out.ranged_attack_ms = stats->attacks[cm::stats::attack::ranged].time_ms;
+        constexpr std::uint8_t with_a_weapon = 3; // Spell::defense_type. A wand takes its half second whatever its haste (measured)
+        if (auto const written = armed(m, who).hands[cm::stats::attack::ranged].written_ms; written != 0 && spell.defense_type == with_a_weapon)
+            out.ranged_speed = static_cast<float>(out.ranged_attack_ms) / static_cast<float>(written);
     }
     out.modifiers = modifiers_of(m, who);
     return out;

@@ -176,6 +176,8 @@ inline constexpr std::uint32_t slowly = 60816;      // ten of rage when a tick o
 inline constexpr std::uint32_t sends_back = 60817;  // an aura that nothing does here, though what it sets off besides is
 inline constexpr std::uint32_t only_counts = 60818; // an event only spends its charge: nobody says what it is for
 inline constexpr std::uint32_t retorts = 60819;     // a passive: ten of rage when it is dodged
+inline constexpr std::uint32_t shoots = 61400;      // with a bow, again and again
+inline constexpr std::uint32_t wand = 61401;        // with a wand, likewise: a step or another spell ends it
 } // namespace id
 
 // What the client does not say of these.
@@ -545,6 +547,23 @@ inline Magic small_magic(Expansion version)
     auto& hammer = ability(id::hammer, "Hammer", {{.effect = 2, .target = an_enemy, .amount = 200}});
     hammer.defense_type = 3;
     hammer.school_mask = 2;
+    for (auto const number : {id::shoots, id::wand})
+    {
+        bool const bow = number == id::shoots;
+        auto& one = ability(number, bow ? "Shoots" : "Wand", {{.effect = static_cast<std::uint8_t>(bow ? 58 : 17), .target = an_enemy, .amount = bow ? 1 : 0}});
+        one.attributes = bow ? 0x50012 : 0x12;
+        one.attributes_ex_b = 0x20;
+        one.attributes_ex_c = bow || version == Expansion::wotlk ? 0x8000 : 0x408000;
+        one.interrupt_flags = bow ? 1 : 15;
+        one.channel_interrupt_flags = bow ? 0 : 175116;
+        one.casting_time_index = bow && version == Expansion::wotlk ? 18 : 1;
+        one.range_index = 114;
+        one.facing_caster_flags = 1;
+        one.speed = 40;
+        one.defense_type = bow ? 3 : 1;
+        one.power_type = 0;
+        one.mana_cost = 0;
+    }
     ability(id::heroic, "Heroic", {{.effect = 58, .target = an_enemy, .amount = 30}}).attributes = 0x00050014;
     for (auto const& [number, aura, amount, misc] : {std::tuple{id::takes_more, 87, 50, 127}, std::tuple{id::untouchable, 39, 0, 1}})
     {
@@ -635,11 +654,11 @@ inline Magic small_magic(Expansion version)
     gamedata::SpellData data;
     data.version = version;
     data.client = gamedata::Table<gamedata::Spell>{std::move(all)};
-    data.cast_times = gamedata::Table<gamedata::SpellCastTime>{{{.id = 7, .base = 10'000}, {.id = 16, .base = 1500}}};
+    data.cast_times = gamedata::Table<gamedata::SpellCastTime>{{{.id = 1}, {.id = 7, .base = 10'000}, {.id = 16, .base = 1500}, {.id = 18, .base = -1'000'000, .minimum = -1'000'000}}};
     data.durations = gamedata::Table<gamedata::SpellDuration>{{{.id = 8, .base = 15'000, .most = 15'000}, {.id = 21, .base = -1, .most = -1},
         {.id = 30, .base = 1'800'000, .most = 1'800'000}, {.id = 31, .base = 8000, .most = 8000}, {.id = 32, .base = 6000, .most = 6000},
         {.id = 33, .base = 6000, .most = 21'000}}};
-    data.ranges = gamedata::Table<gamedata::SpellRange>{{{.id = 1}, {.id = 4, .most = 30, .most_friend = 30}, {.id = 5, .most = 40, .most_friend = 40}}};
+    data.ranges = gamedata::Table<gamedata::SpellRange>{{{.id = 1}, {.id = 4, .most = 30, .most_friend = 30}, {.id = 5, .most = 40, .most_friend = 40}, {.id = 114, .least = 5, .most = 35, .most_friend = 35}}};
     data.abilities = gamedata::Table<gamedata::SkillLineAbility>{{{.id = 1, .skill = 26, .spell = id::strike, .next_rank = id::strike_2, .acquired = 2},
         {.id = 2, .skill = 26, .spell = id::battle_stance, .acquired = 2}, {.id = 3, .skill = 56, .spell = id::lesser_heal, .acquired = 2},
         {.id = 4, .skill = 613, .spell = id::fortitude}, {.id = 5, .skill = 613, .spell = id::mine}, {.id = 6, .skill = 613, .spell = id::mine_2}}};

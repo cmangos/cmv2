@@ -345,7 +345,7 @@ bool strikes_with_a_weapon(gamedata::Spell const& spell) noexcept
 Hit::Hand hand_of(gamedata::Spell const& spell) noexcept
 {
     using namespace spells::attribute_ex_c;
-    if (spell.defense_type == 3)
+    if (spell.defense_type == 3 || (spell.attributes & spells::attribute::ranged_slot) != 0) // a wand's is of magic
         return Hit::Hand::ranged;
     return (spell.attributes_ex_c & (main_hand_weapon | off_hand_weapon)) == off_hand_weapon ? Hit::Hand::off : Hit::Hand::main; // one of both strikes with the first
 }
