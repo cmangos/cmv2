@@ -215,6 +215,8 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
     {
         auto const cost = spells::cost(data, spell, caster, powers_of(m, who));
         take_runes(m, who, cost.runes, go);
+        if (go.runes)
+            go.power_left = 0; // the client reads the runes with it alone; the official servers say so, for the runes themselves have no other number
         if (cost.runic_power_won != 0)
             change_power(m, who, 6, cost.runic_power_won);
         if (cost.power == spells::power::health)
