@@ -240,6 +240,7 @@ BOOST_DATA_TEST_CASE(stunned_then_free, each_version, version)
     Held play{version};
     play.put(1, id::stun, 2);
     BOOST_TEST(play.flags(2) == unit::stunned);
+    BOOST_TEST((play.field(2, Field::UNIT_FIELD_AURASTATE) & 8U) == 0U); // not of frost
     // Its root, then the aura; its flag comes with the fields.
     auto const names = play.names(2);
     BOOST_TEST(names.ends_with(wotlk ? "SMSG_FORCE_MOVE_ROOT SMSG_AURA_UPDATE" : "SMSG_FORCE_MOVE_ROOT SMSG_UPDATE_AURA_DURATION"), names);
