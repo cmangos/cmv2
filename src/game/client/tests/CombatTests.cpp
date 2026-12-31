@@ -314,6 +314,19 @@ BOOST_AUTO_TEST_CASE(two_players)
                (strike_flag::reaches | strike_flag::both_players));
 }
 
+BOOST_AUTO_TEST_CASE(who_stops_a_cast)
+{
+    // As an official server of 3.3.5a wrote it; 2.4.3 reads the same, 1.12.1 the whole GUID of the one that is stopped.
+    Interruption const it{.target = 0x0600000002CAB7F6, .caster = 0x06000000020FB5CD, .spell = 2139, .stopped = 47838};
+    for (auto const each : {Expansion::tbc, Expansion::wotlk})
+    {
+        ScopedVersion const version{each};
+        BOOST_TEST((write_interruption(it) == from_hex("8fcdb50f02065b0800000100000044000000010000008ff6b7ca0206deba0000")));
+    }
+    ScopedVersion const classic{Expansion::classic};
+    BOOST_TEST((write_interruption(it) == from_hex("8fcdb50f02065b080000010000004400000001000000f6b7ca0200000006deba0000")));
+}
+
 BOOST_AUTO_TEST_CASE(what_it_holds)
 {
     for (auto const each : all_versions)

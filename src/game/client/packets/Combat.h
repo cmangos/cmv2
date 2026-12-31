@@ -20,6 +20,8 @@
 //   SMSG_SPELLLOGMISS            u32 spell, u64 who, u8 0, u32 count, each: u64 whom, u8 why
 //   SMSG_SPELLBREAKLOG           3.3.5a (2.4.3 reads it, but was sent none): packed GUID whom, packed GUID who, u32 the spell that broke them (0: a weapon), u8 not read, u32 count,
 //                                each: u32 the spell of the aura, u8 it harmed
+//   SMSG_SPELLLOGEXECUTE         packed GUID who, u32 spell, u32 effects, each: u32 effect, u32 targets, each by the effect. Only the 68 here, that stops a cast: packed GUID
+//                                whom (1.12.1: u64), u32 the spell it cast
 //
 // A school is a number in 1.12.1 (0: physical), a mask since (1: physical).
 // Read, and written again to the byte, on 3,180,000 official strikes and 5,330,000 spells:
@@ -209,6 +211,17 @@ struct BrokenAuras
     friend bool operator==(BrokenAuras const&, BrokenAuras const&) = default;
 };
 [[nodiscard]] std::vector<std::uint8_t> write_broken_auras(BrokenAuras const& broken);
+
+struct Interruption
+{
+    std::uint64_t target = 0;
+    std::uint64_t caster = 0;
+    std::uint32_t spell = 0;
+    std::uint32_t stopped = 0;
+
+    friend bool operator==(Interruption const&, Interruption const&) = default;
+};
+[[nodiscard]] std::vector<std::uint8_t> write_interruption(Interruption const& it);
 
 // --- The tests ---
 

@@ -403,6 +403,23 @@ std::vector<std::uint8_t> write_broken_auras(BrokenAuras const& broken)
     return std::move(w).take();
 }
 
+std::vector<std::uint8_t> write_interruption(Interruption const& it)
+{
+    constexpr std::uint32_t effect = 68;
+    bytes::Writer w{38};
+    put_guid(w, it.caster);
+    w.u32(it.spell);
+    w.u32(1);
+    w.u32(effect);
+    w.u32(1);
+    if (since(Expansion::tbc))
+        put_guid(w, it.target);
+    else
+        w.u64(it.target);
+    w.u32(it.stopped);
+    return std::move(w).take();
+}
+
 cm::expected<SpellLogMiss, std::string> read_spell_log_miss(std::span<const std::uint8_t> body)
 {
     bytes::Reader r{body};
