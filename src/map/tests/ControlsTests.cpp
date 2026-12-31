@@ -189,6 +189,35 @@ BOOST_DATA_TEST_CASE(who_begs_casts_no_more, each_version, version)
     }
 }
 
+// The end of a duel for who lost it, to the last packet, in the order of the official servers. The client makes it kneel at the first animation it picks
+// once it has the aura: its root, told to the others behind its fields, has that done.
+BOOST_DATA_TEST_CASE(who_loses_a_duel_kneels, each_version, version)
+{
+    Held play{version};
+    auto const told_to = [&](Guid who) { // its fields too, once however many packets they take
+        std::string out;
+        for (auto const& one : play.told)
+            if (one.session == 100 + who && one.opcode != Opcode::SMSG_TIME_SYNC_REQ && one.opcode != Opcode::SMSG_POWER_UPDATE)
+                if (auto const name = one.opcode == Opcode::SMSG_UPDATE_OBJECT ? "fields" : client::to_string(one.opcode).substr(5); !out.ends_with(name))
+                    out += (out.empty() ? "" : " ") + std::string{name};
+        return out;
+    };
+    play.turn();
+    play.told.clear();
+    auto const blow = world::strike(play.map(2), {.by = play.entity(1), .on = play.entity(2), .hit = {.kind = world::Hit::Kind::magic, .spell = id::fireball, .schools = 4, .damage = 100'000}});
+    BOOST_TEST_REQUIRE(blow.lost_the_duel);
+    play.turn();
+    std::string const aura = version == Expansion::classic ? "UPDATE_AURA_DURATION SPELL_START CAST_RESULT"
+                             : version == Expansion::tbc   ? "UPDATE_AURA_DURATION SET_EXTRA_AURA_INFO SPELL_START"
+                                                           : "AURA_UPDATE SPELL_START";
+    std::string const end = " SPELL_GO SPELLNONMELEEDAMAGELOG GAMEOBJECT_DESPAWN_ANIM DUEL_WINNER fields";
+    BOOST_TEST(told_to(2) == "DUEL_COMPLETE CANCEL_COMBAT ATTACKSTOP FORCE_MOVE_ROOT " + aura + end);
+    BOOST_TEST(told_to(3) == (version == Expansion::wotlk ? "ATTACKSTOP AURA_UPDATE SPELL_START" : "ATTACKSTOP SPELL_START") + end);
+    BOOST_TEST(play.flags(2) == unit::stunned);
+    play.obey(true);
+    BOOST_TEST(told_to(3).ends_with("fields " + std::string{client::to_string(Opcode::MSG_MOVE_ROOT).substr(5)}), told_to(3));
+}
+
 BOOST_DATA_TEST_CASE(it_strikes_no_more, each_version, version)
 {
     Held play{version};
