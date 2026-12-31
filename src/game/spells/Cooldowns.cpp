@@ -21,7 +21,9 @@ void Cooldowns::start(std::uint32_t spell, std::uint32_t item, Recovery const& r
         return;
     Cooldown made{.spell = spell, .item = item, .category = recovery.category, .every_spell = recovery.every_spell,
                   .held = recovery.on_event};
-    if (!made.held)
+    if (made.held) // those of its category wait with it
+        made.category_end = recovery.category_ms > 0 ? never : 0;
+    else
     {
         made.spell_end = recovery.spell_ms > 0 ? now + recovery.spell_ms : 0;
         made.category_end = recovery.category_ms > 0 ? now + recovery.category_ms : 0;

@@ -4,6 +4,8 @@
 #include "game/spells/Attributes.h"
 #include "map/world/Book.h"
 #include "map/world/Casts.h"
+#include "map/world/Fighting.h"
+#include "map/world/Happenings.h"
 #include "map/world/Subjects.h"
 
 #include <algorithm>
@@ -19,9 +21,15 @@ using std::chrono::milliseconds;
 namespace
 {
 
+struct AfterCombat
+{
+    std::uint32_t spell = 0;
+    spells::ItemRecovery item{};
+};
 struct Recovering // goes with it
 {
     spells::Cooldowns cooldowns;
+    std::vector<AfterCombat> after_combat{};
 };
 
 void enter(MapCopy& m, entt::entity who)
@@ -78,6 +86,23 @@ void save(MapCopy const& m, entt::entity who, Character& to)
     to.rows.character_spell_cooldown = cooldown_rows(m, who);
 }
 
+void fight_is_over(MapCopy& m, entt::entity who)
+{
+    auto* const its = m.registry().try_get<Recovering>(who);
+    if (its == nullptr)
+        return;
+    for (auto const& one : std::exchange(its->after_combat, {}))
+        if (auto const* const spell = spell_of(m, one.spell);
+            spell != nullptr && its->cooldowns.event(one.spell, spells::recovery(magic(m)->spells, *spell, caster_of(m, who, *spell), one.item), time_of(m.now())))
+            m.send(who, Opcode::SMSG_COOLDOWN_EVENT, client::write_cooldown_event(one.spell, m.ref(who).guid));
+}
+
+void combat_ended(MapCopy& m, CombatEnded const& it)
+{
+    if (auto const who = m.find(it.who); who != entt::null)
+        fight_is_over(m, who);
+}
+
 } // namespace
 
 spells::Time time_of(Clock::time_point at)
@@ -92,6 +117,16 @@ spells::Cooldowns& cooldowns_of(MapCopy& m, entt::entity who)
 spells::Cooldowns const& cooldowns_of(MapCopy const& m, entt::entity who)
 {
     return m.registry().get<Recovering>(who).cooldowns;
+}
+
+void recovers_after_combat(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell const& spell)
+{
+    auto const item = cast.item ? cast.item->recovery : spells::ItemRecovery{};
+    if (cast.triggered || !spells::recovery(magic(m)->spells, spell, caster_of(m, who, spell), item).after_combat)
+        return;
+    m.registry().get<Recovering>(who).after_combat.push_back({.spell = spell.id, .item = item});
+    if (!in_combat(m, who))
+        fight_is_over(m, who);
 }
 
 void aura_ended(MapCopy& m, std::uint64_t caster, gamedata::Spell const& spell)
@@ -110,6 +145,7 @@ void recoveries(Subjects& to)
     to.enters(&enter);
     to.lands(&land);
     to.saves(&save);
+    to.hears<CombatEnded>(&combat_ended);
 }
 
 } // namespace cm::map::world

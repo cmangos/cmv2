@@ -33,6 +33,11 @@ struct Cast // the one it casts, or channels
 [[nodiscard]] spells::Caster caster_of(MapCopy const& m, entt::entity who, gamedata::Spell const& spell);
 void refuse(MapCopy const& m, entt::entity who, std::uint32_t spell, std::uint8_t count, spells::Refusal const& why);
 
+// ItemEffects.cpp. By an item: it is gone, or is a consumable that would only fill what is full already.
+[[nodiscard]] spells::CastResult why_not_used(MapCopy const& m, entt::entity who, entt::entity on, gamedata::Spell const& spell, ByItem const& item);
+// Recoveries.cpp. It was just told: a recovery that waits for the end of the fight begins now if there is none.
+void recovers_after_combat(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell const& spell);
+
 // Its steps, one by one. What the checks ask, then what they leave to who has the world.
 class Situation;
 [[nodiscard]] spells::Refusal refusal(MapCopy const& m, entt::entity who, gamedata::Spell const& spell, Situation& now, entt::entity on, std::optional<ByItem> const& item);

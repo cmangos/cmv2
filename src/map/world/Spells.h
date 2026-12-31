@@ -35,6 +35,9 @@ struct ByItem
     spells::ItemRecovery recovery{};
     std::uint32_t socket = 0; // for a glyph, where it goes
     std::uint64_t used_up = 0; // its number at the store: one of it goes with the cast; 0: it stays
+    std::uint64_t charged = 0; // likewise: it stays, with one charge less of that of its spells
+    std::uint8_t which = 0;
+    bool consumable = false;   // refused when it would give nothing
 };
 // Its client asked for it: told what became of it. By an item, it need not know it, and it costs nothing. True: it is begun, or done.
 bool cast(MapCopy& m, entt::entity who, client::CastRequest const& request, std::optional<ByItem> const& item = {});

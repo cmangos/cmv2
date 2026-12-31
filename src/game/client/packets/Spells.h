@@ -173,6 +173,7 @@ inline constexpr std::uint32_t quiet = 0x00000001;   // no line in the combat lo
 inline constexpr std::uint32_t start = 0x00000002;   // in every SMSG_SPELL_START
 inline constexpr std::uint32_t no_start = 0x00000004; // of SMSG_SPELL_GO: an aura set it off, that names it in the client's data; no SMSG_SPELL_START came before
 inline constexpr std::uint32_t triggered = 0x00000008; // always beside `quiet`, from the official servers; with `no_start`, only of what goes through walls
+inline constexpr std::uint32_t by_item = 0x00000010;   // since 3.3.5a: an item casts it
 inline constexpr std::uint32_t ammunition = 0x00000020;
 inline constexpr std::uint32_t go = 0x00000100;      // in every SMSG_SPELL_GO
 inline constexpr std::uint32_t misses = 0x00000400;  // of SMSG_SPELL_GO: it lists some

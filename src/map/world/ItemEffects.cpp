@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: MIT
 // What its items do to a player: what it wears makes its characteristics (Stats.h), and one it uses casts its spell (Spells.h).
 //
-// An item is used when its spell is one that is done here and nothing of the item goes with it: no charge, no bond. A glyph alone
-// goes with its cast. All the others are refused.
+//   used up     what has charges below 0 is one of them the less with each cast that goes, and goes itself with the last: of a stack, one. Above 0, it stays when
+//               none is left, and is refused then. Nothing is taken from what is refused, stopped, or fails at its end
+//   bound       one that binds when it is used, when its cast begins
+//   recovers    by its card: its own time and that of its category, for every item and spell of it. The client counts by itself, from the same card. A potion of
+//               3.3.5a: once a fight, for its time begins when that is over (Recoveries.h)
+//   refused     a consumable that would only fill what is full
 #include "game/client/packets/Spells.h"
+#include "game/items/Kinds.h"
 #include "game/spells/Attributes.h"
 #include "map/world/Book.h"
+#include "map/world/Casts.h"
 #include "map/world/Effects.h"
 #include "map/world/Items.h"
 #include "map/world/Shared.h"
@@ -19,6 +25,7 @@ namespace cm::map::world
 
 using client::Field;
 using client::Opcode;
+using spells::CastResult;
 using items::Refusal;
 using Error = items::InventoryError;
 using Spot = items::Place;
@@ -66,18 +73,52 @@ void on_use(MapCopy& m, entt::entity who, Packet const& packet)
         what = spells.begin() + use->which;
     if (what == spells.end() || !used(*what))
         return refuse({Error::not_found, 0, 0});
-    auto const* const spell = spell_of(m, what->spell);
-    constexpr std::int32_t goes_with_it = -1; // charges
-    bool const glyph = spell != nullptr && what->charges == goes_with_it && spells::has_effect(*spell, spell_effect::glyph);
-    if ((what->charges != 0 && !glyph) || card->numbers.bonding == binds_when_used)
-        return refuse({Error::not_now, 0, 0}); // it would have to be used up, or bound: not done yet
+    auto const id = held->id;
+    auto const which = static_cast<std::uint8_t>(what - spells.begin());
     use->cast.spell = what->spell;
-    cast(m, who, use->cast, ByItem{.guid = guid, .kind = card->entry,
-        .recovery = {.category = what->category, .spell_ms = what->cooldown_ms, .category_ms = what->category_cooldown_ms},
-        .socket = use->glyph, .used_up = glyph ? held->id : 0});
+    ByItem by{.guid = guid, .kind = card->entry,
+        .recovery = {.category = what->category, .spell_ms = what->cooldown_ms, .category_ms = what->category_cooldown_ms}, .socket = use->glyph,
+        .which = which, .consumable = card->numbers.item_class == items::item_class::consumable};
+    if (what->charges != 0)
+    {
+        constexpr std::int32_t last = -1;
+        auto const left = charges_of(m, who, id, which);
+        if (left == 0)
+            return world::refuse(m, who, what->spell, use->cast.count, {CastResult::no_charges_remain});
+        (left == last && what->charges < 0 ? by.used_up : by.charged) = id;
+    }
+    if (cast(m, who, use->cast, by) && card->numbers.bonding == binds_when_used)
+        bind(m, who, id);
 }
 
 } // namespace
+
+CastResult why_not_used(MapCopy const& m, entt::entity who, entt::entity on, gamedata::Spell const& spell, ByItem const& item)
+{
+    if (item.used_up != 0 && !has_item(m, who, item.used_up))
+        return CastResult::item_gone;
+    if (!item.consumable)
+        return CastResult::none;
+    auto why = CastResult::none;
+    for (std::size_t i = 0; i < spell.effect.size(); ++i)
+    {
+        if (spell.effect.at(i) == spell_effect::heal)
+        {
+            if (m.get(on, Field::UNIT_FIELD_HEALTH) < m.get(on, Field::UNIT_FIELD_MAXHEALTH))
+                return CastResult::none;
+            why = CastResult::already_at_full_health;
+        }
+        else if (spell.effect.at(i) == spell_effect::energize)
+        {
+            constexpr std::uint8_t last = 6;
+            auto const power = static_cast<std::uint8_t>(std::clamp(spell.effect_misc_value.at(i), 0, std::int32_t{last}));
+            if (power_now(m, on, power) < power_most(m, on, power))
+                return CastResult::none;
+            why = power == spells::power::mana ? CastResult::already_at_full_mana : CastResult::already_at_full_power;
+        }
+    }
+    return why;
+}
 
 void item_effects(Subjects& to)
 {

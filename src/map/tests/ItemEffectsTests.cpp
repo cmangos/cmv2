@@ -3,6 +3,7 @@
 #include "map/tests/SpellsPlay.h"
 
 #include "game/client/packets/Inventory.h"
+#include "map/world/Fighting.h"
 #include "map/world/Items.h"
 
 #include <bit>
@@ -26,6 +27,13 @@ constexpr char const* cards = "100\tA sword\t\titem_class=2 item_subclass=7 inve
                               "200\tA potion\t\tstackable=5 spell_1=60004 spell_charges_1=-1\n"
                               "201\tA trinket\t\titem_class=4 inventory_type=12 spell_1=2983 spell_cooldown_ms_1=60000\n"
                               "202\tWhat burns\t\titem_class=15 spell_1=133\n"
+                              "204\tRed\t\tstackable=5 spell_1=61403 spell_charges_1=-1 spell_category_1=4 spell_category_cooldown_ms_1=120000 spell_cooldown_ms_1=0\n"
+                              "205\tBlue\t\tstackable=5 spell_1=61404 spell_charges_1=-1 spell_category_1=4 spell_category_cooldown_ms_1=120000 spell_cooldown_ms_1=0\n"
+                              "206\tThrice\t\titem_class=15 spell_1=60004 spell_charges_1=-3\n"
+                              "207\tTwice, and it stays\t\titem_class=15 spell_1=60004 spell_charges_1=2\n"
+                              "208\tA scroll\t\titem_class=9 bonding=3 stackable=5 spell_1=1243 spell_charges_1=-1\n"
+                              "209\tA slow one\t\titem_class=15 stackable=5 spell_1=8690 spell_charges_1=-1\n"
+                              "210\tIts own once used\t\titem_class=15 bonding=3 spell_1=60004\n"
                               "203\tFor the great\t\titem_class=15 spell_1=60004 required_level=60\n";
 
 link::msg::gen::ItemRow row(std::int64_t number, std::uint8_t slot, std::int32_t entry, std::int32_t durability = 20)
@@ -64,7 +72,7 @@ struct Wearing
     void equip(std::uint8_t slot) { play.say(1, Opcode::CMSG_AUTOEQUIP_ITEM, {own, slot}); }
     void take_off(std::uint8_t slot) { play.say(1, Opcode::CMSG_AUTOSTORE_BAG_ITEM, {own, slot, own}); }
     [[nodiscard]] float real(Field field) { return std::bit_cast<float>(play.field(1, field)); }
-    void use(std::uint8_t slot, std::uint32_t spell)
+    void use(std::uint8_t slot, std::uint32_t spell, cm::map::Guid on = 0)
     {
         client::ItemUse use;
         use.bag = own;
@@ -74,8 +82,42 @@ struct Wearing
                 use.item = item.guid;
         use.cast.count = 1;
         use.cast.spell = play.version == Expansion::wotlk ? spell : 0;
+        if (on != 0)
+        {
+            use.cast.targets.mask = client::target_flag::unit;
+            use.cast.targets.object = on;
+        }
         play.told.clear();
         play.say(1, Opcode::CMSG_USE_ITEM, client::write_use_item(use));
+    }
+    [[nodiscard]] std::int32_t left(std::int32_t entry) // of a stack
+    {
+        std::int32_t out = 0;
+        for (auto const& one : play.state(1).rows.item)
+            out += one.entry == entry ? one.stack_count : 0;
+        return out;
+    }
+    // Why the spell is; "": it is cast.
+    [[nodiscard]] std::string why() const
+    {
+        if (refused() != 0)
+            return "item " + std::to_string(refused());
+        auto const code = play.refused(1);
+        if (code == -1)
+            return "";
+        for (auto const& one : spells::detail::cast_results)
+            if (one.numbers.at(static_cast<std::size_t>(play.version)) == code)
+                return std::string{one.name};
+        return "?";
+    }
+    void stack(std::int32_t entry, std::int32_t count)
+    {
+        auto who = play.state(1);
+        for (auto& one : who.rows.item)
+            if (one.entry == entry)
+                one.stack_count = count;
+        play.enter(std::move(who));
+        play.turn();
     }
     // Why the item is refused; 0: it is not, as an item.
     [[nodiscard]] int refused() const
@@ -206,7 +248,8 @@ static void what_is_not_used_in(Expansion version)
         BOOST_TEST(!cm::map::world::is_casting(play.map(1), play.entity(1)));
         return its.refused();
     };
-    BOOST_TEST(refused(23, id::gives_mana) == static_cast<int>(InventoryError::not_now));   // it would be used up
+    BOOST_TEST(refused(23, id::gives_mana) == 0); // a potion, for who has all its mana
+    BOOST_TEST(its.why() == (version == Expansion::classic ? "already_at_full_power" : "already_at_full_mana"));
     BOOST_TEST(refused(24, id::sprint) == static_cast<int>(InventoryError::not_found));     // not worn
     BOOST_TEST(refused(26, id::gives_mana) == static_cast<int>(InventoryError::level));
     BOOST_TEST(refused(27, 0) == static_cast<int>(InventoryError::not_found));
@@ -231,6 +274,162 @@ static void what_is_not_used_in(Expansion version)
 BOOST_DATA_TEST_CASE(what_is_not_used, each_version, version)
 {
     what_is_not_used_in(version);
+}
+
+BOOST_DATA_TEST_CASE(a_potion, each_version, version)
+{
+    bool const wotlk = version == Expansion::wotlk;
+    Wearing its{version, {{23, 204}, {24, 205}}, priest};
+    auto& play = its.play;
+    its.stack(204, 5);
+    its.stack(205, 5);
+    auto const thirsty = [&] {
+        play.map(1).set(play.entity(1), Field::UNIT_FIELD_HEALTH, 20, {});
+        play.map(1).set(play.entity(1), Field::UNIT_FIELD_POWER1, 20, {});
+    };
+    its.use(23, id::red_potion);
+    BOOST_TEST(its.why() == "already_at_full_health");
+    BOOST_TEST(its.left(204) == 5);
+    thirsty();
+    its.use(23, id::red_potion);
+    BOOST_TEST(its.why().empty());
+    BOOST_TEST(play.field(1, Field::UNIT_FIELD_HEALTH) == 60U);
+    BOOST_TEST(its.left(204) == 4);
+    auto const start = client::read_spell_start(play.heard(1, Opcode::SMSG_SPELL_START).at(0)).value();
+    auto const go = client::read_spell_go(play.heard(1, Opcode::SMSG_SPELL_GO).at(0)).value();
+    BOOST_TEST(start.head.source != start.head.caster);
+    BOOST_TEST((start.head.flags & 0xFFFFU) == (wotlk ? 0x12U : 0x2U));
+    BOOST_TEST((go.head.flags & 0xFFFFU) == (wotlk ? 0x110U : 0x100U));
+    // Out of a fight, 3.3.5a says at once that its time begins.
+    BOOST_TEST(play.heard(1, Opcode::SMSG_COOLDOWN_EVENT).size() == (wotlk ? 1U : 0U));
+    // The two of them for two minutes, as the item says.
+    thirsty();
+    for (auto const& [slot, spell] : {std::pair{std::uint8_t{23}, id::red_potion}, std::pair{std::uint8_t{24}, id::blue_potion}})
+    {
+        its.use(slot, spell);
+        BOOST_TEST(its.why() == "item_not_ready");
+    }
+    play.wait(119s);
+    thirsty();
+    its.use(24, id::blue_potion);
+    BOOST_TEST(its.why() == "item_not_ready");
+    play.wait(1100ms);
+    its.use(24, id::blue_potion);
+    BOOST_TEST(its.why().empty());
+    BOOST_TEST(its.left(205) == 4);
+    BOOST_TEST(play.field(1, Field::UNIT_FIELD_POWER1) >= 60U);
+}
+
+// Until 2.4.3, its time goes on while one fights; in 3.3.5a it begins when the fight is over.
+BOOST_DATA_TEST_CASE(a_potion_in_a_fight, each_version, version)
+{
+    namespace world = cm::map::world;
+    bool const wotlk = version == Expansion::wotlk;
+    Wearing its{version, {{23, 204}, {24, 205}}, priest};
+    auto& play = its.play;
+    its.stack(204, 5);
+    play.enter(2, priest, {}, 10, home_x + 5);
+    play.turn();
+    auto const fight = [&](std::chrono::milliseconds time) {
+        for (; time > 0ms; time -= 1s)
+        {
+            world::fight(play.map(1), play.entity(1), play.entity(2));
+            play.wait(1s);
+            play.map(1).set(play.entity(1), Field::UNIT_FIELD_HEALTH, 20, {});
+        }
+    };
+    fight(1s);
+    its.use(23, id::red_potion);
+    BOOST_TEST(its.why().empty());
+    BOOST_TEST(play.heard(1, Opcode::SMSG_COOLDOWN_EVENT).empty());
+    fight(121s);
+    BOOST_TEST(play.heard(1, Opcode::SMSG_COOLDOWN_EVENT).empty());
+    its.use(23, id::red_potion);
+    BOOST_TEST(its.why() == (wotlk ? "item_not_ready" : ""));
+    if (!wotlk)
+        return;
+    its.use(24, id::blue_potion);
+    BOOST_TEST(its.why() == "item_not_ready"); // nor another
+    play.wait(8s);
+    BOOST_TEST(!world::in_combat(play.map(1), play.entity(1)));
+    BOOST_TEST(play.heard(1, Opcode::SMSG_COOLDOWN_EVENT).size() == 1U);
+    play.map(1).set(play.entity(1), Field::UNIT_FIELD_HEALTH, 20, {});
+    its.use(23, id::red_potion);
+    BOOST_TEST(its.why() == "item_not_ready");
+    play.wait(120s);
+    play.map(1).set(play.entity(1), Field::UNIT_FIELD_HEALTH, 20, {});
+    its.use(23, id::red_potion);
+    BOOST_TEST(its.why().empty());
+    BOOST_TEST(its.left(204) == 3);
+}
+
+BOOST_DATA_TEST_CASE(what_goes_with_its_charges, each_version, version)
+{
+    namespace world = cm::map::world;
+    Wearing its{version, {{23, 206}, {24, 207}, {25, 208}, {26, 209}, {27, 210}}, priest};
+    auto& play = its.play;
+    its.stack(208, 2);
+    its.stack(209, 2);
+    play.enter(2, priest, {}, 10, home_x + 5);
+    play.turn();
+    auto const number = [&](std::uint8_t slot) {
+        for (auto const& item : play.map(1).registry().get<world::Inventory>(play.entity(1)).items)
+            if (item.bag == 0 && item.slot == slot)
+                return item.id;
+        return std::uint64_t{0};
+    };
+    // Three times, then it is gone; what is left of it is kept with it.
+    for (int const left : {-2, -1})
+    {
+        its.use(23, id::gives_mana);
+        BOOST_TEST(its.why().empty());
+        BOOST_TEST(world::charges_of(play.map(1), play.entity(1), number(23), 0) == left);
+        play.enter(play.state(1));
+        play.turn();
+        BOOST_TEST(world::charges_of(play.map(1), play.entity(1), number(23), 0) == left);
+    }
+    its.use(23, id::gives_mana);
+    BOOST_TEST(its.why().empty());
+    BOOST_TEST(its.left(206) == 0);
+    // Twice, and it stays.
+    for (int i = 0; i < 2; ++i)
+    {
+        its.use(24, id::gives_mana);
+        BOOST_TEST(its.why().empty());
+    }
+    its.use(24, id::gives_mana);
+    BOOST_TEST(its.why() == "no_charges_remain");
+    BOOST_TEST(its.left(207) == 1);
+    // A scroll, on another; one of the two. It is bound when it is used, and no more of it goes when it is refused.
+    its.use(25, id::fortitude, 2);
+    BOOST_TEST(its.why().empty());
+    play.turn();
+    BOOST_TEST(world::has_aura(play.map(2), play.entity(2), id::fortitude));
+    BOOST_TEST(its.left(208) == 1);
+    its.use(25, id::fortitude, 77);
+    BOOST_TEST(its.why() == "bad_targets");
+    BOOST_TEST(its.left(208) == 1);
+    auto const is_bound = [&](std::int32_t entry) {
+        for (auto const& one : play.state(1).rows.item)
+            if (one.entry == entry)
+                return (one.flags & 1) != 0;
+        return false;
+    };
+    BOOST_TEST(is_bound(208));
+    BOOST_TEST(!is_bound(210));
+    its.use(27, id::gives_mana);
+    BOOST_TEST(its.why().empty());
+    BOOST_TEST(is_bound(210));
+    play.wait(1600ms); // what the scroll began
+    // One that takes its time: nothing goes while it is cast, nor if it is stopped.
+    its.use(26, id::hearthstone);
+    BOOST_TEST(world::is_casting(play.map(1), play.entity(1)));
+    BOOST_TEST(its.left(209) == 2);
+    world::stop_casting(play.map(1), play.entity(1), spells::CastResult::interrupted);
+    BOOST_TEST(its.left(209) == 2);
+    its.use(26, id::hearthstone);
+    play.wait(10'100ms);
+    BOOST_TEST(its.left(209) == 1);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

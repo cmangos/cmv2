@@ -289,6 +289,45 @@ void note_outfit(MapCopy& m, entt::entity who, std::uint8_t where, OwnItem const
     rows.character_outfit.insert(std::ranges::upper_bound(rows.character_outfit, row.equip_slot, {}, &gen::CharacterOutfitRow::equip_slot), row);
 }
 
+std::int32_t charges_of(MapCopy const& m, entt::entity who, std::uint64_t item, std::uint8_t which)
+{
+    auto const& all = m.registry().get<Inventory>(who).items;
+    auto const its = std::ranges::find(all, item, &OwnItem::id);
+    return its == all.end() ? 0 : static_cast<std::int32_t>(its->fields.get(Field::ITEM_FIELD_SPELL_CHARGES, which));
+}
+
+void spend_a_charge_of(MapCopy& m, entt::entity who, std::uint64_t item, std::uint8_t which)
+{
+    auto& inventory = m.registry().get<Inventory>(who);
+    auto* const its = own_by_id(inventory, item);
+    auto const now = charges_of(m, who, item, which);
+    if (its == nullptr || now == 0)
+        return;
+    auto const left = now > 0 ? now - 1 : now + 1;
+    its->fields.set(Field::ITEM_FIELD_SPELL_CHARGES, static_cast<std::uint32_t>(left), which);
+    auto& rows = m.registry().get<Character>(who).rows.item_spell_charge;
+    gen::ItemSpellChargeRow const row{.item_id = static_cast<std::int64_t>(item), .spell_index = which, .charges = left};
+    auto const at = std::ranges::find_if(rows, [&](auto const& one) { return one.item_id == row.item_id && one.spell_index == row.spell_index; });
+    if (at == rows.end())
+        rows.push_back(row);
+    else
+        *at = row;
+    inventory.changed = true;
+    m.touch(who);
+}
+
+void bind(MapCopy& m, entt::entity who, std::uint64_t item)
+{
+    auto& inventory = m.registry().get<Inventory>(who);
+    auto* const its = own_by_id(inventory, item);
+    auto* const row = row_of(m.registry().get<Character>(who).rows, item);
+    if (its == nullptr || row == nullptr || (row->flags & bound_bit) != 0)
+        return;
+    row->flags |= bound_bit;
+    its->fields.set(Field::ITEM_FIELD_FLAGS, its->fields.get(Field::ITEM_FIELD_FLAGS) | static_cast<std::uint32_t>(bound_bit));
+    inventory.changed = true;
+    m.touch(who);
+}
 
 cm::expected<Applied, Refusal> apply(MapCopy& m, entt::entity who, Holdings const& before, Holdings const& after, Deal const* deal)
 {

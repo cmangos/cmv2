@@ -89,6 +89,7 @@ struct SpellCategory
 {
     static constexpr std::uint32_t by_weapon_speed = 1; // of flags: its recovery is for each second of the weapon's delay
     static constexpr std::uint32_t every_spell = 2;     // its recovery holds every spell back
+    static constexpr std::uint32_t after_combat = 4;    // 3.3.5a, the potions: its recovery begins when the fight is over
 
     std::uint32_t id = 0;
     std::uint32_t flags = 0;

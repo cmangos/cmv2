@@ -178,6 +178,8 @@ inline constexpr std::uint32_t only_counts = 60818; // an event only spends its 
 inline constexpr std::uint32_t retorts = 60819;     // a passive: ten of rage when it is dodged
 inline constexpr std::uint32_t shoots = 61400;      // with a bow, again and again
 inline constexpr std::uint32_t soul_shield = 61402; // on a friend: 100 of any damage; then no other for a while
+inline constexpr std::uint32_t red_potion = 61403;  // 40 of health; blue_potion: 40 of mana
+inline constexpr std::uint32_t blue_potion = 61404;
 inline constexpr std::uint32_t weakened_soul = 6788;
 inline constexpr std::uint32_t wand = 61401;        // with a wand, likewise: a step or another spell ends it
 } // namespace id
@@ -408,6 +410,14 @@ inline Magic small_magic(Expansion version)
     {
         one->duration_index = 30;
         one->start_recovery_time = 0;
+    }
+    for (bool const red : {true, false})
+    {
+        auto& one = red ? make(id::red_potion, "Red Potion", {{.effect = 10, .target = itself, .amount = 40}})
+                        : make(id::blue_potion, "Blue Potion", {{.effect = 30, .target = itself, .amount = 40, .misc = 0}});
+        one.category = 4;
+        one.category_recovery_time = 10'000;
+        one.start_recovery_time = 0;
     }
     auto& soul = make(id::soul_shield, "Soul Shield", {{.effect = 6, .target = a_friend, .amount = 100, .aura = 69, .misc = 127}});
     soul.attributes_ex_b = 0x280000;
@@ -680,6 +690,8 @@ inline Magic small_magic(Expansion version)
         {.id = 30, .base = 1'800'000, .most = 1'800'000}, {.id = 31, .base = 8000, .most = 8000}, {.id = 32, .base = 6000, .most = 6000},
         {.id = 33, .base = 6000, .most = 21'000}}};
     data.ranges = gamedata::Table<gamedata::SpellRange>{{{.id = 1}, {.id = 4, .most = 30, .most_friend = 30}, {.id = 5, .most = 40, .most_friend = 40}, {.id = 114, .least = 5, .most = 35, .most_friend = 35}}};
+    if (version == Expansion::wotlk) // the potions
+        data.categories = gamedata::Table<gamedata::SpellCategory>{{{.id = 4, .flags = gamedata::SpellCategory::after_combat}}};
     data.abilities = gamedata::Table<gamedata::SkillLineAbility>{{{.id = 1, .skill = 26, .spell = id::strike, .next_rank = id::strike_2, .acquired = 2},
         {.id = 2, .skill = 26, .spell = id::battle_stance, .acquired = 2}, {.id = 3, .skill = 56, .spell = id::lesser_heal, .acquired = 2},
         {.id = 4, .skill = 613, .spell = id::fortitude}, {.id = 5, .skill = 613, .spell = id::mine}, {.id = 6, .skill = 613, .spell = id::mine_2}}};

@@ -123,6 +123,8 @@ Recovery recovery(gamedata::SpellData const& data, gamedata::Spell const& spell,
     if (auto const* const category = data.categories.find(out.category))
     {
         out.every_spell = (category->flags & gamedata::SpellCategory::every_spell) != 0;
+        out.after_combat = (category->flags & gamedata::SpellCategory::after_combat) != 0;
+        out.on_event = out.on_event || out.after_combat;
         if ((category->flags & gamedata::SpellCategory::by_weapon_speed) != 0)
             shared = static_cast<std::int32_t>(std::int64_t{shared} * caster.ranged_weapon_ms / 1000);
     }

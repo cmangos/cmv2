@@ -92,8 +92,9 @@ Refusal refusal(MapCopy const& m, entt::entity who, gamedata::Spell const& spell
         return {CastResult::bad_targets};
     if (raises_the_dead(spell) && (!now.target || now.target->aimed.alive || !now.target->aimed.helpable))
         return {now.target && now.target->aimed.alive ? CastResult::target_not_dead : CastResult::bad_targets};
-    if (item && item->used_up != 0 && !has_item(m, who, item->used_up))
-        return {CastResult::item_gone};
+    if (item)
+        if (auto const why = why_not_used(m, who, on_unit ? on : who, spell, *item); why != CastResult::none)
+            return {why};
     if (spells::has_effect(spell, spell_effect::duel))
         if (auto const why = duel_refusal(m, who, on); why != CastResult::none)
             return {why};
@@ -118,6 +119,8 @@ namespace
 client::CastHead head_of(MapCopy const& m, entt::entity who, Cast const& cast, std::uint32_t flags)
 {
     auto const guid = m.ref(who).guid;
+    if (cast.item && client::since(Expansion::wotlk))
+        flags |= client::cast_flag::by_item;
     return {.source = cast.item ? cast.item->guid : guid, .caster = guid, .spell = cast.spell, .count = cast.count, .flags = flags};
 }
 
@@ -204,6 +207,8 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
             give_back_global(m, who, cast.spell); // nobody heard of it
             return refuse(m, who, cast.spell, cast.count, why), false;
         }
+        if (cast.item && cast.item->charged != 0)
+            spend_a_charge_of(m, who, cast.item->charged, cast.item->which);
     }
     spells::Cost paid; // of a power, that may be given back
     if (!cast.item && !cast.triggered && (spell.attributes_ex_f & spells::attribute_ex_f::takes_nothing) == 0)
@@ -276,6 +281,7 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
         m.send(who, Opcode::SMSG_CAST_RESULT, *done);
     if (auto const body = client::write_spell_go(go))
         m.send(watchers(m, who, true), Opcode::SMSG_SPELL_GO, *body);
+    recovers_after_combat(m, who, cast, spell);
     spend_charges(m, who, cast, spell);
     happened(m, SpellGone{.by = m.ref(who), .on = m.ref(on_unit ? on : who), .spell = spell.id, .harmful = hostile || (!on_unit && !is_helpful(spell)), .by_a_proc = cast.by_a_proc,
                        .from = from});

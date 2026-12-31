@@ -56,6 +56,7 @@ struct Recovery
     std::uint32_t global_category = 0; // the global cooldown: 133, but for a few
     std::uint32_t global_ms = 0;
     bool on_event = false;    // it only starts when the aura it put ends (stealth), by SMSG_COOLDOWN_EVENT
+    bool after_combat = false; // likewise, when the fight of who cast it is over; at once if there is none: a potion of 3.3.5a
     bool every_spell = false; // its category holds all of them
 
     friend bool operator==(Recovery const&, Recovery const&) = default;
