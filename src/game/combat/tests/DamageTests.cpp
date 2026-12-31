@@ -271,4 +271,17 @@ BOOST_AUTO_TEST_CASE(whatever_the_numbers)
     }
 }
 
+BOOST_AUTO_TEST_CASE(a_normal_speed)
+{
+    auto const of = [](unsigned subclass) { return normal_seconds(1U << subclass); };
+    BOOST_TEST(normal_seconds(0) == 2.4); // bare hands
+    for (unsigned const one_hand : {0U, 4U, 7U, 13U})
+        BOOST_TEST(of(one_hand) == 2.4);
+    for (unsigned const two_hands : {1U, 5U, 6U, 8U, 10U})
+        BOOST_TEST(of(two_hands) == 3.3);
+    BOOST_TEST(of(15) == 1.7);
+    for (unsigned const from_afar : {2U, 3U, 16U, 18U})
+        BOOST_TEST(of(from_afar) == 2.8);
+}
+
 BOOST_AUTO_TEST_SUITE_END()

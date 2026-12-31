@@ -373,7 +373,7 @@ Armed armed(MapCopy const& m, entt::entity who)
     out.shield = (gear->armour_kinds & shields) != 0;
     for (std::size_t i = 0; i < out.hands.size(); ++i)
         if (auto const& weapon = gear->weapons.weapons.at(i); weapon.delay_ms != 0)
-            out.hands.at(i) = {.held = true, .written_ms = weapon.delay_ms, .school = weapon.school, .more = gear->more.at(i)};
+            out.hands.at(i) = {.held = true, .written_ms = weapon.delay_ms, .kind = gear->weapon_kinds.at(i), .school = weapon.school, .more = gear->more.at(i)};
     return out;
 }
 

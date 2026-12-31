@@ -87,6 +87,19 @@ Between glancing_kept(Expansion version, std::int32_t points, bool spell_caster)
     return {least, most};
 }
 
+double normal_seconds(std::uint32_t kind) noexcept
+{
+    // axes, maces, polearms, swords, staves, spears, fishing poles: in two hands
+    constexpr std::uint32_t two_hands = 1U << 1U | 1U << 5U | 1U << 6U | 1U << 8U | 1U << 10U | 1U << 17U | 1U << 20U;
+    constexpr std::uint32_t shoots = 1U << 2U | 1U << 3U | 1U << 16U | 1U << 18U; // and what is thrown
+    constexpr std::uint32_t dagger = 1U << 15U;
+    if ((kind & two_hands) != 0)
+        return 3.3;
+    if ((kind & shoots) != 0)
+        return 2.8;
+    return (kind & dagger) != 0 ? 1.7 : 2.4;
+}
+
 double critical_factor(bool spell_of_magic, float more, float talents) noexcept
 {
     auto const factor = (spell_of_magic ? 1.5 : 2.0) * (1 + (static_cast<double>(more) / 100));

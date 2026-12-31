@@ -120,6 +120,10 @@ struct Attack
 {
     float min = 0;
     float max = 0;
+    // For a spell that strikes with it: what a second of the weapon's speed is worth in them, by the attack power and the ammunition; and the percents on
+    // the whole, that what the spell adds has too.
+    float a_second = 0;
+    float factor = 1;
     std::uint32_t time_ms = 0; // between two strikes; 0: this attack has no weapon
     Chance crit;
     float hit = 0; // percent, added

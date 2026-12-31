@@ -39,6 +39,7 @@ struct Armed
     {
         bool held = false;             // a weapon; the main hand strikes without one too
         std::uint32_t written_ms = 0;  // its speed before any haste, that of the bare hands without it
+        std::uint32_t kind = 0;        // the subclass of the weapon, a bit; 0: none
         std::uint8_t school = 0;       // of what Stats::attacks says it strikes for
         cm::stats::Item::Damage more{}; // of another school besides, neither the power nor the bonuses count in it
     };

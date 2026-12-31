@@ -342,19 +342,20 @@ private:
             min = level * paws_min * seconds;
             max = level * paws_max * seconds;
         }
-        double own = sums.base;
+        double by_power = 0; // for each second
         double ammunition_min = 0;
         double ammunition_max = 0;
         if (i == attack::off_hand)
-            own += 2.0 * whole(m_out.attack_power.total / 2) / 14 * seconds;
+            by_power = 2.0 * whole(m_out.attack_power.total / 2) / 14;
         else if (!ranged)
-            own += m_out.attack_power.total / 14 * seconds;
+            by_power = m_out.attack_power.total / 14;
         else if (!wand)
         {
-            own += nearest(m_out.ranged_attack_power.total) / 14.0 * seconds;
+            by_power = nearest(m_out.ranged_attack_power.total) / 14.0;
             ammunition_min = static_cast<double>(m_worn.ammunition_min) * seconds;
             ammunition_max = static_cast<double>(m_worn.ammunition_max) * seconds;
         }
+        double const own = sums.base + (by_power * seconds);
         auto factor = sums.factor * (i == attack::off_hand ? off_hand_factor : 1.0);
         if (wand && weapon.school < m_out.spell_damage_factor.size())
             factor *= total(Channel::spell_damage, weapon.school).factor;
@@ -362,6 +363,8 @@ private:
             auto const value = ((own + of_weapon) * sums.base_factor + sums.bonus()) * factor + ammunition;
             return static_cast<float>(std::max(0.0, value));
         };
+        out.factor = static_cast<float>(factor);
+        out.a_second = static_cast<float>((by_power * sums.base_factor * factor) + (ranged && !wand ? static_cast<double>(m_worn.ammunition_min) : 0.0));
         out.min = damage(min, ammunition_min);
         out.max = damage(max, ammunition_max);
     }

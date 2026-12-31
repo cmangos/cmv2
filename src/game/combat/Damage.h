@@ -44,6 +44,9 @@ struct Between
 [[nodiscard]] Between glancing_kept(Expansion version, std::int32_t points, bool spell_caster) noexcept;
 [[nodiscard]] std::int32_t glancing_points(Expansion version, Striker const& striker, Target const& target) noexcept;
 
+// What some abilities count the attack power for: not the speed of the weapon, but that of its sort. `kind`: its subclass, a bit; 0: bare hands.
+[[nodiscard]] double normal_seconds(std::uint32_t kind) noexcept;
+
 // x 2 for a weapon, x 1.5 for a spell. `more`: percent, of the gems and the auras, on the whole; `talents`: percent, on what a critical adds.
 [[nodiscard]] double critical_factor(bool spell_of_magic, float more, float talents) noexcept;
 
