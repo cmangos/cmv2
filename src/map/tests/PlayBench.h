@@ -38,6 +38,7 @@ public:
         std::chrono::milliseconds loading{120'000};
         std::chrono::milliseconds turn{20};
         bool items = false; // the cards of a few of them, and what a human warrior begins with
+        bool taxis = false; // three nodes in a row from where they begin, 600 yards from each to the next, and free
     };
 
     PlayBench() : PlayBench(Rules{}) {}
@@ -93,6 +94,9 @@ public:
                 std::ranges::copy(std::array{38, 25, 117}, outfit.items.begin());
                 tables->set_outfits(version, gamedata::Table{std::vector{outfit}});
             }
+        if (m_rules.taxis)
+            for (auto const version : versions)
+                tables->set_flights(version, three_nodes());
         ok("rule.set", {{"name", "logout.time"}, {"value", std::format("{}", static_cast<double>(m_rules.logout.count()) / 1000)}});
         auto opened = Map::open(*m_io, its_log(), std::move(tables), std::move(options));
         BOOST_REQUIRE_MESSAGE(opened, (opened ? "" : opened.error()));
@@ -205,6 +209,16 @@ public:
     static constexpr float start_z = Player::Where{}.z;
 
 private:
+    static gamedata::Flights three_nodes()
+    {
+        constexpr std::uint32_t gryphon = 541;
+        auto const at = [](float x, float z) { return movement::Point{start_x + x, start_y, start_z + z}; };
+        auto const path = [&](std::uint32_t id, std::uint32_t from, std::uint32_t to, float x) {
+            return gamedata::FlightPath{.id = id, .from = from, .to = to, .price = 0, .points = {{0, at(x, 5)}, {0, at(x + 100, 60)}, {0, at(x + 500, 60)}, {0, at(x + 600, 1)}}};
+        };
+        return gamedata::Flights{{{2, 0, at(0, 0), 0, gryphon}, {4, 0, at(600, 0), 0, gryphon}, {12, 0, at(1200, 0), 0, gryphon}}, {path(20'001, 2, 4, 0), path(20'002, 4, 12, 600)}};
+    }
+
     Rules m_rules;
     std::uint16_t m_social = 0;
     std::shared_ptr<relay::ChannelNames const> m_names;

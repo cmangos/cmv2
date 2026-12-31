@@ -6,6 +6,7 @@
 #include "map/Version.h"
 #include "map/world/Bodies.h"
 #include "map/world/Death.h"
+#include "map/world/Flights.h"
 #include "map/world/Ground.h"
 #include "map/world/Inventory.h"
 #include "map/world/Moves.h"
@@ -104,7 +105,10 @@ void write_creation(MapCopy const& m, Link const& what, Bytes& body)
         client::write_create_still_block<E>(body, {.guid = what.guid, .type_id = area, .appears = true, .x = at.x, .y = at.y, .z = at.z, .orientation = ground->facing});
     }
     else
-        client::write_create_player_block<E>(body, what.guid, motion_now(m, what.entity), speeds_of(m, what.entity));
+    {
+        auto const flight = flight_of(m, what.entity);
+        client::write_create_player_block<E>(body, what.guid, motion_now(m, what.entity), speeds_of(m, what.entity), flight ? &*flight : nullptr);
+    }
     client::write_values(body, m.fields(what.entity).all(false));
 }
 

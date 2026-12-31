@@ -47,6 +47,9 @@ struct WorldRules
     std::chrono::milliseconds margin{150}; // the first movement after a stand is told that much later: world/Retention.h
     std::chrono::milliseconds order{3'000}; // a client that does not say it obeyed
     std::chrono::milliseconds loading{120'000}; // one that does not say it is ready, on its way to another map
+    // The nodes of the taxis that a character knows, and the flight it is on, are given with its rows. Not yet: the store has no tables for them, and
+    // would refuse all that is written of it. Until then it is kept where the next node is, and knows those of its beginnings when it comes back.
+    bool flights_kept = false;
 };
 
 // How a player is, for those of its group who do not see it (link::msg::member_status), from what the others would see. In its version.

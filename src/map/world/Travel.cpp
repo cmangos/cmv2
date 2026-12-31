@@ -7,6 +7,7 @@
 #include "map/world/Bodies.h"
 #include "map/world/Chat.h"
 #include "map/world/Film.h"
+#include "map/world/Flights.h"
 #include "map/world/Moves.h"
 #include "map/world/Orders.h"
 #include "map/world/Shared.h"
@@ -185,10 +186,12 @@ Sent send_to(MapCopy& m, entt::entity who, Destination const& to)
         auto const kind = m.shared().tables->places(m.shared().version).map(to.map).kind;
         if (kind != Places::Kind::world)
             return refuse(m, who, to.map, kind == Places::Kind::none ? Sent::no_such_map : Sent::an_instance);
+        break_off_flight(m, who);
         r.emplace<Going>(who, Going{there});
         m.shared().going.push_back(static_cast<Guid>(m.ref(who).guid));
         return Sent::yes;
     }
+    break_off_flight(m, who);
     auto const counter = next_order(m, who);
     r.emplace_or_replace<Landing>(who, Landing{counter});
     auto info = set_down(m, who, there.place);

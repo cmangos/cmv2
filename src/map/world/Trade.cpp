@@ -5,6 +5,7 @@
 #include "game/client/packets/Trade.h"
 #include "game/client/packets/Vendor.h"
 #include "map/world/Chat.h"
+#include "map/world/Flights.h"
 #include "map/world/Items.h"
 #include "map/world/Logout.h"
 #include "map/world/Shared.h"
@@ -259,6 +260,8 @@ TradeStatus may_trade(MapCopy const& m, entt::entity who, entt::entity other)
         return TradeStatus::you_leaving;
     if (is_stunned(m, who))
         return TradeStatus::you_stunned;
+    if (is_flying(m, who) || (other != entt::null && is_flying(m, other)))
+        return TradeStatus::too_far;
     if (other == entt::null || !r.all_of<Client, Player, Sight>(other) || !contains(r.get<Sight>(other).seen, m.ref(who).guid))
         return TradeStatus::no_target; // its client would not know who asks, and would say nothing
     if (other == who)
@@ -574,7 +577,7 @@ void watch(MapCopy& m)
             end(m, who, its->stage == Stage::open ? TradeStatus::cancelled : its->stage == Stage::asks ? TradeStatus::no_target : TradeStatus::busy, TradeStatus::busy);
         else if (its->stage != Stage::open || guid > its->with.guid)
             continue; // once for the two
-        else if (is_dead(m, who) || is_dead(m, other) || is_leaving(m, who) || is_leaving(m, other) || !within(m.place(who), m.place(other), reach()))
+        else if (is_dead(m, who) || is_dead(m, other) || is_leaving(m, who) || is_leaving(m, other) || is_flying(m, who) || is_flying(m, other) || !within(m.place(who), m.place(other), reach()))
             end(m, who, TradeStatus::cancelled, TradeStatus::cancelled);
         else
         {

@@ -42,6 +42,11 @@ cm_add_test(cm_map_duels_tests DOMAINS map SOURCES tests/AbilitiesTests.cpp test
 if(TARGET cm_map_duels_tests)
     target_compile_definitions(cm_map_duels_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data")
 endif()
+# On a taxi: the flights, what is asked of the masters; on the client's paths too, with CM_REAL_CLIENT_DATA.
+cm_add_test(cm_map_flights_tests DOMAINS map SOURCES tests/FlightsTests.cpp tests/FlightMastersTests.cpp tests/Main.cpp LIBS cm::map cm::extract_manifest cm::paths EnTT::EnTT)
+if(TARGET cm_map_flights_tests)
+    target_compile_definitions(cm_map_flights_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data")
+endif()
 # To die, to be a ghost, to live again.
 cm_add_test(cm_map_death_tests DOMAINS map SOURCES tests/DeathTests.cpp tests/GhostTests.cpp tests/Main.cpp LIBS cm::map EnTT::EnTT)
 if(TARGET cm_map_death_tests)

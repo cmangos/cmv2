@@ -3,6 +3,7 @@
 
 #include "map/world/Death.h"
 #include "map/world/Duels.h"
+#include "map/world/Flights.h"
 #include "map/world/Happenings.h"
 #include "map/world/Shared.h"
 #include "map/world/Stats.h"
@@ -77,6 +78,8 @@ bool in_combat(MapCopy const& m, entt::entity who)
 
 bool may_strike(MapCopy const& m, entt::entity who, entt::entity whom)
 {
+    if (is_flying(m, who) || is_flying(m, whom))
+        return false;
     if (are_fighting(m, who, whom))
         return true;
     auto const* const foes = m.registry().ctx().find<Foes>();

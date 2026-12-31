@@ -12,6 +12,7 @@
 // What its client says of its own movements meanwhile is not heard. Its place is known at each turn.
 #pragma once
 
+#include "game/client/packets/Paths.h"
 #include "map/world/MapCopy.h"
 
 #include <cstdint>
@@ -30,5 +31,7 @@ void drive(MapCopy& m, entt::entity who, Drive how, std::uint64_t from);
 [[nodiscard]] bool is_driven(MapCopy const& m, entt::entity who);
 // It is about to be rooted: its client would jump to the end of its way.
 void stop_on_its_way(MapCopy& m, entt::entity who);
+// The server makes it go: all who see it are told, its own client too. The number of that way, for whom and which none are given.
+std::uint32_t order_way(MapCopy& m, entt::entity who, client::UnitMove move);
 
 } // namespace cm::map::world

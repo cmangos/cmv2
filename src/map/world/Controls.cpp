@@ -11,6 +11,7 @@
 #include "map/world/Death.h"
 #include "map/world/Drives.h"
 #include "map/world/Effects.h"
+#include "map/world/Flights.h"
 #include "map/world/Moves.h"
 #include "map/world/Orders.h"
 #include "map/world/Shared.h"
@@ -71,7 +72,10 @@ void change(MapCopy& m, entt::entity who, std::uint8_t to, bool told)
     if (told && (before != 0) != (to != 0))
     {
         if (to != 0)
+        {
             stop_on_its_way(m, who);
+            break_off_flight(m, who);
+        }
         order_root(m, who, to != 0);
     }
     set_bits(m, who, Field::UNIT_FIELD_FLAGS, (to & cannot_act) != 0 ? flag::stunned : 0U, flag::stunned);
@@ -229,7 +233,7 @@ void refresh_controls(MapCopy& m, entt::entity who)
 
 void refresh_drive(MapCopy& m, entt::entity who)
 {
-    if (!m.registry().all_of<Holds>(who) || is_on_the_road(m, who))
+    if (!m.registry().all_of<Holds>(who) || is_on_the_road(m, who) || is_flying(m, who)) // once it landed
         return;
     auto const now = controls_of(m, who);
     drive(m, who, now.drive, now.by);

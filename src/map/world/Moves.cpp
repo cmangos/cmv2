@@ -8,6 +8,7 @@
 #include "map/world/Death.h"
 #include "map/world/Drives.h"
 #include "map/world/Emotes.h"
+#include "map/world/Flights.h"
 #include "map/world/Orders.h"
 #include "map/world/Retention.h"
 #include "map/world/Shared.h"
@@ -146,7 +147,7 @@ void root_at_once(MapCopy& m, entt::entity who)
 
 void move(MapCopy& m, entt::entity who, MovementInfo info, Opcode told, bool relayed)
 {
-    if (is_driven(m, who))
+    if (is_driven(m, who) || is_flying(m, who))
         return; // it leads itself no more
     if (is_landing(m, who))
         return; // still where it was before it was sent elsewhere

@@ -11,6 +11,7 @@
 #include "gamedata/BaseStats.h"
 #include "gamedata/Characters.h"
 #include "gamedata/Factions.h"
+#include "gamedata/Flights.h"
 #include "gamedata/GameChannels.h"
 #include "gamedata/Graveyards.h"
 #include "gamedata/ItemBonuses.h"
@@ -138,6 +139,9 @@ public:
     // Where the dead come back; none is known without the client's data.
     [[nodiscard]] gamedata::Graveyards const& graveyards(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).graveyards; }
     void set_graveyards(link::Expansion version, gamedata::Graveyards graveyards) { game(version).graveyards = std::move(graveyards); }
+    // The nodes and the paths of the taxis; none is known without the client's data.
+    [[nodiscard]] gamedata::Flights const& flights(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).flights; }
+    void set_flights(link::Expansion version, gamedata::Flights flights) { game(version).flights = std::move(flights); }
     // Those one has a reputation with, and the titles; none is known without the client's data.
     [[nodiscard]] gamedata::Factions const& factions(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).factions; }
     void set_factions(link::Expansion version, gamedata::Factions factions) { game(version).factions = std::move(factions); }
@@ -174,6 +178,7 @@ private:
         std::map<std::uint32_t, TextEmote> emotes;
         std::optional<gamedata::Places> places; // always
         gamedata::Graveyards graveyards;
+        gamedata::Flights flights;
         gamedata::Factions factions;
         gamedata::Table<gamedata::Title> titles;
         std::optional<Magic> magic;

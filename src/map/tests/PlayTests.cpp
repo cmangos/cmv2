@@ -591,6 +591,27 @@ BOOST_AUTO_TEST_CASE(the_map_is_killed_on_the_road)
     BOOST_TEST(bench.enter(player).movement.x == 100);
 }
 
+// The store keeps nothing of its way yet, and must be given nothing of it: it comes back at the next node.
+BOOST_AUTO_TEST_CASE(the_map_is_killed_while_it_flies)
+{
+    for (auto const version : versions)
+    {
+        PlayBench bench{{.saves = 50ms, .taxis = true}};
+        auto& player = bench.master_in_world(version, "Maria");
+        PlayBench::type(player, ".taxi learn all");
+        PlayBench::type(player, ".taxi 12");
+        BOOST_REQUIRE(player.wait_for(Opcode::SMSG_MONSTER_MOVE).has_value());
+        auto const next = "0 " + place_of(PlayBench::start_x + 600);
+        BOOST_TEST(eventually([&] { return there(bench, version, "Maria") == next; }));
+        BOOST_TEST(eventually([&] { return bench.stored(version, "Maria").at("played").as_int64() >= 1; })); // and its writes go on
+        bench.kill_map();
+        BOOST_REQUIRE(player.comes_out());
+        bench.start_map();
+        bench.wait_for_worlds();
+        BOOST_TEST(bench.enter(player).movement.x == PlayBench::start_x + 600);
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE(its_death)

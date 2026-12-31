@@ -171,13 +171,6 @@ Ways& ways_of(MapCopy& m)
     return m.registry().ctx().emplace<Ways>();
 }
 
-void tell(MapCopy& m, entt::entity who, client::UnitMove move)
-{
-    move.guid = m.ref(who).guid;
-    move.id = ++ways_of(m).last;
-    m.send(watchers(m, who, true), Opcode::SMSG_MONSTER_MOVE, client::write_unit_move(move));
-}
-
 void put_at(MapCopy& m, entt::entity who, Driven& its, Place const& place)
 {
     carry(m, who, place);
@@ -244,7 +237,7 @@ void set_off(MapCopy& m, entt::entity who, Driven& its)
     auto const ms = std::chrono::milliseconds{std::max(std::lround(length / speed * 1000), 1L)};
     its.left = true;
     its.way = Way{.points = std::move(points), .length = length, .since = m.now(), .lasts = ms};
-    tell(m, who, {.from = its.way->points.front(), .points = {its.way->points.begin() + 1, its.way->points.end()}, .ms = static_cast<std::uint32_t>(ms.count()), .turned = {}});
+    order_way(m, who, {.from = its.way->points.front(), .points = {its.way->points.begin() + 1, its.way->points.end()}, .ms = static_cast<std::uint32_t>(ms.count()), .turned = {}});
 }
 
 bool may_go(MapCopy const& m, entt::entity who)
@@ -291,7 +284,7 @@ void begin(MapCopy& m, entt::entity who, Drive how, std::uint64_t from)
     put_at(m, who, its, here);
     if (may_go(m, who))
     {
-        tell(m, who, {.from = point(here), .points = {point(here)}, .ms = 0, .turned = here.orientation});
+        order_way(m, who, {.from = point(here), .points = {point(here)}, .ms = 0, .turned = here.orientation});
         set_off(m, who, its);
     }
     stop_attacking(m, who);
@@ -304,7 +297,7 @@ void end(MapCopy& m, entt::entity who)
     end_the_way(m, who, its);
     auto const target = its.target;
     m.registry().remove<Driven>(who);
-    tell(m, who, {.from = point(m.place(who)), .points = {}, .ms = 0, .turned = {}});
+    order_way(m, who, {.from = point(m.place(who)), .points = {}, .ms = 0, .turned = {}});
     m.send(who, Opcode::SMSG_CLIENT_CONTROL_UPDATE, client::write_client_control(m.ref(who).guid, true));
     if (target_of(m, who) == 0 && m.find(target) != entt::null)
         m.set_guid(who, Field::UNIT_FIELD_TARGET, target, m.by(who));
@@ -349,6 +342,14 @@ void drive(MapCopy& m, entt::entity who, Drive how, std::uint64_t from)
     its->next = m.now();
 }
 
+std::uint32_t order_way(MapCopy& m, entt::entity who, client::UnitMove move)
+{
+    move.guid = m.ref(who).guid;
+    move.id = ++ways_of(m).last;
+    m.send(watchers(m, who, true), Opcode::SMSG_MONSTER_MOVE, client::write_unit_move(move));
+    return move.id;
+}
+
 bool is_driven(MapCopy const& m, entt::entity who)
 {
     return m.registry().all_of<Driven>(who);
@@ -361,7 +362,7 @@ void stop_on_its_way(MapCopy& m, entt::entity who)
         return;
     end_the_way(m, who, *its);
     its->next = m.now();
-    tell(m, who, {.from = point(m.place(who)), .points = {}, .ms = 0, .turned = {}});
+    order_way(m, who, {.from = point(m.place(who)), .points = {}, .ms = 0, .turned = {}});
 }
 
 void drives(Subjects& to)

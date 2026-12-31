@@ -38,6 +38,8 @@ SUBJECT(duels)
 SUBJECT(death)
 SUBJECT(controls) // after auras and death
 SUBJECT(drives)
+SUBJECT(flights) // after controls
+SUBJECT(flight_masters)
 SUBJECT(fighting) // after duels
 SUBJECT(swings)   // after item_effects and duels
 SUBJECT(shots)

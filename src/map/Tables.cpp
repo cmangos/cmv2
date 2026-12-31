@@ -155,6 +155,10 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
         }
         else
             say(graveyards.error());
+        if (auto flights = gamedata::Flights::read(*client))
+            game.flights = std::move(*flights);
+        else
+            say(flights.error());
         auto skills = gamedata::SkillData::read(*client);
         auto spells = gamedata::SpellData::read(*client);
         auto talents = talents::Data::read(*client);

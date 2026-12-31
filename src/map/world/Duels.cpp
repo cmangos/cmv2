@@ -6,6 +6,7 @@
 #include "map/world/ComboPoints.h"
 #include "map/world/Death.h"
 #include "map/world/Fighting.h"
+#include "map/world/Flights.h"
 #include "map/world/Objects.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
@@ -189,6 +190,8 @@ void on_accepted(MapCopy& m, entt::entity who, Packet const& packet)
     if (duel == nullptr || duel->asked_for_it || duel->phase != Duel::Phase::asked)
         return; // who asked says so by itself
     auto const other = m.find(duel->with);
+    if (is_flying(m, who) || is_flying(m, other))
+        return end(m, who, End::called_off);
     duel->phase = Duel::Phase::counting;
     auto& its = m.registry().get<Duel>(other);
     its.phase = Duel::Phase::counting;
