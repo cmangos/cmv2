@@ -20,10 +20,10 @@ export interface Rule {
 }
 
 export const groupOf = (rule: Rule) => rule.name.split('.')[0]!;
-const colors: Record<string, string> = { xp: 'items', regen: 'map', power: 'relay', combat: 'web', cast: 'items', fall: 'clients', death: 'factions', sight: 'login', chat: 'supervisor', duel: 'social', logout: 'store', weather: 'map' };
+const colors: Record<string, string> = { xp: 'items', regen: 'map', power: 'relay', combat: 'web', cast: 'items', proc: 'items', fall: 'clients', death: 'factions', sight: 'login', chat: 'supervisor', duel: 'social', logout: 'store', weather: 'map' };
 export const colorOf = (group: string) => colors[group] ?? 'web';
 export const known = (group: string) => group in colors;
-export const iconOf = (group: string) => (group === 'power' ? 'rage' : known(group) ? group : 'rules'); // that of a power button is another one
+export const iconOf = (group: string) => (group === 'power' ? 'rage' : group === 'proc' ? 'cast' : known(group) ? group : 'rules'); // that of a power button is another one
 // In the order of the page; those it does not know, at its end.
 export const rank = (group: string) => (known(group) ? Object.keys(colors).indexOf(group) : 99);
 
