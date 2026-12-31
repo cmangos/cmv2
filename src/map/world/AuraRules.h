@@ -23,6 +23,7 @@ inline constexpr std::uint16_t heals = 8;
 inline constexpr std::uint16_t stuns = 12;             // this one and those named so below: Controls.h
 inline constexpr std::uint16_t heals_a_part = 20;
 inline constexpr std::uint16_t gives_a_part_of_mana = 21;
+inline constexpr std::uint16_t triggers = 23;           // casts another spell, likewise
 inline constexpr std::uint16_t gives_power = 24;
 inline constexpr std::uint16_t pacifies = 25;
 inline constexpr std::uint16_t roots = 26;

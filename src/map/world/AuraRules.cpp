@@ -163,7 +163,10 @@ bool is_helpful(gamedata::Spell const& spell) noexcept
         if (harms_by_ticks(spell.effect_aura.at(i)) && spell.implicit_target_a.at(i) != itself)
             return false;
     // Cast on an enemy, it harms.
-    return std::ranges::none_of(spell.implicit_target_a, [](std::uint8_t target) { return target == 6 || target == 15 || target == 16 || target == 24; });
+    auto const enemies = [](std::uint8_t target) {
+        return target == 6 || target == 15 || target == 16 || target == 24 || target == 28 || target == 54 || target == 104;
+    };
+    return std::ranges::none_of(spell.implicit_target_a, enemies) && std::ranges::none_of(spell.implicit_target_b, enemies);
 }
 
 std::array<std::uint32_t, 2> passives_of_form(std::uint8_t form) noexcept

@@ -46,6 +46,8 @@ public:
     [[nodiscard]] entt::registry& registry() noexcept { return m_registry; }
     [[nodiscard]] entt::registry const& registry() const noexcept { return m_registry; }
     [[nodiscard]] Clock::time_point now() const noexcept;
+    // Any time of it, likewise.
+    [[nodiscard]] static std::uint32_t ms_at(Clock::time_point at) noexcept;
     // Our clock as the clients read it. Turns over every 49 days: compared by the difference.
     [[nodiscard]] std::uint32_t now_ms() const noexcept;
 

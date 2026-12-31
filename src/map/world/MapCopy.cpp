@@ -42,7 +42,12 @@ Clock::time_point MapCopy::now() const noexcept
 
 std::uint32_t MapCopy::now_ms() const noexcept
 {
-    return static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now().time_since_epoch()).count());
+    return ms_at(now());
+}
+
+std::uint32_t MapCopy::ms_at(Clock::time_point at) noexcept
+{
+    return static_cast<std::uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(at.time_since_epoch()).count());
 }
 
 // --- Its entities ---

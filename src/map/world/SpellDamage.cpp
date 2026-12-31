@@ -294,10 +294,12 @@ std::string_view left_to_a_script(gamedata::Spell const& spell, link::Expansion 
         Line{warrior, {0x00004000, 0x00000040, 0}, "it counts the stacks of another spell"},              // Devastate
         Line{rogue, {0, 0x00000008, 0}, "it takes doses of a poison away"},                               // Envenom
         Line{rogue, {0, 0x00000006, 0}, "it does more to who is poisoned"},                               // Mutilate, of each hand
+        Line{rogue, {0, 0x00040000, 0}, "it throws the two weapons, and does more with daggers"},         // Fan of Knives
         Line{hunter, {0, 0x00000001, 0}, "it does more to who is dazed"},                                 // Steady Shot
         Line{paladin, {0, 0x00008000, 0}, "it begins the judgements again"},                              // Crusader Strike
         Line{paladin, {0, 0x00140000, 0}, "it counts the weapon or the shield its own way"},              // Hammer, Shield of (the) Righteous(ness)
         Line{paladin, {0, 0x00000400, 0}, "it strikes back who casts it"},                                // Seal of Blood
+        Line{death_knight, {0x00040000, 0, 0}, "it does more to who has a disease"},                       // Blood Boil
         Line{death_knight, {0x01400010, 0x08020000, 0}, "it counts the diseases of its target"},          // Blood, Heart, Death and Scourge Strike, Obliterate
     };
     constexpr Line at_first{warrior, {0x02000000, 0, 0}, "its amount is a part of the attack power, or of the value of the shield"}; // Bloodthirst, Shield Slam in 1.12.1

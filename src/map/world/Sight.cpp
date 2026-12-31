@@ -6,6 +6,7 @@
 #include "map/Version.h"
 #include "map/world/Bodies.h"
 #include "map/world/Death.h"
+#include "map/world/Ground.h"
 #include "map/world/Inventory.h"
 #include "map/world/Moves.h"
 #include "map/world/Retention.h"
@@ -96,6 +97,12 @@ void write_creation(MapCopy const& m, Link const& what, Bytes& body)
     }
     else if (auto const* const object = m.registry().try_get<Object>(what.entity))
         client::write_create_object_head<E>(body, object->placed, object->type);
+    else if (auto const* const ground = m.registry().try_get<Ground>(what.entity))
+    {
+        constexpr std::uint8_t area = 6; // the clients' number of what is laid on the ground
+        auto const& at = m.place(what.entity);
+        client::write_create_still_block<E>(body, {.guid = what.guid, .type_id = area, .appears = true, .x = at.x, .y = at.y, .z = at.z, .orientation = ground->facing});
+    }
     else
         client::write_create_player_block<E>(body, what.guid, motion_now(m, what.entity), speeds_of(m, what.entity));
     client::write_values(body, m.fields(what.entity).all(false));

@@ -277,4 +277,119 @@ BOOST_DATA_TEST_CASE(on_a_raid, each_version, version)
         }
 }
 
+// One of each kind that is for several enemies, or that jumps, or that stays on the ground, by the rows of the clients.
+BOOST_DATA_TEST_CASE(on_several_enemies, each_version, version)
+{
+    auto const* const where = std::getenv("CM_REAL_CLIENT_DATA");
+    if (where == nullptr || !extract::find_part(paths::from_utf8(where), version, extract::parts::database))
+    {
+        BOOST_TEST_MESSAGE("CM_REAL_CLIENT_DATA is not set: passed over");
+        return;
+    }
+    auto tables = std::const_pointer_cast<Tables>(Tables::read(paths::from_utf8(where)));
+    bool const classic = version == Expansion::classic;
+    using Guids = std::vector<Guid>;
+    enum class At : std::uint8_t
+    {
+        nothing,
+        whom,
+        place,
+    };
+    struct Case
+    {
+        std::uint32_t spell;
+        std::uint8_t class_id;
+        At at;
+        Guids reached;       // told in its SMSG_SPELL_GO
+        std::size_t strikes; // on the player 2, in ten seconds
+        std::uint32_t casts = 0; // each time: told by itself
+    };
+    // 1 looks towards 2, 3 and 4, its enemies, 2, 4 and 6 yards ahead of it; 5 is its friend, 3 yards behind, and lacks health.
+    std::vector<Case> const cases{
+        {1449, 8, At::nothing, {2, 3, 4}, 1},                  // Arcane Explosion
+        {122, 8, At::nothing, {2, 3, 4}, 1},                   // Frost Nova
+        {120, 8, At::nothing, {2, 3, 4}, 1},                   // Cone of Cold
+        {6343, 1, At::nothing, {2, 3, 4}, 1},                  // Thunder Clap
+        {1680, 1, At::nothing, {2, 3, 4}, classic ? 1U : 2U},  // Whirlwind: since 2.4.3 of each hand
+        {8122, 5, At::nothing, {2, 3}, 0},                     // Psychic Scream: two of them
+        {5484, 9, At::nothing, {2, 3, 4}, 0},                  // Howl of Terror
+        {421, 11, At::whom, {2, 3, 4}, 1},                     // Chain Lightning
+        {1064, 11, At::whom, {5}, 0},                          // Chain Heal
+        {20116, 2, At::nothing, {2, 3, 4}, 8},                 // Consecration
+        {2120, 8, At::place, {2, 3, 4}, 5},                    // Flamestrike: at once, and four times
+        {10, 8, At::place, classic ? Guids{} : Guids{1}, 8, classic ? 0U : 42208U},  // Blizzard
+        {5740, 9, At::place, classic ? Guids{} : Guids{1}, 4, classic ? 0U : 42223U}, // Rain of Fire
+    };
+    for (auto const& one : cases)
+        BOOST_TEST_CONTEXT("the spell " << one.spell)
+        {
+            Play play{version};
+            play.shared_tables = tables;
+            std::string cards;
+            auto const& spell = *tables->magic(version)->spells.client.find(one.spell);
+            auto who = ready_for(spell, one.class_id, 60, cards);
+            tables->set_item_cards(version, gamedata::ItemCards::parse(cards).value());
+            play.open();
+            play.enter(std::move(who));
+            for (Guid const foe : {2U, 3U, 4U})
+                play.enter(foe, warrior, {}, 60, home_x + static_cast<float>(foe - 1) * 2);
+            play.enter(5, warrior, {}, 60, home_x - 3);
+            auto& m = play.map(1);
+            m.registry().ctx().emplace<world::Foes>().are = [&m](entt::entity a, entt::entity b) {
+                auto const is_foe = [&](entt::entity x) { return m.ref(x).guid >= 2 && m.ref(x).guid <= 4; };
+                return is_foe(a) != is_foe(b);
+            };
+            BOOST_TEST_REQUIRE(world::shared_of(*play.world).game.set(rules::Rule::regen_health, 0));
+            play.turn(2);
+            for (auto const power : {Field::UNIT_FIELD_POWER1, Field::UNIT_FIELD_POWER2})
+                m.set(play.entity(1), power, 5'000, {});
+            for (Guid const all : {1U, 2U, 3U, 4U, 5U})
+            {
+                m.set(play.entity(all), Field::UNIT_FIELD_MAXHEALTH, 20'000, {});
+                m.set(play.entity(all), Field::UNIT_FIELD_HEALTH, all == 1 ? 20'000 : 15'000, {});
+            }
+            if (spell.shapeshift_mask[0] != 0)
+                m.registry().get<world::Auras>(play.entity(1)).form = static_cast<std::uint8_t>(std::countr_zero(spell.shapeshift_mask[0]) + 1);
+            play.told.clear();
+            client::CastRequest request;
+            request.spell = one.spell;
+            request.count = classic ? std::uint8_t{0} : std::uint8_t{1};
+            if (one.at == At::whom)
+            {
+                request.targets.mask = client::target_flag::unit;
+                request.targets.object = one.spell == 1064 ? 5 : 2;
+            }
+            if (one.at == At::place)
+            {
+                request.targets.mask = client::target_flag::to_place;
+                request.targets.to = {.transport = 0, .x = home_x + 4, .y = home_y, .z = home_z};
+            }
+            play.say(1, Opcode::CMSG_CAST_SPELL, client::write_cast_spell(request));
+            play.wait(std::chrono::milliseconds{spells::cast_time(tables->magic(version)->spells, spell, {.level = 60})} + 10'200ms);
+            std::size_t cast_by_it = 0;
+            std::optional<Guids> hits;
+            for (auto const& body : play.heard(5, Opcode::SMSG_SPELL_GO))
+            {
+                auto const its = client::read_spell_go(body).value();
+                cast_by_it += its.head.spell == one.casts ? 1U : 0U;
+                if (its.head.spell != one.spell)
+                    continue;
+                hits.emplace();
+                for (auto const guid : its.hits)
+                    hits->push_back(static_cast<Guid>(guid));
+            }
+            BOOST_TEST_REQUIRE(hits.has_value(), "refused: " << reason(play.refused(1), version));
+            BOOST_TEST(*hits == one.reached, boost::test_tools::per_element());
+            std::size_t strikes = 0;
+            for (auto const& body : play.heard(5, Opcode::SMSG_SPELLNONMELEEDAMAGELOG))
+                strikes += client::read_spell_damage(body).value().target == 2 ? 1U : 0U;
+            for (auto const& body : play.heard(5, Opcode::SMSG_PERIODICAURALOG))
+                strikes += client::read_periodic_damage_log(body).value().damage.target == 2 ? 1U : 0U;
+            BOOST_TEST(strikes == one.strikes);
+            if (one.casts != 0)
+                BOOST_TEST(cast_by_it == one.strikes);
+            BOOST_TEST((play.field(5, Field::UNIT_FIELD_HEALTH) > 15'000) == (one.spell == 1064));
+        }
+}
+
 BOOST_AUTO_TEST_SUITE_END()

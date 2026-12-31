@@ -77,7 +77,10 @@ bool in_combat(MapCopy const& m, entt::entity who)
 
 bool may_strike(MapCopy const& m, entt::entity who, entt::entity whom)
 {
-    return are_fighting(m, who, whom);
+    if (are_fighting(m, who, whom))
+        return true;
+    auto const* const foes = m.registry().ctx().find<Foes>();
+    return foes != nullptr && foes->are(who, whom);
 }
 
 void fight(MapCopy& m, entt::entity who, entt::entity whom)

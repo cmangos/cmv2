@@ -54,6 +54,8 @@ struct SetOff
     bool starts = false; // its start is told too: the client does not know that the aura casts it (measured: 76 spells of 79; of the others, 4 of 513)
 };
 bool cast_by_a_proc(MapCopy& m, entt::entity who, SetOff const& what);
+// What another of its spells makes it cast, likewise: on that unit, when it asks for one. Not by the dead, nor on an enemy that it may not strike.
+void cast_by_a_spell(MapCopy& m, entt::entity who, std::uint32_t spell, entt::entity on);
 // It was hit while it cast.
 void push_back(MapCopy& m, entt::entity who);
 

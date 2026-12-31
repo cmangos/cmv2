@@ -13,6 +13,7 @@
 #include "map/world/Sight.h"
 #include "map/world/SpellDamage.h"
 #include "map/world/SpellModifiers.h"
+#include "map/world/Spells.h"
 #include "map/world/Stats.h"
 
 #include <algorithm>
@@ -138,6 +139,10 @@ void tick(MapCopy& m, entt::entity who, Aura const& aura, gamedata::Spell const&
     case aura_kind::harms: take(m, it, static_cast<double>(it.amount)); return;
     case aura_kind::harms_a_part: take(m, it, static_cast<double>(part_of(m.get(who, Field::UNIT_FIELD_MAXHEALTH), it.amount))); return;
     case aura_kind::drains: return drain(m, it);
+    case aura_kind::triggers:
+        if (it.by != entt::null)
+            cast_by_a_spell(m, it.by, static_cast<std::uint32_t>(spell.effect_trigger_spell.at(effect)), who);
+        return;
     case aura_kind::heals: return heal(m, it, it.amount);
     case aura_kind::heals_a_part: return heal(m, it, part_of(m.get(who, Field::UNIT_FIELD_MAXHEALTH), it.amount));
     case aura_kind::gives_power: return give(m, it, static_cast<std::uint8_t>(std::clamp(spell.effect_misc_value.at(effect), 0, 6)), it.amount);

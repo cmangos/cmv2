@@ -26,12 +26,14 @@ inline constexpr std::uint8_t aura = 6;
 inline constexpr std::uint8_t heal = 10;
 inline constexpr std::uint8_t weapon_damage = 17;      // that of the weapon, and so much; what its school was is no matter here
 inline constexpr std::uint8_t raise_a_part = 18; // the dead: a part of what they had
+inline constexpr std::uint8_t ground = 27; // an area that keeps an aura on who is there: Ground.h
 inline constexpr std::uint8_t energize = 30;
 inline constexpr std::uint8_t weapon_part = 31;        // percent
 inline constexpr std::uint8_t learn = 36;
 inline constexpr std::uint8_t weapon_damage_too = 58;
 inline constexpr std::uint8_t heal_as_much_as_mine = 67; // all the health of who casts
 inline constexpr std::uint8_t dispel = 38;           // by dispel type
+inline constexpr std::uint8_t trigger = 64; // casts another spell
 inline constexpr std::uint8_t interrupt = 68;
 inline constexpr std::uint8_t glyph = 74;
 inline constexpr std::uint8_t script = 77;
@@ -71,6 +73,7 @@ struct Leaving
     spells::Caster const& how;
     bool hostile = false;         // it may be struck by it
     std::optional<std::int32_t> amount{}; // of its first effect, instead of what its row says: an aura set it off
+    double left = 1;              // of its damage and of its healing: it jumped there
 };
 // Of an effect that is an aura, `amount` its own: with what the power and the talents of its caster make of it.
 [[nodiscard]] double aura_amount(MapCopy const& m, entt::entity caster, gamedata::Spell const& spell, std::size_t i, spells::Caster const& how, double amount);

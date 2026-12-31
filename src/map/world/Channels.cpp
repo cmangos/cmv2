@@ -4,6 +4,7 @@
 #include "map/world/Auras.h"
 #include "map/world/Book.h"
 #include "map/world/Casts.h"
+#include "map/world/Ground.h"
 #include "map/world/Sight.h"
 #include "map/world/Subjects.h"
 
@@ -77,6 +78,7 @@ void end_channel(MapCopy& m, entt::entity who)
     show_channel(m, who, 0, 0);
     if (cast.until <= m.now())
         return; // its time was over: so is that of what it held
+    lift(m, who, cast.spell);
     std::vector<entt::entity> all{who};
     if (auto const on = cast.on ? m.find(cast.on) : entt::null; on != entt::null && on != who)
         all.push_back(on);
@@ -105,6 +107,7 @@ void push_channel_back(MapCopy& m, entt::entity who)
     cast.until = std::max(cast.until - less, m.now());
     // What it holds ends with it.
     shorten_aura(m, who, cast.spell, m.ref(who).guid, less);
+    shorten_ground(m, who, cast.spell, less);
     if (auto const on = cast.on ? m.find(cast.on) : entt::null; on != entt::null && on != who)
         shorten_aura(m, on, cast.spell, m.ref(who).guid, less);
     cast.deadline = m.later(cast.until, who, &channel_over);

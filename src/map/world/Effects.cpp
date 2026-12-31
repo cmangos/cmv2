@@ -21,6 +21,7 @@
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
 #include "map/world/SpellDamage.h"
+#include "map/world/Spells.h"
 #include "map/world/Stats.h"
 #include "map/world/Talents.h"
 #include "map/world/Travel.h"
@@ -182,6 +183,7 @@ void do_one(MapCopy& m, Landing const& it, std::size_t i)
     case spell_effect::dispel_mechanic:
     case spell_effect::steal: return take_auras_away(m, it.caster, on, spell, i, amount);
     case spell_effect::interrupt: interrupt(m, it.caster, on, spell); return;
+    case spell_effect::trigger: cast_by_a_spell(m, it.caster, static_cast<std::uint32_t>(spell.effect_trigger_spell.at(i)), on); return; // told before this one (measured)
     case spell_effect::learn: learn(m, on, static_cast<std::uint32_t>(spell.effect_trigger_spell.at(i))); return;
     default: return;
     }
@@ -211,7 +213,7 @@ double aura_amount(MapCopy const& m, entt::entity caster, gamedata::Spell const&
 
 SentSpell settled(MapCopy& m, Leaving const& leaving)
 {
-    auto const& [spell, caster, on, effects, given, hostile, instead] = leaving;
+    auto const& [spell, caster, on, effects, given, hostile, instead, left] = leaving;
     auto how = given;
     how.combo_points = combo_points(m, caster, on == caster ? entt::entity{entt::null} : on);
     SentSpell out{.spell = spell.id, .effects = effects, .level = level_of(m, caster), .points = how.combo_points, .harmful = hostile,
@@ -247,13 +249,14 @@ SentSpell settled(MapCopy& m, Leaving const& leaving)
         }
         if (spell.effect.at(i) == spell_effect::heal)
         {
-            amount = std::max(0.0, modified(spell, how, Op::damage, amount + added_by_power(m, caster, spell, i, how, PowerOf::healing)));
+            amount = left * std::max(0.0, modified(spell, how, Op::damage, amount + added_by_power(m, caster, spell, i, how, PowerOf::healing)));
             heals = true;
         }
         else if (spell.effect.at(i) == spell_effect::aura)
             amount = aura_amount(m, caster, spell, i, how, amount);
         out.amounts.at(i) = static_cast<std::int32_t>(std::lround(amount));
     }
+    out.damage *= left;
     if (heals || (harms && on != caster))
         out.critical = is_critical(m, caster, heals ? entt::entity{entt::null} : on, spell, how);
     return out;
@@ -326,8 +329,10 @@ bool is_done_here(gamedata::Spell const& spell, std::size_t effect) noexcept
     case spell_effect::combo_points:
     case spell_effect::interrupt:
     case spell_effect::aura:
+    case spell_effect::ground:
     case spell_effect::heal:
     case spell_effect::energize:
+    case spell_effect::trigger:
     case spell_effect::learn:
     case spell_effect::raise:
     case spell_effect::raise_a_part:

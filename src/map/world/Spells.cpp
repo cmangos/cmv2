@@ -2,6 +2,7 @@
 #include "map/world/Spells.h"
 
 #include "game/spells/Attributes.h"
+#include "game/spells/Enemies.h"
 #include "map/world/AuraRules.h"
 #include "map/world/Auras.h"
 #include "map/world/Blows.h"
@@ -13,6 +14,7 @@
 #include "map/world/Duels.h"
 #include "map/world/Effects.h"
 #include "map/world/Fighting.h"
+#include "map/world/Ground.h"
 #include "map/world/Happenings.h"
 #include "map/world/Immunities.h"
 #include "map/world/Items.h"
@@ -29,6 +31,7 @@
 #include "map/world/Swings.h"
 #include "map/world/Talents.h"
 #include "map/world/Travel.h"
+#include "map/world/Undone.h"
 #include "map/world/WeaponBlows.h"
 
 #include <algorithm>
@@ -63,21 +66,6 @@ std::uint32_t set_off_flags(gamedata::Spell const& spell)
            ((spell.attributes_ex_b & spells::attribute_ex_b::through_walls) != 0 ? client::cast_flag::triggered : 0U);
 }
 
-struct NotDone // spells said in the log already: of the map
-{
-    std::vector<std::uint32_t> said;
-};
-
-// Once for each spell and each map.
-void say_not_done(MapCopy& m, gamedata::Spell const& spell, std::string const& why)
-{
-    auto& said = m.registry().ctx().emplace<NotDone>().said;
-    if (std::ranges::contains(said, spell.id))
-        return;
-    said.push_back(spell.id);
-    m.shared().log.info("the spell {} ({}) is refused: {}", spell.id, spell.name, why);
-}
-
 // What the checks ask, then what they leave to who has the world.
 Refusal refusal(MapCopy const& m, entt::entity who, gamedata::Spell const& spell, Situation& now, entt::entity on, std::optional<ByItem> const& item)
 {
@@ -96,6 +84,8 @@ Refusal refusal(MapCopy const& m, entt::entity who, gamedata::Spell const& spell
         why != CastResult::none)
         return {why};
     if (spells::has_effect(spell, spell_effect::teleport) && !has_a_home(m, who))
+        return {CastResult::bad_targets};
+    if (!now.request.place_distance && spells::aims_at_a_place(spell))
         return {CastResult::bad_targets};
     if (raises_the_dead(spell) && (!now.target || now.target->aimed.alive || !now.target->aimed.helpable))
         return {now.target && now.target->aimed.alive ? CastResult::target_not_dead : CastResult::bad_targets};
@@ -192,7 +182,7 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
 
     client::SpellGo go;
     go.head = head_of(m, who, cast, client::cast_flag::go | (cast.without_a_start ? set_off_flags(spell) : cast.triggered ? by_the_world : recovery_flag(spell)));
-    go.server_ms = m.now_ms();
+    go.server_ms = MapCopy::ms_at(cast.since); // when it was begun; and that of what it lays on the ground
     go.targets = cast.targets;
     if (!cast.triggered)
     {
@@ -232,7 +222,8 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
     FromCast const from{.number = ++m.registry().ctx().emplace<CastNumbers>().last, .cost = paid.amount,
         .sets_off = cast.by_a_proc || (!cast.triggered && (!cast.item || spell.spell_class_mask != spells::ClassMask{}))}; // an item's own sets nothing off
     bool const hostile = on_unit && !is_helpful(spell) && may_strike(m, who, on);
-    auto reaching = all_reached(m, who, on_unit ? on : entt::null, spell, caster, hostile, cast.triggered, go, cast.amount);
+    auto reaching = all_reached(
+        m, {.caster = who, .on = on_unit ? on : entt::null, .spell = spell, .how = caster, .place = aimed_at(cast.targets), .triggered = cast.triggered, .amount = cast.amount}, hostile, go);
     for (auto& [one, sent] : reaching.others)
     {
         sent.by_a_proc = cast.by_a_proc;
@@ -253,8 +244,10 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
         cooldowns_of(m, who).start(spell.id, cast.item ? cast.item->kind : 0, recovery, time_of(m.now()));
     }
 
-    if (hostile && (spell.attributes_ex & spells::attribute_ex::no_threat) == 0 && (spell.attributes_ex_b & spells::attribute_ex_b::no_initial_threat) == 0)
-        fight(m, who, on); // from its departure on, whatever becomes of it: a blow, when it lands, does it whatever the spell says
+    if ((spell.attributes_ex & spells::attribute_ex::no_threat) == 0 && (spell.attributes_ex_b & spells::attribute_ex_b::no_initial_threat) == 0)
+        for (auto const& [one, sent] : reaching.others)
+            if (sent.harmful)
+                fight(m, who, one); // from its departure on, whatever becomes of it: a blow, when it lands, does it whatever the spell says
     if (spells::is_channelled(spell) && !missed)
         if (auto const lasts = spells::duration(data, spell, caster); lasts && *lasts != 0)
             begin_channel(m, who, cast, *lasts);
@@ -262,7 +255,7 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
     // when its flight is over.
     if (reaching.own != 0)
     {
-        auto own = settled(m, {.spell = spell, .caster = who, .on = who, .effects = reaching.own, .how = caster, .amount = cast.amount});
+        auto own = settled(m, {.spell = spell, .caster = who, .on = who, .effects = reaching.own, .how = caster, .amount = cast.amount, .left = reaching.own_left});
         own.by_a_proc = cast.by_a_proc;
         own.from = from;
         own.socket = cast.item ? cast.item->socket : 0;
@@ -278,12 +271,15 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
         m.send(who, Opcode::SMSG_CAST_RESULT, *done);
     if (auto const body = client::write_spell_go(go))
         m.send(watchers(m, who, true), Opcode::SMSG_SPELL_GO, *body);
-    happened(m, SpellGone{.by = m.ref(who), .on = m.ref(on_unit ? on : who), .spell = spell.id, .harmful = hostile, .by_a_proc = cast.by_a_proc, .from = from});
+    happened(m, SpellGone{.by = m.ref(who), .on = m.ref(on_unit ? on : who), .spell = spell.id, .harmful = hostile || (!on_unit && !is_helpful(spell)), .by_a_proc = cast.by_a_proc,
+                       .from = from});
     if (is_finishing(spell) && !missed)
         lose_combo_points(m, who);
     if (!at_once)
         act_late(m, who, cast, spell);
     send_to_others(m, who, spell, reaching);
+    if (reaching.ground != 0)
+        lay(m, {.spell = spell, .caster = who, .effects = reaching.ground, .at = reaching.where, .since_ms = go.server_ms, .how = caster});
     if (spells::has_effect(spell, spell_effect::teleport))
         go_home(m, who); // last: it may be elsewhere then
     return true;
@@ -409,24 +405,6 @@ void seen(MapCopy const& m, entt::entity viewer, entt::entity what)
 
 } // namespace
 
-spells::Caster caster_of(MapCopy const& m, entt::entity who, gamedata::Spell const& spell)
-{
-    auto const& known = *magic(m);
-    auto const& identity = m.registry().get<Character>(who).identity;
-    spells::Caster out;
-    std::optional<std::uint32_t> skill;
-    if (auto const from = spells::skill_of(known.spells, spell.id, identity.race, identity.class_id); from && known.skills.is_profession(*from))
-        skill = skill_value(m, who, *from);
-    out.level = spells::spell_level(spell, level_of(m, who), skill);
-    if (auto const* const stats = stats_of(m, who))
-    {
-        out.cast_speed = stats->cast_time_factor;
-        out.ranged_attack_ms = stats->attacks[cm::stats::attack::ranged].time_ms;
-    }
-    out.modifiers = modifiers_of(m, who);
-    return out;
-}
-
 void refuse(MapCopy const& m, entt::entity who, std::uint32_t spell, std::uint8_t count, Refusal const& why)
 {
     auto const* const its = spell_of(m, spell);
@@ -434,15 +412,23 @@ void refuse(MapCopy const& m, entt::entity who, std::uint32_t spell, std::uint8_
     m.send(who, Opcode::SMSG_CAST_RESULT, client::write_cast_refused(spell, count, quiet ? Refusal{CastResult::dont_report} : why));
 }
 
-bool in_line_of_sight(MapCopy const& m, Place const& from, Place const& to)
+void cast_by_a_spell(MapCopy& m, entt::entity who, std::uint32_t spell, entt::entity on)
 {
-    auto const* const terrain = m.shared().tables->terrain(m.shared().version);
-    if (terrain == nullptr)
-        return true;
-    // From eyes to eyes, whoever they are: the size of a player is not known here.
-    constexpr double eyes = 2;
-    auto const eyes_of = [](Place const& at) { return terrain::Vec{static_cast<double>(at.x), static_cast<double>(at.y), static_cast<double>(at.z) + eyes}; };
-    return terrain->sees(m.key().map, eyes_of(from), eyes_of(to));
+    auto const* const its = spell_of(m, spell);
+    if (its == nullptr || life_of(m, who) != Life::alive)
+        return;
+    if ((its->attributes_ex_c & spells::attribute_ex_c::off_hand_weapon) != 0 && !armed(m, who).hands[cm::stats::attack::off_hand].held)
+        return; // a whirlwind of one weapon
+    Cast cast{.spell = spell, .count = 0, .targets = {}, .on = {}, .item = {}, .since = m.now(), .until = m.now(), .from = m.place(who), .triggered = true};
+    if (auto const needed = spells::target_needed(*its); needed.where == spells::Where::target)
+    {
+        if (needed.side == spells::Side::enemy && !may_strike(m, who, on))
+            return;
+        cast.on = m.ref(on);
+        cast.targets.mask = client::target_flag::unit;
+        cast.targets.object = cast.on.guid;
+    }
+    finish(m, who, cast, *its, true);
 }
 
 void cast_by_itself(MapCopy& m, entt::entity who, std::uint32_t spell)
@@ -460,7 +446,7 @@ bool cast_by_a_proc(MapCopy& m, entt::entity who, SetOff const& what)
     bool const on_unit = what.on != entt::null && what.on != who;
     if (auto const why = not_done_here(*spell, m.shared().version, on_unit, true, m.shared().tables.get()); !why.empty())
     {
-        say_not_done(m, *spell, "set off by an aura, " + why);
+        say_undone(m, *spell, "set off by an aura, " + why);
         return false;
     }
     Cast cast{.spell = spell->id, .count = 0, .targets = {}, .on = {}, .item = {}, .since = m.now(), .until = m.now(), .from = m.place(who), .triggered = true,
@@ -472,81 +458,6 @@ bool cast_by_a_proc(MapCopy& m, entt::entity who, SetOff const& what)
         cast.targets.object = cast.on.guid;
     }
     return finish(m, who, cast, *spell, true);
-}
-
-namespace
-{
-
-std::string why_not_done(gamedata::Spell const& spell, Expansion version, bool on_unit, bool carries, Tables const* tables, int depth);
-
-// An aura that nothing here handles by itself, but that sets something off.
-std::string why_not_set_off(gamedata::Spell const& spell, std::size_t effect, Expansion version, Tables const* tables, int depth)
-{
-    auto const kind = spell.effect_aura.at(effect);
-    auto const refused = std::format("nothing does its aura {} yet", kind);
-    auto const* const procs = tables == nullptr ? nullptr : tables->procs(version);
-    // Of these kinds, what they set off is all they do: a dummy, a spell, damage, a script of its class, a spell with the amount of the effect.
-    if (procs == nullptr || tables->magic(version) == nullptr || depth > 3 || !std::ranges::contains(std::array<std::uint16_t, 5>{4, 42, 43, 112, 231}, kind))
-        return refused;
-    auto const lines = procs->of(spell.id);
-    auto const line = std::ranges::find(lines, effect, &spells::ProcLine::effect);
-    if (line == lines.end() || line->act == spells::ProcAct::breaks || line->act == spells::ProcAct::spend)
-        return refused;
-    if (line->act != spells::ProcAct::cast)
-        return {};
-    if (line->to == spells::ProcTo::pet)
-        return "what it sets off is for a pet";
-    auto const* const its = tables->magic(version)->spells.find(line->cast);
-    if (its == nullptr)
-        return refused;
-    auto const why = why_not_done(*its, version, spells::target_needed(*its).where == spells::Where::target, true, tables, depth + 1);
-    return why.empty() ? why : std::format("it sets off the spell {}, and there {}", its->id, why);
-}
-
-std::string why_not_done(gamedata::Spell const& spell, Expansion version, bool on_unit, bool carries, Tables const* tables, int depth)
-{
-    if (spells::is_auto_repeat(spell))
-        return "it goes with the blows";
-    if (!carries && (std::ranges::any_of(spell.reagent, [](auto const item) { return item > 0; }) || spell.totem != std::array<std::uint32_t, 2>{} ||
-                        spell.required_totem_category != std::array<std::uint16_t, 2>{}))
-        return "it takes something, or asks for a tool";
-    if (auto const why = left_to_a_script(spell, version); !why.empty())
-        return std::format("no row says all it does: {}", why);
-    auto const reach = spells::reach_of(spell, on_unit);
-    for (std::size_t i = 0; i < 3; ++i)
-    {
-        auto const effect = spell.effect.at(i);
-        if (effect == 0)
-            continue;
-        if (does_nothing(spell, i))
-            continue;
-        if (!is_done_here(spell, i))
-            return std::format("nothing does its effect {} yet", effect);
-        auto const kind = spell.effect_aura.at(i);
-        if (effect == spell_effect::aura && !is_handled(version, kind))
-            if (auto why = why_not_set_off(spell, i, version, tables, depth); !why.empty())
-                return why;
-        if (effect == spell_effect::aura && spell.proc_charges != 0 && (kind == aura_kind::modifies || kind == aura_kind::modifies_a_part))
-            return "nothing counts its charges yet";
-        if (effect == spell_effect::aura && spell.proc_charges != 0 && kind == aura_kind::damage_taken)
-            return "nothing counts its charges yet";
-        // Those two know the place that their second target speaks of: one's home, that of the flag of a duel.
-        if (effect != spell_effect::teleport && effect != spell_effect::duel && ((reach.pet | reach.world | reach.unknown) >> i & 1U) != 0)
-            return std::format("whom its effect {} is for is not known here ({}, {})", effect, spell.implicit_target_a.at(i), spell.implicit_target_b.at(i));
-    }
-    return {};
-}
-
-} // namespace
-
-std::string not_done_here(gamedata::Spell const& spell, Expansion version, bool on_unit, bool carries, Tables const* tables)
-{
-    return why_not_done(spell, version, on_unit, carries, tables, 0);
-}
-
-std::string not_set_off_here(gamedata::Spell const& spell, std::size_t effect, Expansion version, Tables const* tables)
-{
-    return why_not_set_off(spell, effect, version, tables, 0);
 }
 
 bool cast(MapCopy& m, entt::entity who, client::CastRequest const& request, std::optional<ByItem> const& item)
@@ -570,7 +481,7 @@ bool cast(MapCopy& m, entt::entity who, client::CastRequest const& request, std:
     if ((item || knows(m, who, spell->id)) && !spells::is_passive(*spell))
         if (auto const why = not_done_here(*spell, m.shared().version, on_unit, items_known(m.shared()), m.shared().tables.get()); !why.empty())
         {
-            say_not_done(m, *spell, why);
+            say_undone(m, *spell, why);
             m.send(who, Opcode::SMSG_CAST_RESULT, client::write_cast_refused(request.spell, request.count, {CastResult::spell_unavailable}));
             return false;
         }

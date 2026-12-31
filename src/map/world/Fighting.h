@@ -9,12 +9,19 @@
 
 #include "map/world/MapCopy.h"
 
+#include <functional>
+
 namespace cm::map::world
 {
 
 inline constexpr std::uint32_t in_combat_flag = 0x00080000; // UNIT_FIELD_FLAGS
 [[nodiscard]] bool in_combat(MapCopy const& m, entt::entity who);
 
+// Who else may, besides the two of a duel: nobody yet. A test gives its own.
+struct Foes
+{
+    std::function<bool(entt::entity who, entt::entity whom)> are;
+};
 // The one place that says it: in a duel alone, for now. That the other one lives, is seen, is near is another matter.
 [[nodiscard]] bool may_strike(MapCopy const& m, entt::entity who, entt::entity whom);
 

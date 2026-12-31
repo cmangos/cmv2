@@ -21,6 +21,7 @@
 #include "map/world/Runes.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
+#include "map/world/SpellModifiers.h"
 #include "map/world/Stats.h"
 
 #include <algorithm>
@@ -259,6 +260,35 @@ std::uint8_t facing_of(MapCopy& m, gamedata::Spell const& spell)
 }
 
 } // namespace
+
+spells::Caster caster_of(MapCopy const& m, entt::entity who, gamedata::Spell const& spell)
+{
+    auto const& known = *magic(m);
+    auto const& identity = m.registry().get<Character>(who).identity;
+    spells::Caster out;
+    std::optional<std::uint32_t> skill;
+    if (auto const from = spells::skill_of(known.spells, spell.id, identity.race, identity.class_id); from && known.skills.is_profession(*from))
+        skill = skill_value(m, who, *from);
+    out.level = spells::spell_level(spell, level_of(m, who), skill);
+    if (auto const* const stats = stats_of(m, who))
+    {
+        out.cast_speed = stats->cast_time_factor;
+        out.ranged_attack_ms = stats->attacks[cm::stats::attack::ranged].time_ms;
+    }
+    out.modifiers = modifiers_of(m, who);
+    return out;
+}
+
+bool in_line_of_sight(MapCopy const& m, Place const& from, Place const& to)
+{
+    auto const* const terrain = m.shared().tables->terrain(m.shared().version);
+    if (terrain == nullptr)
+        return true;
+    // From eyes to eyes, whoever they are: the size of a player is not known here.
+    constexpr double eyes = 2;
+    auto const eyes_of = [](Place const& at) { return terrain::Vec{static_cast<double>(at.x), static_cast<double>(at.y), static_cast<double>(at.z) + eyes}; };
+    return terrain->sees(m.key().map, eyes_of(from), eyes_of(to));
+}
 
 spells::Powers powers_of(MapCopy const& m, entt::entity who)
 {
