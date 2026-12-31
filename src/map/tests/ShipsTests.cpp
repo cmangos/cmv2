@@ -586,8 +586,8 @@ BOOST_DATA_TEST_CASE(it_falls_from_there, each_version, version)
     BOOST_TEST(play.field(1, Field::UNIT_FIELD_HEALTH) < health);
 }
 
-// It jumps, and its ship goes up under it meanwhile.
-BOOST_DATA_TEST_CASE(it_is_carried_up, each_version, version)
+// It jumps, and its ship is much lower when it is on it again: that is no fall.
+BOOST_DATA_TEST_CASE(it_is_carried_down, each_version, version)
 {
     Sailors play{version};
     auto const zeppelin = [&] { return world::place_of(play.ship(slow).path.at(play.ms())); };
@@ -595,21 +595,17 @@ BOOST_DATA_TEST_CASE(it_is_carried_up, each_version, version)
         play.turn();
     play.arrive(1, zeppelin().x);
     play.turn(2);
-    auto const health = play.field(1, Field::UNIT_FIELD_HEALTH);
     auto const guid = play.ship(slow).guid;
     play.aboard(1, on_deck, 0, Opcode::MSG_MOVE_HEARTBEAT, guid);
     auto const before = play.place(1).z;
-    while (play.place(1).z < before + 5)
+    while (play.place(1).z < before + 40)
         play.turn();
     play.aboard(1, on_deck, f::falling, Opcode::MSG_MOVE_JUMP, guid);
-    auto const jumped = play.place(1).z;
-    while (play.place(1).z < jumped + 30)
-        play.turn();
-    while (play.place(1).z > jumped + 5) // its way begins again, from below
+    while (play.place(1).z > before + 5) // its way begins again, from below
         play.turn();
     play.aboard(1, on_deck, 0, Opcode::MSG_MOVE_FALL_LAND, guid);
     BOOST_TEST(play.is_aboard(1));
-    BOOST_TEST(play.field(1, Field::UNIT_FIELD_HEALTH) >= health);
+    BOOST_TEST(play.heard(1, Opcode::SMSG_ENVIRONMENTALDAMAGELOG).empty());
 }
 
 // The time of its way is that of its client's clock when it reads it: half a round trip later. 1.12.1 is never asked for its clock.
