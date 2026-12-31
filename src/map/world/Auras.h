@@ -51,6 +51,7 @@ struct Aura
     std::uint8_t slot = no_slot;
     bool harmful = false;
     bool fixed = false; // its amounts are its item's: no level changes them
+    std::uint32_t bears = 0; // damage before it breaks; 0: no matter how much (Controls.h)
     std::array<std::int32_t, 3> amounts{}; // by effect, of one stack
     std::array<std::uint32_t, 3> periods{}; // ms between two ticks; 0: none
     std::array<Clock::time_point, 3> next{}; // tick

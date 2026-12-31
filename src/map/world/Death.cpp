@@ -9,6 +9,7 @@
 #include "map/world/Bodies.h"
 #include "map/world/Book.h"
 #include "map/world/Chat.h"
+#include "map/world/Controls.h"
 #include "map/world/Effects.h"
 #include "map/world/Emotes.h"
 #include "map/world/Fighting.h"
@@ -43,7 +44,6 @@ constexpr auto fades_after = 1s;         // a ghost, for those who saw it die
 constexpr auto ask_again = 1s;           // for the number of its corpse
 constexpr auto an_offer_lasts = 60s;     // its client declines it then
 constexpr float corpse_reach = 40.5F;    // the client shows its button at 40, and does not check
-constexpr std::uint32_t cannot_act = 0x00040000;  // UNIT_FIELD_FLAGS
 constexpr std::uint32_t release_timer = 0x08;     // PLAYER_FIELD_BYTES
 constexpr std::uint32_t timers = 3;               // breath, tiredness, fire
 constexpr std::uint8_t night_elf = 4;
@@ -270,22 +270,18 @@ void enter(MapCopy& m, entt::entity who)
     m.registry().emplace<Dead>(who, Dead{.release = m.now() + time_of(m, Rule::death_release_time)});
     m.set(who, Field::UNIT_FIELD_HEALTH, 0, m.by(who));
     empty_its_powers(m, who);
-    mark(m, who, Field::UNIT_FIELD_FLAGS, cannot_act, true);
 }
 
 void land(MapCopy& m, entt::entity who)
 {
     if (auto const* const dead = m.registry().try_get<Dead>(who); dead != nullptr && !is_on_the_road(m, who))
     {
-        root_at_once(m, who);
         m.later(std::max(dead->release, m.now()), who, &its_time_is_over);
     }
 }
 
 void arrive(MapCopy& m, entt::entity who)
 {
-    if (is<Dead>(m, who))
-        return order_root(m, who, true);
     if (!is<Ghost>(m, who))
         return;
     m.send(who, Opcode::SMSG_CORPSE_RECLAIM_DELAY, client::write_reclaim_delay(ms_before_its_corpse(m, who)));
@@ -338,7 +334,7 @@ void die(MapCopy& m, entt::entity who, Killer const& killer)
     r.remove<Offer>(who);
     r.emplace<Dead>(who, Dead{.release = m.now() + time_of(m, Rule::death_release_time)});
     m.later(m.now() + time_of(m, Rule::death_release_time), who, &its_time_is_over);
-    order_root(m, who, true);
+    hold(m, who, Hold::death, true);
     stand(m, who, 0);
     m.set(who, Field::UNIT_NPC_EMOTESTATE, 0, m.by(who));
     if (client::since(link::Expansion::tbc))
@@ -352,7 +348,6 @@ void die(MapCopy& m, entt::entity who, Killer const& killer)
     empty_its_powers(m, who);
     stop_fighting(m, who);
     m.set(who, Field::UNIT_FIELD_HEALTH, 0, m.by(who));
-    mark(m, who, Field::UNIT_FIELD_FLAGS, cannot_act, true);
     mark(m, who, Field::PLAYER_FIELD_BYTES, release_timer, true); // in the same update: its client reads it when its health falls
     save_soon(m, who);
     happened(m, Died{.who = m.ref(who), .by = killer.by, .spell = killer.spell});
@@ -378,8 +373,7 @@ void release(MapCopy& m, entt::entity who)
     auto const* const graveyard = graveyard_of(m, who);
     if (client::present(Opcode::SMSG_PRE_RESURRECT))
         m.send(watchers(m, who, true), Opcode::SMSG_PRE_RESURRECT, client::write_pre_resurrect(m.ref(who).guid));
-    order_root(m, who, false);
-    mark(m, who, Field::UNIT_FIELD_FLAGS, cannot_act, false);
+    hold(m, who, Hold::death, false);
     haunt(m, who);
     // They are told what it is now, and lose it a moment later, as from the official servers: a client that kept it dead would show it getting
     // up when it comes back. However far its graveyard is.
@@ -411,10 +405,9 @@ void revive(MapCopy& m, entt::entity who, Restored const& with)
     }
     else
     {
-        order_root(m, who, false);
+        hold(m, who, Hold::death, false);
         stop_timers(m, who);
     }
-    mark(m, who, Field::UNIT_FIELD_FLAGS, cannot_act, false);
     mark(m, who, Field::PLAYER_FLAGS, player_flag::ghost, false);
     mark(m, who, Field::UNIT_FIELD_BYTES_1, seen_as_a_ghost(), false);
     m.set(who, Field::UNIT_FIELD_HEALTH, std::clamp(with.health, 1U, std::max(m.get(who, Field::UNIT_FIELD_MAXHEALTH), 1U)), m.by(who));

@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "map/world/Film.h"
 
-#include "map/world/Death.h"
-#include "map/world/Logout.h"
-#include "map/world/Orders.h"
+#include "map/world/Controls.h"
 #include "map/world/Shared.h"
 
 #include <chrono>
@@ -37,15 +35,15 @@ void enter(MapCopy& m, entt::entity who)
 
 void is_over(MapCopy& m, entt::entity who)
 {
-    if (m.registry().remove<Film>(who) != 0 && !is_leaving(m, who) && life_of(m, who) != Life::dead) // else it is rooted for that too
-        order_root(m, who, false);
+    if (m.registry().remove<Film>(who) != 0)
+        hold(m, who, Hold::film, false);
 }
 
 void arrive(MapCopy& m, entt::entity who)
 {
     if (!m.registry().all_of<Film>(who))
         return;
-    order_root(m, who, true);
+    hold(m, who, Hold::film, true);
     m.later(m.now() + longest, who, [](MapCopy& map, entt::entity whose, Deadline const&) { is_over(map, whose); });
 }
 

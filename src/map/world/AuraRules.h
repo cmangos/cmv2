@@ -17,15 +17,23 @@ namespace cm::map::world
 namespace aura_kind
 {
 inline constexpr std::uint16_t harms = 3;              // every few seconds, as the three below
+inline constexpr std::uint16_t confuses = 5;
+inline constexpr std::uint16_t frightens = 7;
 inline constexpr std::uint16_t heals = 8;
+inline constexpr std::uint16_t stuns = 12;             // this one and those named so below: Controls.h
 inline constexpr std::uint16_t heals_a_part = 20;
 inline constexpr std::uint16_t gives_a_part_of_mana = 21;
 inline constexpr std::uint16_t gives_power = 24;
+inline constexpr std::uint16_t pacifies = 25;
+inline constexpr std::uint16_t roots = 26;
+inline constexpr std::uint16_t silences = 27;
 inline constexpr std::uint16_t faster = 31;
 inline constexpr std::uint16_t slower = 33;
 inline constexpr std::uint16_t form = 36;
 inline constexpr std::uint16_t drains = 53;            // health, for who cast it
 inline constexpr std::uint16_t swims_faster = 58;
+inline constexpr std::uint16_t pacifies_and_silences = 60;
+inline constexpr std::uint16_t disarms = 67;
 inline constexpr std::uint16_t absorbs = 69;           // damage of its schools
 inline constexpr std::uint16_t damage_taken = 87;      // percent, of its schools
 inline constexpr std::uint16_t harms_a_part = 89;      // of all the health of who has it, every few seconds
@@ -43,6 +51,8 @@ inline constexpr std::uint16_t shorter_mechanic_alone = 234; // the most of them
 inline constexpr std::uint16_t resists_dispels = 235;        // of its enemies
 inline constexpr std::uint16_t shorter_defense_type = 245;   // 3.3.5a
 inline constexpr std::uint16_t shorter_dispel_type = 246;    // 3.3.5a
+inline constexpr std::uint16_t disarms_other_hand = 254;    // 3.3.5a: a shield too
+inline constexpr std::uint16_t disarms_ranged = 278;        // 3.3.5a
 inline constexpr std::uint16_t critical_ticks = 286;   // of the spells it names, those of who has it may be
 } // namespace aura_kind
 

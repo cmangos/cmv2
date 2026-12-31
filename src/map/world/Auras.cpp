@@ -8,6 +8,7 @@
 #include "map/world/AuraRules.h"
 #include "map/world/AuraWeighing.h"
 #include "map/world/Book.h"
+#include "map/world/Controls.h"
 #include "map/world/Emotes.h"
 #include "map/world/OwnAuras.h"
 #include "map/world/Recoveries.h"
@@ -185,6 +186,7 @@ void load(MapCopy& m, entt::entity who)
         aura.stacks = static_cast<std::uint8_t>(std::clamp<int>(row.stack_count, 1, 255));
         aura.level = level_of(m, who); // its caster's is not kept
         aura.harmful = !is_helpful(*spell);
+        aura.bears = damage_it_bears(m, who, *spell); // what it had borne is not kept
         if (ends)
         {
             aura.lasts = milliseconds{std::min(row.max_duration_ms, longest_kept)};
@@ -335,6 +337,7 @@ std::uint32_t put_aura(MapCopy& m, entt::entity on, AuraCast const& cast)
     if (welcome.refused)
         return 0;
     aura.effects = welcome.acting;
+    aura.bears = damage_it_bears(m, on, cast.spell); // whole again, when it was there
 
     auto const form = form_of(cast.spell);
     if (form != 0) // the same one too: it is taken anew
@@ -462,6 +465,7 @@ void settle(MapCopy& m, entt::entity who)
 {
     show_form(m, who);
     weigh_again(m, who);
+    refresh_controls(m, who); // before what asks for the weapon it was disarmed of, and before its auras are told
     // A talent may change what another gives: again, until nothing moves. In the clients' data twice is enough.
     refresh_modifiers(m, who);
     for (int again = 0; again < 3; ++again)

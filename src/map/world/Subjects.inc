@@ -34,6 +34,7 @@ SUBJECT(vitals)
 SUBJECT(objects)
 SUBJECT(duels)
 SUBJECT(death)
+SUBJECT(controls) // after auras and death
 SUBJECT(fighting) // after duels
 SUBJECT(swings)   // after item_effects and duels
 SUBJECT(shots)

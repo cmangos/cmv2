@@ -24,6 +24,7 @@ enum class Rule : std::uint8_t
     combat_leave_time,
     combat_control_time,
     combat_control_forget,
+    combat_break_damage,
     cast_early,
     death_release_time,
     death_delay_step,
@@ -65,7 +66,7 @@ struct RuleDef
     std::string_view description;
 };
 
-inline constexpr std::array<RuleDef, 37> all{{
+inline constexpr std::array<RuleDef, 38> all{{
     {Rule::duel_countdown, "duel.countdown", 3, 1, 60, "seconds", "Between the moment a duel is accepted and its beginning"}, // below 1, the clients count for ever
     {Rule::duel_leave_distance, "duel.leave_distance", 50, 5, 500, "yards", "Who goes farther than this from the flag of its duel is told to come back"},
     {Rule::duel_return_distance, "duel.return_distance", 40, 5, 500, "yards", "How near the flag it must come back"},
@@ -75,6 +76,7 @@ inline constexpr std::array<RuleDef, 37> all{{
     {Rule::combat_leave_time, "combat.leave_time", 5, 0, 600, "seconds", "How long one stays in combat after the last blow or hostile spell; it ends within the two seconds that follow"},
     {Rule::combat_control_time, "combat.control_time", 10, 1, 600, "seconds", "What stuns, frightens or roots a player holds it no longer than this when another player cast it (since 2.4.3)"},
     {Rule::combat_control_forget, "combat.control_forget", 15, 0, 600, "seconds", "The same again holds half as long, then a quarter, then not at all; it is whole again this long after the end of the last"},
+    {Rule::combat_break_damage, "combat.break_damage", 1, 0, 100, "times", "The damage that a root or a fear bears before it breaks, as many times that of the original game; 0: the first blow breaks it"},
     {Rule::cast_early, "cast.early", 0.4, 0, 1.5, "seconds", "How long before the end of a recovery a spell is let go already: what a client asks does not come that regularly"},
     {Rule::death_release_time, "death.release_time", 360, 1, 3600, "seconds", "Who is dead and does not release its spirit is released after this (its client always shows 6 minutes)"},
     {Rule::death_delay_step, "death.delay_step", 30, 0, 600, "seconds", "How much longer a ghost waits for its corpse with each death that follows another soon; the first one: nothing"},

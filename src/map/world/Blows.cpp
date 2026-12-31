@@ -7,6 +7,7 @@
 #include "map/world/Auras.h"
 #include "map/world/Book.h"
 #include "map/world/Casts.h"
+#include "map/world/Controls.h"
 #include "map/world/Death.h"
 #include "map/world/Duels.h"
 #include "map/world/Emotes.h"
@@ -46,7 +47,7 @@ std::uint64_t guid_of(MapCopy const& m, entt::entity who)
     return who == entt::null ? 0 : m.ref(who).guid;
 }
 
-// Its auras that end with what it takes.
+// Its auras that end with what it takes. Those that only bore so much of it are not in that log: the official servers never named one there.
 void break_auras(MapCopy& m, Blow const& blow)
 {
     auto const by = spells::aura_interrupt::damage | (blow.hit.direct() ? spells::aura_interrupt::direct_damage : 0U);
@@ -59,10 +60,12 @@ void break_auras(MapCopy& m, Blow const& blow)
             ids.push_back(aura.id);
             broken.auras.push_back({.spell = aura.spell, .harmful = aura.harmful});
         }
-    if (!ids.empty())
+    auto const worn = worn_through(m, blow.on, blow.hit.damage, blow.hit.spell);
+    if (!ids.empty() || !worn.empty())
     {
-        if (client::since(link::Expansion::wotlk)) // 2.4.3's client would read it, the official servers never sent it one
+        if (client::since(link::Expansion::wotlk) && !ids.empty()) // 2.4.3's client would read it, the official servers never sent it one
             m.send(watchers(m, blow.on, true), Opcode::SMSG_SPELLBREAKLOG, client::write_broken_auras(broken));
+        ids.insert(ids.end(), worn.begin(), worn.end());
         for (auto const id : ids)
             remove_aura(m, blow.on, id, Ending::broken);
         settle(m, blow.on);

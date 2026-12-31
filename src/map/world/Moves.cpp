@@ -4,6 +4,7 @@
 #include "game/client/packets/MoveOrders.h"
 #include "map/Version.h"
 #include "map/world/Clocks.h"
+#include "map/world/Controls.h"
 #include "map/world/Death.h"
 #include "map/world/Emotes.h"
 #include "map/world/Orders.h"
@@ -57,9 +58,21 @@ std::optional<MovementInfo> read_move(MapCopy& m, entt::entity who, std::span<co
     }
     auto const read = client::read_client_movement(body);
     // 3.3.5a says whom it moves: nobody else than itself here.
-    if (!read || (client::since(Expansion::wotlk) ? read->guid != guid : read->guid != 0) || stands_rooted(m, who))
+    if (!read || (client::since(Expansion::wotlk) ? read->guid != guid : read->guid != 0))
         return std::nullopt;
-    return read->movement;
+    if (!stands_rooted(m, who))
+        return read->movement;
+    if (!may_turn(m, who))
+        return std::nullopt;
+    // It looks around, where it is.
+    constexpr auto goes = f::forward | f::backward | f::strafe_left | f::strafe_right | f::falling | f::falling_far | f::ascending | f::descending;
+    auto turned = read->movement;
+    auto const& here = m.place(who);
+    turned.x = here.x;
+    turned.y = here.y;
+    turned.z = here.z;
+    turned.flags = (turned.flags & ~goes) | f::root;
+    return turned;
 }
 
 template <bool relayed>

@@ -8,6 +8,7 @@
 #include "map/world/AuraRules.h"
 #include "map/world/Auras.h"
 #include "map/world/Book.h"
+#include "map/world/Controls.h"
 #include "map/world/Chat.h"
 #include "map/world/Death.h"
 #include "map/world/Fighting.h"
@@ -268,15 +269,22 @@ std::optional<cm::stats::Stats> compute(MapCopy& m, entt::entity who)
                 character.can_parry |= effect == parry;
                 character.can_block |= effect == block;
             }
+    // What was taken from its hands does nothing, nor what it knows of it.
+    auto weapons = gear != nullptr ? gear->weapons : cm::stats::Worn{};
+    auto const disarmed = disarmed_hands(m, who);
+    for (std::size_t i = 0; i < weapons.weapons.size(); ++i)
+        if ((disarmed >> i & 1U) != 0)
+            weapons.weapons.at(i) = {};
+    character.can_parry &= (disarmed & 1U) == 0;
     character.defense_skill = with_bonus(m, who, defense, bonuses);
     for (std::size_t i = 0; i < character.weapon_skills.size(); ++i)
-        character.weapon_skills.at(i) = with_bonus(m, who, gear != nullptr ? gear->weapon_skills.at(i) : unarmed, bonuses);
+        character.weapon_skills.at(i) = with_bonus(m, who, gear != nullptr && (disarmed >> i & 1U) == 0 ? gear->weapon_skills.at(i) : unarmed, bonuses);
     if (character.form.attack_time_ms != 0) // its paws
         character.weapon_skills[cm::stats::attack::main_hand] = static_cast<std::uint16_t>(5 * character.level);
     show_skill_bonuses(m, who, bonuses);
     cm::stats::Modifiers modifiers;
     modifiers.add(lines);
-    return cm::stats::compute(growth->rates, character, modifiers, gear != nullptr ? gear->weapons : cm::stats::Worn{});
+    return cm::stats::compute(growth->rates, character, modifiers, weapons);
 }
 
 // What it has, within what it may have.
@@ -406,9 +414,10 @@ std::uint8_t attacks_for(MapCopy const& m, entt::entity who, gamedata::Spell con
     if (spell.equipped_item_class == static_cast<std::int8_t>(cm::stats::item_class::armor))
         return (gear->armour_kinds & asked) != 0 ? every_attack : std::uint8_t{0};
     std::uint8_t out = 0;
+    auto const disarmed = disarmed_hands(m, who);
     if (spell.equipped_item_class == static_cast<std::int8_t>(cm::stats::item_class::weapon))
         for (std::size_t i = 0; i < gear->weapon_kinds.size(); ++i)
-            if ((gear->weapon_kinds.at(i) & asked) != 0)
+            if ((disarmed >> i & 1U) == 0 && (gear->weapon_kinds.at(i) & asked) != 0)
                 out = static_cast<std::uint8_t>(out | 1U << i);
     return out;
 }
@@ -429,9 +438,10 @@ Armed armed(MapCopy const& m, entt::entity who)
     auto const* const gear = m.registry().try_get<Gear>(who);
     if (gear == nullptr)
         return out;
-    out.shield = (gear->armour_kinds & shields) != 0;
+    auto const disarmed = disarmed_hands(m, who);
+    out.shield = (disarmed & 2U) == 0 && (gear->armour_kinds & shields) != 0;
     for (std::size_t i = 0; i < out.hands.size(); ++i)
-        if (auto const& weapon = gear->weapons.weapons.at(i); weapon.delay_ms != 0)
+        if (auto const& weapon = gear->weapons.weapons.at(i); weapon.delay_ms != 0 && (disarmed >> i & 1U) == 0)
             out.hands.at(i) = {.held = true, .written_ms = weapon.delay_ms, .kind = gear->weapon_kinds.at(i), .school = weapon.school, .more = gear->more.at(i)};
     return out;
 }

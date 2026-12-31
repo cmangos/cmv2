@@ -3,6 +3,7 @@
 
 #include "game/client/packets/MoveOrders.h"
 #include "map/world/Emotes.h"
+#include "map/world/Logout.h"
 #include "map/world/Moves.h"
 #include "map/world/Shared.h"
 
@@ -32,12 +33,18 @@ struct Orders
     std::uint64_t patience = 0; // the deadline of the last one
 };
 
-// It does not say: it stands where it was.
+// It does not say: it stands where it was. One that falls obeys when it touches the ground, however long that takes;
+// who logs out did not fall when it asked.
 void give_up(MapCopy& m, entt::entity who, Deadline const& deadline)
 {
     auto& orders = m.registry().get<Orders>(who);
     if (deadline.number != orders.patience || !orders.rooted || orders.pending.empty())
         return;
+    if ((m.registry().get<Motion>(who).last.flags & (f::falling | f::falling_far)) != 0 && !is_leaving(m, who))
+    {
+        orders.patience = m.later(m.now() + m.shared().rules.order, who, &give_up);
+        return;
+    }
     orders.pending.clear();
     halt(m, who);
 }
