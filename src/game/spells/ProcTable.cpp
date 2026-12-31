@@ -412,6 +412,8 @@ ProcTable::ProcTable(gamedata::SpellData const& data, ClassMasks const& masks, P
                 line.flags |= ProcLine::once;
             if (line.act == ProcAct::cast && has_effect(*cast, add_extra_attacks))
                 line.flags |= ProcLine::extra_swings;
+            if (line.act == ProcAct::cast && line.cast != static_cast<std::uint32_t>(std::max(trigger, 0)))
+                line.flags |= ProcLine::named;
             if (line.act == ProcAct::renew)
                 m_renewed[{spell.id, line.effect}] = *note.cast_bits;
             m_summary.noted += written != nullptr ? 1U : 0U;

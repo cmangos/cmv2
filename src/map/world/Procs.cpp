@@ -83,6 +83,7 @@ struct Going
     ProcTo to = ProcTo::self;
     bool spends = false;
     std::uint32_t cast = 0;
+    bool starts = false; // its start is told
     std::optional<std::int32_t> amount{};
 };
 struct Awaiting // of who has the aura
@@ -186,13 +187,13 @@ void cast_it(MapCopy& m, entt::entity self, Going const& it)
         return;
     if (spells::target_needed(*spell).where != spells::Where::target)
     {
-        cast_by_a_proc(m, on, {.spell = it.cast, .on = entt::null, .amount = it.amount}); // for its own caster, whoever that is
+        cast_by_a_proc(m, on, {.spell = it.cast, .on = entt::null, .amount = it.amount, .starts = it.starts}); // for its own caster, whoever that is
         return;
     }
     // Neither one that harms on a friend, nor one that helps on an enemy.
     if (is_helpful(*spell) == may_strike(m, self, on))
         return;
-    cast_by_a_proc(m, self, {.spell = it.cast, .on = on, .amount = it.amount});
+    cast_by_a_proc(m, self, {.spell = it.cast, .on = on, .amount = it.amount, .starts = it.starts});
 }
 
 // The damage is of the aura itself: no spell is cast.
@@ -351,7 +352,7 @@ void ask(MapCopy& m, ProcSide side, Happened const& it, std::vector<Decided>& ou
         }
         out.push_back({.it = {.self = m.ref(self), .other = other == entt::null ? EntityRef{} : m.ref(other), .life = life_of(m, self), .aura = aura->id,
                                  .spell = aura->spell, .caster = aura->caster, .effect = proc.line == nullptr ? std::uint8_t{0} : proc.line->effect, .act = proc.act,
-                                 .to = proc.to, .spends = proc.spends, .cast = proc.cast, .amount = proc.amount},
+                                 .to = proc.to, .spends = proc.spends, .cast = proc.cast, .starts = proc.named, .amount = proc.amount},
             .instant = proc.instant});
     }
 }

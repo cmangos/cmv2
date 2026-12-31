@@ -126,6 +126,7 @@ BOOST_DATA_TEST_CASE(in_a_duel, each_version, version)
     play.wait(1s);
     auto const mana = play.heard(3, Opcode::SMSG_SPELLENERGIZELOG);
     BOOST_TEST_REQUIRE(mana.size() == 1U);
+    BOOST_TEST(play.heard(3, Opcode::SMSG_SPELL_START).size() == 1U); // the client does not name it
     int won = 0; // the last word
     for (std::size_t i = 0; i < 4; ++i)
         won |= int{mana[0].at(mana[0].size() - 4 + i)} << (8 * i);

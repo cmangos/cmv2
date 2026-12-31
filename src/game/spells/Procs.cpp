@@ -381,6 +381,7 @@ void Procs::happen(link::Expansion version, ProcSide side, ProcEvent const& even
                       .act = line.act,
                       .to = settled(line.to, events),
                       .instant = (line.flags & ProcLine::instant) != 0,
+                      .named = (line.flags & ProcLine::named) != 0,
                       .cast = line.act == ProcAct::cast ? line.cast : 0};
             if (line.of != ProcOf::nothing)
                 proc.amount = amount;

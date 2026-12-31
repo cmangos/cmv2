@@ -7,7 +7,7 @@
 //   instant   those the client marks so are done there and then: before the blow is told
 //   the rest  waits for the next batch of the official servers: the rule proc.delay after a spell; after a blow of a weapon, that and up to as much again. Whom it
 //             is for is looked at again then: one that harms needs somebody it may strike, a duel may be over
-//   told      SMSG_SPELL_GO alone, without a start; what it does to who casts comes before it, as for any cast
+//   told      SMSG_SPELL_GO alone, without a start, when the client's data name what the aura casts; else, as what the world casts, with one. What it does to who casts comes before it, as for any cast
 //   charges   an aura that counts them has them from its cast. One is gone as soon as something is set off, so that it is not spent twice; the aura goes with its
 //             last one, once what it set off is done. spend_a_charge() is the one door
 //

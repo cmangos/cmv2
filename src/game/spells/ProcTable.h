@@ -208,6 +208,7 @@ struct ProcLine
         once = 0x04,
         extra_swings = 0x08, // what it casts gives more swings: those never give more
         family_only = 0x10,  // any spell of the family
+        named = 0x20,        // the client does not say what it casts, or says another: a script of the official servers casts it, and tells its start too
     };
     gamedata::Spell const* aura = nullptr; // of the tables it was made of: they must outlive it
     std::uint32_t cast = 0;

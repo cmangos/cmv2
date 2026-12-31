@@ -103,6 +103,7 @@ struct Proc
     ProcAct act = ProcAct::nothing;
     ProcTo to = ProcTo::self;       // never `side`: settled. A spell that goes to its own caster (Targets.h) is cast by who gets it, whoever that is
     bool instant = false;
+    bool named = false; // ProcLine::named
     bool spends = false;            // a charge of the aura: once for an event, on its first line. Without any left, the aura is to be taken away
     std::uint32_t cast = 0;
     std::optional<std::int32_t> amount{}; // instead of that of the spell

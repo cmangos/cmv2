@@ -166,9 +166,14 @@ BOOST_DATA_TEST_CASE(several_for_one_blow, each_version, version)
     BOOST_TEST(play.gone(id::avenged).size() == 1U);
     BOOST_TEST(play.gone(id::gives_rage).size() == 1U);
     BOOST_TEST_REQUIRE(play.gone(id::enlightened).size() == 1U);
-    auto const go = play.gone(id::enlightened)[0]; // cast by who struck, on itself; it goes through walls
+    auto const go = play.gone(id::enlightened)[0]; // cast by who struck, on itself; the client does not know it: with its start
     BOOST_TEST(go.head.caster == 1U);
-    BOOST_TEST(go.head.flags == (set_off | 0x8U));
+    BOOST_TEST(go.head.flags == 0x109U);
+    auto const starts = play.heard(3, Opcode::SMSG_SPELL_START);
+    BOOST_TEST_REQUIRE(starts.size() == 1U); // of that one alone
+    auto const start = client::read_spell_start(starts[0]).value();
+    BOOST_TEST(start.head.spell == id::enlightened);
+    BOOST_TEST(start.head.flags == 0xBU);
     BOOST_TEST(play.field(1, Field::UNIT_FIELD_POWER1) == 25U);
 }
 
@@ -294,6 +299,7 @@ BOOST_DATA_TEST_CASE(a_heal_gives_a_part_of_its_cost, each_version, version)
     play.wait(1500ms);
     BOOST_TEST_REQUIRE(play.gone(id::lesser_heal).size() == 1U);
     BOOST_TEST(play.turns_until(id::enlightened) == 4);
+    BOOST_TEST(play.gone(id::enlightened).at(0).head.flags == (set_off | 0x8U)); // one that goes through walls
     auto const all = play.heard(3, Opcode::SMSG_SPELLENERGIZELOG);
     BOOST_TEST_REQUIRE(all.size() == 1U);
     BOOST_TEST(int{all[0].at(all[0].size() - 4)} == 18); // of the 30 it cost
@@ -326,8 +332,8 @@ BOOST_DATA_TEST_CASE(every_few_seconds, each_version, version)
 
 BOOST_DATA_TEST_CASE(what_is_not_done_here, each_version, version)
 {
+    std::string said; // before the log, that writes in it from another thread until it ends
     Avengers play{version, {id::begins_nothing}};
-    std::string said;
     play.log.add_function({.pattern = "%v\n", .channels = {}, .call = [&said](cm::log::Level, std::string_view line) { said += line; }});
     for (int i = 0; i < 3; ++i)
     {

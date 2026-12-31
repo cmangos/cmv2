@@ -191,7 +191,7 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
     auto const caster = caster_of(m, who, spell);
 
     client::SpellGo go;
-    go.head = head_of(m, who, cast, client::cast_flag::go | (cast.by_a_proc ? set_off_flags(spell) : cast.triggered ? by_the_world : recovery_flag(spell)));
+    go.head = head_of(m, who, cast, client::cast_flag::go | (cast.without_a_start ? set_off_flags(spell) : cast.triggered ? by_the_world : recovery_flag(spell)));
     go.server_ms = m.now_ms();
     go.targets = cast.targets;
     if (!cast.triggered)
@@ -271,7 +271,7 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
     if (at_once)
     {
         act_late(m, who, cast, spell);
-        if (!cast.by_a_proc)
+        if (!cast.without_a_start)
             tell_start(m, watchers(m, who, true), who, cast, spell, 0);
     }
     if (auto const done = cast.by_a_proc ? std::nullopt : client::write_cast_done(spell.id)) // 1.12.1: before the end, else its bar stays
@@ -464,7 +464,7 @@ bool cast_by_a_proc(MapCopy& m, entt::entity who, SetOff const& what)
         return false;
     }
     Cast cast{.spell = spell->id, .count = 0, .targets = {}, .on = {}, .item = {}, .since = m.now(), .until = m.now(), .from = m.place(who), .triggered = true,
-        .by_a_proc = true, .amount = what.amount};
+        .by_a_proc = true, .without_a_start = !what.starts, .amount = what.amount};
     if (on_unit)
     {
         cast.on = m.ref(what.on);

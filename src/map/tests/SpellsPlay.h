@@ -179,7 +179,7 @@ inline constexpr std::uint32_t retorts = 60819;     // a passive: ten of rage wh
 } // namespace id
 
 // What the client does not say of these.
-inline constexpr std::string_view small_procs = "* 60800 0 on=crit\n* 60804 0 to=other\n* 60811 0 of=cost part=60\n* 60814 0 bits=11:1 to=other do=renew cast_bits=6:8000\n* 60817 0 cast=60803\n* 60818 0 do=spend\n* 60819 0 on=dodge\n";
+inline constexpr std::string_view small_procs = "* 60800 0 on=crit\n* 60804 0 cast=60805 to=other\n* 60811 0 of=cost part=60\n* 60814 0 bits=11:1 to=other do=renew cast_bits=6:8000\n* 60817 0 cast=60803\n* 60818 0 do=spend\n* 60819 0 on=dodge\n";
 
 inline gamedata::Spell spell(std::uint32_t number, std::string_view name)
 {
@@ -594,7 +594,7 @@ inline Magic small_magic(Expansion version)
     passive(id::retorts, "Retorts", 0x4, sets_off(id::gives_rage));
     passive(id::slowly, "Slowly", 0x40000, sets_off(id::gives_rage));
     auto& for_nothing = passive(id::for_nothing, "For Nothing", 0x4, sets_off(id::drains));
-    auto& enlightens = passive(id::enlightens, "Enlightens", 0x8, sets_off(id::enlightened));
+    auto& enlightens = passive(id::enlightens, "Enlightens", 0x8, sets_off(0));
     enlightens.implicit_target_a[0] = an_enemy;
     enlightens.range_index = 5;
     auto& burns_back = passive(id::burns_back, "Burns Back", 0x8, {.effect = 6, .target = itself, .amount = 30, .aura = 43});

@@ -44,13 +44,14 @@ bool cast(MapCopy& m, entt::entity who, client::CastRequest const& request, std:
 bool stop_casting(MapCopy& m, entt::entity who, spells::CastResult why);
 // What the world makes it cast on itself, at once: nothing is checked.
 void cast_by_itself(MapCopy& m, entt::entity who, std::uint32_t spell);
-// What an aura sets off: at once and for nothing, as cast_by_itself(), but its end alone is told. `on`: entt::null, or whom it is for; the caller looked at
+// What an aura sets off: at once and for nothing, as cast_by_itself(); but when the client knows what the aura casts, its end alone is told. `on`: entt::null, or whom it is for; the caller looked at
 // its side and its life. False: it is not done here, and the log says so once.
 struct SetOff
 {
     std::uint32_t spell = 0;
     entt::entity on = entt::null;
     std::optional<std::int32_t> amount{}; // of its first effect, instead of what its row says
+    bool starts = false; // its start is told too: the client does not know that the aura casts it (measured: 76 spells of 79; of the others, 4 of 513)
 };
 bool cast_by_a_proc(MapCopy& m, entt::entity who, SetOff const& what);
 // It was hit while it cast.
