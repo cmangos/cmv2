@@ -173,11 +173,13 @@ inline constexpr std::uint32_t for_nothing = 60813; // the same, as something on
 inline constexpr std::uint32_t suffers = 60814;     // a shock makes the pain last
 inline constexpr std::uint32_t warms_up = 60815;    // ten of rage every few seconds
 inline constexpr std::uint32_t slowly = 60816;      // ten of rage when a tick of its harms
-inline constexpr std::uint32_t sends_back = 60817;  // an aura that nothing does here; an event only spends its charge
+inline constexpr std::uint32_t sends_back = 60817;  // an aura that nothing does here, though what it sets off besides is
+inline constexpr std::uint32_t only_counts = 60818; // an event only spends its charge: nobody says what it is for
+inline constexpr std::uint32_t retorts = 60819;     // a passive: ten of rage when it is dodged
 } // namespace id
 
 // What the client does not say of these.
-inline constexpr std::string_view small_procs = "* 60800 0 on=crit\n* 60804 0 to=other\n* 60811 0 of=cost part=60\n* 60814 0 bits=11:1 to=other do=renew cast_bits=6:8000\n";
+inline constexpr std::string_view small_procs = "* 60800 0 on=crit\n* 60804 0 to=other\n* 60811 0 of=cost part=60\n* 60814 0 bits=11:1 to=other do=renew cast_bits=6:8000\n* 60817 0 cast=60803\n* 60818 0 do=spend\n* 60819 0 on=dodge\n";
 
 inline gamedata::Spell spell(std::uint32_t number, std::string_view name)
 {
@@ -589,6 +591,7 @@ inline Magic small_magic(Expansion version)
     passive(id::begins_nothing, "Begins Nothing", 0x4, sets_off(id::drains));
     passive(id::suffers, "Suffers", 0x10000, {.effect = 6, .target = itself, .aura = 4});
     passive(id::warms_up, "Warms Up", 0x1, sets_off(id::gives_rage));
+    passive(id::retorts, "Retorts", 0x4, sets_off(id::gives_rage));
     passive(id::slowly, "Slowly", 0x40000, sets_off(id::gives_rage));
     auto& for_nothing = passive(id::for_nothing, "For Nothing", 0x4, sets_off(id::drains));
     auto& enlightens = passive(id::enlightens, "Enlightens", 0x8, sets_off(id::enlightened));
@@ -599,7 +602,9 @@ inline Magic small_magic(Expansion version)
     burns_back.school_mask = 4;
     auto& sends_back = passive(id::sends_back, "Sends Back", 0x8, {.effect = 6, .target = itself, .amount = 100, .aura = 28, .misc = 127});
     sends_back.proc_charges = 1;
-    for (auto* const one : {&for_nothing, &enlightens, &burns_back, &sends_back})
+    auto& only_counts = passive(id::only_counts, "Only Counts", 0x8, {.effect = 6, .target = itself, .aura = 4});
+    only_counts.proc_charges = 1;
+    for (auto* const one : {&for_nothing, &enlightens, &burns_back, &sends_back, &only_counts})
     {
         one->attributes = 0;
         one->duration_index = 30;

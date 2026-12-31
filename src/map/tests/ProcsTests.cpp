@@ -144,6 +144,15 @@ BOOST_DATA_TEST_CASE(one_that_misses_sets_nothing_off, each_version, version)
     Avengers play{version, {id::unbridled}};
     world::strike(play.here(), {.by = play.entity(1), .on = play.entity(2), .hit = {.kind = world::Hit::Kind::weapon, .missed = client::Miss::dodged}});
     BOOST_TEST(play.turns_until(id::gives_rage) == -1);
+    play.learn(1, id::retorts); // but for those that wait for it
+    play.hit();
+    BOOST_TEST(play.turns_until(id::gives_rage) == 8);
+    play.told.clear();
+    world::unlearn(play.here(), play.entity(1), id::unbridled);
+    play.hit();
+    BOOST_TEST(play.turns_until(id::gives_rage) == -1);
+    world::strike(play.here(), {.by = play.entity(1), .on = play.entity(2), .hit = {.kind = world::Hit::Kind::weapon, .missed = client::Miss::dodged}});
+    BOOST_TEST(play.turns_until(id::gives_rage) == 8);
 }
 
 // Two for one blow, and an aura of its enemy.
@@ -196,7 +205,12 @@ BOOST_DATA_TEST_CASE(an_aura_with_charges, each_version, version)
     // Three blows before the next batch: the charge is spent once, and the aura stays until then.
     play.told.clear();
     for (int i = 0; i < 3; ++i)
+    {
         play.hit();
+        for (auto& aura : play.here().registry().get<world::Auras>(play.entity(2)).all) // it may change meanwhile
+            aura.amounts[0] += aura.spell == id::burns_back ? 1 : 0;
+        world::its_auras_changed(play.here(), play.entity(2));
+    }
     BOOST_TEST(play.has(2, id::burns_back));
     play.wait(1s);
     BOOST_TEST(play.health(1) == before - 60);
@@ -219,21 +233,15 @@ BOOST_DATA_TEST_CASE(an_aura_with_charges, each_version, version)
 BOOST_DATA_TEST_CASE(charges_that_were_kept, each_version, version)
 {
     Avengers play{version};
-    auto who = Play::character(4, priest, {}, 60, home_x + 25);
-    for (std::int16_t i = 0; i < 2; ++i)
+    for (auto const& [guid, kept, has] : {std::tuple{Guid{4}, 1, 1}, std::tuple{Guid{5}, 0, 2}}) // nothing was written of the second one: it is whole
     {
-        who.rows.character_aura.push_back({.aura_index = i, .spell_id = static_cast<std::int32_t>(id::burns_back), .caster_guid = static_cast<std::uint64_t>(4 + i), .item_id = {},
-            .stack_count = 1, .charges = static_cast<std::int16_t>(i == 0 ? 1 : 0), .max_duration_ms = 1'800'000, .remaining_ms = 1'000'000});
-        who.rows.character_aura_effect.push_back({.aura_index = i, .effect_index = 0, .base_points = 30, .periodic_time_ms = 0});
+        auto who = Play::character(guid, priest, {}, 60, home_x + 25);
+        who.rows.character_aura.push_back({.aura_index = 0, .spell_id = static_cast<std::int32_t>(id::burns_back), .caster_guid = guid, .item_id = {}, .stack_count = 1,
+            .charges = static_cast<std::int16_t>(kept), .max_duration_ms = 1'800'000, .remaining_ms = 1'000'000});
+        who.rows.character_aura_effect.push_back({.aura_index = 0, .effect_index = 0, .base_points = 30, .periodic_time_ms = 0});
+        play.enter(std::move(who));
+        BOOST_TEST(int{play.charges(guid, id::burns_back)} == has);
     }
-    play.enter(std::move(who));
-    std::vector<int> all;
-    for (auto const& aura : play.map(4).registry().get<world::Auras>(play.entity(4)).all)
-        all.push_back(aura.charges);
-    std::ranges::sort(all);
-    BOOST_TEST_REQUIRE(!all.empty());
-    BOOST_TEST(all.back() == (all.size() == 1 ? all.back() : 2)); // nothing was written of the second one: whole
-    BOOST_TEST(all.front() >= 1);
 }
 
 BOOST_DATA_TEST_CASE(the_duel_ends_meanwhile, each_version, version)
@@ -272,7 +280,9 @@ BOOST_DATA_TEST_CASE(it_is_forgotten_with_its_talent, each_version, version)
 {
     Avengers play{version, {id::unbridled}};
     world::unlearn(play.here(), play.entity(1), id::unbridled);
+    play.rolls = {0.5F};
     play.hit();
+    BOOST_TEST(play.rolls.size() == 1U); // nobody threw the dice for it
     BOOST_TEST(play.turns_until(id::gives_rage) == -1);
 }
 
@@ -331,7 +341,7 @@ BOOST_DATA_TEST_CASE(what_is_not_done_here, each_version, version)
     BOOST_TEST(said.find("set off by an aura", at + 5) == std::string::npos); // once
     // One that would set it off is not cast either; one that sets off what is done here is.
     // Nor one whose events only spend its charge: what it is for is not done.
-    for (auto const spell : {id::for_nothing, id::sends_back})
+    for (auto const spell : {id::for_nothing, id::sends_back, id::only_counts})
     {
         play.learn(1, spell);
         play.cast(1, spell);
