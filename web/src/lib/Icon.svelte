@@ -62,7 +62,7 @@
     start: Play, restart: RefreshCw, stop: Square, power: Power, add: Plus, edit: Pencil, lock: Lock, unlock: LockOpen,
     back: ArrowLeft, close: X, search: Search, ban: Ban, account: UserRound, pause: Pause, trash: Trash2, restore: Undo2, authenticator: ShieldCheck,
     data: Globe, spells: Sparkles, items: Gem, creatures: PawPrint, zones: MapPicture, factions: Flag, talents: GitFork, skill: Layers, copy: Copy, flight: Bird, graveyard: Cross,
-    rules: SlidersHorizontal, xp: Star, death: Skull, sight: Eye, chat: Megaphone, duel: Swords, combat: Shield, regen: HeartPulse, rage: Zap, fall: ChevronsDown,
+    rules: SlidersHorizontal, xp: Star, death: Skull, sight: Eye, chat: Megaphone, duel: Swords, combat: Shield, cast: Sparkles, regen: HeartPulse, rage: Zap, fall: ChevronsDown,
   };
   const Picture = $derived(icons[of as keyof typeof icons] ?? Server);
 </script>
