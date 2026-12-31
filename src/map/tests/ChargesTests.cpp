@@ -226,7 +226,7 @@ BOOST_DATA_TEST_CASE(what_is_shown, each_version, version)
     play.put(trance);
     BOOST_TEST(play.charges(1, trance) == 1);
     if (version != Expansion::wotlk)
-        BOOST_TEST(play.shown(1, trance) == 0U);
+        BOOST_TEST(play.shown(1, trance) == 1U); // its byte is 0, as that of an aura that counts nothing
     play.wait(1500ms);
     play.told.clear();
     play.cast(1, trance);
