@@ -53,6 +53,7 @@
   import HeartPulse from '@lucide/svelte/icons/heart-pulse';
   import Zap from '@lucide/svelte/icons/zap';
   import ChevronsDown from '@lucide/svelte/icons/chevrons-down';
+  import CloudRain from '@lucide/svelte/icons/cloud-rain';
 
   let { of, size = 22 }: { of: string; size?: number } = $props();
 
@@ -62,7 +63,7 @@
     start: Play, restart: RefreshCw, stop: Square, power: Power, add: Plus, edit: Pencil, lock: Lock, unlock: LockOpen,
     back: ArrowLeft, close: X, search: Search, ban: Ban, account: UserRound, pause: Pause, trash: Trash2, restore: Undo2, authenticator: ShieldCheck,
     data: Globe, spells: Sparkles, items: Gem, creatures: PawPrint, zones: MapPicture, factions: Flag, talents: GitFork, skill: Layers, copy: Copy, flight: Bird, graveyard: Cross,
-    rules: SlidersHorizontal, xp: Star, death: Skull, sight: Eye, chat: Megaphone, duel: Swords, combat: Shield, cast: Sparkles, regen: HeartPulse, rage: Zap, fall: ChevronsDown,
+    rules: SlidersHorizontal, xp: Star, death: Skull, sight: Eye, chat: Megaphone, duel: Swords, combat: Shield, cast: Sparkles, regen: HeartPulse, rage: Zap, fall: ChevronsDown, weather: CloudRain,
   };
   const Picture = $derived(icons[of as keyof typeof icons] ?? Server);
 </script>
