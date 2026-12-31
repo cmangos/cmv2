@@ -58,10 +58,10 @@ inline constexpr std::uint8_t proficiency_armours = 4;
 // Its flags in the process's version, `own`: its unit cast it. 1.12.1: 4 bits, its effects and whether it may be taken
 // off (9 for a stance).
 [[nodiscard]] std::uint8_t aura_flags(ShownAura const& aura, bool own) noexcept;
-// Its byte of UNIT_FIELD_AURAAPPLICATIONS: its stacks less one; 0xFF when it does not stack.
+// Its byte of UNIT_FIELD_AURAAPPLICATIONS: its stacks less one; 0 too when it does not stack, as the official servers say it.
 [[nodiscard]] constexpr std::uint8_t aura_applications(ShownAura const& aura) noexcept
 {
-    return static_cast<std::uint8_t>(aura.stacks - 1);
+    return aura.stacks == 0 ? std::uint8_t{0} : static_cast<std::uint8_t>(aura.stacks - 1);
 }
 
 [[nodiscard]] std::vector<std::uint8_t> write_set_proficiency(std::uint8_t item_class, std::uint32_t subclasses);

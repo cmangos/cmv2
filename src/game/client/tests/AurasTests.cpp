@@ -47,7 +47,7 @@ BOOST_AUTO_TEST_CASE(an_aura_is_told_in_each_version)
                 Bytes{0x07, 0xC3, 0xDA, 0x2D, 0x00, 0x99, 0x09, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0}));
     BOOST_TEST((write_set_extra_aura_info(0x05, blessing) ==
                 Bytes{0x01, 0x05, 0x02, 0x45, 0x23, 0x01, 0x00, 0x40, 0x77, 0x1B, 0x00, 0, 1, 0, 0}));
-    BOOST_TEST(aura_applications(stance) == 0xFF);
+    BOOST_TEST(aura_applications(stance) == 0);
     BOOST_TEST(aura_applications(blessing) == 2);
     auto const flags = [&](Expansion expansion, std::uint8_t effects, bool cancelable, bool own) {
         ScopedVersion const version{expansion};
