@@ -97,6 +97,8 @@ BOOST_AUTO_TEST_CASE(aboard_a_transport)
         BOOST_REQUIRE((one(written).verdict == Verdict::applied));
         std::array const held{HeldBy{maria, here.process, epoch}};
         BOOST_REQUIRE(free_leases(*db, held, Left::where_it_comes_back).has_value());
+        BOOST_TEST(count("character_place WHERE transport_guid IS NOT NULL OR transport_x IS NOT NULL OR transport_y IS NOT NULL OR transport_z IS NOT NULL "
+                         "OR transport_o IS NOT NULL") == (entrance ? 0 : 1));
         auto const at = loaded(maria, taken(maria)).image.rows.character_place.value();
         if (entrance)
         {
