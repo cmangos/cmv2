@@ -15,7 +15,7 @@
 #include "map/world/Fighting.h"
 #include "map/world/Immunities.h"
 #include "map/world/Items.h"
-#include "map/world/Later.h"
+#include "map/world/Reaching.h"
 #include "map/world/Recoveries.h"
 #include "map/world/Resisting.h"
 #include "map/world/Runes.h"
@@ -31,7 +31,6 @@
 #include "map/world/WeaponBlows.h"
 
 #include <algorithm>
-#include <cmath>
 #include <format>
 #include <utility>
 
@@ -49,7 +48,6 @@ namespace
 {
 
 constexpr std::uint32_t by_the_world = client::cast_flag::quiet | client::cast_flag::triggered;
-constexpr std::uint32_t all_or_none = 0x04000000; // Spell::attributes_ex: missed by one, it does nothing to anybody
 
 struct NotDone // spells said in the log already: of the map
 {
@@ -170,18 +168,10 @@ void act_late(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell co
         end_by_an_action(m, who, spell, spells::aura_interrupt::late_action);
 }
 
-// From centre to centre, however near: measured, the official servers had no least distance.
-Clock::duration flight(Place const& from, Place const& to, float speed)
-{
-    auto const yards = std::hypot(from.x - to.x, from.y - to.y, from.z - to.z);
-    return std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>{static_cast<double>(yards) / static_cast<double>(speed)});
-}
-
 // Everything went well: it is paid, done, told. `at_once`: nobody heard of it yet. False: what it uses up could not be taken, and that was said.
 bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell const& spell, bool at_once)
 {
     auto const& data = magic(m)->spells;
-    auto const guid = m.ref(who).guid;
     auto const on = cast.on ? m.find(cast.on) : entt::null;
     bool const on_unit = on != entt::null && on != who;
     auto const caster = caster_of(m, who, spell);
@@ -225,12 +215,9 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
                 spent_mana(m, who);
         }
     }
-    auto const reach = spells::reach_of(spell, on_unit);
     bool const hostile = on_unit && !is_helpful(spell) && may_strike(m, who, on);
-    std::optional<SentSpell> sent; // to the other one
-    if (on_unit && reach.target != 0)
-        sent = settled(m, {.spell = spell, .caster = who, .on = on, .effects = reach.target, .how = caster, .hostile = hostile});
-    bool const missed = sent && sent->missed;
+    auto const reaching = all_reached(m, who, on_unit ? on : entt::null, spell, caster, hostile, cast.triggered, go);
+    bool const missed = reaching.missed;
     if (missed && paid.amount != 0)
         if (auto const back = given_back(m.shared().version, spell, caster, paid.amount); back != 0)
         {
@@ -238,17 +225,6 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
             if (go.power_left)
                 *go.power_left += back;
         }
-    bool const itself = reach.caster != 0 && !(missed && (spell.attributes_ex & all_or_none) != 0);
-    if (itself)
-        go.hits.push_back(guid);
-    if (missed)
-    {
-        go.misses.push_back({.target = m.ref(on).guid, .why = *sent->missed});
-        go.head.flags |= client::cast_flag::misses;
-    }
-    else if (sent)
-        go.hits.push_back(m.ref(on).guid);
-
     if (!cast.triggered)
     {
         auto recovery = spells::recovery(data, spell, caster, cast.item ? cast.item->recovery : spells::ItemRecovery{});
@@ -263,9 +239,9 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
             begin_channel(m, who, cast, *lasts);
     // As the official servers: what it does to who casts is told before the cast, with the channel; what it does to another, after, at the next turn or
     // when its flight is over.
-    if (itself)
+    if (reaching.own != 0)
     {
-        auto own = settled(m, {.spell = spell, .caster = who, .on = who, .effects = reach.caster, .how = caster});
+        auto own = settled(m, {.spell = spell, .caster = who, .on = who, .effects = reaching.own, .how = caster});
         own.socket = cast.item ? cast.item->socket : 0;
         land_spell(m, who, who, own);
     }
@@ -282,8 +258,7 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
         lose_combo_points(m, who);
     if (!at_once)
         act_late(m, who, cast, spell);
-    if (sent)
-        send_later(m, who, on, m.now() + (sent->flies ? flight(m.place(who), m.place(on), spell.speed) : Clock::duration{}), *sent, &land_spell);
+    send_to_others(m, who, spell, reaching);
     if (spells::has_effect(spell, spell_effect::teleport))
         go_home(m, who); // last: it may be elsewhere then
     return true;

@@ -13,6 +13,7 @@
 #include "map/world/Dispels.h"
 #include "map/world/Emotes.h"
 #include "map/world/Fighting.h"
+#include "map/world/Groups.h"
 #include "map/world/Items.h"
 #include "map/world/Moves.h"
 #include "map/world/Reputation.h"
@@ -205,8 +206,8 @@ spells::TargetState target_state(MapCopy const& m, entt::entity who, entt::entit
     // By its side alone, dead or not: that it is dead has its own sentence.
     out.aimed.attackable = may_strike(m, who, on);
     out.aimed.helpable = !out.aimed.attackable && (other != nullptr ? other->side : corpse->side) == r.get<Player>(who).side;
-    out.aimed.in_party = itself; // the groups are not known here
-    out.aimed.in_raid = itself;
+    out.aimed.in_party = itself || same_subgroup(m, who, on);
+    out.aimed.in_raid = itself || same_group(m, who, on);
     out.aimed.alive = other != nullptr && life_of(m, on) == Life::alive;
     out.level = other != nullptr ? m.get(on, Field::UNIT_FIELD_LEVEL) : 1;
     out.player = true; // or what is left of one

@@ -2,7 +2,7 @@
 // What the world says of one who casts and of whom it casts on, for the checks (game/spells/Checks.h): the one place where their questions are answered.
 //
 // Known here: its life, how it stands and moves, the water, a roof over it (with the terrain), its points of combo, its form, stealth, what holds it (stunned, silenced...), what it
-// carries and holds, its reputation, the area a spell asks for (one: 2.4.3); of the other, its side, its life, its auras, where it stands and how it is turned.
+// carries and holds, its reputation, the area a spell asks for (one: 2.4.3); of the other, its side, whether it is of the same group, its life, its auras, where it stands and how it is turned.
 //
 // Nothing makes these yet, so that no spell is refused for them, or that what asks for them is always refused: a pet, a mount and a flight (their
 // fields are read, nobody sets them), the forge or the fire to be near. Not told, so not checked: the hour, whether one may fly here, a battleground, a raid, the

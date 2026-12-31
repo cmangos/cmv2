@@ -151,6 +151,8 @@ BOOST_DATA_TEST_CASE(all_those_of_the_classes, each_version, version)
         play.enter(std::move(who));
         play.enter(2, priest, {}, level, home_x + 11);
         play.enter(3, priest, {}, level, home_x + 5);
+        for (Guid const one : {1U, 3U})
+            play.world->set_group(one, 21, 0, one == 1); // some are for one's own group alone
         play.turn();
         play.say(2, Opcode::CMSG_COMPLETE_CINEMATIC); // it may move from then on
         play.turn();
@@ -218,6 +220,61 @@ BOOST_DATA_TEST_CASE(all_those_of_the_classes, each_version, version)
     BOOST_TEST_MESSAGE(told);
     BOOST_TEST(answers["nothing"] == 0); // each has its answer
     BOOST_TEST(answers["begun"] > 100);
+}
+
+// Five spells for several, by the rows of the clients: one of a version is not for the same ones as that of another.
+BOOST_DATA_TEST_CASE(on_a_raid, each_version, version)
+{
+    auto const* const where = std::getenv("CM_REAL_CLIENT_DATA");
+    if (where == nullptr || !extract::find_part(paths::from_utf8(where), version, extract::parts::database))
+    {
+        BOOST_TEST_MESSAGE("CM_REAL_CLIENT_DATA is not set: passed over");
+        return;
+    }
+    auto tables = std::const_pointer_cast<Tables>(Tables::read(paths::from_utf8(where)));
+    bool const wotlk = version == Expansion::wotlk;
+    using Guids = std::vector<Guid>;
+    Guids const all{1, 2, 3, 4};
+    struct Case
+    {
+        std::uint32_t spell;
+        std::uint8_t class_id;
+        Guid on; // 0: nobody
+        Guids reached;
+    };
+    // 1 and 2 are in the first party, 3 and 4 in the second; 2 and 3 are warriors.
+    for (auto const& one : {Case{21562, priest, 4, wotlk ? all : Guids{4, 3}}, Case{21849, 11, 4, wotlk ? all : Guids{4, 3}}, Case{6673, warrior, 0, wotlk ? all : Guids{1, 2}},
+             Case{596, priest, wotlk ? 4U : 0U, wotlk ? Guids{4, 3} : Guids{1, 2}}, Case{25782, 2, 3, Guids{3, 2}}})
+        BOOST_TEST_CONTEXT("the spell " << one.spell)
+        {
+            Play play{version};
+            play.shared_tables = tables;
+            std::string cards;
+            auto who = ready_for(*tables->magic(version)->spells.client.find(one.spell), one.class_id, 60, cards);
+            tables->set_item_cards(version, gamedata::ItemCards::parse(cards).value());
+            play.open();
+            play.enter(std::move(who));
+            for (Guid const other : {2U, 3U, 4U})
+                play.enter(other, other == 4 ? priest : warrior, {}, 60, home_x + static_cast<float>(other));
+            for (Guid const member : all)
+                play.world->set_group(member, 21, member > 2 ? 1 : 0, member == 1);
+            play.turn(2);
+            for (auto const power : {Field::UNIT_FIELD_POWER1, Field::UNIT_FIELD_POWER2})
+                play.map(1).set(play.entity(1), power, 5'000, {});
+            play.told.clear();
+            play.cast(1, one.spell, one.on);
+            play.wait(5000ms); // to the end of the longest
+            auto const gone = play.heard(3, Opcode::SMSG_SPELL_GO);
+            BOOST_TEST_REQUIRE(gone.size() == 1U, "refused: " << reason(play.refused(1), version));
+            Guids hits;
+            auto const its = client::read_spell_go(gone[0]).value();
+            for (auto const guid : its.hits)
+                hits.push_back(static_cast<Guid>(guid));
+            BOOST_TEST(hits == one.reached, boost::test_tools::per_element());
+            if (one.spell != 596)
+                for (Guid const other : all)
+                    BOOST_TEST(world::has_aura(play.map(other), play.entity(other), one.spell) == std::ranges::contains(one.reached, other));
+        }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

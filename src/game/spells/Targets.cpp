@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "game/spells/Targets.h"
 
+#include "game/spells/Allies.h"
 #include "game/spells/Attributes.h"
 
 namespace cm::spells
@@ -26,8 +27,8 @@ TargetRule target_rule(std::uint8_t implicit) noexcept
     case 21:
     case 45: return {Where::target, Side::friendly}; // 45: and those its healing jumps to
     case 25: return {Where::target, Side::any};
-    case 35:
-    case 37: return {Where::target, Side::party}; // 37: and the party of that one
+    case 35: return {Where::target, Side::party};
+    case 37: return {Where::target, Side::friendly}; // and the party of that one, whoever it is: the client lets any friend be named
     case 57:
     case 61: return {Where::target, Side::raid}; // 61: and those of its class
     case 77: return {Where::channel, Side::any};
@@ -126,6 +127,15 @@ Reach reach_of(gamedata::Spell const& spell, bool on_unit) noexcept
             add(out.caster);
             continue;
         }
+        if (auto const rule = ally_rule(spell, i))
+        {
+            add(out.allies);
+            if (rule.around == AllyRule::Around::target) // it is one of them, wherever the others are
+                add(on_unit ? out.target : out.caster);
+            else
+                add(out.caster);
+            continue;
+        }
         auto const a = target_rule(spell.implicit_target_a[i]);
         auto const b = target_rule(spell.implicit_target_b[i]);
         if (a.where == Where::nowhere && b.where == Where::nowhere)
@@ -147,8 +157,8 @@ Reach reach_of(gamedata::Spell const& spell, bool on_unit) noexcept
             case Where::object:
             case Where::channel: add(out.world); break;
             }
-        // A healing that jumps, a blessing on a whole class: the first is known, the others are to be found. (45 alone does not jump: Healing
-        // Wave has it, for one target.)
+        // A healing that jumps: the first is known, the others are to be found. (45 alone does not jump: Healing Wave has it, for one target.) 37 and 61: Allies.h
+        // has them but for what is kept around someone, and for the dead.
         auto const spreads = [](std::uint8_t implicit) { return implicit == 37 || implicit == 61; };
         if (spell.effect_chain_targets[i] > 1 || spreads(spell.implicit_target_a[i]) || spreads(spell.implicit_target_b[i]))
             add(out.world);
