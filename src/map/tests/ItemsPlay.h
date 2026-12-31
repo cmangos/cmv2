@@ -287,8 +287,8 @@ struct Play
 {
     client::VersionOf scope;
     Expansion expansion;
+    std::vector<std::string> notes; // warnings and errors; written by the log's thread, until it ends
     cm::log::Log log;
-    std::vector<std::string> notes; // warnings and errors
     std::shared_ptr<Tables> tables = std::make_shared<Tables>(gamedata::StartStats::parse("* * 1 60 0 400\n* * * 50 120 400").value());
     std::unique_ptr<World> world;
     Clock::time_point now{1000h};
