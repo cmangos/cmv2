@@ -45,6 +45,29 @@ std::unique_ptr<Play> in_a_duel(std::shared_ptr<Tables const> const& tables, Exp
 
 BOOST_AUTO_TEST_SUITE(damage_of_real_spells)
 
+// By the spells that teach it alone: to speak a language, or to dispel, is another matter.
+BOOST_DATA_TEST_CASE(who_parries, each_version, version)
+{
+    auto const* const where = std::getenv("CM_REAL_CLIENT_DATA");
+    if (where == nullptr || !extract::find_part(paths::from_utf8(where), version, extract::parts::database))
+    {
+        BOOST_TEST_MESSAGE("CM_REAL_CLIENT_DATA is not set: passed over");
+        return;
+    }
+    constexpr std::uint8_t warrior = 1;
+    constexpr std::uint32_t parry = 3127;
+    constexpr std::uint32_t common = 668;
+    constexpr std::uint32_t dispel_magic = 527;
+    Play play{version};
+    play.shared_tables = std::const_pointer_cast<Tables>(Tables::read(paths::from_utf8(where)));
+    play.open();
+    play.enter(1, warrior, {parry}, 10);
+    play.enter(2, priest, {common, dispel_magic}, 10);
+    play.turn(2);
+    BOOST_TEST(play.field(1, Field::PLAYER_PARRY_PERCENTAGE) != 0U);
+    BOOST_TEST(play.field(2, Field::PLAYER_PARRY_PERCENTAGE) == 0U);
+}
+
 BOOST_DATA_TEST_CASE(of_the_classes, each_version, version)
 {
     auto const* const where = std::getenv("CM_REAL_CLIENT_DATA");

@@ -40,8 +40,8 @@ constexpr std::uint32_t defense = 95;
 constexpr std::uint32_t unarmed = 162;
 constexpr std::uint8_t every_attack = 7;
 constexpr std::uint8_t dual_wield = 40; // effects of what it knows
-constexpr std::uint8_t parry = 39;
-constexpr std::uint8_t block = 38;
+constexpr std::uint8_t parry = 22;
+constexpr std::uint8_t block = 23;
 constexpr std::uint8_t druid = 11;
 
 // What its outfit comes to.

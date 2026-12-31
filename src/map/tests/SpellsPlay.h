@@ -443,7 +443,7 @@ inline Magic small_magic(Expansion version)
         one.start_recovery_time = 0;
         one.aura_interrupt_flags = number == id::flurry ? 0U : 0x1000U;
     }
-    make(id::defends, "Parry", {{.effect = 39, .target = itself}, {.effect = 38, .target = itself}}).attributes = 0x40;
+    make(id::defends, "Parry", {{.effect = 22, .target = itself}, {.effect = 23, .target = itself}}).attributes = 0x40;
     make(id::slow_fall, "Slow Fall", {{.effect = 6, .target = itself, .aura = 105}}).attributes = 0x40; // here, a passive
     make(id::safe_fall, "Safe Fall", {{.effect = 6, .target = itself, .amount = 17, .aura = 144}}).attributes = 0x40;
     make(id::quick_runes, "Quick Runes", {{.effect = 6, .target = itself, .amount = 100, .aura = 110, .misc = 5}}).attributes = 0x40;
