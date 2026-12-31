@@ -119,7 +119,7 @@ Reaching all_reached(MapCopy& m, Leaves const& it, bool hostile, client::SpellGo
         settle_for(one.who, one.effects, true);
     // To more of them than a spell harms wholly, less to each.
     auto const is_around = [&](auto const& one) { return !one.second.missed && std::ranges::contains(around, one.first, &Reached::who); };
-    if (auto const part = spells::shared(m.shared().version, static_cast<std::size_t>(std::ranges::count_if(out.others, is_around)), m.shared().game.of(rules::Rule::cast_area_targets));
+    if (auto const part = spells::part_for_each(m.shared().version, static_cast<std::size_t>(std::ranges::count_if(out.others, is_around)), m.shared().game.of(rules::Rule::cast_area_targets));
         part < 1)
         for (auto& one : out.others)
             if (is_around(one))

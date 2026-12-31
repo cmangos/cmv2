@@ -94,11 +94,11 @@ BOOST_AUTO_TEST_CASE(jumps)
 
 BOOST_AUTO_TEST_CASE(shared_by_many)
 {
-    BOOST_TEST(shared(Expansion::wotlk, 10, 10) == 1);
-    BOOST_TEST(shared(Expansion::wotlk, 20, 10) == 0.5);
-    BOOST_TEST(shared(Expansion::wotlk, 20, 0) == 1);
-    BOOST_TEST(shared(Expansion::tbc, 20, 10) == 1);
-    BOOST_TEST(shared(Expansion::classic, 20, 10) == 1);
+    BOOST_TEST(part_for_each(Expansion::wotlk, 10, 10) == 1);
+    BOOST_TEST(part_for_each(Expansion::wotlk, 20, 10) == 0.5);
+    BOOST_TEST(part_for_each(Expansion::wotlk, 20, 0) == 1);
+    BOOST_TEST(part_for_each(Expansion::tbc, 20, 10) == 1);
+    BOOST_TEST(part_for_each(Expansion::classic, 20, 10) == 1);
 }
 
 BOOST_AUTO_TEST_CASE(in_front)

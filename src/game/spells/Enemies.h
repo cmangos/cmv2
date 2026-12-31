@@ -60,7 +60,7 @@ struct Jumping
 // How far a jump may go, where the rule of the server says `yards`.
 [[nodiscard]] float jump_distance(link::Expansion version, bool heals, float yards) noexcept;
 // What each has of a damage done at once to `count`, when it is shared above `whole` of them (0: never).
-[[nodiscard]] double shared(link::Expansion version, std::size_t count, double whole) noexcept;
+[[nodiscard]] double part_for_each(link::Expansion version, std::size_t count, double whole) noexcept;
 // Whether what is there (dx, dy from who looks that way) is within an angle, in degrees, half on each side.
 [[nodiscard]] bool within_angle(float orientation, float dx, float dy, double degrees) noexcept;
 

@@ -102,7 +102,7 @@ float jump_distance(link::Expansion version, bool heals, float yards) noexcept
     return heals && version >= link::Expansion::wotlk ? yards * 1.25F : yards;
 }
 
-double shared(link::Expansion version, std::size_t count, double whole) noexcept
+double part_for_each(link::Expansion version, std::size_t count, double whole) noexcept
 {
     auto const all = static_cast<double>(count);
     return version < link::Expansion::wotlk || whole <= 0 || all <= whole ? 1 : whole / all;
