@@ -35,6 +35,14 @@ constexpr std::uint32_t of_old(std::uint32_t flags) noexcept
     return (flags & old_same) | ((flags & old_all_resisted) != 0 ? strike_flag::all_resisted : 0) |
            ((flags & ~(old_critical - 1U)) << 2U);
 }
+// 1.12.1: the flag of two players and the one above it have each other's place.
+std::uint32_t in_place(std::uint32_t old) noexcept
+{
+    constexpr std::uint32_t both = 0x20000;
+    if (since(Expansion::tbc))
+        return old;
+    return (old & ~(both | both << 1U)) | (old & both) << 1U | (old >> 1U & both);
+}
 static_assert(to_old(strike_flag::critical) == 0x80 && to_old(strike_flag::crushing) == 0x8000 &&
               of_old(0x4702) == (strike_flag::glancing | strike_flag::table_dodge | strike_flag::table_parry | strike_flag::table_block | 2U));
 
@@ -126,6 +134,22 @@ std::vector<std::uint8_t> write_attack_swing(std::uint64_t whom)
     return std::move(w).take();
 }
 
+std::vector<std::uint8_t> write_set_sheathed(std::uint32_t state)
+{
+    bytes::Writer w{4};
+    w.u32(state);
+    return std::move(w).take();
+}
+
+cm::expected<std::uint8_t, std::string> read_set_sheathed(std::span<const std::uint8_t> body)
+{
+    bytes::Reader r{body};
+    auto const state = r.u32();
+    if (!r.ok() || !r.at_end() || state > 2)
+        return wrong("CMSG_SETSHEATHED");
+    return static_cast<std::uint8_t>(state);
+}
+
 cm::expected<std::uint64_t, std::string> read_attack_swing(std::span<const std::uint8_t> body)
 {
     bytes::Reader r{body};
@@ -173,7 +197,7 @@ cm::expected<std::vector<std::uint8_t>, std::string> write_strike(Strike const& 
     bool const newer = since(Expansion::wotlk);
     auto const flags = completed(strike);
     bytes::Writer w{64 + (20 * strike.lines.size())};
-    w.u32(newer ? flags : to_old(flags & ~strike_flag::rage));
+    w.u32(newer ? flags : in_place(to_old(flags & ~strike_flag::rage)));
     put_guid(w, strike.units.attacker);
     put_guid(w, strike.units.victim);
     w.u32(strike.total);
@@ -220,7 +244,7 @@ cm::expected<Strike, std::string> read_strike(std::span<const std::uint8_t> body
     auto const told = r.u32();
     if ((told & debug_follows) != 0)
         return wrong("SMSG_ATTACKERSTATEUPDATE");
-    strike.flags = newer ? told : of_old(told);
+    strike.flags = newer ? told : of_old(in_place(told));
     strike.units.attacker = read_packed_guid(r);
     strike.units.victim = read_packed_guid(r);
     strike.total = r.u32();

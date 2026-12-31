@@ -3,6 +3,7 @@
 //
 //   CMSG_ATTACKSWING             u64 whom
 //   CMSG_ATTACKSTOP              empty
+//   CMSG_SETSHEATHED             u32 what it holds: 0 nothing, 1 what it strikes with, 2 what it shoots with
 //   SMSG_ATTACKSTART             u64 who, u64 whom
 //   SMSG_ATTACKSTOP              packed GUID who, packed GUID whom, u32 1: who struck has just died
 //   SMSG_ATTACKSWING_NOTINRANGE, _BADFACING, _DEADTARGET, _CANT_ATTACK    empty
@@ -76,10 +77,12 @@ enum class SwingRefusal : std::uint8_t
 [[nodiscard]] std::vector<std::uint8_t> write_attack_stop(AttackStop const& stop);
 [[nodiscard]] cm::expected<std::uint64_t, std::string> read_attack_swing(std::span<const std::uint8_t> body);
 
+[[nodiscard]] cm::expected<std::uint8_t, std::string> read_set_sheathed(std::span<const std::uint8_t> body); // an error: above 2
+
 // The numbers of 3.3.5a: the writer gives each version its own.
 namespace strike_flag
 {
-inline constexpr std::uint32_t reaches = 0x00000002; // it touches: the victim flinches. All but those that miss
+inline constexpr std::uint32_t reaches = 0x00000002; // it touches: the victim flinches. All but those that miss, or are absorbed whole
 inline constexpr std::uint32_t off_hand = 0x00000004;
 inline constexpr std::uint32_t miss = 0x00000010;
 inline constexpr std::uint32_t all_absorbed = 0x00000020;
@@ -205,6 +208,7 @@ struct BrokenAuras
 // --- The tests ---
 
 [[nodiscard]] std::vector<std::uint8_t> write_attack_swing(std::uint64_t whom);
+[[nodiscard]] std::vector<std::uint8_t> write_set_sheathed(std::uint32_t state);
 [[nodiscard]] cm::expected<Fighters, std::string> read_attack_start(std::span<const std::uint8_t> body);
 [[nodiscard]] cm::expected<AttackStop, std::string> read_attack_stop(std::span<const std::uint8_t> body);
 // Refused: the numbers for the developers of the client (flag 1), that two official captures have and a server does not send.

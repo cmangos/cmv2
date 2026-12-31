@@ -268,4 +268,26 @@ BOOST_AUTO_TEST_CASE(spells_that_miss)
     BOOST_TEST(!read_spell_log_miss(from_hex("010200000300000000000000" "00ffffffff" "0400000000000000" "02")));
 }
 
+BOOST_AUTO_TEST_CASE(two_players)
+{
+    // An official strike of 1.10 and one of 2.4.1, of a player on another.
+    ScopedVersion const classic{Expansion::classic};
+    BOOST_TEST(strike_of("020004000fa62e2a010fc50e2a010500000001000000000000a04005000000000000000000000001000000ffffffff0000000000000000").flags ==
+               (strike_flag::reaches | strike_flag::both_players));
+    ScopedVersion const tbc{Expansion::tbc};
+    BOOST_TEST(strike_of("020002000f6847c4010f0b960c01f1000000010100000000007143f1000000000000000000000001000000ffffffff0000000000000000").flags ==
+               (strike_flag::reaches | strike_flag::both_players));
+}
+
+BOOST_AUTO_TEST_CASE(what_it_holds)
+{
+    for (auto const each : all_versions)
+    {
+        ScopedVersion const version{each};
+        BOOST_TEST(read_set_sheathed(write_set_sheathed(2)).value() == 2);
+        BOOST_TEST(!read_set_sheathed(write_set_sheathed(3)));
+        BOOST_TEST(!read_set_sheathed({}));
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
