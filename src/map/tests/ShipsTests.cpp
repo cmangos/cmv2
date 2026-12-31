@@ -392,7 +392,7 @@ BOOST_DATA_TEST_CASE(where_it_is_kept, each_version, version)
     play.wait(25s);
     auto const kept = [&] {
         auto const at = play.state(1).place;
-        return at.map_id == 0 && static_cast<float>(at.pos_x) == home_x + 2 && static_cast<float>(at.pos_z) == home_z;
+        return at.map_id == 0 && at.zone_id == 12 && static_cast<float>(at.pos_x) == home_x + 2 && static_cast<float>(at.pos_z) == home_z;
     };
     BOOST_TEST(kept());
     play.until(play.leaves_the_map() - 100);
@@ -400,6 +400,7 @@ BOOST_DATA_TEST_CASE(where_it_is_kept, each_version, version)
     BOOST_TEST((play.map_of(1) == 1U && kept())); // on the road
     play.ready(1);
     play.turn(5);
+    play.say(1, Opcode::CMSG_ZONEUPDATE, {15, 0, 0, 0});
     BOOST_TEST(kept());
     // Once it stepped off there, it is there.
     client::MovementInfo info;
@@ -408,7 +409,7 @@ BOOST_DATA_TEST_CASE(where_it_is_kept, each_version, version)
     info.y = there_y;
     info.z = deck;
     play.say(1, Opcode::MSG_MOVE_HEARTBEAT, client::write_movement(info, 1));
-    BOOST_TEST((play.state(1).place.map_id == 1 && static_cast<float>(play.state(1).place.pos_x) == there_x + 5));
+    BOOST_TEST((play.state(1).place.map_id == 1 && play.state(1).place.zone_id == 15 && static_cast<float>(play.state(1).place.pos_x) == there_x + 5));
 }
 
 // Being carried is no step; one of its own is.
@@ -583,6 +584,68 @@ BOOST_DATA_TEST_CASE(it_falls_from_there, each_version, version)
     info.z = play.place(1).z - 30;
     play.say(1, Opcode::MSG_MOVE_FALL_LAND, client::write_movement(info, 1));
     BOOST_TEST(play.field(1, Field::UNIT_FIELD_HEALTH) < health);
+}
+
+// It jumps, and its ship goes up under it meanwhile.
+BOOST_DATA_TEST_CASE(it_is_carried_up, each_version, version)
+{
+    Sailors play{version};
+    auto const zeppelin = [&] { return world::place_of(play.ship(slow).path.at(play.ms())); };
+    while (!play.ship(slow).path.at(play.ms()).moored)
+        play.turn();
+    play.arrive(1, zeppelin().x);
+    play.turn(2);
+    auto const health = play.field(1, Field::UNIT_FIELD_HEALTH);
+    auto const guid = play.ship(slow).guid;
+    play.aboard(1, on_deck, 0, Opcode::MSG_MOVE_HEARTBEAT, guid);
+    auto const before = play.place(1).z;
+    while (play.place(1).z < before + 5)
+        play.turn();
+    play.aboard(1, on_deck, f::falling, Opcode::MSG_MOVE_JUMP, guid);
+    auto const jumped = play.place(1).z;
+    while (play.place(1).z < jumped + 30)
+        play.turn();
+    while (play.place(1).z > jumped + 5) // its way begins again, from below
+        play.turn();
+    play.aboard(1, on_deck, 0, Opcode::MSG_MOVE_FALL_LAND, guid);
+    BOOST_TEST(play.is_aboard(1));
+    BOOST_TEST(play.field(1, Field::UNIT_FIELD_HEALTH) >= health);
+}
+
+// The time of its way is that of its client's clock when it reads it: half a round trip later. 1.12.1 is never asked for its clock.
+BOOST_DATA_TEST_CASE(its_time_when_it_is_read, each_version, version)
+{
+    Sailors play{version};
+    play.arrive(1);
+    play.told.clear();
+    while (play.heard(1, Opcode::SMSG_TIME_SYNC_REQ).empty() && play.ms() % play.period() < 15'000)
+        play.turn();
+    if (auto const asked = play.heard(1, Opcode::SMSG_TIME_SYNC_REQ); !asked.empty())
+    {
+        play.turn(2);
+        play.say(1, Opcode::CMSG_TIME_SYNC_RESP, client::write_time_sync_response({.counter = asked.back().at(0), .client_ms = 5000}));
+    }
+    play.type(1, std::format(".go {} {} {}", home_x + 600, home_y, home_z));
+    play.turn(2);
+    BOOST_TEST(!play.sees(1, play.guid()));
+    play.told.clear();
+    play.type(1, std::format(".go {} {} {}", home_x, home_y, home_z));
+    play.turn();
+    BOOST_TEST(play.created(1, play.guid()).value().path_ms == play.ms() + (version == Expansion::classic ? 0 : 100));
+}
+
+// 3.3.5a says a place on a ship as such.
+BOOST_AUTO_TEST_CASE(where_a_spell_is_aimed)
+{
+    Sailors play{Expansion::wotlk};
+    play.arrive(1);
+    client::SpellTargets targets;
+    BOOST_TEST(!world::aimed_at(play.map(1), targets).has_value());
+    targets.mask = client::target_flag::to_place;
+    targets.to = {.transport = play.guid(), .x = on_deck.x, .y = on_deck.y, .z = on_deck.z};
+    BOOST_TEST(world::within(world::aimed_at(play.map(1), targets).value(), world::carried(play.of_ship(), on_deck), 0.01F));
+    targets.to.transport = 0x1FC0000000000777;
+    BOOST_TEST(!world::aimed_at(play.map(1), targets).has_value());
 }
 
 // The clocks of the clients turn over every 49 days: ours is the same number.

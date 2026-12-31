@@ -80,7 +80,7 @@ std::string line_of(MapCopy const& m, Ship const& ship)
 // The nearest ground beside it, out of the water and about as high as its deck. Nothing: our terrain does not know any.
 std::optional<Place> quay_of(MapCopy const& m, movement::ShipPath::Ship const& at)
 {
-    constexpr float nearest = 10; // not inside of it
+    constexpr float nearest = 16; // not on it
     constexpr float farthest = 90;
     constexpr float above = 14;  // the middle of a ship is at the water, that of a zeppelin above its cabin
     constexpr float below = 32;

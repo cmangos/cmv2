@@ -2,6 +2,7 @@
 // What a client asks of the time, of its zone, of its mail; and where a game master is.
 #include "game/client/packets/World.h"
 #include "game/client/packets/WorldInfo.h"
+#include "map/world/Aboard.h"
 #include "map/world/Afar.h"
 #include "map/world/Chat.h"
 #include "map/world/Shared.h"
@@ -72,7 +73,8 @@ void on_ticket(MapCopy& m, entt::entity who, Packet const& /*empty*/)
 void save(MapCopy const& m, entt::entity who, Character& rows)
 {
     auto const here = played(m, who);
-    rows.place.zone_id = static_cast<std::int32_t>(m.registry().get<Player>(who).zone);
+    auto const* const aboard = m.registry().try_get<Aboard>(who); // it is kept where it boarded
+    rows.place.zone_id = static_cast<std::int32_t>(aboard != nullptr ? aboard->zone : m.registry().get<Player>(who).zone);
     rows.progress.played_total += here;
     rows.progress.played_level += here;
 }

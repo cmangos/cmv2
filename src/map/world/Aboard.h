@@ -28,6 +28,7 @@ struct Aboard
     std::uint64_t ship = 0; // its GUID, on any map
     Place on;               // from its middle
     Destination ashore;     // where it last stood on the ground
+    std::uint32_t zone = 0; // and in which zone that was
 };
 
 [[nodiscard]] bool is_aboard(MapCopy const& m, entt::entity who);

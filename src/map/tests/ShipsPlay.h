@@ -11,10 +11,12 @@
 #include "game/client/packets/Objects.h"
 #include "game/client/packets/Paths.h"
 #include "game/client/packets/Transfer.h"
+#include "game/client/packets/WorldInfo.h"
 #include "map/world/Aboard.h"
 #include "map/world/Bodies.h"
 #include "map/world/Death.h"
 #include "map/world/Drives.h"
+#include "map/world/Reaching.h"
 #include "map/world/Sight.h"
 #include "map/world/Transports.h"
 #include "map/world/Travel.h"
@@ -24,7 +26,7 @@ namespace cm::map::test
 {
 
 inline constexpr std::uint32_t swift = 900; // the ship
-inline constexpr std::uint32_t slow = 901;  // another one: it goes round, 700 yards from there
+inline constexpr std::uint32_t slow = 901;  // another one, 700 yards from there: it goes up, and round
 inline constexpr float there_x = 1000;      // the quay of the map 1
 inline constexpr float there_y = 500;
 inline constexpr float deck = 10; // above the middle of the ship
@@ -42,9 +44,10 @@ public:
             return movement::ShipNode{.map = map, .at = {x, y, z}, .leaps = false, .stops = seconds != 0, .wait_ms = seconds * 1000};
         };
         auto const here = [&](float x, std::uint32_t seconds = 0) { return node(0, home_x + x, home_y, home_z - deck, seconds); };
+        auto const up = [&](float x, float z, std::uint32_t seconds = 0) { return node(0, home_x + x, home_y, home_z - deck + z, seconds); };
         auto const there = [&](float y, std::uint32_t seconds = 0) { return node(1, there_x, there_y + y, 0, seconds); };
         shared_tables->set_transports(version, gamedata::Transports{{{90, {here(-100), here(-50), here(0, 20), here(100), here(300), here(400), there(-300), there(-200), there(0, 30), there(100), there(200)}},
-            {91, {here(700), here(700, 5), here(750), here(800), here(850), here(900)}}}});
+            {91, {up(700, 0), up(700, 0, 5), up(750, 0), up(800, 60), up(850, 60), up(900, 60)}}}});
         sail({{swift, {.path = 90, .speed = 10, .acceleration = 10, .display = 3015, .rocks = 1, .name = "Ship (The Swift)"}},
             {slow, {.path = 91, .speed = 5, .acceleration = 5, .display = 3031, .rocks = 0, .name = "Zeppelin (The Slow)"}}});
         now += std::chrono::milliseconds{(2 * period()) - (ms() % period()) + moored_at + 1000}; // it is at the quay for 19 seconds more

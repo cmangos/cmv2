@@ -135,7 +135,7 @@ bool board(MapCopy& m, entt::entity who, client::MovementInfo& said)
     bool const boards = its == nullptr || its->ship != on.guid;
     if (its == nullptr)
     {
-        its = &r.emplace<Aboard>(who, Aboard{.ship = on.guid, .on = {}, .ashore = {.map = m.key().map, .place = r.get<Motion>(who).ground}});
+        its = &r.emplace<Aboard>(who, Aboard{.ship = on.guid, .on = {}, .ashore = {.map = m.key().map, .place = r.get<Motion>(who).ground}, .zone = r.get<Player>(who).zone});
         if (std::ranges::none_of(r.view<Aboard>(), [&](entt::entity one) { return one != who && r.get<Aboard>(one).ship == on.guid; }))
             sailing->place = place_of(sailing->ship->path.at(m.now_ms())); // nobody was aboard: it is a second old
     }
