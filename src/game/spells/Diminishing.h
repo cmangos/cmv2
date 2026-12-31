@@ -65,7 +65,7 @@ struct DiminishingTimes
 [[nodiscard]] std::optional<std::uint32_t> most_between_players(link::Expansion version, gamedata::Spell const& spell, DiminishingGroup group,
     DiminishingTimes const& times = {}) noexcept;
 
-struct Hold
+struct Lasting
 {
     std::uint32_t ms = 0;          // as its caster would have it last; one without end is not to be asked
     std::uint8_t before = 0;       // Diminishing::before()
@@ -73,7 +73,7 @@ struct Hold
     float shortened = 0;           // percent, by what the target has (auras 232, 234, 246)
 };
 // How long it holds. 0 of a spell that had some: the target is immune, and it does not count.
-[[nodiscard]] std::uint32_t held_ms(link::Expansion version, gamedata::Spell const& spell, DiminishingGroup group, Hold const& hold,
+[[nodiscard]] std::uint32_t held_ms(link::Expansion version, gamedata::Spell const& spell, DiminishingGroup group, Lasting const& hold,
     DiminishingTimes const& times = {}) noexcept;
 
 // Those a unit had, by group. The times: any clock that only goes on, in ms.

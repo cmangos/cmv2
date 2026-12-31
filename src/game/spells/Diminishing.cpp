@@ -325,7 +325,7 @@ std::optional<std::uint32_t> most_between_players(Expansion version, gamedata::S
     return times.most_ms;
 }
 
-std::uint32_t held_ms(Expansion version, gamedata::Spell const& spell, DiminishingGroup group, Hold const& hold, DiminishingTimes const& times) noexcept
+std::uint32_t held_ms(Expansion version, gamedata::Spell const& spell, DiminishingGroup group, Lasting const& hold, DiminishingTimes const& times) noexcept
 {
     double ms = hold.ms;
     if (hold.between_players)
