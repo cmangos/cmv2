@@ -25,6 +25,7 @@ inline constexpr std::uint32_t alone = 5; // no path goes there
 namespace id
 {
 inline constexpr std::uint32_t ends_on_a_mount = 61'200; // more strength, until then
+inline constexpr std::uint32_t frightens = 61'201;
 } // namespace id
 
 inline Magic with_an_end(Expansion version)
@@ -35,6 +36,9 @@ inline Magic with_an_end(Expansion version)
     all.push_back(*std::ranges::find(all, id::fortitude, &gamedata::Spell::id));
     all.back().id = id::ends_on_a_mount;
     all.back().aura_interrupt_flags = 0x20000;
+    auto& fear = all.emplace_back(*std::ranges::find(all, id::fortitude, &gamedata::Spell::id));
+    fear.id = id::frightens;
+    fear.effect_aura = {7, 0, 0};
     magic.spells.client = gamedata::Table<gamedata::Spell>{std::move(all)};
     magic.spells.index();
     return magic;

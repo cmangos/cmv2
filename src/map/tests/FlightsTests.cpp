@@ -146,6 +146,24 @@ BOOST_DATA_TEST_CASE(a_mount_ends_some_auras, each_version, version)
     BOOST_TEST((!has(id::ends_on_a_mount) && has(id::renew)));
 }
 
+// Nobody may frighten who flies; should it be so all the same, it is led by its fear once it landed.
+BOOST_DATA_TEST_CASE(afraid_in_flight, each_version, version)
+{
+    Flying play{version};
+    play.arrive(1);
+    play.turn();
+    play.type(1, ".taxi westfall");
+    play.wait(5s);
+    world::put_by_itself(play.map(1), play.entity(1), id::frightens);
+    world::settle(play.map(1), play.entity(1));
+    BOOST_TEST((play.flies(1) && !world::is_driven(play.map(1), play.entity(1))));
+    BOOST_TEST(play.control(1) == (std::vector{0, 0}), boost::test_tools::per_element());
+    play.wait(20s);
+    BOOST_TEST((!play.flies(1) && world::is_driven(play.map(1), play.entity(1))));
+    BOOST_TEST(play.gone(1) == 600);
+    BOOST_TEST(play.control(1) == (std::vector{0, 0, 1, 0}), boost::test_tools::per_element());
+}
+
 // All of it is asked when it leaves; what it lacks later is not.
 BOOST_DATA_TEST_CASE(what_it_cannot_pay, each_version, version)
 {
@@ -419,6 +437,31 @@ BOOST_DATA_TEST_CASE(it_comes_back_on_a_later_path, each_version, version)
     BOOST_TEST(play.money(1) == money);
 }
 
+// A path that goes twice by the same line: the first time is what it left out, by what its realm says of it.
+BOOST_DATA_TEST_CASE(it_comes_back_beyond_what_it_left_out, each_version, version)
+{
+    Flying play{version};
+    auto const all = small_flights();
+    auto first = *all.path(stormwind, westfall);
+    auto second = *all.path(westfall, darkshire);
+    auto const at = [](float x, float y) { return gamedata::FlightPoint{0, {home_x + x, home_y + y, home_z + 60}}; };
+    second.points = {at(600, 0), at(900, 0), at(900, 40), at(700, 0), at(900, 0), at(1200, 0)};
+    play.shared_tables->set_flights(version, gamedata::Flights{{*all.node(stormwind), *all.node(westfall), *all.node(darkshire)}, {first, second}});
+    auto game = rules::original_game(version);
+    game.junctions[second.id] = {.from_start = 3, .from_end = 1};
+    play.world->set_game(std::make_shared<rules::Game const>(std::move(game)));
+    play.arrive(1);
+    play.turn();
+    play.type(1, ".taxi darkshire");
+    while (play.flies(1) && play.gone(1) < 760)
+        play.turn();
+    BOOST_TEST_REQUIRE(Flying::path(play.state(1)) == "1:4 2:12");
+    come_back(play, 1);
+    auto const rest = play.ways(1).at(0).points;
+    BOOST_TEST(rest.size() == 2U);
+    BOOST_TEST(rest.front().x == home_x + 900);
+}
+
 // It leaves the world behind the loading screen, or on the other map: it flies on there.
 BOOST_DATA_TEST_CASE(it_comes_back_on_the_other_map, each_version * boost::unit_test::data::make({false, true}), version, there)
 {
@@ -624,15 +667,37 @@ BOOST_DATA_TEST_CASE(on_the_paths_of_the_clients, each_version, version)
     auto const way = play.ways(1).at(0);
     BOOST_TEST(way.points.size() == 92U);
     BOOST_TEST(std::abs(static_cast<int>(way.ms) - 372'903) < 200, way.ms);
+    // Wherever it leaves the world, it goes on by the point it was to pass next.
+    auto const times = movement::passing_times(way.from, way.points, 30);
+    int came_back = 0;
+    int by_another = 0;
     float farthest = 0;
     auto last = play.place(1);
-    while (play.flies(1))
+    for (int turns = 1; play.flies(1); ++turns)
     {
         play.turn();
+        if (turns % 23 == 0 && play.flies(1))
+        {
+            auto who = play.state(1);
+            who.identity.guid = 9;
+            play.told.clear();
+            play.enter(std::move(who));
+            auto const next = way.points.at(static_cast<std::size_t>(std::ranges::upper_bound(times, static_cast<std::uint32_t>(turns * 100)) - times.begin()));
+            auto const to = play.ways(9).at(0).points.front();
+            ++came_back;
+            by_another += to == next ? 0 : 1;
+            // Else by the one before or after, that it is about to pass or has just passed; or by one that it left out, between two paths.
+            auto const at = std::ranges::find(way.points, to);
+            BOOST_TEST((at == way.points.end() || std::abs(std::ranges::find(way.points, next) - at) <= 1), turns);
+            play.world->remove(9);
+        }
         if (play.flies(1))
             farthest = std::max(farthest, away(last, {play.place(1).x, play.place(1).y, play.place(1).z}));
         last = play.place(1);
     }
+    BOOST_TEST_MESSAGE(link::to_string(version) << ": came back " << came_back << " times, " << by_another << " by the point before or after");
+    BOOST_TEST(came_back > 150);
+    BOOST_TEST(by_another <= came_back / 10);
     BOOST_TEST(farthest < 6); // 3 yards a turn; a curve is longer than its chords
     BOOST_TEST(away(last, tables->flights(version).node(45)->at) < 0.01F);
 
