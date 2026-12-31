@@ -136,6 +136,9 @@ void show_regeneration(MapCopy& m, entt::entity who, cm::stats::Stats const& s)
     real(Field::UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER, more_energy, energy);
     real(Field::UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER, s.rage_decay * (1 - rate(Rule::power_rage_loss)), rage);
     real(Field::UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER, s.rage_decay * (1 - rate(Rule::power_runic_loss)), runic_power);
+    // Its client shows by them how long a rune takes; at 0, that it is ready at once.
+    for (std::uint16_t kind = 0; kind < s.rune_regen.size(); ++kind)
+        real(Field::PLAYER_RUNE_REGEN_1, s.rune_regen.at(kind), kind);
 }
 
 } // namespace cm::map::world

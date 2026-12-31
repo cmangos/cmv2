@@ -69,7 +69,8 @@ enum class Channel : std::uint8_t
     health_regen_combat, // `base`: percent of the spirit's part kept in combat; `bonus`: for five seconds, always
     energy_regen,        // `percent`
     rage_decay,          // `percent`
-    armor_penetration,   // percent
+    rune_regen,          // of a kind of runes; `percent`
+    armor_penetration = rune_regen + 4, // percent
     rating,              // rating
 };
 inline constexpr std::size_t channel_count = static_cast<std::size_t>(Channel::rating) + rating::count;

@@ -36,6 +36,7 @@ constexpr double off_hand_factor = 0.5;
 constexpr double base_chance = 5.0;        // to parry, to block
 constexpr double energy_a_second = 10.0;
 constexpr double rage_a_second = 12.5;     // lost, in tenths: 2.5 points every two seconds (seen in 2.3.0)
+constexpr double runes_a_second = 0.1;
 constexpr double paws_level_max = 60;      // a druid's form strikes as a weapon of its level, up to this one
 constexpr double paws_min = 0.85;          // damage a second, for a level
 constexpr double paws_max = 1.25;
@@ -463,6 +464,8 @@ private:
             static_cast<float>(std::max(0.0, health * std::max(0.0, combat.base) / 100 + combat.bonus() / 5));
         m_out.energy_regen = static_cast<float>(energy_a_second * total(Channel::energy_regen).factor);
         m_out.rage_decay = static_cast<float>(rage_a_second * total(Channel::rage_decay).factor);
+        for (std::size_t kind = 0; kind < m_out.rune_regen.size(); ++kind)
+            m_out.rune_regen[kind] = static_cast<float>(runes_a_second * total(Channel::rune_regen, kind).factor);
     }
 
     [[nodiscard]] std::int32_t strength() const noexcept { return m_out.attributes[0]; }

@@ -97,6 +97,7 @@ inline constexpr std::uint32_t bandage = 60015;  // a channel that a blow ends
 inline constexpr std::uint32_t with_blood = 60016; // costs health
 inline constexpr std::uint32_t like_a_tick = 60017;  // two that harm and disturb no cast
 inline constexpr std::uint32_t quiet = 60018;
+inline constexpr std::uint32_t quick_runes = 60030; // a passive: those of blood come back twice as fast
 inline constexpr std::uint32_t steady = 60019;       // a cast that no blow puts back
 inline constexpr std::uint32_t frostbolt = 116;       // it flies: slower, then harmed; in 3.3.5a, healed for less too
 inline constexpr std::uint32_t shock = 8042;          // it does not: harmed, then slower
@@ -382,6 +383,7 @@ inline Magic small_magic(Expansion version)
     make(id::defends, "Parry", {{.effect = 39, .target = itself}, {.effect = 38, .target = itself}}).attributes = 0x40;
     make(id::slow_fall, "Slow Fall", {{.effect = 6, .target = itself, .aura = 105}}).attributes = 0x40; // here, a passive
     make(id::safe_fall, "Safe Fall", {{.effect = 6, .target = itself, .amount = 17, .aura = 144}}).attributes = 0x40;
+    make(id::quick_runes, "Quick Runes", {{.effect = 6, .target = itself, .amount = 100, .aura = 110, .misc = 5}}).attributes = 0x40;
     make(id::presence, "Heroic Presence", {{.effect = 35, .target = itself, .amount = 1, .aura = 54}}).attributes = 0x40;
     make(id::of_its_pet, "Of Its Pet", {{.effect = 119, .target = itself, .amount = 50, .aura = 29, .misc = 0}}).attributes = 0x40;
     auto& grows = make(id::grows, "Grows", {{.effect = 6, .target = itself, .amount = 0, .aura = 29, .misc = 1}});

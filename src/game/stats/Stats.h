@@ -173,6 +173,7 @@ struct Stats
     float health_regen_combat = 0;
     float energy_regen = 0;
     float rage_decay = 0; // out of combat, in tenths
+    std::array<float, 4> rune_regen{0.1F, 0.1F, 0.1F, 0.1F}; // blood, unholy, frost, death: a part of one, so ten seconds each
 
     friend bool operator==(Stats const&, Stats const&) = default;
 };

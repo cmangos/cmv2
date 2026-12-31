@@ -448,6 +448,11 @@ bool aura_lines(Expansion expansion, AuraEffect const& aura, Source source, std:
         case 0: lines.add(Channel::mana_regen, Stage::percent, amount); return true;
         case 1: lines.add(Channel::rage_decay, Stage::percent, amount); return true;
         case 3: lines.add(Channel::energy_regen, Stage::percent, amount); return true;
+        case 5: // runes, of one kind
+            if (aura.misc_b < 0 || aura.misc_b > 3)
+                return false;
+            lines.add(Channel::rune_regen + static_cast<std::size_t>(aura.misc_b), Stage::percent, amount);
+            return true;
         default: return false;
         }
     case 116: lines.add(Channel::health_regen_combat, Stage::base, amount); return true;

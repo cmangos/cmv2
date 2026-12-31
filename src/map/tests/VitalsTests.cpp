@@ -3,6 +3,7 @@
 #include "map/tests/SpellsPlay.h"
 
 #include "game/client/packets/Vitals.h"
+#include "map/world/Runes.h"
 #include "map/world/StatFields.h"
 
 #include <cm/paths/Paths.h>
@@ -450,6 +451,63 @@ BOOST_AUTO_TEST_CASE(its_client_is_told_how_fast_its_mana_is)
         BOOST_TEST((now(2.5) == std::pair{15.F, 5.F}));
         BOOST_TEST((now(0) == std::pair{0.F, 0.F}));
     }
+}
+
+// Blood, unholy, frost; two of each.
+BOOST_AUTO_TEST_CASE(runes_come_back)
+{
+    Play play{Expansion::wotlk};
+    play.enter(1, warrior, {}, 60);
+    play.enter(2, 6, {}, 60);
+    auto const pace = [&](Guid who, std::uint16_t kind) { return std::bit_cast<float>(play.word(who, Field::PLAYER_RUNE_REGEN_1, kind)); };
+    for (Guid const who : {1, 2})
+        for (std::uint16_t kind = 0; kind < 4; ++kind)
+            BOOST_TEST(pace(who, kind) == 0.1F);
+    auto const spend = [&] {
+        client::SpellGo go;
+        world::take_runes(play.map(2), play.entity(2), {1, 1, 0}, go);
+    };
+    auto const ready = [&] {
+        std::string out;
+        auto const runes = world::runes_of(play.map(2), play.entity(2)).value();
+        for (auto const& rune : runes)
+            out += rune.ready ? '1' : '0';
+        return out;
+    };
+    spend();
+    BOOST_TEST(ready() == "010111");
+    play.wait(9800ms);
+    BOOST_TEST(ready() == "010111");
+    play.wait(400ms);
+    BOOST_TEST(ready() == "111111");
+    // Half way, twice as fast for the one of blood: what it has is kept.
+    spend();
+    play.wait(5s);
+    play.type(2, std::format(".learn {}", id::quick_runes));
+    BOOST_TEST((pace(2, 0) == 0.2F && pace(2, 1) == 0.1F && pace(2, 3) == 0.1F));
+    play.wait(2200ms);
+    BOOST_TEST(ready() == "010111");
+    play.wait(500ms);
+    BOOST_TEST(ready() == "110111");
+    play.wait(2100ms);
+    BOOST_TEST(ready() == "110111");
+    play.wait(500ms);
+    BOOST_TEST(ready() == "111111");
+    spend();
+    play.wait(4800ms);
+    BOOST_TEST(ready() == "010111");
+    play.wait(400ms);
+    BOOST_TEST(ready() == "110111");
+    // Slower again, half way.
+    play.wait(6s);
+    spend();
+    play.wait(2500ms);
+    play.type(2, std::format(".unlearn {}", id::quick_runes));
+    BOOST_TEST(pace(2, 0) == 0.1F);
+    play.wait(4800ms);
+    BOOST_TEST(ready() == "010111");
+    play.wait(400ms);
+    BOOST_TEST(ready() == "110111");
 }
 
 // The client's own data: every race and class enters, knows its spells, and casts all that it can.

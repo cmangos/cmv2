@@ -11,6 +11,7 @@
 #include "map/world/Chat.h"
 #include "map/world/Death.h"
 #include "map/world/Fighting.h"
+#include "map/world/Runes.h"
 #include "map/world/Shared.h"
 #include "map/world/Shots.h"
 #include "map/world/Sight.h"
@@ -442,6 +443,7 @@ void refresh_stats(MapCopy& m, entt::entity who)
         return;
     show_stats(m, who, *now);
     m.registry().emplace_or_replace<Computed>(who, *now);
+    pace_runes(m, who, now->rune_regen);
     bound(m, who);
     swing_times_changed(m, who);
     shot_time_changed(m, who);
