@@ -29,8 +29,9 @@ enum class Table : std::uint8_t
     start_button,
     quest_experience, // what a quest gives, by its level and its difficulty, from 1 to 8
     quest_money,      // the same, in copper; its difficulty may be another
+    spell_power,      // what the power of its caster adds to an effect of a spell, from 1 to 3 (game/combat/PowerShares.h)
 };
-inline constexpr std::size_t table_count = 8;
+inline constexpr std::size_t table_count = 9;
 
 struct ColumnDef
 {
@@ -58,6 +59,7 @@ inline constexpr std::array<std::string_view, 2> by_race{"game", "race"};
 inline constexpr std::array<std::string_view, 3> by_race_class{"game", "race", "class"};
 inline constexpr std::array<std::string_view, 4> by_button{"game", "race", "class", "button"};
 inline constexpr std::array<std::string_view, 3> by_difficulty{"game", "level", "difficulty"};
+inline constexpr std::array<std::string_view, 3> by_effect{"game", "spell", "effect"};
 inline constexpr std::array experience{ColumnDef{"experience", 1, many}};
 inline constexpr std::array class_level{ColumnDef{"strength", 1, 10'000}, ColumnDef{"agility", 1, 10'000}, ColumnDef{"stamina", 1, 10'000}, ColumnDef{"intellect", 1, 10'000},
     ColumnDef{"spirit", 1, 10'000}, ColumnDef{"health", 1, 1'000'000}, ColumnDef{"mana", 0, 1'000'000}};
@@ -69,6 +71,10 @@ inline constexpr std::array start_stat{ColumnDef{"health", 1, 1'000'000}, Column
 inline constexpr std::array start_button{ColumnDef{"is_item", 0, 1}, ColumnDef{"action", 1, 0xFFFFFF}};
 inline constexpr std::array quest_experience{ColumnDef{"experience", 0, many}};
 inline constexpr std::array quest_money{ColumnDef{"money", 0, many}};
+// Of the attack power: without combo points, then what 1 to 5 of them add, then what the dice may add for each.
+inline constexpr std::array spell_power{ColumnDef{"spell_share", 0, 10, true}, ColumnDef{"attack_share", 0, 10, true}, ColumnDef{"attack_share_1", 0, 10, true},
+    ColumnDef{"attack_share_2", 0, 10, true}, ColumnDef{"attack_share_3", 0, 10, true}, ColumnDef{"attack_share_4", 0, 10, true}, ColumnDef{"attack_share_5", 0, 10, true},
+    ColumnDef{"attack_dice", 0, 10, true}};
 } // namespace detail
 
 inline constexpr std::array<TableDef, table_count> tables{{
@@ -80,6 +86,7 @@ inline constexpr std::array<TableDef, table_count> tables{{
     {Table::start_button, "start_button", detail::by_button, detail::start_button},
     {Table::quest_experience, "quest_experience", detail::by_difficulty, detail::quest_experience},
     {Table::quest_money, "quest_money", detail::by_difficulty, detail::quest_money},
+    {Table::spell_power, "spell_power", detail::by_effect, detail::spell_power},
 }};
 
 inline constexpr std::size_t most_keys = 4;

@@ -221,9 +221,13 @@ Damage spell_damage(Expansion version, SpellBlow const& blow, Defenses const& de
 std::optional<double> power_share(Expansion version, gamedata::Spell const& spell, std::size_t effect) noexcept
 {
     constexpr std::uint8_t of_magic = 1;
-    if (version < Expansion::wotlk || spell.defense_type != of_magic || effect >= spell.effect_bonus_coefficient.size())
+    if (version < Expansion::wotlk || effect >= spell.effect_bonus_coefficient.size())
         return std::nullopt;
-    return static_cast<double>(spell.effect_bonus_coefficient[effect]);
+    auto const share = static_cast<double>(spell.effect_bonus_coefficient[effect]);
+    // A hammer or a judgement goes by the weapon's rules and has its share all the same.
+    if (spell.defense_type != of_magic && (spell.school_mask <= physical || share == 1))
+        return std::nullopt;
+    return share;
 }
 
 double usual_power_share(std::uint32_t cast_ms, bool area) noexcept

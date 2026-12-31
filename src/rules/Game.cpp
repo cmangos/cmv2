@@ -14,6 +14,7 @@ namespace cm::rules::text // made by the build
 extern const std::string_view base_attributes;
 extern const std::string_view base_pools;
 extern const std::string_view experience;
+extern const std::string_view power_shares;
 extern const std::string_view start_bars;
 extern const std::string_view start_places;
 extern const std::string_view start_stats;
@@ -67,6 +68,9 @@ cm::expected<AllRows, std::string> originals()
         return cm::unexpected("start_stats: " + stats.error());
     if (!bars)
         return cm::unexpected("start_bars: " + bars.error());
+    auto const powers = combat::read_power_shares(text::power_shares);
+    if (!powers)
+        return cm::unexpected("power_shares: " + powers.error());
     AllRows out;
     auto const rows = [&](Table table) -> Rows& { return out.at(static_cast<std::size_t>(table)); };
     for (auto const version : versions)
@@ -89,6 +93,12 @@ cm::expected<AllRows, std::string> originals()
         for (std::uint8_t race = 1; race <= last_race; ++race)
             if (auto const more = base->of_race(race))
                 rows(Table::race_bonus)[{game, race}] = {more->begin(), more->end()};
+        powers->at(static_cast<std::size_t>(version)).each([&](std::uint32_t spell, std::size_t effect, combat::PowerShares::Row const& row) {
+            std::vector<double> values{row.spell, row.attack};
+            values.insert(values.end(), row.with_points.begin(), row.with_points.end());
+            values.push_back(row.dice);
+            rows(Table::spell_power)[{game, spell, static_cast<std::int64_t>(effect) + 1}] = std::move(values);
+        });
         each_kind([&](std::uint8_t race, std::uint8_t of_class) {
             Key const key{game, race, of_class};
             if (auto const at = places->of(version, race, of_class))
@@ -148,6 +158,15 @@ Game game_of(AllRows const& originals, std::vector<Change> const& changed, std::
     each(Table::quest_money, [&](Key const& key, std::vector<double> const& v) {
         out.quests.set_money(static_cast<std::uint8_t>(key[1]), static_cast<std::uint8_t>(key[2]), whole<std::uint32_t>(v[0]));
     });
+    for (auto const& [key, v] : final_rows(Table::spell_power, originals, changed, realm))
+    {
+        if (key[0] != game || key[1] > 0xFFFFFFFF || key[2] < 1)
+            continue;
+        combat::PowerShares::Row row{.spell = v[0], .attack = v[1], .dice = v[7]};
+        for (std::size_t i = 0; i < row.with_points.size(); ++i)
+            row.with_points.at(i) = v[2 + i];
+        out.powers.set(static_cast<std::uint32_t>(key[1]), static_cast<std::size_t>(key[2]) - 1, row);
+    }
     return out;
 }
 

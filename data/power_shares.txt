@@ -1,0 +1,2314 @@
+# What the power of its caster adds to each effect of the spells of the players: the share of it, for one blow or one tick. In the program; the
+# realms may have it otherwise (rules/Tables.h, spell_power).
+#
+# game: classic (1.12.1), tbc (2.4.3), wotlk (3.3.5a); effect: 1 to 3
+# spell: of the power of spells, or of healing. In 3.3.5a the client's row has it, and what is here takes its place: 0 is "as the client says"
+# attack: of the attack power, the ranged one for the shots of a hunter. A number, or six: without combo points / with 1 / 2 / 3 / 4 / 5
+# dice: what each combo point may still add to it, as the dice fall
+# What is not here gets nothing.
+#
+# From CMaNGOS (its spell_template and its code), and from what the clients of 2.4.3 and 3.3.5a say of their spells, which wins where the two differ.
+#
+# game  spell  effect  spell  attack  dice
+classic    10 1  0.042    0 0  # Blizzard, rank 1
+classic    17 1  0.0475   0 0  # Power Word: Shield, rank 1
+classic   116 2  0.163    0 0  # Frostbolt, rank 1
+classic   120 2  0.129    0 0  # Cone of Cold, rank 1
+classic   122 1  0.018    0 0  # Frost Nova, rank 1
+classic   133 1  0.123    0 0  # Fireball, rank 1
+classic   136 1  0.14     0 0  # Mend Pet, rank 1
+classic   139 1  0.11     0 0  # Renew, rank 1
+classic   143 1  0.271    0 0  # Fireball, rank 2
+classic   145 1  0.5      0 0  # Fireball, rank 3
+classic   172 1  0.08     0 0  # Corruption, rank 1
+classic   205 2  0.269    0 0  # Frostbolt, rank 2
+classic   324 1  0.147    0 0  # Lightning Shield, rank 1
+classic   325 1  0.227    0 0  # Lightning Shield, rank 2
+classic   331 1  0.123    0 0  # Healing Wave, rank 1
+classic   332 1  0.271    0 0  # Healing Wave, rank 2
+classic   339 2  0.033    0 0  # Entangling Roots, rank 1
+classic   348 1  0.037    0 0  # Immolate, rank 1
+classic   348 2  0.058    0 0  # Immolate, rank 1
+classic   403 1  0.123    0 0  # Lightning Bolt, rank 1
+classic   421 1  0.714    0 0  # Chain Lightning, rank 1
+classic   529 1  0.314    0 0  # Lightning Bolt, rank 2
+classic   543 1  0.1      0 0  # Fire Ward, rank 1
+classic   547 1  0.5      0 0  # Healing Wave, rank 3
+classic   548 1  0.554    0 0  # Lightning Bolt, rank 3
+classic   585 1  0.123    0 0  # Smite, rank 1
+classic   589 1  0.067    0 0  # Shadow Word: Pain, rank 1
+classic   591 1  0.271    0 0  # Smite, rank 2
+classic   592 1  0.07     0 0  # Power Word: Shield, rank 2
+classic   594 1  0.104    0 0  # Shadow Word: Pain, rank 2
+classic   596 1  0.286    0 0  # Prayer of Healing, rank 1
+classic   598 1  0.554    0 0  # Smite, rank 3
+classic   600 1  0.0925   0 0  # Power Word: Shield, rank 3
+classic   603 1  1        0 0  # Curse of Doom
+classic   686 1  0.14     0 0  # Shadow Bolt, rank 1
+classic   689 1  0.078    0 0  # Drain Life, rank 1
+classic   695 1  0.299    0 0  # Shadow Bolt, rank 2
+classic   699 1  0.1      0 0  # Drain Life, rank 2
+classic   703 1  0        0.03 0  # Garrote, rank 1
+classic   705 1  0.56     0 0  # Shadow Bolt, rank 3
+classic   707 1  0.081    0 0  # Immolate, rank 2
+classic   707 2  0.125    0 0  # Immolate, rank 2
+classic   709 1  0.1      0 0  # Drain Life, rank 3
+classic   740 1  0.067    0 0  # Tranquility, rank 1
+classic   755 1  0.31395  0 0  # Health Funnel, rank 1
+classic   769 1  0        0.08 0  # Swipe, rank 3
+classic   774 1  0.08     0 0  # Rejuvenation, rank 1
+classic   779 1  0        0.08 0  # Swipe, rank 1
+classic   780 1  0        0.08 0  # Swipe, rank 2
+classic   837 2  0.463    0 0  # Frostbolt, rank 3
+classic   865 1  0.029    0 0  # Frost Nova, rank 2
+classic   879 1  0.429    0 0  # Exorcism, rank 1
+classic   905 1  0.267    0 0  # Lightning Shield, rank 3
+classic   913 1  0.793    0 0  # Healing Wave, rank 4
+classic   915 1  0.857    0 0  # Lightning Bolt, rank 4
+classic   930 1  0.714    0 0  # Chain Lightning, rank 2
+classic   939 1  0.857    0 0  # Healing Wave, rank 5
+classic   943 1  0.857    0 0  # Lightning Bolt, rank 5
+classic   945 1  0.267    0 0  # Lightning Shield, rank 4
+classic   959 1  0.857    0 0  # Healing Wave, rank 6
+classic   970 1  0.154    0 0  # Shadow Word: Pain, rank 3
+classic   980 1  0.046    0 0  # Curse of Agony, rank 1
+classic   984 1  0.714    0 0  # Smite, rank 4
+classic   992 1  0.167    0 0  # Shadow Word: Pain, rank 4
+classic   996 1  0.286    0 0  # Prayer of Healing, rank 2
+classic  1004 1  0.714    0 0  # Smite, rank 5
+classic  1014 1  0.077    0 0  # Curse of Agony, rank 2
+classic  1058 1  0.125    0 0  # Rejuvenation, rank 2
+classic  1062 2  0.056    0 0  # Entangling Roots, rank 2
+classic  1064 1  0.714    0 0  # Chain Heal, rank 1
+classic  1079 1  0        0/0.01/0.02/0.03/0.04/0.04 0  # Rip, rank 1
+classic  1088 1  0.857    0 0  # Shadow Bolt, rank 4
+classic  1094 1  0.13     0 0  # Immolate, rank 3
+classic  1094 2  0.2      0 0  # Immolate, rank 3
+classic  1106 1  0.857    0 0  # Shadow Bolt, rank 5
+classic  1120 2  0.063    0 0  # Drain Soul, rank 1
+classic  1430 1  0.17     0 0  # Rejuvenation, rank 3
+classic  1449 1  0.111    0 0  # Arcane Explosion, rank 1
+classic  1454 1  0.38     0 0  # Life Tap, rank 1
+classic  1455 1  0.68     0 0  # Life Tap, rank 2
+classic  1456 1  0.8      0 0  # Life Tap, rank 3
+classic  1463 1  0.1      0 0  # Mana Shield, rank 1
+classic  1510 1  0.056    0 0  # Volley, rank 1
+classic  1822 1  0        0.01 0  # Rake, rank 1
+classic  1822 2  0        0.02 0  # Rake, rank 1
+classic  1823 1  0        0.01 0  # Rake, rank 2
+classic  1823 2  0        0.02 0  # Rake, rank 2
+classic  1824 1  0        0.01 0  # Rake, rank 3
+classic  1824 2  0        0.02 0  # Rake, rank 3
+classic  1943 1  0        0/0.01/0.02/0.03/0.03/0.03 0  # Rupture, rank 1
+classic  1949 2  0.022    0 0  # Hellfire, rank 1
+classic  1978 1  0.08     0 0  # Serpent Sting, rank 1
+classic  2050 1  0.123    0 0  # Lesser Heal, rank 1
+classic  2052 1  0.229    0 0  # Lesser Heal, rank 2
+classic  2053 1  0.446    0 0  # Lesser Heal, rank 3
+classic  2054 1  0.729    0 0  # Heal, rank 1
+classic  2055 1  0.857    0 0  # Heal, rank 2
+classic  2060 1  0.857    0 0  # Greater Heal, rank 1
+classic  2061 1  0.429    0 0  # Flash Heal, rank 1
+classic  2090 1  0.2      0 0  # Rejuvenation, rank 4
+classic  2091 1  0.2      0 0  # Rejuvenation, rank 5
+classic  2098 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Eviscerate, rank 1
+classic  2120 1  0.134    0 0  # Flamestrike, rank 1
+classic  2120 2  0.017    0 0  # Flamestrike, rank 1
+classic  2121 1  0.157    0 0  # Flamestrike, rank 2
+classic  2121 2  0.02     0 0  # Flamestrike, rank 2
+classic  2136 1  0.204    0 0  # Fire Blast, rank 1
+classic  2137 1  0.332    0 0  # Fire Blast, rank 2
+classic  2138 1  0.429    0 0  # Fire Blast, rank 3
+classic  2767 1  0.167    0 0  # Shadow Word: Pain, rank 5
+classic  2812 1  0.19     0 0  # Holy Wrath, rank 1
+classic  2860 1  0.714    0 0  # Chain Lightning, rank 3
+classic  2912 1  1        0 0  # Starfire, rank 1
+classic  2941 1  0.13     0 0  # Immolate, rank 4
+classic  2941 2  0.2      0 0  # Immolate, rank 4
+classic  2943 1  0.067    0 0  # Touch of Weakness, rank 1
+classic  2944 1  0.063    0 0  # Devouring Plague, rank 1
+classic  2948 1  0.429    0 0  # Scorch, rank 1
+classic  3044 1  0.204    0 0  # Arcane Shot, rank 1
+classic  3110 1  0.164    0 0  # Firebolt, rank 1
+classic  3111 1  0.2      0 0  # Mend Pet, rank 2
+classic  3140 1  0.793    0 0  # Fireball, rank 4
+classic  3606 1  0.052    0 0  # Attack, rank 1
+classic  3627 1  0.2      0 0  # Rejuvenation, rank 6
+classic  3661 1  0.2      0 0  # Mend Pet, rank 3
+classic  3662 1  0.2      0 0  # Mend Pet, rank 4
+classic  3674 2  0.1      0 0  # Black Arrow, rank 1
+classic  3698 1  0.4485   0 0  # Health Funnel, rank 2
+classic  3699 1  0.4485   0 0  # Health Funnel, rank 3
+classic  3700 1  0.4485   0 0  # Health Funnel, rank 4
+classic  3747 1  0.1      0 0  # Power Word: Shield, rank 4
+classic  5138 1  0.2      0 0  # Drain Mana, rank 1
+classic  5176 1  0.123    0 0  # Wrath, rank 1
+classic  5177 1  0.231    0 0  # Wrath, rank 2
+classic  5178 1  0.443    0 0  # Wrath, rank 3
+classic  5179 1  0.571    0 0  # Wrath, rank 4
+classic  5180 1  0.571    0 0  # Wrath, rank 5
+classic  5185 1  0.123    0 0  # Healing Touch, rank 1
+classic  5186 1  0.314    0 0  # Healing Touch, rank 2
+classic  5187 1  0.554    0 0  # Healing Touch, rank 3
+classic  5188 1  0.857    0 0  # Healing Touch, rank 4
+classic  5189 1  1        0 0  # Healing Touch, rank 5
+classic  5195 2  0.05     0 0  # Entangling Roots, rank 3
+classic  5196 2  0.043    0 0  # Entangling Roots, rank 4
+classic  5570 1  0.158    0 0  # Insect Swarm, rank 1
+classic  5614 1  0.429    0 0  # Exorcism, rank 2
+classic  5615 1  0.429    0 0  # Exorcism, rank 3
+classic  5672 1  0.022    0 0  # Healing Stream, rank 1
+classic  5676 1  0.396    0 0  # Searing Pain, rank 1
+classic  5740 1  0.083    0 0  # Rain of Fire, rank 1
+classic  5857 1  0.022    0 0  # Hellfire Effect, rank 1
+classic  6041 1  0.857    0 0  # Lightning Bolt, rank 6
+classic  6060 1  0.714    0 0  # Smite, rank 6
+classic  6063 1  0.857    0 0  # Heal, rank 3
+classic  6064 1  0.857    0 0  # Heal, rank 4
+classic  6065 1  0.1      0 0  # Power Word: Shield, rank 5
+classic  6066 1  0.1      0 0  # Power Word: Shield, rank 6
+classic  6074 1  0.155    0 0  # Renew, rank 2
+classic  6075 1  0.2      0 0  # Renew, rank 3
+classic  6076 1  0.2      0 0  # Renew, rank 4
+classic  6077 1  0.2      0 0  # Renew, rank 5
+classic  6078 1  0.2      0 0  # Renew, rank 6
+classic  6131 1  0.029    0 0  # Frost Nova, rank 3
+classic  6141 1  0.042    0 0  # Blizzard, rank 2
+classic  6143 1  0.1      0 0  # Frost Ward, rank 1
+classic  6217 1  0.083    0 0  # Curse of Agony, rank 3
+classic  6219 1  0.083    0 0  # Rain of Fire, rank 2
+classic  6222 1  0.155    0 0  # Corruption, rank 2
+classic  6223 1  0.167    0 0  # Corruption, rank 3
+classic  6226 1  0.2      0 0  # Drain Mana, rank 2
+classic  6229 1  0.1      0 0  # Shadow Ward, rank 1
+classic  6350 1  0.083    0 0  # Attack, rank 2
+classic  6351 1  0.083    0 0  # Attack, rank 3
+classic  6352 1  0.083    0 0  # Attack, rank 4
+classic  6353 1  1        0 0  # Soul Fire, rank 1
+classic  6371 1  0.022    0 0  # Healing Stream, rank 2
+classic  6372 1  0.022    0 0  # Healing Stream, rank 3
+classic  6760 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Eviscerate, rank 2
+classic  6761 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Eviscerate, rank 3
+classic  6762 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Eviscerate, rank 4
+classic  6778 1  1        0 0  # Healing Touch, rank 6
+classic  6780 1  0.571    0 0  # Wrath, rank 6
+classic  6789 1  0.214    0 0  # Death Coil, rank 1
+classic  7001 1  0.33     0 0  # Lightwell Renew, rank 1
+classic  7268 1  0.132    0 0  # Arcane Missile, rank 1
+classic  7269 1  0.204    0 0  # Arcane Missiles, rank 2
+classic  7270 1  0.24     0 0  # Arcane Missiles, rank 3
+classic  7322 2  0.706    0 0  # Frostbolt, rank 4
+classic  7641 1  0.857    0 0  # Shadow Bolt, rank 6
+classic  7648 1  0.167    0 0  # Corruption, rank 4
+classic  7651 1  0.1      0 0  # Drain Life, rank 4
+classic  7799 1  0.314    0 0  # Firebolt, rank 2
+classic  7800 1  0.529    0 0  # Firebolt, rank 3
+classic  7801 1  0.571    0 0  # Firebolt, rank 4
+classic  7802 1  0.571    0 0  # Firebolt, rank 5
+classic  7814 1  0.429    0 0  # Lash of Pain, rank 1
+classic  7815 1  0.429    0 0  # Lash of Pain, rank 2
+classic  7816 1  0.429    0 0  # Lash of Pain, rank 3
+classic  8004 1  0.429    0 0  # Lesser Healing Wave, rank 1
+classic  8005 1  0.857    0 0  # Healing Wave, rank 7
+classic  8008 1  0.429    0 0  # Lesser Healing Wave, rank 2
+classic  8010 1  0.429    0 0  # Lesser Healing Wave, rank 3
+classic  8034 2  0.1      0 0  # Frostbrand Attack, rank 1
+classic  8037 2  0.1      0 0  # Frostbrand Attack, rank 2
+classic  8042 1  0.154    0 0  # Earth Shock, rank 1
+classic  8044 1  0.212    0 0  # Earth Shock, rank 2
+classic  8045 1  0.299    0 0  # Earth Shock, rank 3
+classic  8046 1  0.386    0 0  # Earth Shock, rank 4
+classic  8050 1  0.134    0 0  # Flame Shock, rank 1
+classic  8050 2  0.063    0 0  # Flame Shock, rank 1
+classic  8052 1  0.198    0 0  # Flame Shock, rank 2
+classic  8052 2  0.093    0 0  # Flame Shock, rank 2
+classic  8053 1  0.214    0 0  # Flame Shock, rank 3
+classic  8053 2  0.1      0 0  # Flame Shock, rank 3
+classic  8056 2  0.386    0 0  # Frost Shock, rank 1
+classic  8058 2  0.386    0 0  # Frost Shock, rank 2
+classic  8092 1  0.268    0 0  # Mind Blast, rank 1
+classic  8102 1  0.364    0 0  # Mind Blast, rank 2
+classic  8103 1  0.429    0 0  # Mind Blast, rank 3
+classic  8104 1  0.429    0 0  # Mind Blast, rank 4
+classic  8105 1  0.429    0 0  # Mind Blast, rank 5
+classic  8106 1  0.429    0 0  # Mind Blast, rank 6
+classic  8134 1  0.267    0 0  # Lightning Shield, rank 5
+classic  8187 1  0.033    0 0  # Magma Totem, rank 1
+classic  8188 1  0.1      0 0  # Magma Totem Passive, rank 1
+classic  8288 2  0.1      0 0  # Drain Soul, rank 2
+classic  8289 2  0.1      0 0  # Drain Soul, rank 3
+classic  8349 1  0.1      0 0  # Fire Nova, rank 1
+classic  8400 1  1        0 0  # Fireball, rank 5
+classic  8401 1  1        0 0  # Fireball, rank 6
+classic  8402 1  1        0 0  # Fireball, rank 7
+classic  8406 2  0.814    0 0  # Frostbolt, rank 5
+classic  8407 2  0.814    0 0  # Frostbolt, rank 6
+classic  8408 2  0.814    0 0  # Frostbolt, rank 7
+classic  8412 1  0.429    0 0  # Fire Blast, rank 4
+classic  8413 1  0.429    0 0  # Fire Blast, rank 5
+classic  8418 1  0.24     0 0  # Arcane Missiles, rank 5
+classic  8419 1  0.24     0 0  # Arcane Missiles, rank 4
+classic  8422 1  0.157    0 0  # Flamestrike, rank 3
+classic  8422 2  0.02     0 0  # Flamestrike, rank 3
+classic  8423 1  0.157    0 0  # Flamestrike, rank 4
+classic  8423 2  0.02     0 0  # Flamestrike, rank 4
+classic  8427 1  0.042    0 0  # Blizzard, rank 3
+classic  8437 1  0.143    0 0  # Arcane Explosion, rank 2
+classic  8438 1  0.143    0 0  # Arcane Explosion, rank 3
+classic  8439 1  0.143    0 0  # Arcane Explosion, rank 4
+classic  8443 1  0.14994  0 0  # Fire Nova, rank 1
+classic  8444 1  0.429    0 0  # Scorch, rank 2
+classic  8445 1  0.429    0 0  # Scorch, rank 3
+classic  8446 1  0.429    0 0  # Scorch, rank 4
+classic  8457 1  0.1      0 0  # Fire Ward, rank 2
+classic  8458 1  0.1      0 0  # Fire Ward, rank 3
+classic  8461 1  0.1      0 0  # Frost Ward, rank 2
+classic  8462 1  0.1      0 0  # Frost Ward, rank 3
+classic  8492 2  0.129    0 0  # Cone of Cold, rank 2
+classic  8494 1  0.1      0 0  # Mana Shield, rank 2
+classic  8495 1  0.1      0 0  # Mana Shield, rank 3
+classic  8502 1  0.143    0 0  # Fire Nova, rank 2
+classic  8503 1  0.143    0 0  # Fire Nova, rank 3
+classic  8504 1  0.2142   0 0  # Fire Nova, rank 2
+classic  8505 1  0.2142   0 0  # Fire Nova, rank 3
+classic  8623 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Eviscerate, rank 5
+classic  8624 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Eviscerate, rank 6
+classic  8631 1  0        0.03 0  # Garrote, rank 2
+classic  8632 1  0        0.03 0  # Garrote, rank 3
+classic  8633 1  0        0.03 0  # Garrote, rank 4
+classic  8639 1  0        0/0.01/0.02/0.03/0.03/0.03 0  # Rupture, rank 2
+classic  8640 1  0        0/0.01/0.02/0.03/0.03/0.03 0  # Rupture, rank 3
+classic  8903 1  1        0 0  # Healing Touch, rank 7
+classic  8905 1  0.571    0 0  # Wrath, rank 7
+classic  8910 1  0.2      0 0  # Rejuvenation, rank 7
+classic  8918 1  0.067    0 0  # Tranquility, rank 2
+classic  8921 1  0.052    0 0  # Moonfire, rank 1
+classic  8921 2  0.06     0 0  # Moonfire, rank 1
+classic  8924 1  0.081    0 0  # Moonfire, rank 2
+classic  8924 2  0.094    0 0  # Moonfire, rank 2
+classic  8925 1  0.111    0 0  # Moonfire, rank 3
+classic  8925 2  0.128    0 0  # Moonfire, rank 3
+classic  8926 1  0.13     0 0  # Moonfire, rank 4
+classic  8926 2  0.15     0 0  # Moonfire, rank 4
+classic  8927 1  0.13     0 0  # Moonfire, rank 5
+classic  8927 2  0.15     0 0  # Moonfire, rank 5
+classic  8928 1  0.13     0 0  # Moonfire, rank 6
+classic  8928 2  0.15     0 0  # Moonfire, rank 6
+classic  8929 1  0.13     0 0  # Moonfire, rank 7
+classic  8929 2  0.15     0 0  # Moonfire, rank 7
+classic  8936 1  0.2      0 0  # Regrowth, rank 1
+classic  8936 2  0.05     0 0  # Regrowth, rank 1
+classic  8938 1  0.264    0 0  # Regrowth, rank 2
+classic  8938 2  0.066    0 0  # Regrowth, rank 2
+classic  8939 1  0.286    0 0  # Regrowth, rank 3
+classic  8939 2  0.071    0 0  # Regrowth, rank 3
+classic  8940 1  0.286    0 0  # Regrowth, rank 4
+classic  8940 2  0.071    0 0  # Regrowth, rank 4
+classic  8941 1  0.286    0 0  # Regrowth, rank 5
+classic  8941 2  0.071    0 0  # Regrowth, rank 5
+classic  8949 1  1        0 0  # Starfire, rank 2
+classic  8950 1  1        0 0  # Starfire, rank 3
+classic  8951 1  1        0 0  # Starfire, rank 4
+classic  9007 1  0        0.03 0  # Pounce Bleed, rank 1
+classic  9472 1  0.429    0 0  # Flash Heal, rank 2
+classic  9473 1  0.429    0 0  # Flash Heal, rank 3
+classic  9474 1  0.429    0 0  # Flash Heal, rank 4
+classic  9492 1  0        0/0.01/0.02/0.03/0.04/0.04 0  # Rip, rank 2
+classic  9493 1  0        0/0.01/0.02/0.03/0.04/0.04 0  # Rip, rank 3
+classic  9750 1  0.286    0 0  # Regrowth, rank 6
+classic  9750 2  0.071    0 0  # Regrowth, rank 6
+classic  9752 1  0        0/0.01/0.02/0.03/0.04/0.04 0  # Rip, rank 4
+classic  9754 1  0        0.08 0  # Swipe, rank 4
+classic  9758 1  1        0 0  # Healing Touch, rank 8
+classic  9824 1  0        0.03 0  # Pounce Bleed, rank 2
+classic  9826 1  0        0.03 0  # Pounce Bleed, rank 3
+classic  9833 1  0.13     0 0  # Moonfire, rank 8
+classic  9833 2  0.15     0 0  # Moonfire, rank 8
+classic  9834 1  0.13     0 0  # Moonfire, rank 9
+classic  9834 2  0.15     0 0  # Moonfire, rank 9
+classic  9835 1  0.13     0 0  # Moonfire, rank 10
+classic  9835 2  0.15     0 0  # Moonfire, rank 10
+classic  9839 1  0.2      0 0  # Rejuvenation, rank 8
+classic  9840 1  0.2      0 0  # Rejuvenation, rank 9
+classic  9841 1  0.2      0 0  # Rejuvenation, rank 10
+classic  9852 2  0.038    0 0  # Entangling Roots, rank 5
+classic  9853 2  0.033    0 0  # Entangling Roots, rank 6
+classic  9856 1  0.286    0 0  # Regrowth, rank 7
+classic  9856 2  0.071    0 0  # Regrowth, rank 7
+classic  9857 1  0.286    0 0  # Regrowth, rank 8
+classic  9857 2  0.071    0 0  # Regrowth, rank 8
+classic  9858 1  0.286    0 0  # Regrowth, rank 9
+classic  9858 2  0.071    0 0  # Regrowth, rank 9
+classic  9862 1  0.067    0 0  # Tranquility, rank 3
+classic  9863 1  0.067    0 0  # Tranquility, rank 4
+classic  9875 1  1        0 0  # Starfire, rank 5
+classic  9876 1  1        0 0  # Starfire, rank 6
+classic  9888 1  1        0 0  # Healing Touch, rank 9
+classic  9889 1  1        0 0  # Healing Touch, rank 10
+classic  9894 1  0        0/0.01/0.02/0.03/0.04/0.04 0  # Rip, rank 5
+classic  9896 1  0        0/0.01/0.02/0.03/0.04/0.04 0  # Rip, rank 6
+classic  9904 1  0        0.01 0  # Rake, rank 4
+classic  9904 2  0        0.02 0  # Rake, rank 4
+classic  9908 1  0        0.08 0  # Swipe, rank 5
+classic  9912 1  0.571    0 0  # Wrath, rank 8
+classic 10148 1  1        0 0  # Fireball, rank 8
+classic 10149 1  1        0 0  # Fireball, rank 9
+classic 10150 1  1        0 0  # Fireball, rank 10
+classic 10151 1  1        0 0  # Fireball, rank 11
+classic 10159 2  0.129    0 0  # Cone of Cold, rank 3
+classic 10160 2  0.129    0 0  # Cone of Cold, rank 4
+classic 10161 2  0.129    0 0  # Cone of Cold, rank 5
+classic 10177 1  0.1      0 0  # Frost Ward, rank 4
+classic 10179 2  0.814    0 0  # Frostbolt, rank 8
+classic 10180 2  0.814    0 0  # Frostbolt, rank 9
+classic 10181 2  0.814    0 0  # Frostbolt, rank 10
+classic 10185 1  0.042    0 0  # Blizzard, rank 4
+classic 10186 1  0.042    0 0  # Blizzard, rank 5
+classic 10187 1  0.042    0 0  # Blizzard, rank 6
+classic 10191 1  0.1      0 0  # Mana Shield, rank 4
+classic 10192 1  0.1      0 0  # Mana Shield, rank 5
+classic 10193 1  0.1      0 0  # Mana Shield, rank 6
+classic 10197 1  0.429    0 0  # Fire Blast, rank 6
+classic 10199 1  0.429    0 0  # Fire Blast, rank 7
+classic 10201 1  0.143    0 0  # Arcane Explosion, rank 5
+classic 10202 1  0.143    0 0  # Arcane Explosion, rank 6
+classic 10205 1  0.429    0 0  # Scorch, rank 5
+classic 10206 1  0.429    0 0  # Scorch, rank 6
+classic 10207 1  0.429    0 0  # Scorch, rank 7
+classic 10215 1  0.157    0 0  # Flamestrike, rank 5
+classic 10215 2  0.02     0 0  # Flamestrike, rank 5
+classic 10216 1  0.157    0 0  # Flamestrike, rank 6
+classic 10216 2  0.02     0 0  # Flamestrike, rank 6
+classic 10223 1  0.1      0 0  # Fire Ward, rank 4
+classic 10225 1  0.1      0 0  # Fire Ward, rank 5
+classic 10230 1  0.029    0 0  # Frost Nova, rank 4
+classic 10273 1  0.24     0 0  # Arcane Missiles, rank 6
+classic 10274 1  0.24     0 0  # Arcane Missiles, rank 7
+classic 10312 1  0.429    0 0  # Exorcism, rank 4
+classic 10313 1  0.429    0 0  # Exorcism, rank 5
+classic 10314 1  0.429    0 0  # Exorcism, rank 6
+classic 10318 1  0.19     0 0  # Holy Wrath, rank 2
+classic 10391 1  0.857    0 0  # Lightning Bolt, rank 7
+classic 10392 1  0.857    0 0  # Lightning Bolt, rank 8
+classic 10395 1  0.857    0 0  # Healing Wave, rank 8
+classic 10396 1  0.857    0 0  # Healing Wave, rank 9
+classic 10412 1  0.386    0 0  # Earth Shock, rank 5
+classic 10413 1  0.386    0 0  # Earth Shock, rank 6
+classic 10414 1  0.386    0 0  # Earth Shock, rank 7
+classic 10431 1  0.267    0 0  # Lightning Shield, rank 6
+classic 10432 1  0.267    0 0  # Lightning Shield, rank 7
+classic 10435 1  0.083    0 0  # Attack, rank 5
+classic 10436 1  0.083    0 0  # Attack, rank 6
+classic 10444 1  0.1      0 0  # Flametongue Attack, rank 3
+classic 10447 1  0.214    0 0  # Flame Shock, rank 4
+classic 10447 2  0.1      0 0  # Flame Shock, rank 4
+classic 10448 1  0.214    0 0  # Flame Shock, rank 5
+classic 10448 2  0.1      0 0  # Flame Shock, rank 5
+classic 10458 2  0.1      0 0  # Frostbrand Attack, rank 3
+classic 10460 1  0.022    0 0  # Healing Stream, rank 4
+classic 10461 1  0.022    0 0  # Healing Stream, rank 5
+classic 10466 1  0.429    0 0  # Lesser Healing Wave, rank 4
+classic 10467 1  0.429    0 0  # Lesser Healing Wave, rank 5
+classic 10468 1  0.429    0 0  # Lesser Healing Wave, rank 6
+classic 10472 2  0.386    0 0  # Frost Shock, rank 3
+classic 10473 2  0.386    0 0  # Frost Shock, rank 4
+classic 10579 1  0.033    0 0  # Magma Totem, rank 2
+classic 10580 1  0.033    0 0  # Magma Totem, rank 3
+classic 10581 1  0.033    0 0  # Magma Totem, rank 4
+classic 10582 1  0.1      0 0  # Magma Totem Passive, rank 2
+classic 10583 1  0.1      0 0  # Magma Totem Passive, rank 3
+classic 10584 1  0.1      0 0  # Magma Totem Passive, rank 4
+classic 10605 1  0.714    0 0  # Chain Lightning, rank 4
+classic 10622 1  0.714    0 0  # Chain Heal, rank 2
+classic 10623 1  0.714    0 0  # Chain Heal, rank 3
+classic 10797 1  0.104    0 0  # Starshards, rank 1
+classic 10892 1  0.167    0 0  # Shadow Word: Pain, rank 6
+classic 10893 1  0.167    0 0  # Shadow Word: Pain, rank 7
+classic 10894 1  0.167    0 0  # Shadow Word: Pain, rank 8
+classic 10898 1  0.1      0 0  # Power Word: Shield, rank 7
+classic 10899 1  0.1      0 0  # Power Word: Shield, rank 8
+classic 10900 1  0.1      0 0  # Power Word: Shield, rank 9
+classic 10901 1  0.1      0 0  # Power Word: Shield, rank 10
+classic 10915 1  0.429    0 0  # Flash Heal, rank 5
+classic 10916 1  0.429    0 0  # Flash Heal, rank 6
+classic 10917 1  0.429    0 0  # Flash Heal, rank 7
+classic 10927 1  0.2      0 0  # Renew, rank 7
+classic 10928 1  0.2      0 0  # Renew, rank 8
+classic 10929 1  0.2      0 0  # Renew, rank 9
+classic 10933 1  0.714    0 0  # Smite, rank 7
+classic 10934 1  0.714    0 0  # Smite, rank 8
+classic 10945 1  0.429    0 0  # Mind Blast, rank 7
+classic 10946 1  0.429    0 0  # Mind Blast, rank 8
+classic 10947 1  0.429    0 0  # Mind Blast, rank 9
+classic 10960 1  0.286    0 0  # Prayer of Healing, rank 3
+classic 10961 1  0.286    0 0  # Prayer of Healing, rank 4
+classic 10963 1  0.857    0 0  # Greater Heal, rank 2
+classic 10964 1  0.857    0 0  # Greater Heal, rank 3
+classic 10965 1  0.857    0 0  # Greater Heal, rank 4
+classic 11113 1  0.129    0 0  # Blast Wave, rank 1
+classic 11273 1  0        0/0.01/0.02/0.03/0.03/0.03 0  # Rupture, rank 4
+classic 11274 1  0        0/0.01/0.02/0.03/0.03/0.03 0  # Rupture, rank 5
+classic 11275 1  0        0/0.01/0.02/0.03/0.03/0.03 0  # Rupture, rank 6
+classic 11289 1  0        0.03 0  # Garrote, rank 5
+classic 11290 1  0        0.03 0  # Garrote, rank 6
+classic 11299 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Eviscerate, rank 7
+classic 11300 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Eviscerate, rank 8
+classic 11306 1  0.143    0 0  # Fire Nova, rank 4
+classic 11307 1  0.143    0 0  # Fire Nova, rank 5
+classic 11310 1  0.2142   0 0  # Fire Nova, rank 4
+classic 11311 1  0.2142   0 0  # Fire Nova, rank 5
+classic 11366 1  1        0 0  # Pyroblast, rank 1
+classic 11366 2  0.15     0 0  # Pyroblast, rank 1
+classic 11426 1  0.1      0 0  # Ice Barrier, rank 1
+classic 11659 1  0.857    0 0  # Shadow Bolt, rank 7
+classic 11660 1  0.857    0 0  # Shadow Bolt, rank 8
+classic 11661 1  0.857    0 0  # Shadow Bolt, rank 9
+classic 11665 1  0.13     0 0  # Immolate, rank 5
+classic 11665 2  0.2      0 0  # Immolate, rank 5
+classic 11667 1  0.13     0 0  # Immolate, rank 6
+classic 11667 2  0.2      0 0  # Immolate, rank 6
+classic 11668 1  0.13     0 0  # Immolate, rank 7
+classic 11668 2  0.2      0 0  # Immolate, rank 7
+classic 11671 1  0.167    0 0  # Corruption, rank 5
+classic 11672 1  0.167    0 0  # Corruption, rank 6
+classic 11675 2  0.1      0 0  # Drain Soul, rank 4
+classic 11677 1  0.083    0 0  # Rain of Fire, rank 3
+classic 11678 1  0.083    0 0  # Rain of Fire, rank 4
+classic 11681 1  0.022    0 0  # Hellfire Effect, rank 2
+classic 11682 1  0.022    0 0  # Hellfire Effect, rank 3
+classic 11683 2  0.022    0 0  # Hellfire, rank 2
+classic 11684 2  0.022    0 0  # Hellfire, rank 3
+classic 11687 1  0.8      0 0  # Life Tap, rank 4
+classic 11688 1  0.8      0 0  # Life Tap, rank 5
+classic 11689 1  0.8      0 0  # Life Tap, rank 6
+classic 11693 1  0.4485   0 0  # Health Funnel, rank 5
+classic 11694 1  0.4485   0 0  # Health Funnel, rank 6
+classic 11695 1  0.4485   0 0  # Health Funnel, rank 7
+classic 11699 1  0.1      0 0  # Drain Life, rank 5
+classic 11700 1  0.1      0 0  # Drain Life, rank 6
+classic 11703 1  0.2      0 0  # Drain Mana, rank 3
+classic 11704 1  0.2      0 0  # Drain Mana, rank 4
+classic 11711 1  0.083    0 0  # Curse of Agony, rank 4
+classic 11712 1  0.083    0 0  # Curse of Agony, rank 5
+classic 11713 1  0.083    0 0  # Curse of Agony, rank 6
+classic 11739 1  0.1      0 0  # Shadow Ward, rank 2
+classic 11740 1  0.1      0 0  # Shadow Ward, rank 3
+classic 11762 1  0.571    0 0  # Firebolt, rank 6
+classic 11763 1  0.571    0 0  # Firebolt, rank 7
+classic 11778 1  0.429    0 0  # Lash of Pain, rank 4
+classic 11779 1  0.429    0 0  # Lash of Pain, rank 5
+classic 11780 1  0.429    0 0  # Lash of Pain, rank 6
+classic 12505 1  1        0 0  # Pyroblast, rank 2
+classic 12505 2  0.15     0 0  # Pyroblast, rank 2
+classic 12522 1  1        0 0  # Pyroblast, rank 3
+classic 12522 2  0.15     0 0  # Pyroblast, rank 3
+classic 12523 1  1        0 0  # Pyroblast, rank 4
+classic 12523 2  0.15     0 0  # Pyroblast, rank 4
+classic 12524 1  1        0 0  # Pyroblast, rank 5
+classic 12524 2  0.15     0 0  # Pyroblast, rank 5
+classic 12525 1  1        0 0  # Pyroblast, rank 6
+classic 12525 2  0.15     0 0  # Pyroblast, rank 6
+classic 12526 1  1        0 0  # Pyroblast, rank 7
+classic 12526 2  0.15     0 0  # Pyroblast, rank 7
+classic 13018 1  0.129    0 0  # Blast Wave, rank 2
+classic 13019 1  0.129    0 0  # Blast Wave, rank 3
+classic 13020 1  0.129    0 0  # Blast Wave, rank 4
+classic 13021 1  0.129    0 0  # Blast Wave, rank 5
+classic 13031 1  0.1      0 0  # Ice Barrier, rank 2
+classic 13032 1  0.1      0 0  # Ice Barrier, rank 3
+classic 13033 1  0.1      0 0  # Ice Barrier, rank 4
+classic 13542 1  0.2      0 0  # Mend Pet, rank 5
+classic 13543 1  0.2      0 0  # Mend Pet, rank 6
+classic 13544 1  0.2      0 0  # Mend Pet, rank 7
+classic 13549 1  0.125    0 0  # Serpent Sting, rank 2
+classic 13550 1  0.185    0 0  # Serpent Sting, rank 3
+classic 13551 1  0.2      0 0  # Serpent Sting, rank 4
+classic 13552 1  0.2      0 0  # Serpent Sting, rank 5
+classic 13553 1  0.2      0 0  # Serpent Sting, rank 6
+classic 13554 1  0.2      0 0  # Serpent Sting, rank 7
+classic 13555 1  0.2      0 0  # Serpent Sting, rank 8
+classic 13908 1  0.268    0 0  # Desperate Prayer, rank 1
+classic 14281 1  0.3      0 0  # Arcane Shot, rank 2
+classic 14282 1  0.429    0 0  # Arcane Shot, rank 3
+classic 14283 1  0.429    0 0  # Arcane Shot, rank 4
+classic 14284 1  0.429    0 0  # Arcane Shot, rank 5
+classic 14285 1  0.429    0 0  # Arcane Shot, rank 6
+classic 14286 1  0.429    0 0  # Arcane Shot, rank 7
+classic 14287 1  0.429    0 0  # Arcane Shot, rank 8
+classic 14294 1  0.056    0 0  # Volley, rank 2
+classic 14295 1  0.056    0 0  # Volley, rank 3
+classic 14296 2  0.1      0 0  # Black Arrow, rank 2
+classic 14914 1  0.75     0 0  # Holy Fire, rank 1
+classic 14914 2  0.05     0 0  # Holy Fire, rank 1
+classic 15207 1  0.857    0 0  # Lightning Bolt, rank 9
+classic 15208 1  0.857    0 0  # Lightning Bolt, rank 10
+classic 15237 1  0.107    0 0  # Holy Nova, rank 1
+classic 15261 1  0.75     0 0  # Holy Fire, rank 8
+classic 15261 2  0.05     0 0  # Holy Fire, rank 8
+classic 15262 1  0.75     0 0  # Holy Fire, rank 2
+classic 15262 2  0.05     0 0  # Holy Fire, rank 2
+classic 15263 1  0.75     0 0  # Holy Fire, rank 3
+classic 15263 2  0.05     0 0  # Holy Fire, rank 3
+classic 15264 1  0.75     0 0  # Holy Fire, rank 4
+classic 15264 2  0.05     0 0  # Holy Fire, rank 4
+classic 15265 1  0.75     0 0  # Holy Fire, rank 5
+classic 15265 2  0.05     0 0  # Holy Fire, rank 5
+classic 15266 1  0.75     0 0  # Holy Fire, rank 6
+classic 15266 2  0.05     0 0  # Holy Fire, rank 6
+classic 15267 1  0.75     0 0  # Holy Fire, rank 7
+classic 15267 2  0.05     0 0  # Holy Fire, rank 7
+classic 15407 1  0.15     0 0  # Mind Flay, rank 1
+classic 15430 1  0.107    0 0  # Holy Nova, rank 2
+classic 15431 1  0.107    0 0  # Holy Nova, rank 3
+classic 16352 2  0.1      0 0  # Frostbrand Attack, rank 4
+classic 16353 2  0.1      0 0  # Frostbrand Attack, rank 5
+classic 16873 2  1        0 0  # Holy Word: Fortitude, rank 6
+classic 16914 1  0.03     0 0  # Hurricane, rank 1
+classic 17311 1  0.15     0 0  # Mind Flay, rank 2
+classic 17312 1  0.15     0 0  # Mind Flay, rank 3
+classic 17313 1  0.15     0 0  # Mind Flay, rank 4
+classic 17314 1  0.15     0 0  # Mind Flay, rank 5
+classic 17401 1  0.03     0 0  # Hurricane, rank 2
+classic 17402 1  0.03     0 0  # Hurricane, rank 3
+classic 17877 2  0.429    0 0  # Shadowburn, rank 1
+classic 17919 1  0.429    0 0  # Searing Pain, rank 2
+classic 17920 1  0.429    0 0  # Searing Pain, rank 3
+classic 17921 1  0.429    0 0  # Searing Pain, rank 4
+classic 17922 1  0.429    0 0  # Searing Pain, rank 5
+classic 17923 1  0.429    0 0  # Searing Pain, rank 6
+classic 17924 1  1        0 0  # Soul Fire, rank 2
+classic 17925 1  0.214    0 0  # Death Coil, rank 2
+classic 17926 1  0.214    0 0  # Death Coil, rank 3
+classic 17962 1  0.429    0 0  # Conflagrate, rank 1
+classic 18137 1  0.267    0 0  # Shadowguard, rank 1
+classic 18220 1  0.96     0 0  # Dark Pact, rank 1
+classic 18265 1  0.05     0 0  # Siphon Life, rank 1
+classic 18807 1  0.15     0 0  # Mind Flay, rank 6
+classic 18809 1  1        0 0  # Pyroblast, rank 8
+classic 18809 2  0.15     0 0  # Pyroblast, rank 8
+classic 18867 2  0.429    0 0  # Shadowburn, rank 2
+classic 18868 2  0.429    0 0  # Shadowburn, rank 3
+classic 18869 2  0.429    0 0  # Shadowburn, rank 4
+classic 18870 2  0.429    0 0  # Shadowburn, rank 5
+classic 18871 2  0.429    0 0  # Shadowburn, rank 6
+classic 18879 1  0.05     0 0  # Siphon Life, rank 2
+classic 18880 1  0.05     0 0  # Siphon Life, rank 3
+classic 18881 1  0.05     0 0  # Siphon Life, rank 4
+classic 18930 1  0.429    0 0  # Conflagrate, rank 2
+classic 18931 1  0.429    0 0  # Conflagrate, rank 3
+classic 18932 1  0.429    0 0  # Conflagrate, rank 4
+classic 18937 1  0.96     0 0  # Dark Pact, rank 2
+classic 18938 1  0.96     0 0  # Dark Pact, rank 3
+classic 19236 1  0.396    0 0  # Desperate Prayer, rank 2
+classic 19238 1  0.429    0 0  # Desperate Prayer, rank 3
+classic 19240 1  0.429    0 0  # Desperate Prayer, rank 4
+classic 19241 1  0.429    0 0  # Desperate Prayer, rank 5
+classic 19242 1  0.429    0 0  # Desperate Prayer, rank 6
+classic 19243 1  0.429    0 0  # Desperate Prayer, rank 7
+classic 19249 1  0.107    0 0  # Touch of Weakness, rank 2
+classic 19251 1  0.107    0 0  # Touch of Weakness, rank 3
+classic 19252 1  0.107    0 0  # Touch of Weakness, rank 4
+classic 19253 1  0.107    0 0  # Touch of Weakness, rank 5
+classic 19254 1  0.107    0 0  # Touch of Weakness, rank 6
+classic 19276 1  0.063    0 0  # Devouring Plague, rank 2
+classic 19277 1  0.063    0 0  # Devouring Plague, rank 3
+classic 19278 1  0.063    0 0  # Devouring Plague, rank 4
+classic 19279 1  0.063    0 0  # Devouring Plague, rank 5
+classic 19280 1  0.063    0 0  # Devouring Plague, rank 6
+classic 19296 1  0.154    0 0  # Starshards, rank 2
+classic 19299 1  0.167    0 0  # Starshards, rank 3
+classic 19302 1  0.167    0 0  # Starshards, rank 4
+classic 19303 1  0.167    0 0  # Starshards, rank 5
+classic 19304 1  0.167    0 0  # Starshards, rank 6
+classic 19305 1  0.167    0 0  # Starshards, rank 7
+classic 19308 1  0.267    0 0  # Shadowguard, rank 2
+classic 19309 1  0.267    0 0  # Shadowguard, rank 3
+classic 19310 1  0.267    0 0  # Shadowguard, rank 4
+classic 19311 1  0.267    0 0  # Shadowguard, rank 5
+classic 19312 1  0.267    0 0  # Shadowguard, rank 6
+classic 19474 1  0.083    0 0  # Rain of Fire, rank 1
+classic 19968 1  0.714    0 0  # Holy Light
+classic 19970 2  0.033    0 0  # Entangling Roots, rank 6
+classic 19971 2  0.038    0 0  # Entangling Roots, rank 5
+classic 19972 2  0.043    0 0  # Entangling Roots, rank 4
+classic 19973 2  0.05     0 0  # Entangling Roots, rank 3
+classic 19974 2  0.056    0 0  # Entangling Roots, rank 2
+classic 19975 2  0.033    0 0  # Entangling Roots, rank 1
+classic 19980 1  0.554    0 0  # Holy Light
+classic 19981 1  0.339    0 0  # Holy Light
+classic 19982 1  0.205    0 0  # Holy Light
+classic 19993 1  0.429    0 0  # Flash of Light
+classic 20116 1  0.042    0 0  # Consecration, rank 2
+classic 20154 1  0.029    0 0  # Seal of Righteousness, rank 1
+classic 20187 1  0.144    0 0  # Judgement of Righteousness, rank 1
+classic 20187 3  0.058    0 0  # Judgement of Righteousness, rank 1
+classic 20280 1  0.312    0 0  # Judgement of Righteousness, rank 2
+classic 20280 3  0.125    0 0  # Judgement of Righteousness, rank 2
+classic 20281 1  0.462    0 0  # Judgement of Righteousness, rank 3
+classic 20281 3  0.185    0 0  # Judgement of Righteousness, rank 3
+classic 20282 1  0.5      0 0  # Judgement of Righteousness, rank 4
+classic 20282 3  0.2      0 0  # Judgement of Righteousness, rank 4
+classic 20283 1  0.5      0 0  # Judgement of Righteousness, rank 5
+classic 20283 3  0.2      0 0  # Judgement of Righteousness, rank 5
+classic 20284 1  0.5      0 0  # Judgement of Righteousness, rank 6
+classic 20284 3  0.2      0 0  # Judgement of Righteousness, rank 6
+classic 20285 1  0.5      0 0  # Judgement of Righteousness, rank 7
+classic 20285 3  0.2      0 0  # Judgement of Righteousness, rank 7
+classic 20286 1  0.5      0 0  # Judgement of Righteousness, rank 8
+classic 20286 3  0.2      0 0  # Judgement of Righteousness, rank 8
+classic 20287 1  0.063    0 0  # Seal of Righteousness, rank 2
+classic 20288 1  0.093    0 0  # Seal of Righteousness, rank 3
+classic 20289 1  0.1      0 0  # Seal of Righteousness, rank 4
+classic 20290 1  0.1      0 0  # Seal of Righteousness, rank 5
+classic 20291 1  0.1      0 0  # Seal of Righteousness, rank 6
+classic 20292 1  0.1      0 0  # Seal of Righteousness, rank 7
+classic 20424 1  0.29     0 0  # Seal of Command
+classic 20467 1  0.429    0 0  # Judgement of Command, rank 1
+classic 20922 1  0.042    0 0  # Consecration, rank 3
+classic 20923 1  0.042    0 0  # Consecration, rank 4
+classic 20924 1  0.042    0 0  # Consecration, rank 5
+classic 20925 2  0.05     0 0  # Holy Shield, rank 1
+classic 20927 2  0.05     0 0  # Holy Shield, rank 2
+classic 20928 2  0.05     0 0  # Holy Shield, rank 3
+classic 21084 1  0.029    0 0  # Seal of Righteousness, rank 1
+classic 22568 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Ferocious Bite, rank 1
+classic 22699 1  1        0 0  # Inferno
+classic 22827 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Ferocious Bite, rank 2
+classic 22828 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Ferocious Bite, rank 3
+classic 22829 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Ferocious Bite, rank 4
+classic 22851 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Ferocious Bite, rank 1
+classic 22853 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Ferocious Bite, rank 2
+classic 22861 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Ferocious Bite, rank 3
+classic 22862 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Ferocious Bite, rank 4
+classic 23455 1  0.107    0 0  # Holy Nova, rank 1
+classic 23458 1  0.107    0 0  # Holy Nova, rank 2
+classic 23459 1  0.107    0 0  # Holy Nova, rank 3
+classic 24131 1  0.167    0 0  # Wyvern Sting, rank 1
+classic 24134 1  0.167    0 0  # Wyvern Sting, rank 2
+classic 24135 1  0.167    0 0  # Wyvern Sting, rank 3
+classic 24239 1  0.429    0 0  # Hammer of Wrath, rank 3
+classic 24274 1  0.429    0 0  # Hammer of Wrath, rank 2
+classic 24275 1  0.429    0 0  # Hammer of Wrath, rank 1
+classic 24844 1  0.429    0 0  # Lightning Breath, rank 1
+classic 24974 1  0.158    0 0  # Insect Swarm, rank 2
+classic 24975 1  0.158    0 0  # Insect Swarm, rank 3
+classic 24976 1  0.158    0 0  # Insect Swarm, rank 4
+classic 24977 1  0.158    0 0  # Insect Swarm, rank 5
+classic 25008 1  0.429    0 0  # Lightning Breath, rank 2
+classic 25009 1  0.429    0 0  # Lightning Breath, rank 3
+classic 25010 1  0.429    0 0  # Lightning Breath, rank 4
+classic 25011 1  0.429    0 0  # Lightning Breath, rank 5
+classic 25012 1  0.429    0 0  # Lightning Breath, rank 6
+classic 25295 1  0.2      0 0  # Serpent Sting, rank 9
+classic 25297 1  1        0 0  # Healing Touch, rank 11
+classic 25298 1  1        0 0  # Starfire, rank 7
+classic 25299 1  0.2      0 0  # Rejuvenation, rank 11
+classic 25304 2  0.814    0 0  # Frostbolt, rank 11
+classic 25306 1  1        0 0  # Fireball, rank 12
+classic 25307 1  0.857    0 0  # Shadow Bolt, rank 10
+classic 25309 1  0.13     0 0  # Immolate, rank 8
+classic 25309 2  0.2      0 0  # Immolate, rank 8
+classic 25311 1  0.167    0 0  # Corruption, rank 7
+classic 25314 1  0.857    0 0  # Greater Heal, rank 5
+classic 25315 1  0.2      0 0  # Renew, rank 10
+classic 25316 1  0.286    0 0  # Prayer of Healing, rank 5
+classic 25346 1  0.24     0 0  # Arcane Missiles, rank 8
+classic 25357 1  0.857    0 0  # Healing Wave, rank 10
+classic 25739 1  0.093    0 0  # Seal of Righteousness, rank 3
+classic 25740 1  0.063    0 0  # Seal of Righteousness, rank 2
+classic 25741 1  0.029    0 0  # Seal of Righteousness, rank 1.5
+classic 25742 1  0.029    0 0  # Seal of Righteousness, rank 1
+classic 25902 1  0.429    0 0  # Holy Shock, rank 3
+classic 25903 1  0.429    0 0  # Holy Shock, rank 3
+classic 25911 1  0.429    0 0  # Holy Shock, rank 2
+classic 25912 1  0.429    0 0  # Holy Shock, rank 1
+classic 25913 1  0.429    0 0  # Holy Shock, rank 2
+classic 25914 1  0.429    0 0  # Holy Shock, rank 1
+classic 25997 1  0.2875   0 0  # Eye for an Eye, rank 1
+classic 26363 1  0.267    0 0  # Lightning Shield, rank 7
+classic 26364 1  0.147    0 0  # Lightning Shield, rank 1
+classic 26365 1  0.227    0 0  # Lightning Shield, rank 2
+classic 26366 1  0.267    0 0  # Lightning Shield, rank 3
+classic 26367 1  0.267    0 0  # Lightning Shield, rank 4
+classic 26369 1  0.267    0 0  # Lightning Shield, rank 5
+classic 26370 1  0.267    0 0  # Lightning Shield, rank 6
+classic 26573 1  0.042    0 0  # Consecration, rank 1
+classic 27605 1  0.167    0 0  # Shadow Word: Pain, rank 8
+classic 27606 1  0.2      0 0  # Renew, rank 9
+classic 27608 1  0.429    0 0  # Flash Heal, rank 7
+classic 27618 1  0.042    0 0  # Blizzard, rank 6
+classic 27624 1  0.429    0 0  # Lesser Healing Wave, rank 6
+classic 27799 1  0.107    0 0  # Holy Nova, rank 4
+classic 27800 1  0.107    0 0  # Holy Nova, rank 5
+classic 27801 1  0.107    0 0  # Holy Nova, rank 6
+classic 27803 1  0.107    0 0  # Holy Nova, rank 4
+classic 27804 1  0.107    0 0  # Holy Nova, rank 5
+classic 27805 1  0.107    0 0  # Holy Nova, rank 6
+classic 27873 1  0.33     0 0  # Lightwell Renew, rank 2
+classic 27874 1  0.33     0 0  # Lightwell Renew, rank 3
+classic 28377 1  0.267    0 0  # Shadowguard, rank 1
+classic 28378 1  0.267    0 0  # Shadowguard, rank 2
+classic 28379 1  0.267    0 0  # Shadowguard, rank 3
+classic 28380 1  0.267    0 0  # Shadowguard, rank 4
+classic 28381 1  0.267    0 0  # Shadowguard, rank 5
+classic 28382 1  0.267    0 0  # Shadowguard, rank 6
+classic 28609 1  0.1      0 0  # Frost Ward, rank 5
+classic 28610 1  0.1      0 0  # Shadow Ward, rank 4
+classic 29228 1  0.214    0 0  # Flame Shock, rank 6
+classic 29228 2  0.1      0 0  # Flame Shock, rank 6
+classic 29469 1  0.063    0 0  # Flametongue Attack, rank 1
+classic 29470 1  0.093    0 0  # Flametongue Attack, rank 2
+classic 29607 2  0.814    0 0  # Debug Frost Spell, rank 10
+classic 31016 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Eviscerate, rank 9
+classic 31018 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Ferocious Bite, rank 5
+tbc        10 1  0.119    0 0  # Blizzard, rank 1
+tbc        17 1  0.1425   0 0  # Power Word: Shield, rank 1
+tbc       116 2  0.163    0 0  # Frostbolt, rank 1
+tbc       120 2  0.193    0 0  # Cone of Cold, rank 1
+tbc       122 1  0.018    0 0  # Frost Nova, rank 1
+tbc       133 1  0.123    0 0  # Fireball, rank 1
+tbc       139 1  0.11     0 0  # Renew, rank 1
+tbc       143 1  0.271    0 0  # Fireball, rank 2
+tbc       145 1  0.5      0 0  # Fireball, rank 3
+tbc       172 1  0.0624   0 0  # Corruption, rank 1
+tbc       205 2  0.269    0 0  # Frostbolt, rank 2
+tbc       324 1  0.147    0 0  # Lightning Shield, rank 1
+tbc       325 1  0.227    0 0  # Lightning Shield, rank 2
+tbc       331 1  0.123    0 0  # Healing Wave, rank 1
+tbc       332 1  0.271    0 0  # Healing Wave, rank 2
+tbc       339 2  0.055    0 0  # Entangling Roots, rank 1
+tbc       348 1  0.037    0 0  # Immolate, rank 1
+tbc       348 2  0.058    0 0  # Immolate, rank 1
+tbc       403 1  0.137    0 0  # Lightning Bolt, rank 1
+tbc       421 1  0.651    0 0  # Chain Lightning, rank 1
+tbc       529 1  0.349    0 0  # Lightning Bolt, rank 2
+tbc       543 1  0.3      0 0  # Fire Ward, rank 1
+tbc       547 1  0.5      0 0  # Healing Wave, rank 3
+tbc       548 1  0.616    0 0  # Lightning Bolt, rank 3
+tbc       585 1  0.123    0 0  # Smite, rank 1
+tbc       589 1  0.0732   0 0  # Shadow Word: Pain, rank 1
+tbc       591 1  0.271    0 0  # Smite, rank 2
+tbc       592 1  0.21     0 0  # Power Word: Shield, rank 2
+tbc       594 1  0.114    0 0  # Shadow Word: Pain, rank 2
+tbc       596 1  0.429    0 0  # Prayer of Healing, rank 1
+tbc       598 1  0.554    0 0  # Smite, rank 3
+tbc       600 1  0.2775   0 0  # Power Word: Shield, rank 3
+tbc       603 1  2        0 0  # Curse of Doom, rank 1
+tbc       635 1  0.205    0 0  # Holy Light, rank 1
+tbc       639 1  0.339    0 0  # Holy Light, rank 2
+tbc       647 1  0.554    0 0  # Holy Light, rank 3
+tbc       686 1  0.14     0 0  # Shadow Bolt, rank 1
+tbc       689 1  0.111    0 0  # Drain Life, rank 1
+tbc       695 1  0.299    0 0  # Shadow Bolt, rank 2
+tbc       699 1  0.143    0 0  # Drain Life, rank 2
+tbc       703 1  0        0.03 0  # Garrote, rank 1
+tbc       705 1  0.56     0 0  # Shadow Bolt, rank 3
+tbc       707 1  0.081    0 0  # Immolate, rank 2
+tbc       707 2  0.125    0 0  # Immolate, rank 2
+tbc       709 1  0.143    0 0  # Drain Life, rank 3
+tbc       740 1  0.286    0 0  # Tranquility, rank 1
+tbc       755 1  0.2      0 0  # Health Funnel, rank 1
+tbc       769 1  0        0.08 0  # Swipe, rank 3
+tbc       774 1  0.08     0 0  # Rejuvenation, rank 1
+tbc       779 1  0        0.08 0  # Swipe, rank 1
+tbc       780 1  0        0.08 0  # Swipe, rank 2
+tbc       837 2  0.463    0 0  # Frostbolt, rank 3
+tbc       865 1  0.043    0 0  # Frost Nova, rank 2
+tbc       879 1  0.429    0 0  # Exorcism, rank 1
+tbc       905 1  0.267    0 0  # Lightning Shield, rank 3
+tbc       913 1  0.793    0 0  # Healing Wave, rank 4
+tbc       915 1  0.794    0 0  # Lightning Bolt, rank 4
+tbc       930 1  0.651    0 0  # Chain Lightning, rank 2
+tbc       939 1  0.857    0 0  # Healing Wave, rank 5
+tbc       943 1  0.794    0 0  # Lightning Bolt, rank 5
+tbc       945 1  0.267    0 0  # Lightning Shield, rank 4
+tbc       959 1  0.857    0 0  # Healing Wave, rank 6
+tbc       970 1  0.169    0 0  # Shadow Word: Pain, rank 3
+tbc       974 1  0.286    0 0  # Earth Shield, rank 1
+tbc       980 1  0.0548   0 0  # Curse of Agony, rank 1
+tbc       984 1  0.714    0 0  # Smite, rank 4
+tbc       992 1  0.183    0 0  # Shadow Word: Pain, rank 4
+tbc       996 1  0.429    0 0  # Prayer of Healing, rank 2
+tbc      1004 1  0.714    0 0  # Smite, rank 5
+tbc      1014 1  0.0923   0 0  # Curse of Agony, rank 2
+tbc      1026 1  0.714    0 0  # Holy Light, rank 4
+tbc      1042 1  0.714    0 0  # Holy Light, rank 5
+tbc      1058 1  0.125    0 0  # Rejuvenation, rank 2
+tbc      1062 2  0.093    0 0  # Entangling Roots, rank 2
+tbc      1064 1  0.714    0 0  # Chain Heal, rank 1
+tbc      1079 1  0        0/0.01/0.02/0.03/0.04/0.04 0  # Rip, rank 1
+tbc      1088 1  0.857    0 0  # Shadow Bolt, rank 4
+tbc      1094 1  0.13     0 0  # Immolate, rank 3
+tbc      1094 2  0.2      0 0  # Immolate, rank 3
+tbc      1106 1  0.857    0 0  # Shadow Bolt, rank 5
+tbc      1120 2  0.268    0 0  # Drain Soul, rank 1
+tbc      1430 1  0.17     0 0  # Rejuvenation, rank 3
+tbc      1449 1  0.166    0 0  # Arcane Explosion, rank 1
+tbc      1454 1  0.38     0 0  # Life Tap, rank 1
+tbc      1455 1  0.68     0 0  # Life Tap, rank 2
+tbc      1456 1  0.8      0 0  # Life Tap, rank 3
+tbc      1463 1  0.5      0 0  # Mana Shield, rank 1
+tbc      1495 1  0        0.2 0  # Mongoose Bite, rank 1
+tbc      1510 1  0.143    0 0  # Volley, rank 1
+tbc      1822 1  0        0.01 0  # Rake, rank 1
+tbc      1822 2  0        0.02 0  # Rake, rank 1
+tbc      1823 1  0        0.01 0  # Rake, rank 2
+tbc      1823 2  0        0.02 0  # Rake, rank 2
+tbc      1824 1  0        0.01 0  # Rake, rank 3
+tbc      1824 2  0        0.02 0  # Rake, rank 3
+tbc      1943 1  0        0/0.01/0.02/0.03/0.03/0.03 0  # Rupture, rank 1
+tbc      1949 2  0.095    0 0  # Hellfire, rank 1
+tbc      1978 1  0        0.02 0  # Serpent Sting, rank 1
+tbc      2050 1  0.123    0 0  # Lesser Heal, rank 1
+tbc      2052 1  0.229    0 0  # Lesser Heal, rank 2
+tbc      2053 1  0.446    0 0  # Lesser Heal, rank 3
+tbc      2054 1  0.729    0 0  # Heal, rank 1
+tbc      2055 1  0.857    0 0  # Heal, rank 2
+tbc      2060 1  0.857    0 0  # Greater Heal, rank 1
+tbc      2061 1  0.429    0 0  # Flash Heal, rank 1
+tbc      2090 1  0.2      0 0  # Rejuvenation, rank 4
+tbc      2091 1  0.2      0 0  # Rejuvenation, rank 5
+tbc      2098 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Eviscerate, rank 1
+tbc      2120 1  0.2      0 0  # Flamestrike, rank 1
+tbc      2120 2  0.026    0 0  # Flamestrike, rank 1
+tbc      2121 1  0.236    0 0  # Flamestrike, rank 2
+tbc      2121 2  0.03     0 0  # Flamestrike, rank 2
+tbc      2136 1  0.204    0 0  # Fire Blast, rank 1
+tbc      2137 1  0.332    0 0  # Fire Blast, rank 2
+tbc      2138 1  0.429    0 0  # Fire Blast, rank 3
+tbc      2767 1  0.183    0 0  # Shadow Word: Pain, rank 5
+tbc      2812 1  0.286    0 0  # Holy Wrath, rank 1
+tbc      2860 1  0.651    0 0  # Chain Lightning, rank 3
+tbc      2912 1  1        0 0  # Starfire, rank 1
+tbc      2941 1  0.13     0 0  # Immolate, rank 4
+tbc      2941 2  0.2      0 0  # Immolate, rank 4
+tbc      2943 1  0.067    0 0  # Touch of Weakness, rank 1
+tbc      2944 1  0.1      0 0  # Devouring Plague, rank 1
+tbc      2948 1  0.429    0 0  # Scorch, rank 1
+tbc      3044 1  0        0.15 0  # Arcane Shot, rank 1
+tbc      3110 1  0.164    0 0  # Firebolt, rank 1
+tbc      3140 1  0.793    0 0  # Fireball, rank 4
+tbc      3472 1  0.714    0 0  # Holy Light, rank 6
+tbc      3606 1  0.104    0 0  # Attack, rank 1
+tbc      3627 1  0.2      0 0  # Rejuvenation, rank 6
+tbc      3674 2  0.1      0 0  # Black Arrow, rank 1
+tbc      3698 1  0.286    0 0  # Health Funnel, rank 2
+tbc      3699 1  0.286    0 0  # Health Funnel, rank 3
+tbc      3700 1  0.286    0 0  # Health Funnel, rank 4
+tbc      3747 1  0.3      0 0  # Power Word: Shield, rank 4
+tbc      5176 1  0.123    0 0  # Wrath, rank 1
+tbc      5177 1  0.231    0 0  # Wrath, rank 2
+tbc      5178 1  0.443    0 0  # Wrath, rank 3
+tbc      5179 1  0.571    0 0  # Wrath, rank 4
+tbc      5180 1  0.571    0 0  # Wrath, rank 5
+tbc      5185 1  0.123    0 0  # Healing Touch, rank 1
+tbc      5186 1  0.314    0 0  # Healing Touch, rank 2
+tbc      5187 1  0.554    0 0  # Healing Touch, rank 3
+tbc      5188 1  0.857    0 0  # Healing Touch, rank 4
+tbc      5189 1  1        0 0  # Healing Touch, rank 5
+tbc      5195 2  0.1      0 0  # Entangling Roots, rank 3
+tbc      5196 2  0.1      0 0  # Entangling Roots, rank 4
+tbc      5570 1  0.127    0 0  # Insect Swarm, rank 1
+tbc      5614 1  0.429    0 0  # Exorcism, rank 2
+tbc      5615 1  0.429    0 0  # Exorcism, rank 3
+tbc      5672 1  0.044    0 0  # Healing Stream, rank 1
+tbc      5676 1  0.396    0 0  # Searing Pain, rank 1
+tbc      5740 1  0.237    0 0  # Rain of Fire, rank 1
+tbc      5857 1  0.143    0 0  # Hellfire Effect, rank 1
+tbc      6041 1  0.794    0 0  # Lightning Bolt, rank 6
+tbc      6060 1  0.714    0 0  # Smite, rank 6
+tbc      6063 1  0.857    0 0  # Heal, rank 3
+tbc      6064 1  0.857    0 0  # Heal, rank 4
+tbc      6065 1  0.3      0 0  # Power Word: Shield, rank 5
+tbc      6066 1  0.3      0 0  # Power Word: Shield, rank 6
+tbc      6074 1  0.155    0 0  # Renew, rank 2
+tbc      6075 1  0.2      0 0  # Renew, rank 3
+tbc      6076 1  0.2      0 0  # Renew, rank 4
+tbc      6077 1  0.2      0 0  # Renew, rank 5
+tbc      6078 1  0.2      0 0  # Renew, rank 6
+tbc      6131 1  0.043    0 0  # Frost Nova, rank 3
+tbc      6141 1  0.119    0 0  # Blizzard, rank 2
+tbc      6143 1  0.3      0 0  # Frost Ward, rank 1
+tbc      6217 1  0.1      0 0  # Curse of Agony, rank 3
+tbc      6219 1  0.237    0 0  # Rain of Fire, rank 2
+tbc      6222 1  0.121    0 0  # Corruption, rank 2
+tbc      6223 1  0.156    0 0  # Corruption, rank 3
+tbc      6229 1  0.3      0 0  # Shadow Ward, rank 1
+tbc      6350 1  0.167    0 0  # Attack, rank 2
+tbc      6351 1  0.167    0 0  # Attack, rank 3
+tbc      6352 1  0.167    0 0  # Attack, rank 4
+tbc      6353 1  1.15     0 0  # Soul Fire, rank 1
+tbc      6371 1  0.044    0 0  # Healing Stream, rank 2
+tbc      6372 1  0.044    0 0  # Healing Stream, rank 3
+tbc      6760 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Eviscerate, rank 2
+tbc      6761 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Eviscerate, rank 3
+tbc      6762 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Eviscerate, rank 4
+tbc      6778 1  1        0 0  # Healing Touch, rank 6
+tbc      6780 1  0.571    0 0  # Wrath, rank 6
+tbc      6789 1  0.214    0 0  # Death Coil, rank 1
+tbc      7001 1  0.33     0 0  # Lightwell Renew, rank 1
+tbc      7268 1  0.157    0 0  # Arcane Missile, rank 1
+tbc      7269 1  0.243    0 0  # Arcane Missiles, rank 2
+tbc      7270 1  0.286    0 0  # Arcane Missiles, rank 3
+tbc      7322 2  0.706    0 0  # Frostbolt, rank 4
+tbc      7641 1  0.857    0 0  # Shadow Bolt, rank 6
+tbc      7648 1  0.156    0 0  # Corruption, rank 4
+tbc      7651 1  0.143    0 0  # Drain Life, rank 4
+tbc      7799 1  0.314    0 0  # Firebolt, rank 2
+tbc      7800 1  0.529    0 0  # Firebolt, rank 3
+tbc      7801 1  0.571    0 0  # Firebolt, rank 4
+tbc      7802 1  0.571    0 0  # Firebolt, rank 5
+tbc      7814 1  0.429    0 0  # Lash of Pain, rank 1
+tbc      7815 1  0.429    0 0  # Lash of Pain, rank 2
+tbc      7816 1  0.429    0 0  # Lash of Pain, rank 3
+tbc      8004 1  0.429    0 0  # Lesser Healing Wave, rank 1
+tbc      8005 1  0.857    0 0  # Healing Wave, rank 7
+tbc      8008 1  0.429    0 0  # Lesser Healing Wave, rank 2
+tbc      8010 1  0.429    0 0  # Lesser Healing Wave, rank 3
+tbc      8026 1  0.0625   0 0  # Flametongue Weapon Proc, rank 1
+tbc      8028 1  0.0925   0 0  # Flametongue Weapon Proc, rank 2
+tbc      8029 1  0.1      0 0  # Flametongue Weapon Proc, rank 3
+tbc      8034 2  0.1      0 0  # Frostbrand Attack, rank 1
+tbc      8037 2  0.1      0 0  # Frostbrand Attack, rank 2
+tbc      8042 2  0.154    0 0  # Earth Shock, rank 1
+tbc      8044 2  0.212    0 0  # Earth Shock, rank 2
+tbc      8045 2  0.299    0 0  # Earth Shock, rank 3
+tbc      8046 2  0.386    0 0  # Earth Shock, rank 4
+tbc      8050 1  0.134    0 0  # Flame Shock, rank 1
+tbc      8050 2  0.063    0 0  # Flame Shock, rank 1
+tbc      8052 1  0.198    0 0  # Flame Shock, rank 2
+tbc      8052 2  0.093    0 0  # Flame Shock, rank 2
+tbc      8053 1  0.214    0 0  # Flame Shock, rank 3
+tbc      8053 2  0.1      0 0  # Flame Shock, rank 3
+tbc      8056 2  0.386    0 0  # Frost Shock, rank 1
+tbc      8058 2  0.386    0 0  # Frost Shock, rank 2
+tbc      8092 1  0.268    0 0  # Mind Blast, rank 1
+tbc      8102 1  0.364    0 0  # Mind Blast, rank 2
+tbc      8103 1  0.429    0 0  # Mind Blast, rank 3
+tbc      8104 1  0.429    0 0  # Mind Blast, rank 4
+tbc      8105 1  0.429    0 0  # Mind Blast, rank 5
+tbc      8106 1  0.429    0 0  # Mind Blast, rank 6
+tbc      8134 1  0.267    0 0  # Lightning Shield, rank 5
+tbc      8187 1  0.067    0 0  # Magma Totem, rank 1
+tbc      8288 2  0.429    0 0  # Drain Soul, rank 2
+tbc      8289 2  0.429    0 0  # Drain Soul, rank 3
+tbc      8349 1  0.15     0 0  # Fire Nova, rank 1
+tbc      8400 1  1        0 0  # Fireball, rank 5
+tbc      8401 1  1        0 0  # Fireball, rank 6
+tbc      8402 1  1        0 0  # Fireball, rank 7
+tbc      8406 2  0.814    0 0  # Frostbolt, rank 5
+tbc      8407 2  0.814    0 0  # Frostbolt, rank 6
+tbc      8408 2  0.814    0 0  # Frostbolt, rank 7
+tbc      8412 1  0.429    0 0  # Fire Blast, rank 4
+tbc      8413 1  0.429    0 0  # Fire Blast, rank 5
+tbc      8418 1  0.286    0 0  # Arcane Missiles, rank 5
+tbc      8419 1  0.286    0 0  # Arcane Missiles, rank 4
+tbc      8422 1  0.236    0 0  # Flamestrike, rank 3
+tbc      8422 2  0.03     0 0  # Flamestrike, rank 3
+tbc      8423 1  0.236    0 0  # Flamestrike, rank 4
+tbc      8423 2  0.03     0 0  # Flamestrike, rank 4
+tbc      8427 1  0.119    0 0  # Blizzard, rank 3
+tbc      8437 1  0.214    0 0  # Arcane Explosion, rank 2
+tbc      8438 1  0.214    0 0  # Arcane Explosion, rank 3
+tbc      8439 1  0.214    0 0  # Arcane Explosion, rank 4
+tbc      8444 1  0.429    0 0  # Scorch, rank 2
+tbc      8445 1  0.429    0 0  # Scorch, rank 3
+tbc      8446 1  0.429    0 0  # Scorch, rank 4
+tbc      8457 1  0.3      0 0  # Fire Ward, rank 2
+tbc      8458 1  0.3      0 0  # Fire Ward, rank 3
+tbc      8461 1  0.3      0 0  # Frost Ward, rank 2
+tbc      8462 1  0.3      0 0  # Frost Ward, rank 3
+tbc      8492 2  0.193    0 0  # Cone of Cold, rank 2
+tbc      8494 1  0.5      0 0  # Mana Shield, rank 2
+tbc      8495 1  0.5      0 0  # Mana Shield, rank 3
+tbc      8502 1  0.214    0 0  # Fire Nova, rank 2
+tbc      8503 1  0.214    0 0  # Fire Nova, rank 3
+tbc      8623 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Eviscerate, rank 5
+tbc      8624 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Eviscerate, rank 6
+tbc      8631 1  0        0.03 0  # Garrote, rank 2
+tbc      8632 1  0        0.03 0  # Garrote, rank 3
+tbc      8633 1  0        0.03 0  # Garrote, rank 4
+tbc      8639 1  0        0/0.01/0.02/0.03/0.03/0.03 0  # Rupture, rank 2
+tbc      8640 1  0        0/0.01/0.02/0.03/0.03/0.03 0  # Rupture, rank 3
+tbc      8903 1  1        0 0  # Healing Touch, rank 7
+tbc      8905 1  0.571    0 0  # Wrath, rank 7
+tbc      8910 1  0.2      0 0  # Rejuvenation, rank 7
+tbc      8918 1  0.286    0 0  # Tranquility, rank 2
+tbc      8921 1  0.052    0 0  # Moonfire, rank 1
+tbc      8921 2  0.06     0 0  # Moonfire, rank 1
+tbc      8924 1  0.081    0 0  # Moonfire, rank 2
+tbc      8924 2  0.094    0 0  # Moonfire, rank 2
+tbc      8925 1  0.111    0 0  # Moonfire, rank 3
+tbc      8925 2  0.128    0 0  # Moonfire, rank 3
+tbc      8926 1  0.13     0 0  # Moonfire, rank 4
+tbc      8926 2  0.15     0 0  # Moonfire, rank 4
+tbc      8927 1  0.13     0 0  # Moonfire, rank 5
+tbc      8927 2  0.15     0 0  # Moonfire, rank 5
+tbc      8928 1  0.13     0 0  # Moonfire, rank 6
+tbc      8928 2  0.15     0 0  # Moonfire, rank 6
+tbc      8929 1  0.13     0 0  # Moonfire, rank 7
+tbc      8929 2  0.15     0 0  # Moonfire, rank 7
+tbc      8936 1  0.2      0 0  # Regrowth, rank 1
+tbc      8936 2  0.07     0 0  # Regrowth, rank 1
+tbc      8938 1  0.264    0 0  # Regrowth, rank 2
+tbc      8938 2  0.093    0 0  # Regrowth, rank 2
+tbc      8939 1  0.286    0 0  # Regrowth, rank 3
+tbc      8939 2  0.1      0 0  # Regrowth, rank 3
+tbc      8940 1  0.286    0 0  # Regrowth, rank 4
+tbc      8940 2  0.1      0 0  # Regrowth, rank 4
+tbc      8941 1  0.286    0 0  # Regrowth, rank 5
+tbc      8941 2  0.1      0 0  # Regrowth, rank 5
+tbc      8949 1  1        0 0  # Starfire, rank 2
+tbc      8950 1  1        0 0  # Starfire, rank 3
+tbc      8951 1  1        0 0  # Starfire, rank 4
+tbc      9007 1  0        0.03 0  # Pounce Bleed, rank 1
+tbc      9472 1  0.429    0 0  # Flash Heal, rank 2
+tbc      9473 1  0.429    0 0  # Flash Heal, rank 3
+tbc      9474 1  0.429    0 0  # Flash Heal, rank 4
+tbc      9492 1  0        0/0.01/0.02/0.03/0.04/0.04 0  # Rip, rank 2
+tbc      9493 1  0        0/0.01/0.02/0.03/0.04/0.04 0  # Rip, rank 3
+tbc      9750 1  0.286    0 0  # Regrowth, rank 6
+tbc      9750 2  0.1      0 0  # Regrowth, rank 6
+tbc      9752 1  0        0/0.01/0.02/0.03/0.04/0.04 0  # Rip, rank 4
+tbc      9754 1  0        0.08 0  # Swipe, rank 4
+tbc      9758 1  1        0 0  # Healing Touch, rank 8
+tbc      9824 1  0        0.03 0  # Pounce Bleed, rank 2
+tbc      9826 1  0        0.03 0  # Pounce Bleed, rank 3
+tbc      9833 1  0.13     0 0  # Moonfire, rank 8
+tbc      9833 2  0.15     0 0  # Moonfire, rank 8
+tbc      9834 1  0.13     0 0  # Moonfire, rank 9
+tbc      9834 2  0.15     0 0  # Moonfire, rank 9
+tbc      9835 1  0.13     0 0  # Moonfire, rank 10
+tbc      9835 2  0.15     0 0  # Moonfire, rank 10
+tbc      9839 1  0.2      0 0  # Rejuvenation, rank 8
+tbc      9840 1  0.2      0 0  # Rejuvenation, rank 9
+tbc      9841 1  0.2      0 0  # Rejuvenation, rank 10
+tbc      9852 2  0.1      0 0  # Entangling Roots, rank 5
+tbc      9853 2  0.1      0 0  # Entangling Roots, rank 6
+tbc      9856 1  0.286    0 0  # Regrowth, rank 7
+tbc      9856 2  0.1      0 0  # Regrowth, rank 7
+tbc      9857 1  0.286    0 0  # Regrowth, rank 8
+tbc      9857 2  0.1      0 0  # Regrowth, rank 8
+tbc      9858 1  0.286    0 0  # Regrowth, rank 9
+tbc      9858 2  0.1      0 0  # Regrowth, rank 9
+tbc      9862 1  0.286    0 0  # Tranquility, rank 3
+tbc      9863 1  0.286    0 0  # Tranquility, rank 4
+tbc      9875 1  1        0 0  # Starfire, rank 5
+tbc      9876 1  1        0 0  # Starfire, rank 6
+tbc      9888 1  1        0 0  # Healing Touch, rank 9
+tbc      9889 1  1        0 0  # Healing Touch, rank 10
+tbc      9894 1  0        0/0.01/0.02/0.03/0.04/0.04 0  # Rip, rank 5
+tbc      9896 1  0        0/0.01/0.02/0.03/0.04/0.04 0  # Rip, rank 6
+tbc      9904 1  0        0.01 0  # Rake, rank 4
+tbc      9904 2  0        0.02 0  # Rake, rank 4
+tbc      9908 1  0        0.08 0  # Swipe, rank 5
+tbc      9912 1  0.571    0 0  # Wrath, rank 8
+tbc     10148 1  1        0 0  # Fireball, rank 8
+tbc     10149 1  1        0 0  # Fireball, rank 9
+tbc     10150 1  1        0 0  # Fireball, rank 10
+tbc     10151 1  1        0 0  # Fireball, rank 11
+tbc     10159 2  0.193    0 0  # Cone of Cold, rank 3
+tbc     10160 2  0.193    0 0  # Cone of Cold, rank 4
+tbc     10161 2  0.193    0 0  # Cone of Cold, rank 5
+tbc     10177 1  0.3      0 0  # Frost Ward, rank 4
+tbc     10179 2  0.814    0 0  # Frostbolt, rank 8
+tbc     10180 2  0.814    0 0  # Frostbolt, rank 9
+tbc     10181 2  0.814    0 0  # Frostbolt, rank 10
+tbc     10185 1  0.119    0 0  # Blizzard, rank 4
+tbc     10186 1  0.119    0 0  # Blizzard, rank 5
+tbc     10187 1  0.119    0 0  # Blizzard, rank 6
+tbc     10191 1  0.5      0 0  # Mana Shield, rank 4
+tbc     10192 1  0.5      0 0  # Mana Shield, rank 5
+tbc     10193 1  0.5      0 0  # Mana Shield, rank 6
+tbc     10197 1  0.429    0 0  # Fire Blast, rank 6
+tbc     10199 1  0.429    0 0  # Fire Blast, rank 7
+tbc     10201 1  0.214    0 0  # Arcane Explosion, rank 5
+tbc     10202 1  0.214    0 0  # Arcane Explosion, rank 6
+tbc     10205 1  0.429    0 0  # Scorch, rank 5
+tbc     10206 1  0.429    0 0  # Scorch, rank 6
+tbc     10207 1  0.429    0 0  # Scorch, rank 7
+tbc     10215 1  0.236    0 0  # Flamestrike, rank 5
+tbc     10215 2  0.03     0 0  # Flamestrike, rank 5
+tbc     10216 1  0.236    0 0  # Flamestrike, rank 6
+tbc     10216 2  0.03     0 0  # Flamestrike, rank 6
+tbc     10223 1  0.3      0 0  # Fire Ward, rank 4
+tbc     10225 1  0.3      0 0  # Fire Ward, rank 5
+tbc     10230 1  0.043    0 0  # Frost Nova, rank 4
+tbc     10273 1  0.286    0 0  # Arcane Missiles, rank 6
+tbc     10274 1  0.286    0 0  # Arcane Missiles, rank 7
+tbc     10312 1  0.429    0 0  # Exorcism, rank 4
+tbc     10313 1  0.429    0 0  # Exorcism, rank 5
+tbc     10314 1  0.429    0 0  # Exorcism, rank 6
+tbc     10318 1  0.286    0 0  # Holy Wrath, rank 2
+tbc     10328 1  0.714    0 0  # Holy Light, rank 7
+tbc     10329 1  0.714    0 0  # Holy Light, rank 8
+tbc     10391 1  0.794    0 0  # Lightning Bolt, rank 7
+tbc     10392 1  0.794    0 0  # Lightning Bolt, rank 8
+tbc     10395 1  0.857    0 0  # Healing Wave, rank 8
+tbc     10396 1  0.857    0 0  # Healing Wave, rank 9
+tbc     10412 2  0.386    0 0  # Earth Shock, rank 5
+tbc     10413 2  0.386    0 0  # Earth Shock, rank 6
+tbc     10414 2  0.386    0 0  # Earth Shock, rank 7
+tbc     10431 1  0.267    0 0  # Lightning Shield, rank 6
+tbc     10432 1  0.267    0 0  # Lightning Shield, rank 7
+tbc     10435 1  0.167    0 0  # Attack, rank 5
+tbc     10436 1  0.167    0 0  # Attack, rank 6
+tbc     10444 1  0.1      0 0  # Flametongue Attack, rank 3
+tbc     10445 1  0.1      0 0  # Flametongue Weapon Proc, rank 4
+tbc     10447 1  0.214    0 0  # Flame Shock, rank 4
+tbc     10447 2  0.1      0 0  # Flame Shock, rank 4
+tbc     10448 1  0.214    0 0  # Flame Shock, rank 5
+tbc     10448 2  0.1      0 0  # Flame Shock, rank 5
+tbc     10458 2  0.1      0 0  # Frostbrand Attack, rank 3
+tbc     10460 1  0.044    0 0  # Healing Stream, rank 4
+tbc     10461 1  0.044    0 0  # Healing Stream, rank 5
+tbc     10466 1  0.429    0 0  # Lesser Healing Wave, rank 4
+tbc     10467 1  0.429    0 0  # Lesser Healing Wave, rank 5
+tbc     10468 1  0.429    0 0  # Lesser Healing Wave, rank 6
+tbc     10472 2  0.386    0 0  # Frost Shock, rank 3
+tbc     10473 2  0.386    0 0  # Frost Shock, rank 4
+tbc     10579 1  0.067    0 0  # Magma Totem, rank 2
+tbc     10580 1  0.067    0 0  # Magma Totem, rank 3
+tbc     10581 1  0.067    0 0  # Magma Totem, rank 4
+tbc     10605 1  0.651    0 0  # Chain Lightning, rank 4
+tbc     10622 1  0.714    0 0  # Chain Heal, rank 2
+tbc     10623 1  0.714    0 0  # Chain Heal, rank 3
+tbc     10797 1  0.167    0 0  # Starshards, rank 1
+tbc     10892 1  0.183    0 0  # Shadow Word: Pain, rank 6
+tbc     10893 1  0.183    0 0  # Shadow Word: Pain, rank 7
+tbc     10894 1  0.183    0 0  # Shadow Word: Pain, rank 8
+tbc     10898 1  0.3      0 0  # Power Word: Shield, rank 7
+tbc     10899 1  0.3      0 0  # Power Word: Shield, rank 8
+tbc     10900 1  0.3      0 0  # Power Word: Shield, rank 9
+tbc     10901 1  0.3      0 0  # Power Word: Shield, rank 10
+tbc     10915 1  0.429    0 0  # Flash Heal, rank 5
+tbc     10916 1  0.429    0 0  # Flash Heal, rank 6
+tbc     10917 1  0.429    0 0  # Flash Heal, rank 7
+tbc     10927 1  0.2      0 0  # Renew, rank 7
+tbc     10928 1  0.2      0 0  # Renew, rank 8
+tbc     10929 1  0.2      0 0  # Renew, rank 9
+tbc     10933 1  0.714    0 0  # Smite, rank 7
+tbc     10934 1  0.714    0 0  # Smite, rank 8
+tbc     10945 1  0.429    0 0  # Mind Blast, rank 7
+tbc     10946 1  0.429    0 0  # Mind Blast, rank 8
+tbc     10947 1  0.429    0 0  # Mind Blast, rank 9
+tbc     10960 1  0.429    0 0  # Prayer of Healing, rank 3
+tbc     10961 1  0.429    0 0  # Prayer of Healing, rank 4
+tbc     10963 1  0.857    0 0  # Greater Heal, rank 2
+tbc     10964 1  0.857    0 0  # Greater Heal, rank 3
+tbc     10965 1  0.857    0 0  # Greater Heal, rank 4
+tbc     11113 1  0.193    0 0  # Blast Wave, rank 1
+tbc     11273 1  0        0/0.01/0.02/0.03/0.03/0.03 0  # Rupture, rank 4
+tbc     11274 1  0        0/0.01/0.02/0.03/0.03/0.03 0  # Rupture, rank 5
+tbc     11275 1  0        0/0.01/0.02/0.03/0.03/0.03 0  # Rupture, rank 6
+tbc     11289 1  0        0.03 0  # Garrote, rank 5
+tbc     11290 1  0        0.03 0  # Garrote, rank 6
+tbc     11299 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Eviscerate, rank 7
+tbc     11300 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Eviscerate, rank 8
+tbc     11306 1  0.214    0 0  # Fire Nova, rank 4
+tbc     11307 1  0.214    0 0  # Fire Nova, rank 5
+tbc     11366 1  1.15     0 0  # Pyroblast, rank 1
+tbc     11366 2  0.05     0 0  # Pyroblast, rank 1
+tbc     11426 1  0.3      0 0  # Ice Barrier, rank 1
+tbc     11659 1  0.857    0 0  # Shadow Bolt, rank 7
+tbc     11660 1  0.857    0 0  # Shadow Bolt, rank 8
+tbc     11661 1  0.857    0 0  # Shadow Bolt, rank 9
+tbc     11665 1  0.13     0 0  # Immolate, rank 5
+tbc     11665 2  0.2      0 0  # Immolate, rank 5
+tbc     11667 1  0.13     0 0  # Immolate, rank 6
+tbc     11667 2  0.2      0 0  # Immolate, rank 6
+tbc     11668 1  0.13     0 0  # Immolate, rank 7
+tbc     11668 2  0.2      0 0  # Immolate, rank 7
+tbc     11671 1  0.156    0 0  # Corruption, rank 5
+tbc     11672 1  0.156    0 0  # Corruption, rank 6
+tbc     11675 2  0.429    0 0  # Drain Soul, rank 4
+tbc     11677 1  0.237    0 0  # Rain of Fire, rank 3
+tbc     11678 1  0.237    0 0  # Rain of Fire, rank 4
+tbc     11681 1  0.143    0 0  # Hellfire Effect, rank 2
+tbc     11682 1  0.143    0 0  # Hellfire Effect, rank 3
+tbc     11683 2  0.095    0 0  # Hellfire, rank 2
+tbc     11684 2  0.095    0 0  # Hellfire, rank 3
+tbc     11687 1  0.8      0 0  # Life Tap, rank 4
+tbc     11688 1  0.8      0 0  # Life Tap, rank 5
+tbc     11689 1  0.8      0 0  # Life Tap, rank 6
+tbc     11693 1  0.286    0 0  # Health Funnel, rank 5
+tbc     11694 1  0.286    0 0  # Health Funnel, rank 6
+tbc     11695 1  0.286    0 0  # Health Funnel, rank 7
+tbc     11699 1  0.143    0 0  # Drain Life, rank 5
+tbc     11700 1  0.143    0 0  # Drain Life, rank 6
+tbc     11711 1  0.1      0 0  # Curse of Agony, rank 4
+tbc     11712 1  0.1      0 0  # Curse of Agony, rank 5
+tbc     11713 1  0.1      0 0  # Curse of Agony, rank 6
+tbc     11739 1  0.3      0 0  # Shadow Ward, rank 2
+tbc     11740 1  0.3      0 0  # Shadow Ward, rank 3
+tbc     11762 1  0.571    0 0  # Firebolt, rank 6
+tbc     11763 1  0.571    0 0  # Firebolt, rank 7
+tbc     11778 1  0.429    0 0  # Lash of Pain, rank 4
+tbc     11779 1  0.429    0 0  # Lash of Pain, rank 5
+tbc     11780 1  0.429    0 0  # Lash of Pain, rank 6
+tbc     12505 1  1.15     0 0  # Pyroblast, rank 2
+tbc     12505 2  0.05     0 0  # Pyroblast, rank 2
+tbc     12522 1  1.15     0 0  # Pyroblast, rank 3
+tbc     12522 2  0.05     0 0  # Pyroblast, rank 3
+tbc     12523 1  1.15     0 0  # Pyroblast, rank 4
+tbc     12523 2  0.05     0 0  # Pyroblast, rank 4
+tbc     12524 1  1.15     0 0  # Pyroblast, rank 5
+tbc     12524 2  0.05     0 0  # Pyroblast, rank 5
+tbc     12525 1  1.15     0 0  # Pyroblast, rank 6
+tbc     12525 2  0.05     0 0  # Pyroblast, rank 6
+tbc     12526 1  1.15     0 0  # Pyroblast, rank 7
+tbc     12526 2  0.05     0 0  # Pyroblast, rank 7
+tbc     13018 1  0.193    0 0  # Blast Wave, rank 2
+tbc     13019 1  0.193    0 0  # Blast Wave, rank 3
+tbc     13020 1  0.193    0 0  # Blast Wave, rank 4
+tbc     13021 1  0.193    0 0  # Blast Wave, rank 5
+tbc     13031 1  0.3      0 0  # Ice Barrier, rank 2
+tbc     13032 1  0.3      0 0  # Ice Barrier, rank 3
+tbc     13033 1  0.3      0 0  # Ice Barrier, rank 4
+tbc     13549 1  0        0.02 0  # Serpent Sting, rank 2
+tbc     13550 1  0        0.02 0  # Serpent Sting, rank 3
+tbc     13551 1  0        0.02 0  # Serpent Sting, rank 4
+tbc     13552 1  0        0.02 0  # Serpent Sting, rank 5
+tbc     13553 1  0        0.02 0  # Serpent Sting, rank 6
+tbc     13554 1  0        0.02 0  # Serpent Sting, rank 7
+tbc     13555 1  0        0.02 0  # Serpent Sting, rank 8
+tbc     13797 1  0        0.02 0  # Immolation Trap Effect, rank 1
+tbc     13812 1  0        0.1 0  # Explosive Trap Effect, rank 1
+tbc     13812 2  0        0.1 0  # Explosive Trap Effect, rank 1
+tbc     13908 1  0.268    0 0  # Desperate Prayer, rank 1
+tbc     14269 1  0        0.2 0  # Mongoose Bite, rank 2
+tbc     14270 1  0        0.2 0  # Mongoose Bite, rank 3
+tbc     14271 1  0        0.2 0  # Mongoose Bite, rank 4
+tbc     14281 1  0        0.15 0  # Arcane Shot, rank 2
+tbc     14282 1  0        0.15 0  # Arcane Shot, rank 3
+tbc     14283 1  0        0.15 0  # Arcane Shot, rank 4
+tbc     14284 1  0        0.15 0  # Arcane Shot, rank 5
+tbc     14285 2  0        0.15 0  # Arcane Shot, rank 6
+tbc     14286 2  0        0.15 0  # Arcane Shot, rank 7
+tbc     14287 2  0        0.15 0  # Arcane Shot, rank 8
+tbc     14294 1  0.143    0 0  # Volley, rank 2
+tbc     14295 1  0.143    0 0  # Volley, rank 3
+tbc     14296 2  0.1      0 0  # Black Arrow, rank 2
+tbc     14298 1  0        0.02 0  # Immolation Trap Effect, rank 2
+tbc     14299 1  0        0.02 0  # Immolation Trap Effect, rank 3
+tbc     14300 1  0        0.02 0  # Immolation Trap Effect, rank 4
+tbc     14301 1  0        0.02 0  # Immolation Trap Effect, rank 5
+tbc     14314 1  0        0.1 0  # Explosive Trap Effect, rank 2
+tbc     14314 2  0        0.1 0  # Explosive Trap Effect, rank 2
+tbc     14315 1  0        0.1 0  # Explosive Trap Effect, rank 3
+tbc     14315 2  0        0.1 0  # Explosive Trap Effect, rank 3
+tbc     14914 1  0.857    0 0  # Holy Fire, rank 1
+tbc     14914 2  0.033    0 0  # Holy Fire, rank 1
+tbc     15207 1  0.794    0 0  # Lightning Bolt, rank 9
+tbc     15208 1  0.794    0 0  # Lightning Bolt, rank 10
+tbc     15237 1  0.161    0 0  # Holy Nova, rank 1
+tbc     15261 1  0.857    0 0  # Holy Fire, rank 8
+tbc     15261 2  0.033    0 0  # Holy Fire, rank 8
+tbc     15262 1  0.857    0 0  # Holy Fire, rank 2
+tbc     15262 2  0.033    0 0  # Holy Fire, rank 2
+tbc     15263 1  0.857    0 0  # Holy Fire, rank 3
+tbc     15263 2  0.033    0 0  # Holy Fire, rank 3
+tbc     15264 1  0.857    0 0  # Holy Fire, rank 4
+tbc     15264 2  0.033    0 0  # Holy Fire, rank 4
+tbc     15265 1  0.857    0 0  # Holy Fire, rank 5
+tbc     15265 2  0.033    0 0  # Holy Fire, rank 5
+tbc     15266 1  0.857    0 0  # Holy Fire, rank 6
+tbc     15266 2  0.033    0 0  # Holy Fire, rank 6
+tbc     15267 1  0.857    0 0  # Holy Fire, rank 7
+tbc     15267 2  0.033    0 0  # Holy Fire, rank 7
+tbc     15407 1  0.19     0 0  # Mind Flay, rank 1
+tbc     15430 1  0.161    0 0  # Holy Nova, rank 2
+tbc     15431 1  0.161    0 0  # Holy Nova, rank 3
+tbc     16343 1  0.1      0 0  # Flametongue Weapon Proc, rank 5
+tbc     16344 1  0.1      0 0  # Flametongue Weapon Proc, rank 6
+tbc     16352 2  0.1      0 0  # Frostbrand Attack, rank 4
+tbc     16353 2  0.1      0 0  # Frostbrand Attack, rank 5
+tbc     16873 2  1        0 0  # Holy Word: Fortitude, rank 6
+tbc     16914 1  0.107    0 0  # Hurricane, rank 1
+tbc     17311 1  0.19     0 0  # Mind Flay, rank 2
+tbc     17312 1  0.19     0 0  # Mind Flay, rank 3
+tbc     17313 1  0.19     0 0  # Mind Flay, rank 4
+tbc     17314 1  0.19     0 0  # Mind Flay, rank 5
+tbc     17401 1  0.107    0 0  # Hurricane, rank 2
+tbc     17402 1  0.107    0 0  # Hurricane, rank 3
+tbc     17877 2  0.429    0 0  # Shadowburn, rank 1
+tbc     17919 1  0.429    0 0  # Searing Pain, rank 2
+tbc     17920 1  0.429    0 0  # Searing Pain, rank 3
+tbc     17921 1  0.429    0 0  # Searing Pain, rank 4
+tbc     17922 1  0.429    0 0  # Searing Pain, rank 5
+tbc     17923 1  0.429    0 0  # Searing Pain, rank 6
+tbc     17924 1  1.15     0 0  # Soul Fire, rank 2
+tbc     17925 1  0.214    0 0  # Death Coil, rank 2
+tbc     17926 1  0.214    0 0  # Death Coil, rank 3
+tbc     17962 1  0.429    0 0  # Conflagrate, rank 1
+tbc     18137 1  0.267    0 0  # Shadowguard, rank 1
+tbc     18220 1  0.96     0 0  # Dark Pact, rank 1
+tbc     18265 1  0.1      0 0  # Siphon Life, rank 1
+tbc     18807 1  0.19     0 0  # Mind Flay, rank 6
+tbc     18809 1  1.15     0 0  # Pyroblast, rank 8
+tbc     18809 2  0.05     0 0  # Pyroblast, rank 8
+tbc     18867 2  0.429    0 0  # Shadowburn, rank 2
+tbc     18868 2  0.429    0 0  # Shadowburn, rank 3
+tbc     18869 2  0.429    0 0  # Shadowburn, rank 4
+tbc     18870 2  0.429    0 0  # Shadowburn, rank 5
+tbc     18871 2  0.429    0 0  # Shadowburn, rank 6
+tbc     18879 1  0.1      0 0  # Siphon Life, rank 2
+tbc     18880 1  0.1      0 0  # Siphon Life, rank 3
+tbc     18881 1  0.1      0 0  # Siphon Life, rank 4
+tbc     18930 1  0.429    0 0  # Conflagrate, rank 2
+tbc     18931 1  0.429    0 0  # Conflagrate, rank 3
+tbc     18932 1  0.429    0 0  # Conflagrate, rank 4
+tbc     18937 1  0.96     0 0  # Dark Pact, rank 2
+tbc     18938 1  0.96     0 0  # Dark Pact, rank 3
+tbc     19236 1  0.396    0 0  # Desperate Prayer, rank 2
+tbc     19238 1  0.429    0 0  # Desperate Prayer, rank 3
+tbc     19240 1  0.429    0 0  # Desperate Prayer, rank 4
+tbc     19241 1  0.429    0 0  # Desperate Prayer, rank 5
+tbc     19242 1  0.429    0 0  # Desperate Prayer, rank 6
+tbc     19243 1  0.429    0 0  # Desperate Prayer, rank 7
+tbc     19249 1  0.107    0 0  # Touch of Weakness, rank 2
+tbc     19251 1  0.107    0 0  # Touch of Weakness, rank 3
+tbc     19252 1  0.107    0 0  # Touch of Weakness, rank 4
+tbc     19253 1  0.107    0 0  # Touch of Weakness, rank 5
+tbc     19254 1  0.107    0 0  # Touch of Weakness, rank 6
+tbc     19276 1  0.1      0 0  # Devouring Plague, rank 2
+tbc     19277 1  0.1      0 0  # Devouring Plague, rank 3
+tbc     19278 1  0.1      0 0  # Devouring Plague, rank 4
+tbc     19279 1  0.1      0 0  # Devouring Plague, rank 5
+tbc     19280 1  0.1      0 0  # Devouring Plague, rank 6
+tbc     19296 1  0.167    0 0  # Starshards, rank 2
+tbc     19299 1  0.167    0 0  # Starshards, rank 3
+tbc     19302 1  0.167    0 0  # Starshards, rank 4
+tbc     19303 1  0.167    0 0  # Starshards, rank 5
+tbc     19304 1  0.167    0 0  # Starshards, rank 6
+tbc     19305 1  0.167    0 0  # Starshards, rank 7
+tbc     19308 1  0.267    0 0  # Shadowguard, rank 2
+tbc     19309 1  0.267    0 0  # Shadowguard, rank 3
+tbc     19310 1  0.267    0 0  # Shadowguard, rank 4
+tbc     19311 1  0.267    0 0  # Shadowguard, rank 5
+tbc     19312 1  0.267    0 0  # Shadowguard, rank 6
+tbc     19474 1  0.19     0 0  # Rain of Fire, rank 1
+tbc     19750 1  0.429    0 0  # Flash of Light, rank 1
+tbc     19939 1  0.429    0 0  # Flash of Light, rank 2
+tbc     19940 1  0.429    0 0  # Flash of Light, rank 3
+tbc     19941 1  0.429    0 0  # Flash of Light, rank 4
+tbc     19942 1  0.429    0 0  # Flash of Light, rank 5
+tbc     19943 1  0.429    0 0  # Flash of Light, rank 6
+tbc     19970 2  0.1      0 0  # Entangling Roots, rank 6
+tbc     19971 2  0.1      0 0  # Entangling Roots, rank 5
+tbc     19972 2  0.1      0 0  # Entangling Roots, rank 4
+tbc     19973 2  0.1      0 0  # Entangling Roots, rank 3
+tbc     19974 2  0.093    0 0  # Entangling Roots, rank 2
+tbc     19975 2  0.055    0 0  # Entangling Roots, rank 1
+tbc     20116 1  0.119    0 0  # Consecration, rank 2
+tbc     20154 1  0.029    0 0  # Seal of Righteousness, rank 1
+tbc     20187 1  0.209    0 0  # Judgement of Righteousness, rank 1
+tbc     20280 1  0.455    0 0  # Judgement of Righteousness, rank 2
+tbc     20281 1  0.674    0 0  # Judgement of Righteousness, rank 3
+tbc     20282 1  0.728    0 0  # Judgement of Righteousness, rank 4
+tbc     20283 1  0.728    0 0  # Judgement of Righteousness, rank 5
+tbc     20284 1  0.728    0 0  # Judgement of Righteousness, rank 6
+tbc     20285 1  0.728    0 0  # Judgement of Righteousness, rank 7
+tbc     20286 1  0.728    0 0  # Judgement of Righteousness, rank 8
+tbc     20287 1  0.063    0 0  # Seal of Righteousness, rank 2
+tbc     20288 1  0.093    0 0  # Seal of Righteousness, rank 3
+tbc     20289 1  0.1      0 0  # Seal of Righteousness, rank 4
+tbc     20290 1  0.1      0 0  # Seal of Righteousness, rank 5
+tbc     20291 1  0.1      0 0  # Seal of Righteousness, rank 6
+tbc     20292 1  0.1      0 0  # Seal of Righteousness, rank 7
+tbc     20424 1  0.29     0 0  # Seal of Command
+tbc     20467 1  0.429    0 0  # Judgement of Command, rank 1
+tbc     20922 1  0.119    0 0  # Consecration, rank 3
+tbc     20923 1  0.119    0 0  # Consecration, rank 4
+tbc     20924 1  0.119    0 0  # Consecration, rank 5
+tbc     20925 2  0.05     0 0  # Holy Shield, rank 1
+tbc     20927 2  0.05     0 0  # Holy Shield, rank 2
+tbc     20928 2  0.05     0 0  # Holy Shield, rank 3
+tbc     20963 1  0.429    0 0  # Judgement of Command, rank 2
+tbc     20964 1  0.429    0 0  # Judgement of Command, rank 3
+tbc     20965 1  0.429    0 0  # Judgement of Command, rank 4
+tbc     20966 1  0.429    0 0  # Judgement of Command, rank 5
+tbc     21084 1  0.029    0 0  # Seal of Righteousness, rank 1
+tbc     22568 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Ferocious Bite, rank 1
+tbc     22699 1  1        0 0  # Inferno
+tbc     22827 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Ferocious Bite, rank 2
+tbc     22828 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Ferocious Bite, rank 3
+tbc     22829 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Ferocious Bite, rank 4
+tbc     23455 1  0.161    0 0  # Holy Nova, rank 1
+tbc     23458 1  0.161    0 0  # Holy Nova, rank 2
+tbc     23459 1  0.161    0 0  # Holy Nova, rank 3
+tbc     24131 1  0.167    0 0  # Wyvern Sting, rank 1
+tbc     24134 1  0.167    0 0  # Wyvern Sting, rank 2
+tbc     24135 1  0.167    0 0  # Wyvern Sting, rank 3
+tbc     24239 1  0.429    0 0  # Hammer of Wrath, rank 3
+tbc     24248 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Ferocious Bite, rank 6
+tbc     24274 1  0.429    0 0  # Hammer of Wrath, rank 2
+tbc     24275 1  0.429    0 0  # Hammer of Wrath, rank 1
+tbc     24583 2  0.026    0 0  # Scorpid Poison, rank 2
+tbc     24586 2  0.026    0 0  # Scorpid Poison, rank 3
+tbc     24587 2  0.026    0 0  # Scorpid Poison, rank 4
+tbc     24640 2  0.026    0 0  # Scorpid Poison, rank 1
+tbc     24844 1  0.05     0 0  # Lightning Breath, rank 1
+tbc     24974 1  0.127    0 0  # Insect Swarm, rank 2
+tbc     24975 1  0.127    0 0  # Insect Swarm, rank 3
+tbc     24976 1  0.127    0 0  # Insect Swarm, rank 4
+tbc     24977 1  0.127    0 0  # Insect Swarm, rank 5
+tbc     25008 1  0.05     0 0  # Lightning Breath, rank 2
+tbc     25009 1  0.05     0 0  # Lightning Breath, rank 3
+tbc     25010 1  0.05     0 0  # Lightning Breath, rank 4
+tbc     25011 1  0.05     0 0  # Lightning Breath, rank 5
+tbc     25012 1  0.05     0 0  # Lightning Breath, rank 6
+tbc     25210 1  0.857    0 0  # Greater Heal, rank 6
+tbc     25213 1  0.857    0 0  # Greater Heal, rank 7
+tbc     25217 1  0.3      0 0  # Power Word: Shield, rank 11
+tbc     25218 1  0.3      0 0  # Power Word: Shield, rank 12
+tbc     25221 1  0.2      0 0  # Renew, rank 11
+tbc     25222 1  0.2      0 0  # Renew, rank 12
+tbc     25233 1  0.429    0 0  # Flash Heal, rank 8
+tbc     25235 1  0.429    0 0  # Flash Heal, rank 9
+tbc     25292 1  0.714    0 0  # Holy Light, rank 9
+tbc     25295 1  0        0.02 0  # Serpent Sting, rank 9
+tbc     25297 1  1        0 0  # Healing Touch, rank 11
+tbc     25298 1  1        0 0  # Starfire, rank 7
+tbc     25299 1  0.2      0 0  # Rejuvenation, rank 11
+tbc     25304 2  0.814    0 0  # Frostbolt, rank 11
+tbc     25306 1  1        0 0  # Fireball, rank 12
+tbc     25307 1  0.857    0 0  # Shadow Bolt, rank 10
+tbc     25308 1  0.429    0 0  # Prayer of Healing, rank 6
+tbc     25309 1  0.13     0 0  # Immolate, rank 8
+tbc     25309 2  0.2      0 0  # Immolate, rank 8
+tbc     25311 1  0.156    0 0  # Corruption, rank 7
+tbc     25314 1  0.857    0 0  # Greater Heal, rank 5
+tbc     25315 1  0.2      0 0  # Renew, rank 10
+tbc     25316 1  0.429    0 0  # Prayer of Healing, rank 5
+tbc     25329 1  0.161    0 0  # Holy Nova, rank 7
+tbc     25331 1  0.161    0 0  # Holy Nova, rank 7
+tbc     25346 1  0.286    0 0  # Arcane Missiles, rank 8
+tbc     25357 1  0.857    0 0  # Healing Wave, rank 10
+tbc     25363 1  0.714    0 0  # Smite, rank 9
+tbc     25364 1  0.714    0 0  # Smite, rank 10
+tbc     25367 1  0.183    0 0  # Shadow Word: Pain, rank 9
+tbc     25368 1  0.183    0 0  # Shadow Word: Pain, rank 10
+tbc     25372 1  0.429    0 0  # Mind Blast, rank 10
+tbc     25375 1  0.429    0 0  # Mind Blast, rank 11
+tbc     25384 1  0.857    0 0  # Holy Fire, rank 9
+tbc     25384 2  0.033    0 0  # Holy Fire, rank 9
+tbc     25387 1  0.19     0 0  # Mind Flay, rank 7
+tbc     25391 1  0.857    0 0  # Healing Wave, rank 11
+tbc     25396 1  0.857    0 0  # Healing Wave, rank 12
+tbc     25420 1  0.429    0 0  # Lesser Healing Wave, rank 7
+tbc     25422 1  0.714    0 0  # Chain Heal, rank 4
+tbc     25423 1  0.714    0 0  # Chain Heal, rank 5
+tbc     25437 1  0.429    0 0  # Desperate Prayer, rank 8
+tbc     25439 1  0.651    0 0  # Chain Lightning, rank 5
+tbc     25442 1  0.651    0 0  # Chain Lightning, rank 6
+tbc     25446 1  0.167    0 0  # Starshards, rank 8
+tbc     25448 1  0.794    0 0  # Lightning Bolt, rank 11
+tbc     25449 1  0.794    0 0  # Lightning Bolt, rank 12
+tbc     25454 2  0.386    0 0  # Earth Shock, rank 8
+tbc     25457 1  0.214    0 0  # Flame Shock, rank 7
+tbc     25457 2  0.1      0 0  # Flame Shock, rank 7
+tbc     25460 1  0.107    0 0  # Touch of Weakness, rank 7
+tbc     25464 2  0.386    0 0  # Frost Shock, rank 5
+tbc     25467 1  0.1      0 0  # Devouring Plague, rank 7
+tbc     25469 1  0.267    0 0  # Lightning Shield, rank 8
+tbc     25472 1  0.267    0 0  # Lightning Shield, rank 9
+tbc     25477 1  0.267    0 0  # Shadowguard, rank 7
+tbc     25488 1  0.1      0 0  # Flametongue Weapon Proc, rank 7
+tbc     25501 2  0.1      0 0  # Frostbrand Attack, rank 6
+tbc     25530 1  0.167    0 0  # Attack, rank 7
+tbc     25531 1  0.429    0 0  # Shadow Mend, rank 2
+tbc     25535 1  0.214    0 0  # Fire Nova, rank 6
+tbc     25537 1  0.214    0 0  # Fire Nova, rank 7
+tbc     25550 1  0.067    0 0  # Magma Totem, rank 5
+tbc     25566 1  0.044    0 0  # Healing Stream, rank 6
+tbc     25902 1  0.429    0 0  # Holy Shock, rank 3
+tbc     25903 1  0.429    0 0  # Holy Shock, rank 3
+tbc     25911 1  0.429    0 0  # Holy Shock, rank 2
+tbc     25912 1  0.429    0 0  # Holy Shock, rank 1
+tbc     25913 1  0.429    0 0  # Holy Shock, rank 2
+tbc     25914 1  0.429    0 0  # Holy Shock, rank 1
+tbc     26090 1  0.05     0 0  # Thunderstomp, rank 1
+tbc     26187 1  0.05     0 0  # Thunderstomp, rank 2
+tbc     26188 1  0.05     0 0  # Thunderstomp, rank 3
+tbc     26363 1  0.267    0 0  # Lightning Shield, rank 7
+tbc     26364 1  0.147    0 0  # Lightning Shield, rank 1
+tbc     26365 1  0.227    0 0  # Lightning Shield, rank 2
+tbc     26366 1  0.267    0 0  # Lightning Shield, rank 3
+tbc     26367 1  0.267    0 0  # Lightning Shield, rank 4
+tbc     26369 1  0.267    0 0  # Lightning Shield, rank 5
+tbc     26370 1  0.267    0 0  # Lightning Shield, rank 6
+tbc     26371 1  0.267    0 0  # Lightning Shield, rank 8
+tbc     26372 1  0.267    0 0  # Lightning Shield, rank 9
+tbc     26573 1  0.119    0 0  # Consecration, rank 1
+tbc     26839 1  0        0.03 0  # Garrote, rank 7
+tbc     26865 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Eviscerate, rank 10
+tbc     26867 1  0        0/0.01/0.02/0.03/0.03/0.03 0  # Rupture, rank 7
+tbc     26884 1  0        0.03 0  # Garrote, rank 8
+tbc     26978 1  1        0 0  # Healing Touch, rank 12
+tbc     26979 1  1        0 0  # Healing Touch, rank 13
+tbc     26980 1  0.286    0 0  # Regrowth, rank 10
+tbc     26980 2  0.1      0 0  # Regrowth, rank 10
+tbc     26981 1  0.2      0 0  # Rejuvenation, rank 12
+tbc     26982 1  0.2      0 0  # Rejuvenation, rank 13
+tbc     26983 1  0.286    0 0  # Tranquility, rank 5
+tbc     26984 1  0.571    0 0  # Wrath, rank 9
+tbc     26985 1  0.571    0 0  # Wrath, rank 10
+tbc     26986 1  1        0 0  # Starfire, rank 8
+tbc     26987 1  0.13     0 0  # Moonfire, rank 11
+tbc     26987 2  0.15     0 0  # Moonfire, rank 11
+tbc     26988 1  0.13     0 0  # Moonfire, rank 12
+tbc     26988 2  0.15     0 0  # Moonfire, rank 12
+tbc     26989 2  0.1      0 0  # Entangling Roots, rank 7
+tbc     26997 1  0        0.08 0  # Swipe, rank 6
+tbc     27003 1  0        0.01 0  # Rake, rank 5
+tbc     27003 2  0        0.02 0  # Rake, rank 5
+tbc     27007 1  0        0.03 0  # Pounce Bleed, rank 4
+tbc     27008 1  0        0/0.01/0.02/0.03/0.04/0.04 0  # Rip, rank 7
+tbc     27010 2  0.1      0 0  # Entangling Roots, rank 7
+tbc     27012 1  0.107    0 0  # Hurricane, rank 4
+tbc     27013 1  0.127    0 0  # Insect Swarm, rank 6
+tbc     27016 1  0        0.02 0  # Serpent Sting, rank 10
+tbc     27019 2  0        0.15 0  # Arcane Shot, rank 9
+tbc     27022 1  0.143    0 0  # Volley, rank 4
+tbc     27024 1  0        0.02 0  # Immolation Trap Effect, rank 6
+tbc     27026 1  0        0.1 0  # Explosive Trap Effect, rank 4
+tbc     27026 2  0        0.1 0  # Explosive Trap Effect, rank 4
+tbc     27060 2  0.026    0 0  # Scorpid Poison, rank 5
+tbc     27063 1  0.05     0 0  # Thunderstomp, rank 4
+tbc     27069 1  0.167    0 0  # Wyvern Sting, rank 4
+tbc     27070 1  1        0 0  # Fireball, rank 13
+tbc     27071 2  0.814    0 0  # Frostbolt, rank 12
+tbc     27072 2  0.814    0 0  # Frostbolt, rank 13
+tbc     27073 1  0.429    0 0  # Scorch, rank 8
+tbc     27074 1  0.429    0 0  # Scorch, rank 9
+tbc     27076 1  0.286    0 0  # Arcane Missiles, rank 9
+tbc     27078 1  0.429    0 0  # Fire Blast, rank 8
+tbc     27079 1  0.429    0 0  # Fire Blast, rank 9
+tbc     27080 1  0.214    0 0  # Arcane Explosion, rank 7
+tbc     27082 1  0.214    0 0  # Arcane Explosion, rank 8
+tbc     27085 1  0.119    0 0  # Blizzard, rank 7
+tbc     27086 1  0.236    0 0  # Flamestrike, rank 7
+tbc     27086 2  0.03     0 0  # Flamestrike, rank 7
+tbc     27087 2  0.193    0 0  # Cone of Cold, rank 6
+tbc     27088 1  0.043    0 0  # Frost Nova, rank 5
+tbc     27128 1  0.3      0 0  # Fire Ward, rank 6
+tbc     27131 1  0.5      0 0  # Mana Shield, rank 7
+tbc     27132 1  1.15     0 0  # Pyroblast, rank 9
+tbc     27132 2  0.05     0 0  # Pyroblast, rank 9
+tbc     27133 1  0.193    0 0  # Blast Wave, rank 6
+tbc     27134 1  0.3      0 0  # Ice Barrier, rank 5
+tbc     27135 1  0.714    0 0  # Holy Light, rank 10
+tbc     27136 1  0.714    0 0  # Holy Light, rank 11
+tbc     27137 1  0.429    0 0  # Flash of Light, rank 7
+tbc     27138 1  0.429    0 0  # Exorcism, rank 7
+tbc     27139 1  0.286    0 0  # Holy Wrath, rank 3
+tbc     27155 1  0.1      0 0  # Seal of Righteousness, rank 9
+tbc     27157 1  0.728    0 0  # Judgement of Righteousness, rank 9
+tbc     27157 3  0.2      0 0  # Judgement of Righteousness, rank 9
+tbc     27171 1  0.429    0 0  # Judgement of Command, rank 6
+tbc     27173 1  0.119    0 0  # Consecration, rank 6
+tbc     27175 1  0.429    0 0  # Holy Shock, rank 4
+tbc     27176 1  0.429    0 0  # Holy Shock, rank 4
+tbc     27179 2  0.05     0 0  # Holy Shield, rank 4
+tbc     27180 1  0.429    0 0  # Hammer of Wrath, rank 4
+tbc     27209 1  0.857    0 0  # Shadow Bolt, rank 11
+tbc     27210 1  0.429    0 0  # Searing Pain, rank 7
+tbc     27211 1  1.15     0 0  # Soul Fire, rank 3
+tbc     27212 1  0.237    0 0  # Rain of Fire, rank 5
+tbc     27213 2  0.095    0 0  # Hellfire, rank 4
+tbc     27214 1  0.143    0 0  # Hellfire Effect, rank 4
+tbc     27215 1  0.13     0 0  # Immolate, rank 9
+tbc     27215 2  0.2      0 0  # Immolate, rank 9
+tbc     27216 1  0.156    0 0  # Corruption, rank 8
+tbc     27217 2  0.429    0 0  # Drain Soul, rank 5
+tbc     27218 1  0.1      0 0  # Curse of Agony, rank 7
+tbc     27219 1  0.143    0 0  # Drain Life, rank 7
+tbc     27220 1  0.143    0 0  # Drain Life, rank 8
+tbc     27222 1  0.8      0 0  # Life Tap, rank 7
+tbc     27223 1  0.214    0 0  # Death Coil, rank 4
+tbc     27243 1  0.25     0 0  # Seed of Corruption, rank 1
+tbc     27243 2  0.143    0 0  # Seed of Corruption, rank 1
+tbc     27259 1  0.286    0 0  # Health Funnel, rank 8
+tbc     27263 2  0.429    0 0  # Shadowburn, rank 7
+tbc     27264 1  0.1      0 0  # Siphon Life, rank 5
+tbc     27265 1  0.96     0 0  # Dark Pact, rank 4
+tbc     27266 1  0.429    0 0  # Conflagrate, rank 5
+tbc     27267 1  0.571    0 0  # Firebolt, rank 8
+tbc     27274 1  0.429    0 0  # Lash of Pain, rank 7
+tbc     27285 1  0.214    0 0  # Seed of Corruption, rank 1
+tbc     27605 1  0.167    0 0  # Shadow Word: Pain, rank 8
+tbc     27606 1  0.2      0 0  # Renew, rank 9
+tbc     27608 1  0.429    0 0  # Flash Heal, rank 7
+tbc     27618 1  0.042    0 0  # Blizzard, rank 6
+tbc     27624 1  0.429    0 0  # Lesser Healing Wave, rank 6
+tbc     27799 1  0.161    0 0  # Holy Nova, rank 4
+tbc     27800 1  0.161    0 0  # Holy Nova, rank 5
+tbc     27801 1  0.161    0 0  # Holy Nova, rank 6
+tbc     27803 1  0.161    0 0  # Holy Nova, rank 4
+tbc     27804 1  0.161    0 0  # Holy Nova, rank 5
+tbc     27805 1  0.161    0 0  # Holy Nova, rank 6
+tbc     27873 1  0.33     0 0  # Lightwell Renew, rank 2
+tbc     27874 1  0.33     0 0  # Lightwell Renew, rank 3
+tbc     28276 1  0.33     0 0  # Lightwell Renew, rank 4
+tbc     28377 1  0.267    0 0  # Shadowguard, rank 1
+tbc     28378 1  0.267    0 0  # Shadowguard, rank 2
+tbc     28379 1  0.267    0 0  # Shadowguard, rank 3
+tbc     28380 1  0.267    0 0  # Shadowguard, rank 4
+tbc     28381 1  0.267    0 0  # Shadowguard, rank 5
+tbc     28382 1  0.267    0 0  # Shadowguard, rank 6
+tbc     28385 1  0.267    0 0  # Shadowguard, rank 7
+tbc     28609 1  0.3      0 0  # Frost Ward, rank 5
+tbc     28610 1  0.3      0 0  # Shadow Ward, rank 4
+tbc     28880 1  0.2      0 0  # Gift of the Naaru
+tbc     29170 1  0.123    0 0  # Lesser Heal, rank 1
+tbc     29228 1  0.214    0 0  # Flame Shock, rank 6
+tbc     29228 2  0.1      0 0  # Flame Shock, rank 6
+tbc     29469 1  0.063    0 0  # Flametongue Attack, rank 1
+tbc     29470 1  0.093    0 0  # Flametongue Attack, rank 2
+tbc     29607 2  0.814    0 0  # Debug Frost Spell, rank 10
+tbc     29722 1  0.714    0 0  # Incinerate, rank 1
+tbc     30108 1  0.2      0 0  # Unstable Affliction, rank 1
+tbc     30283 1  0.193    0 0  # Shadowfury, rank 1
+tbc     30404 1  0.2      0 0  # Unstable Affliction, rank 2
+tbc     30405 1  0.2      0 0  # Unstable Affliction, rank 3
+tbc     30413 1  0.193    0 0  # Shadowfury, rank 2
+tbc     30414 1  0.193    0 0  # Shadowfury, rank 3
+tbc     30451 1  0.714    0 0  # Arcane Blast, rank 1
+tbc     30455 1  0.143    0 0  # Ice Lance, rank 1
+tbc     30459 1  0.429    0 0  # Searing Pain, rank 8
+tbc     30545 1  1.15     0 0  # Soul Fire, rank 4
+tbc     30546 2  0.429    0 0  # Shadowburn, rank 8
+tbc     30910 1  2        0 0  # Curse of Doom, rank 2
+tbc     30911 1  0.1      0 0  # Siphon Life, rank 6
+tbc     30912 1  0.429    0 0  # Conflagrate, rank 6
+tbc     31016 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Eviscerate, rank 9
+tbc     31018 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Ferocious Bite, rank 5
+tbc     31117 1  1.8      0 0  # Unstable Affliction
+tbc     31661 1  0.193    0 0  # Dragon's Breath, rank 1
+tbc     31803 1  0.034    0 0  # Holy Vengeance, rank 1
+tbc     31804 1  0.429    0 0  # Judgement of Vengeance, rank 1
+tbc     31898 1  0.429    0 0  # Judgement of Blood, rank 1
+tbc     31935 1  0.193    0 0  # Avenger's Shield, rank 1
+tbc     32224 1  0.24     0 0  # Zangarmarsh Arcane Missiles, rank 9
+tbc     32231 1  0.714    0 0  # Incinerate, rank 2
+tbc     32379 1  0.429    0 0  # Shadow Word: Death, rank 1
+tbc     32546 1  0.429    0 0  # Binding Heal, rank 1
+tbc     32546 2  0.429    0 0  # Binding Heal, rank 1
+tbc     32593 1  0.286    0 0  # Earth Shield, rank 2
+tbc     32594 1  0.286    0 0  # Earth Shield, rank 3
+tbc     32645 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Envenom, rank 1
+tbc     32684 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Envenom, rank 2
+tbc     32699 1  0.193    0 0  # Avenger's Shield, rank 2
+tbc     32700 1  0.193    0 0  # Avenger's Shield, rank 3
+tbc     32796 1  0.3      0 0  # Frost Ward, rank 6
+tbc     32996 1  0.429    0 0  # Shadow Word: Death, rank 2
+tbc     33041 1  0.193    0 0  # Dragon's Breath, rank 2
+tbc     33042 1  0.193    0 0  # Dragon's Breath, rank 3
+tbc     33043 1  0.193    0 0  # Dragon's Breath, rank 4
+tbc     33073 1  0.429    0 0  # Holy Shock, rank 5
+tbc     33074 1  0.429    0 0  # Holy Shock, rank 5
+tbc     33246 1  0.429    0 0  # Shadow Mend, rank 3
+tbc     33247 1  0.429    0 0  # Shadow Mend, rank 4
+tbc     33405 1  0.3      0 0  # Ice Barrier, rank 6
+tbc     33745 1  0        0.01 0  # Lacerate, rank 1
+tbc     33745 2  0        0.01 0  # Lacerate, rank 1
+tbc     33763 1  0.0742   0 0  # Lifebloom, rank 1
+tbc     33933 1  0.193    0 0  # Blast Wave, rank 7
+tbc     33938 1  1.15     0 0  # Pyroblast, rank 10
+tbc     33938 2  0.05     0 0  # Pyroblast, rank 10
+tbc     34119 1  0.857    0 0  # Greater Heal, rank 7
+tbc     34120 1  0        0.2 0  # Steady Shot, rank 1
+tbc     34861 1  0.214    0 0  # Circle of Healing, rank 1
+tbc     34863 1  0.214    0 0  # Circle of Healing, rank 2
+tbc     34864 1  0.214    0 0  # Circle of Healing, rank 3
+tbc     34865 1  0.214    0 0  # Circle of Healing, rank 4
+tbc     34866 1  0.214    0 0  # Circle of Healing, rank 5
+tbc     34889 1  0.05     0 0  # Fire Breath, rank 1
+tbc     34889 2  0.05     0 0  # Fire Breath, rank 1
+tbc     34914 2  0.2      0 0  # Vampiric Touch, rank 1
+tbc     34916 2  0.2      0 0  # Vampiric Touch, rank 2
+tbc     34917 2  0.2      0 0  # Vampiric Touch, rank 3
+tbc     35323 1  0.05     0 0  # Fire Breath, rank 2
+tbc     35323 2  0.05     0 0  # Fire Breath, rank 2
+tbc     36916 1  0        0.2 0  # Mongoose Bite, rank 5
+tbc     38692 1  1        0 0  # Fireball, rank 14
+tbc     38697 2  0.814    0 0  # Frostbolt, rank 14
+tbc     38700 1  0.286    0 0  # Arcane Missiles, rank 10
+tbc     38703 1  0.286    0 0  # Arcane Missiles, rank 11
+tbc     39231 2  1        0 0  # Prayer of Fortitude, rank 3
+tbc     39273 1  0.237    0 0  # Rain of Fire, rank 1
+tbc     39967 1  0        0/0.03/0.06/0.09/0.12/0.15 0  # Envenom, rank 2
+tbc     42198 1  0.143    0 0  # Blizzard, rank 7
+tbc     42208 1  0.143    0 0  # Blizzard, rank 1
+tbc     42209 1  0.143    0 0  # Blizzard, rank 2
+tbc     42210 1  0.143    0 0  # Blizzard, rank 3
+tbc     42211 1  0.143    0 0  # Blizzard, rank 4
+tbc     42212 1  0.143    0 0  # Blizzard, rank 5
+tbc     42213 1  0.143    0 0  # Blizzard, rank 6
+tbc     42218 1  0.286    0 0  # Rain of Fire, rank 5
+tbc     42223 1  0.286    0 0  # Rain of Fire, rank 1
+tbc     42224 1  0.286    0 0  # Rain of Fire, rank 2
+tbc     42225 1  0.286    0 0  # Rain of Fire, rank 3
+tbc     42226 1  0.286    0 0  # Rain of Fire, rank 4
+tbc     42227 1  0.286    0 0  # Rain of Fire, rank 1
+tbc     42230 1  0.129    0 0  # Hurricane, rank 4
+tbc     42231 1  0.129    0 0  # Hurricane, rank 1
+tbc     42232 1  0.129    0 0  # Hurricane, rank 2
+tbc     42233 1  0.129    0 0  # Hurricane, rank 3
+tbc     42234 1  0.143    0 0  # Volley, rank 4
+tbc     42243 1  0.143    0 0  # Volley, rank 1
+tbc     42244 1  0.143    0 0  # Volley, rank 2
+tbc     42245 1  0.143    0 0  # Volley, rank 3
+tbc     42463 1  0.022    0 0  # Seal of Vengeance, rank 1
+tbc     43991 1  0.214    0 0  # Seed of Corruption, rank 1
+tbc     43993 1  0.123    0 0  # Harpoon, rank 1
+tbc     44041 1  0.143    0 0  # Chastise, rank 1
+tbc     44043 1  0.143    0 0  # Chastise, rank 2
+tbc     44044 1  0.143    0 0  # Chastise, rank 3
+tbc     44045 1  0.143    0 0  # Chastise, rank 4
+tbc     44046 1  0.143    0 0  # Chastise, rank 5
+tbc     44047 1  0.143    0 0  # Chastise, rank 6
+tbc     44203 1  0.286    0 0  # Tranquility, rank 1
+tbc     44205 1  0.286    0 0  # Tranquility, rank 1
+tbc     44206 1  0.286    0 0  # Tranquility, rank 1
+tbc     44207 1  0.286    0 0  # Tranquility, rank 1
+tbc     44208 1  0.286    0 0  # Tranquility, rank 1
+tbc     44459 1  0.2      0 0  # Living Bomb, rank 1
+tbc     44461 1  0.429    0 0  # Living Bomb, rank 1
+tbc     45284 1  0.068    0 0  # Lightning Bolt, rank 1
+tbc     45286 1  0.175    0 0  # Lightning Bolt, rank 2
+tbc     45287 1  0.308    0 0  # Lightning Bolt, rank 3
+tbc     45288 1  0.397    0 0  # Lightning Bolt, rank 4
+tbc     45289 1  0.397    0 0  # Lightning Bolt, rank 5
+tbc     45290 1  0.397    0 0  # Lightning Bolt, rank 6
+tbc     45291 1  0.397    0 0  # Lightning Bolt, rank 7
+tbc     45292 1  0.397    0 0  # Lightning Bolt, rank 8
+tbc     45293 1  0.397    0 0  # Lightning Bolt, rank 9
+tbc     45294 1  0.397    0 0  # Lightning Bolt, rank 10
+tbc     45295 1  0.397    0 0  # Lightning Bolt, rank 11
+tbc     45296 1  0.397    0 0  # Lightning Bolt, rank 12
+tbc     45297 1  0.325    0 0  # Chain Lightning, rank 1
+tbc     45298 1  0.325    0 0  # Chain Lightning, rank 2
+tbc     45299 1  0.325    0 0  # Chain Lightning, rank 3
+tbc     45300 1  0.325    0 0  # Chain Lightning, rank 4
+tbc     45301 1  0.325    0 0  # Chain Lightning, rank 5
+tbc     45302 1  0.325    0 0  # Chain Lightning, rank 6
+wotlk     703 1  0        0.07 0  # Garrote, rank 1
+wotlk     879 1  0        0.15 0  # Exorcism, rank 1
+wotlk    1079 1  0        0/0.01/0.02/0.03/0.04/0.05 0  # Rip, rank 1
+wotlk    1454 1  0.5      0 0  # Life Tap, rank 1
+wotlk    1455 1  0.5      0 0  # Life Tap, rank 2
+wotlk    1456 1  0.5      0 0  # Life Tap, rank 3
+wotlk    1495 1  0        0.2 0  # Mongoose Bite, rank 1
+wotlk    1776 1  0        0.21 0  # Gouge
+wotlk    1777 1  0        0.2 0  # Gouge, rank 2
+wotlk    1822 1  0        0.01 0  # Rake, rank 1
+wotlk    1822 2  0        0.06 0  # Rake, rank 1
+wotlk    1823 1  0        0.01 0  # Rake, rank 2
+wotlk    1823 2  0        0.06 0  # Rake, rank 2
+wotlk    1824 1  0        0.01 0  # Rake, rank 3
+wotlk    1824 2  0        0.06 0  # Rake, rank 3
+wotlk    1943 1  0        0/0.015/0.024/0.03/0.034286/0.0375 0  # Rupture, rank 1
+wotlk    1978 1  0        0.04 0  # Serpent Sting, rank 1
+wotlk    2098 1  0        0/0.03/0.06/0.09/0.12/0.15 0.04  # Eviscerate, rank 1
+wotlk    2812 1  0        0.07 0  # Holy Wrath, rank 1
+wotlk    2818 1  0        0.03 0  # Deadly Poison, rank 1
+wotlk    2819 1  0        0.03 0  # Deadly Poison II, rank 2
+wotlk    3009 1  0        0.07 0  # Claw, rank 8
+wotlk    3010 1  0        0.07 0  # Claw, rank 7
+wotlk    3044 1  0        0.15 0  # Arcane Shot, rank 1
+wotlk    3674 1  0        0.02 0  # Black Arrow, rank 1
+wotlk    5308 1  0        0.2 0  # Execute, rank 1
+wotlk    5614 1  0        0.15 0  # Exorcism, rank 2
+wotlk    5615 1  0        0.15 0  # Exorcism, rank 3
+wotlk    6343 1  0        0.12 0  # Thunder Clap, rank 1
+wotlk    6572 1  0        0.31 0  # Revenge, rank 1
+wotlk    6574 1  0        0.31 0  # Revenge, rank 2
+wotlk    6760 1  0        0/0.03/0.06/0.09/0.12/0.15 0.04  # Eviscerate, rank 2
+wotlk    6761 1  0        0/0.03/0.06/0.09/0.12/0.15 0.04  # Eviscerate, rank 3
+wotlk    6762 1  0        0/0.03/0.06/0.09/0.12/0.15 0.04  # Eviscerate, rank 4
+wotlk    7379 1  0        0.31 0  # Revenge, rank 3
+wotlk    8198 1  0        0.12 0  # Thunder Clap, rank 2
+wotlk    8204 1  0        0.12 0  # Thunder Clap, rank 3
+wotlk    8205 1  0        0.12 0  # Thunder Clap, rank 4
+wotlk    8623 1  0        0/0.03/0.06/0.09/0.12/0.15 0.04  # Eviscerate, rank 5
+wotlk    8624 1  0        0/0.03/0.06/0.09/0.12/0.15 0.04  # Eviscerate, rank 6
+wotlk    8629 1  0        0.2 0  # Gouge, rank 3
+wotlk    8631 1  0        0.07 0  # Garrote, rank 2
+wotlk    8632 1  0        0.07 0  # Garrote, rank 3
+wotlk    8633 1  0        0.07 0  # Garrote, rank 4
+wotlk    8639 1  0        0/0.015/0.024/0.03/0.034286/0.0375 0  # Rupture, rank 2
+wotlk    8640 1  0        0/0.015/0.024/0.03/0.034286/0.0375 0  # Rupture, rank 3
+wotlk    8680 1  0        0.1 0  # Instant Poison, rank 1
+wotlk    8685 1  0        0.1 0  # Instant Poison II, rank 2
+wotlk    8689 1  0        0.1 0  # Instant Poison III, rank 3
+wotlk    9007 1  0        0.03 0  # Pounce Bleed, rank 1
+wotlk    9492 1  0        0/0.01/0.02/0.03/0.04/0.05 0  # Rip, rank 2
+wotlk    9493 1  0        0/0.01/0.02/0.03/0.04/0.05 0  # Rip, rank 3
+wotlk    9752 1  0        0/0.01/0.02/0.03/0.04/0.05 0  # Rip, rank 4
+wotlk    9824 1  0        0.03 0  # Pounce Bleed, rank 2
+wotlk    9826 1  0        0.03 0  # Pounce Bleed, rank 3
+wotlk    9894 1  0        0/0.01/0.02/0.03/0.04/0.05 0  # Rip, rank 5
+wotlk    9896 1  0        0/0.01/0.02/0.03/0.04/0.05 0  # Rip, rank 6
+wotlk    9904 1  0        0.01 0  # Rake, rank 4
+wotlk    9904 2  0        0.06 0  # Rake, rank 4
+wotlk   10312 1  0        0.15 0  # Exorcism, rank 4
+wotlk   10313 1  0        0.15 0  # Exorcism, rank 5
+wotlk   10314 1  0        0.15 0  # Exorcism, rank 6
+wotlk   10318 1  0        0.07 0  # Holy Wrath, rank 2
+wotlk   11273 1  0        0/0.015/0.024/0.03/0.034286/0.0375 0  # Rupture, rank 4
+wotlk   11274 1  0        0/0.015/0.024/0.03/0.034286/0.0375 0  # Rupture, rank 5
+wotlk   11275 1  0        0/0.015/0.024/0.03/0.034286/0.0375 0  # Rupture, rank 6
+wotlk   11285 1  0        0.2 0  # Gouge, rank 4
+wotlk   11286 1  0        0.2 0  # Gouge, rank 5
+wotlk   11289 1  0        0.07 0  # Garrote, rank 5
+wotlk   11290 1  0        0.07 0  # Garrote, rank 6
+wotlk   11299 1  0        0/0.03/0.06/0.09/0.12/0.15 0.04  # Eviscerate, rank 7
+wotlk   11300 1  0        0/0.03/0.06/0.09/0.12/0.15 0.04  # Eviscerate, rank 8
+wotlk   11335 1  0        0.1 0  # Instant Poison IV, rank 4
+wotlk   11336 1  0        0.1 0  # Instant Poison V, rank 5
+wotlk   11337 1  0        0.1 0  # Instant Poison VI, rank 6
+wotlk   11353 1  0        0.03 0  # Deadly Poison III, rank 3
+wotlk   11354 1  0        0.03 0  # Deadly Poison IV, rank 4
+wotlk   11580 1  0        0.12 0  # Thunder Clap, rank 5
+wotlk   11581 1  0        0.12 0  # Thunder Clap, rank 6
+wotlk   11600 1  0        0.31 0  # Revenge, rank 4
+wotlk   11601 1  0        0.31 0  # Revenge, rank 5
+wotlk   11687 1  0.5      0 0  # Life Tap, rank 4
+wotlk   11688 1  0.5      0 0  # Life Tap, rank 5
+wotlk   11689 1  0.5      0 0  # Life Tap, rank 6
+wotlk   12809 2  0        0.38 0  # Concussion Blow
+wotlk   13218 2  0        0.04 0  # Wound Poison, rank 1
+wotlk   13222 2  0        0.04 0  # Wound Poison II, rank 2
+wotlk   13223 2  0        0.04 0  # Wound Poison III, rank 3
+wotlk   13224 2  0        0.04 0  # Wound Poison IV, rank 4
+wotlk   13532 1  0        0.12 0  # Thunder Clap, rank 1
+wotlk   13549 1  0        0.04 0  # Serpent Sting, rank 2
+wotlk   13550 1  0        0.04 0  # Serpent Sting, rank 3
+wotlk   13551 1  0        0.04 0  # Serpent Sting, rank 4
+wotlk   13552 1  0        0.04 0  # Serpent Sting, rank 5
+wotlk   13553 1  0        0.04 0  # Serpent Sting, rank 6
+wotlk   13554 1  0        0.04 0  # Serpent Sting, rank 7
+wotlk   13555 1  0        0.04 0  # Serpent Sting, rank 8
+wotlk   13797 1  0        0.02 0  # Immolation Trap, rank 1
+wotlk   13812 1  0        0.1 0  # Explosive Trap Effect, rank 1
+wotlk   13812 2  0        0.1 0  # Explosive Trap Effect, rank 1
+wotlk   14269 1  0        0.2 0  # Mongoose Bite, rank 2
+wotlk   14270 1  0        0.2 0  # Mongoose Bite, rank 3
+wotlk   14271 1  0        0.2 0  # Mongoose Bite, rank 4
+wotlk   14281 1  0        0.15 0  # Arcane Shot, rank 2
+wotlk   14282 1  0        0.15 0  # Arcane Shot, rank 3
+wotlk   14283 1  0        0.15 0  # Arcane Shot, rank 4
+wotlk   14284 1  0        0.15 0  # Arcane Shot, rank 5
+wotlk   14285 1  0        0.15 0  # Arcane Shot, rank 6
+wotlk   14286 1  0        0.15 0  # Arcane Shot, rank 7
+wotlk   14287 1  0        0.15 0  # Arcane Shot, rank 8
+wotlk   14298 1  0        0.02 0  # Immolation Trap, rank 2
+wotlk   14299 1  0        0.02 0  # Immolation Trap, rank 3
+wotlk   14300 1  0        0.02 0  # Immolation Trap, rank 4
+wotlk   14301 1  0        0.02 0  # Immolation Trap, rank 5
+wotlk   14314 1  0        0.1 0  # Explosive Trap Effect, rank 2
+wotlk   14314 2  0        0.1 0  # Explosive Trap Effect, rank 2
+wotlk   14315 1  0        0.1 0  # Explosive Trap Effect, rank 3
+wotlk   14315 2  0        0.1 0  # Explosive Trap Effect, rank 3
+wotlk   16827 1  0        0.07 0  # Claw, rank 1
+wotlk   16828 1  0        0.07 0  # Claw, rank 2
+wotlk   16829 1  0        0.07 0  # Claw, rank 3
+wotlk   16830 1  0        0.07 0  # Claw, rank 4
+wotlk   16831 1  0        0.07 0  # Claw, rank 5
+wotlk   16832 1  0        0.07 0  # Claw, rank 6
+wotlk   17253 1  0        0.07 0  # Bite, rank 1
+wotlk   17255 1  0        0.07 0  # Bite, rank 2
+wotlk   17256 1  0        0.07 0  # Bite, rank 3
+wotlk   17257 1  0        0.07 0  # Bite, rank 4
+wotlk   17258 1  0        0.07 0  # Bite, rank 5
+wotlk   17259 1  0        0.07 0  # Bite, rank 6
+wotlk   17260 1  0        0.07 0  # Bite, rank 7
+wotlk   17261 1  0        0.07 0  # Bite, rank 8
+wotlk   19306 1  0        0.2 0  # Counterattack, rank 1
+wotlk   20116 1  0        0.04 0  # Consecration, rank 2
+wotlk   20167 1  0.15     0.15 0  # Seal of Light
+wotlk   20187 1  0        0.2 0  # Judgement of Righteousness, rank 1
+wotlk   20253 2  0        0.12 0  # Intercept, rank 1
+wotlk   20267 1  0        0.1 0  # Judgement of Light, rank 1
+wotlk   20467 1  0.13     0.08 0  # Judgement of Command, rank 1
+wotlk   20647 1  0        0.2 0  # Execute
+wotlk   20658 1  0        0.2 0  # Execute, rank 2
+wotlk   20660 1  0        0.2 0  # Execute, rank 3
+wotlk   20661 1  0        0.2 0  # Execute, rank 4
+wotlk   20662 1  0        0.2 0  # Execute, rank 5
+wotlk   20909 1  0        0.2 0  # Counterattack, rank 2
+wotlk   20910 1  0        0.2 0  # Counterattack, rank 3
+wotlk   20922 1  0        0.04 0  # Consecration, rank 3
+wotlk   20923 1  0        0.04 0  # Consecration, rank 4
+wotlk   20924 1  0        0.04 0  # Consecration, rank 5
+wotlk   20925 2  0        0.0732 0  # Holy Shield, rank 1
+wotlk   20927 2  0        0.0732 0  # Holy Shield, rank 2
+wotlk   20928 2  0        0.0732 0  # Holy Shield, rank 3
+wotlk   22568 1  0        0/0.07/0.14/0.21/0.28/0.35 0  # Ferocious Bite, rank 1
+wotlk   22827 1  0        0/0.07/0.14/0.21/0.28/0.35 0  # Ferocious Bite, rank 2
+wotlk   22828 1  0        0/0.07/0.14/0.21/0.28/0.35 0  # Ferocious Bite, rank 3
+wotlk   22829 1  0        0/0.07/0.14/0.21/0.28/0.35 0  # Ferocious Bite, rank 4
+wotlk   24239 1  0        0.15 0  # Hammer of Wrath, rank 3
+wotlk   24248 1  0        0/0.07/0.14/0.21/0.28/0.35 0  # Ferocious Bite, rank 6
+wotlk   24274 1  0        0.15 0  # Hammer of Wrath, rank 2
+wotlk   24275 1  0        0.15 0  # Hammer of Wrath, rank 1
+wotlk   24423 1  0        0.07 0  # Demoralizing Screech, rank 1
+wotlk   24577 1  0        0.07 0  # Demoralizing Screech, rank 2
+wotlk   24578 1  0        0.07 0  # Demoralizing Screech, rank 3
+wotlk   24579 1  0        0.07 0  # Demoralizing Screech, rank 4
+wotlk   24583 2  0        0.014 0  # Scorpid Poison, rank 2
+wotlk   24586 2  0        0.014 0  # Scorpid Poison, rank 3
+wotlk   24587 2  0        0.014 0  # Scorpid Poison, rank 4
+wotlk   24640 2  0        0.014 0  # Scorpid Poison, rank 1
+wotlk   24844 1  0        0.049 0  # Lightning Breath, rank 1
+wotlk   25008 1  0        0.049 0  # Lightning Breath, rank 2
+wotlk   25009 1  0        0.049 0  # Lightning Breath, rank 3
+wotlk   25010 1  0        0.049 0  # Lightning Breath, rank 4
+wotlk   25011 1  0        0.049 0  # Lightning Breath, rank 5
+wotlk   25012 1  0        0.049 0  # Lightning Breath, rank 6
+wotlk   25234 1  0        0.2 0  # Execute, rank 6
+wotlk   25236 1  0        0.2 0  # Execute, rank 7
+wotlk   25264 1  0        0.12 0  # Thunder Clap, rank 7
+wotlk   25269 1  0        0.31 0  # Revenge, rank 7
+wotlk   25288 1  0        0.31 0  # Revenge, rank 6
+wotlk   25295 1  0        0.04 0  # Serpent Sting, rank 9
+wotlk   25349 1  0        0.03 0  # Deadly Poison V, rank 5
+wotlk   26573 1  0        0.04 0  # Consecration, rank 1
+wotlk   26839 1  0        0.07 0  # Garrote, rank 7
+wotlk   26865 1  0        0/0.03/0.06/0.09/0.12/0.15 0.04  # Eviscerate, rank 10
+wotlk   26867 1  0        0/0.015/0.024/0.03/0.034286/0.0375 0  # Rupture, rank 7
+wotlk   26884 1  0        0.07 0  # Garrote, rank 8
+wotlk   26890 1  0        0.1 0  # Instant Poison VII, rank 7
+wotlk   26968 1  0        0.03 0  # Deadly Poison VI, rank 6
+wotlk   27003 1  0        0.01 0  # Rake, rank 5
+wotlk   27003 2  0        0.06 0  # Rake, rank 5
+wotlk   27007 1  0        0.03 0  # Pounce Bleed, rank 4
+wotlk   27008 1  0        0/0.01/0.02/0.03/0.04/0.05 0  # Rip, rank 7
+wotlk   27016 1  0        0.04 0  # Serpent Sting, rank 10
+wotlk   27019 1  0        0.15 0  # Arcane Shot, rank 9
+wotlk   27024 1  0        0.02 0  # Immolation Trap, rank 6
+wotlk   27026 1  0        0.1 0  # Explosive Trap Effect, rank 4
+wotlk   27026 2  0        0.1 0  # Explosive Trap Effect, rank 4
+wotlk   27049 1  0        0.07 0  # Claw, rank 9
+wotlk   27050 1  0        0.07 0  # Bite, rank 9
+wotlk   27051 1  0        0.07 0  # Demoralizing Screech, rank 5
+wotlk   27060 2  0        0.014 0  # Scorpid Poison, rank 5
+wotlk   27067 1  0        0.2 0  # Counterattack, rank 4
+wotlk   27138 1  0        0.15 0  # Exorcism, rank 7
+wotlk   27139 1  0        0.07 0  # Holy Wrath, rank 3
+wotlk   27173 1  0        0.04 0  # Consecration, rank 6
+wotlk   27179 2  0        0.0732 0  # Holy Shield, rank 4
+wotlk   27180 1  0        0.15 0  # Hammer of Wrath, rank 4
+wotlk   27187 1  0        0.03 0  # Deadly Poison VII, rank 7
+wotlk   27189 2  0        0.04 0  # Wound Poison V, rank 5
+wotlk   27222 1  0.5      0 0  # Life Tap, rank 7
+wotlk   30357 1  0        0.31 0  # Revenge, rank 8
+wotlk   31016 1  0        0/0.03/0.06/0.09/0.12/0.15 0.04  # Eviscerate, rank 9
+wotlk   31018 1  0        0/0.07/0.14/0.21/0.28/0.35 0  # Ferocious Bite, rank 5
+wotlk   31803 1  0        0.025 0  # Holy Vengeance, rank 1
+wotlk   31804 1  0        0.14 0  # Judgement of Vengeance, rank 1
+wotlk   31898 1  0.18     0.11 0  # Judgement of Blood, rank 1
+wotlk   31935 1  0        0.07 0  # Avenger's Shield, rank 1
+wotlk   32645 1  0        0/0.09/0.18/0.27/0.36/0.45 0  # Envenom, rank 1
+wotlk   32684 1  0        0/0.09/0.18/0.27/0.36/0.45 0  # Envenom, rank 2
+wotlk   32699 1  0        0.07 0  # Avenger's Shield, rank 2
+wotlk   32700 1  0        0.07 0  # Avenger's Shield, rank 3
+wotlk   33745 1  0        0.01 0  # Lacerate, rank 1
+wotlk   33745 2  0        0.01 0  # Lacerate, rank 1
+wotlk   34120 1  0        0.1 0  # Steady Shot, rank 2
+wotlk   34889 1  0        0.049 0  # Fire Breath, rank 1
+wotlk   34889 2  0        0.049 0  # Fire Breath, rank 1
+wotlk   35290 1  0        0.07 0  # Gore, rank 1
+wotlk   35291 1  0        0.07 0  # Gore, rank 2
+wotlk   35292 1  0        0.07 0  # Gore, rank 3
+wotlk   35293 1  0        0.07 0  # Gore, rank 4
+wotlk   35294 1  0        0.07 0  # Gore, rank 5
+wotlk   35295 1  0        0.07 0  # Gore, rank 6
+wotlk   35323 1  0        0.049 0  # Fire Breath, rank 2
+wotlk   35323 2  0        0.049 0  # Fire Breath, rank 2
+wotlk   35387 1  0        0.049 0  # Poison Spit, rank 1
+wotlk   35389 1  0        0.049 0  # Poison Spit, rank 2
+wotlk   35392 1  0        0.049 0  # Poison Spit, rank 3
+wotlk   36916 1  0        0.2 0  # Mongoose Bite, rank 5
+wotlk   38764 1  0        0.2 0  # Gouge, rank 6
+wotlk   39967 1  0        0/0.09/0.18/0.27/0.36/0.45 0  # Envenom, rank 2
+wotlk   42234 1  0        0.0837 0  # Volley, rank 4
+wotlk   42243 1  0        0.0837 0  # Volley, rank 1
+wotlk   42244 1  0        0.0837 0  # Volley, rank 2
+wotlk   42245 1  0        0.0837 0  # Volley, rank 3
+wotlk   45477 1  0        0.1 0  # Icy Touch, rank 1
+wotlk   46968 2  0        0.75 0  # Shockwave
+wotlk   47470 1  0        0.2 0  # Execute, rank 8
+wotlk   47471 1  0        0.2 0  # Execute, rank 9
+wotlk   47501 1  0        0.12 0  # Thunder Clap, rank 8
+wotlk   47502 1  0        0.12 0  # Thunder Clap, rank 9
+wotlk   47632 1  0        0.15 0  # Death Coil
+wotlk   47633 1  0        0.15 0  # Death Coil
+wotlk   48567 1  0        0.01 0  # Lacerate, rank 2
+wotlk   48567 2  0        0.01 0  # Lacerate, rank 2
+wotlk   48568 1  0        0.01 0  # Lacerate, rank 3
+wotlk   48568 2  0        0.01 0  # Lacerate, rank 3
+wotlk   48573 1  0        0.01 0  # Rake, rank 6
+wotlk   48573 2  0        0.06 0  # Rake, rank 6
+wotlk   48574 1  0        0.01 0  # Rake, rank 7
+wotlk   48574 2  0        0.06 0  # Rake, rank 7
+wotlk   48576 1  0        0/0.07/0.14/0.21/0.28/0.35 0  # Ferocious Bite, rank 7
+wotlk   48577 1  0        0/0.07/0.14/0.21/0.28/0.35 0  # Ferocious Bite, rank 8
+wotlk   48628 2  0        0/0.15/0.15/0.15/0.15/0.15 0  # Lock Jaw, rank 1
+wotlk   48667 1  0        0/0.03/0.06/0.09/0.12/0.15 0.04  # Eviscerate, rank 11
+wotlk   48668 1  0        0/0.03/0.06/0.09/0.12/0.15 0.04  # Eviscerate, rank 12
+wotlk   48671 1  0        0/0.015/0.024/0.03/0.034286/0.0375 0  # Rupture, rank 8
+wotlk   48672 1  0        0/0.015/0.024/0.03/0.034286/0.0375 0  # Rupture, rank 9
+wotlk   48675 1  0        0.07 0  # Garrote, rank 9
+wotlk   48676 1  0        0.07 0  # Garrote, rank 10
+wotlk   48721 1  0        0.04 0  # Blood Boil, rank 1
+wotlk   48800 1  0        0.15 0  # Exorcism, rank 8
+wotlk   48801 1  0        0.15 0  # Exorcism, rank 9
+wotlk   48805 1  0        0.15 0  # Hammer of Wrath, rank 5
+wotlk   48806 1  0        0.15 0  # Hammer of Wrath, rank 6
+wotlk   48816 1  0        0.07 0  # Holy Wrath, rank 4
+wotlk   48817 1  0        0.07 0  # Holy Wrath, rank 5
+wotlk   48818 1  0        0.04 0  # Consecration, rank 7
+wotlk   48819 1  0        0.04 0  # Consecration, rank 8
+wotlk   48826 1  0        0.07 0  # Avenger's Shield, rank 4
+wotlk   48827 1  0        0.07 0  # Avenger's Shield, rank 5
+wotlk   48951 2  0        0.0732 0  # Holy Shield, rank 5
+wotlk   48952 2  0        0.0732 0  # Holy Shield, rank 6
+wotlk   48998 1  0        0.2 0  # Counterattack, rank 5
+wotlk   48999 1  0        0.2 0  # Counterattack, rank 6
+wotlk   49000 1  0        0.04 0  # Serpent Sting, rank 11
+wotlk   49001 1  0        0.04 0  # Serpent Sting, rank 12
+wotlk   49044 1  0        0.15 0  # Arcane Shot, rank 10
+wotlk   49045 1  0        0.15 0  # Arcane Shot, rank 11
+wotlk   49051 1  0        0.1 0  # Steady Shot, rank 3
+wotlk   49052 1  0        0.1 0  # Steady Shot, rank 4
+wotlk   49053 1  0        0.02 0  # Immolation Trap, rank 7
+wotlk   49054 1  0        0.02 0  # Immolation Trap, rank 8
+wotlk   49064 1  0        0.1 0  # Explosive Trap Effect, rank 5
+wotlk   49064 2  0        0.1 0  # Explosive Trap Effect, rank 5
+wotlk   49065 1  0        0.1 0  # Explosive Trap Effect, rank 6
+wotlk   49065 2  0        0.1 0  # Explosive Trap Effect, rank 6
+wotlk   49184 2  0        0.2 0  # Howling Blast, rank 1
+wotlk   49799 1  0        0/0.01/0.02/0.03/0.04/0.05 0  # Rip, rank 8
+wotlk   49800 1  0        0/0.01/0.02/0.03/0.04/0.05 0  # Rip, rank 9
+wotlk   49804 1  0        0.03 0  # Pounce Bleed, rank 5
+wotlk   49896 1  0        0.1 0  # Icy Touch, rank 2
+wotlk   49903 1  0        0.1 0  # Icy Touch, rank 3
+wotlk   49904 1  0        0.1 0  # Icy Touch, rank 4
+wotlk   49909 1  0        0.1 0  # Icy Touch, rank 5
+wotlk   49939 1  0        0.04 0  # Blood Boil, rank 2
+wotlk   49940 1  0        0.04 0  # Blood Boil, rank 3
+wotlk   49941 1  0        0.04 0  # Blood Boil, rank 4
+wotlk   49966 1  0        0.07 0  # Smack, rank 1
+wotlk   49967 1  0        0.07 0  # Smack, rank 2
+wotlk   49968 1  0        0.07 0  # Smack, rank 3
+wotlk   49969 1  0        0.07 0  # Smack, rank 4
+wotlk   49970 1  0        0.07 0  # Smack, rank 5
+wotlk   49971 1  0        0.07 0  # Smack, rank 6
+wotlk   49972 1  0        0.07 0  # Smack, rank 7
+wotlk   49973 1  0        0.07 0  # Smack, rank 8
+wotlk   49974 1  0        0.07 0  # Smack, rank 9
+wotlk   50245 2  0        0.07 0  # Pin, rank 1
+wotlk   50256 1  0        0.07 0  # Swipe, rank 1
+wotlk   50271 2  0        0.07 0  # Tendon Rip, rank 1
+wotlk   50274 1  0        0.049 0  # Spore Cloud, rank 1
+wotlk   50318 1  0        0.049 0  # Serenity Dust, rank 1
+wotlk   50433 1  0        0.07 0  # Bad Attitude, rank 1
+wotlk   50444 1  0        0.105 0  # Corpse Explosion
+wotlk   50479 2  0        0.049 0  # Nether Shock, rank 1
+wotlk   50498 1  0        0.07 0  # Savage Rend, rank 1
+wotlk   50498 2  0        0.07 0  # Savage Rend, rank 1
+wotlk   50518 1  0        0.07 0  # Ravage, rank 1
+wotlk   50519 1  0        0.049 0  # Sonic Blast, rank 1
+wotlk   50536 1  0        0.013 0  # Unholy Blight
+wotlk   50541 1  0        0.07 0  # Snatch, rank 1
+wotlk   51052 1  0        2 0  # Anti-Magic Zone, rank 1
+wotlk   51409 2  0        0.2 0  # Howling Blast, rank 2
+wotlk   51410 2  0        0.2 0  # Howling Blast, rank 3
+wotlk   51411 2  0        0.2 0  # Howling Blast, rank 4
+wotlk   52012 1  0        0.049 0  # Serenity Dust, rank 2
+wotlk   52013 1  0        0.049 0  # Serenity Dust, rank 3
+wotlk   52014 1  0        0.049 0  # Serenity Dust, rank 4
+wotlk   52015 1  0        0.049 0  # Serenity Dust, rank 5
+wotlk   52016 1  0        0.049 0  # Serenity Dust, rank 6
+wotlk   52395 1  0        0.07 0  # Bad Attitude, rank 2
+wotlk   52396 1  0        0.07 0  # Bad Attitude, rank 3
+wotlk   52397 1  0        0.07 0  # Bad Attitude, rank 4
+wotlk   52398 1  0        0.07 0  # Bad Attitude, rank 5
+wotlk   52399 1  0        0.07 0  # Bad Attitude, rank 6
+wotlk   52471 1  0        0.07 0  # Claw, rank 10
+wotlk   52472 1  0        0.07 0  # Claw, rank 11
+wotlk   52473 1  0        0.07 0  # Bite, rank 10
+wotlk   52474 1  0        0.07 0  # Bite, rank 11
+wotlk   52475 1  0        0.07 0  # Smack, rank 10
+wotlk   52476 1  0        0.07 0  # Smack, rank 11
+wotlk   53301 1  0        0.14 0  # Explosive Shot, rank 1
+wotlk   53339 1  0        0.2 0  # Mongoose Bite, rank 6
+wotlk   53351 1  0        0.2 0  # Kill Shot, rank 1
+wotlk   53526 1  0        0.07 0  # Swipe, rank 2
+wotlk   53528 1  0        0.07 0  # Swipe, rank 3
+wotlk   53529 1  0        0.07 0  # Swipe, rank 4
+wotlk   53532 1  0        0.07 0  # Swipe, rank 5
+wotlk   53533 1  0        0.07 0  # Swipe, rank 6
+wotlk   53537 1  0        0.07 0  # Snatch, rank 2
+wotlk   53538 1  0        0.07 0  # Snatch, rank 3
+wotlk   53540 1  0        0.07 0  # Snatch, rank 4
+wotlk   53542 1  0        0.07 0  # Snatch, rank 5
+wotlk   53543 1  0        0.07 0  # Snatch, rank 6
+wotlk   53544 2  0        0.07 0  # Pin, rank 2
+wotlk   53545 2  0        0.07 0  # Pin, rank 3
+wotlk   53546 2  0        0.07 0  # Pin, rank 4
+wotlk   53547 2  0        0.07 0  # Pin, rank 5
+wotlk   53548 2  0        0.07 0  # Pin, rank 6
+wotlk   53558 1  0        0.07 0  # Ravage, rank 2
+wotlk   53559 1  0        0.07 0  # Ravage, rank 3
+wotlk   53560 1  0        0.07 0  # Ravage, rank 4
+wotlk   53561 1  0        0.07 0  # Ravage, rank 5
+wotlk   53562 1  0        0.07 0  # Ravage, rank 6
+wotlk   53564 1  0        0.049 0  # Sonic Blast, rank 2
+wotlk   53565 1  0        0.049 0  # Sonic Blast, rank 3
+wotlk   53566 1  0        0.049 0  # Sonic Blast, rank 4
+wotlk   53567 1  0        0.049 0  # Sonic Blast, rank 5
+wotlk   53568 1  0        0.049 0  # Sonic Blast, rank 6
+wotlk   53571 2  0        0.07 0  # Tendon Rip, rank 2
+wotlk   53572 2  0        0.07 0  # Tendon Rip, rank 3
+wotlk   53573 2  0        0.07 0  # Tendon Rip, rank 4
+wotlk   53578 1  0        0.07 0  # Savage Rend, rank 2
+wotlk   53578 2  0        0.07 0  # Savage Rend, rank 2
+wotlk   53579 1  0        0.07 0  # Savage Rend, rank 3
+wotlk   53579 2  0        0.07 0  # Savage Rend, rank 3
+wotlk   53580 1  0        0.07 0  # Savage Rend, rank 4
+wotlk   53580 2  0        0.07 0  # Savage Rend, rank 4
+wotlk   53581 1  0        0.07 0  # Savage Rend, rank 5
+wotlk   53581 2  0        0.07 0  # Savage Rend, rank 5
+wotlk   53582 1  0        0.07 0  # Savage Rend, rank 6
+wotlk   53582 2  0        0.07 0  # Savage Rend, rank 6
+wotlk   53584 2  0        0.049 0  # Nether Shock, rank 2
+wotlk   53586 2  0        0.049 0  # Nether Shock, rank 3
+wotlk   53587 2  0        0.049 0  # Nether Shock, rank 4
+wotlk   53588 2  0        0.049 0  # Nether Shock, rank 5
+wotlk   53589 2  0        0.049 0  # Nether Shock, rank 6
+wotlk   53593 1  0        0.049 0  # Spore Cloud, rank 2
+wotlk   53594 1  0        0.049 0  # Spore Cloud, rank 3
+wotlk   53596 1  0        0.049 0  # Spore Cloud, rank 4
+wotlk   53597 1  0        0.049 0  # Spore Cloud, rank 5
+wotlk   53598 1  0        0.049 0  # Spore Cloud, rank 6
+wotlk   53726 1  0.18     0.11 0  # Judgement of the Martyr, rank 1
+wotlk   53733 1  0        0.14 0  # Judgement of Corruption, rank 1
+wotlk   53742 1  0        0.025 0  # Blood Corruption, rank 1
+wotlk   54158 1  0        0.16 0  # Judgement
+wotlk   54644 1  0        0.049 0  # Froststorm Breath, rank 1
+wotlk   54680 1  0        0.07 0  # Monstrous Bite, rank 1
+wotlk   54706 2  0        0.07 0  # Venom Web Spray, rank 1
+wotlk   55078 1  0        0.06325 0  # Blood Plague
+wotlk   55095 1  0        0.06325 0  # Frost Fever
+wotlk   55482 1  0        0.049 0  # Fire Breath, rank 3
+wotlk   55482 2  0        0.049 0  # Fire Breath, rank 3
+wotlk   55483 1  0        0.049 0  # Fire Breath, rank 4
+wotlk   55483 2  0        0.049 0  # Fire Breath, rank 4
+wotlk   55484 1  0        0.049 0  # Fire Breath, rank 5
+wotlk   55484 2  0        0.049 0  # Fire Breath, rank 5
+wotlk   55485 1  0        0.049 0  # Fire Breath, rank 6
+wotlk   55485 2  0        0.049 0  # Fire Breath, rank 6
+wotlk   55487 1  0        0.07 0  # Demoralizing Screech, rank 6
+wotlk   55488 1  0        0.049 0  # Froststorm Breath, rank 2
+wotlk   55489 1  0        0.049 0  # Froststorm Breath, rank 3
+wotlk   55490 1  0        0.049 0  # Froststorm Breath, rank 4
+wotlk   55491 1  0        0.049 0  # Froststorm Breath, rank 5
+wotlk   55492 1  0        0.049 0  # Froststorm Breath, rank 6
+wotlk   55495 1  0        0.07 0  # Monstrous Bite, rank 2
+wotlk   55496 1  0        0.07 0  # Monstrous Bite, rank 3
+wotlk   55497 1  0        0.07 0  # Monstrous Bite, rank 4
+wotlk   55498 1  0        0.07 0  # Monstrous Bite, rank 5
+wotlk   55499 1  0        0.07 0  # Monstrous Bite, rank 6
+wotlk   55505 2  0        0.07 0  # Venom Web Spray, rank 2
+wotlk   55506 2  0        0.07 0  # Venom Web Spray, rank 3
+wotlk   55507 2  0        0.07 0  # Venom Web Spray, rank 4
+wotlk   55508 2  0        0.07 0  # Venom Web Spray, rank 5
+wotlk   55509 2  0        0.07 0  # Venom Web Spray, rank 6
+wotlk   55555 1  0        0.049 0  # Poison Spit, rank 4
+wotlk   55556 1  0        0.049 0  # Poison Spit, rank 5
+wotlk   55557 1  0        0.049 0  # Poison Spit, rank 6
+wotlk   55728 2  0        0.014 0  # Scorpid Poison, rank 6
+wotlk   55749 1  0        0.049 0  # Acid Spit, rank 1
+wotlk   55750 1  0        0.049 0  # Acid Spit, rank 2
+wotlk   55751 1  0        0.049 0  # Acid Spit, rank 3
+wotlk   55752 1  0        0.049 0  # Acid Spit, rank 4
+wotlk   55753 1  0        0.049 0  # Acid Spit, rank 5
+wotlk   55754 1  0        0.049 0  # Acid Spit, rank 6
+wotlk   56626 1  0        0.049 0  # Sting, rank 1
+wotlk   56627 1  0        0.049 0  # Sting, rank 2
+wotlk   56628 1  0        0.049 0  # Sting, rank 3
+wotlk   56629 1  0        0.049 0  # Sting, rank 4
+wotlk   56630 1  0        0.049 0  # Sting, rank 5
+wotlk   56631 1  0        0.049 0  # Sting, rank 6
+wotlk   56641 1  0        0.1 0  # Steady Shot, rank 1
+wotlk   56815 1  0        0.1 0  # Rune Strike
+wotlk   57386 1  0        0.07 0  # Stampede, rank 1
+wotlk   57389 1  0        0.07 0  # Stampede, rank 2
+wotlk   57390 1  0        0.07 0  # Stampede, rank 3
+wotlk   57391 1  0        0.07 0  # Stampede, rank 4
+wotlk   57392 1  0        0.07 0  # Stampede, rank 5
+wotlk   57393 1  0        0.07 0  # Stampede, rank 6
+wotlk   57755 1  0        0.5 0  # Heroic Throw
+wotlk   57823 1  0        0.31 0  # Revenge, rank 9
+wotlk   57946 1  0.5      0 0  # Life Tap, rank 8
+wotlk   57964 1  0        0.1 0  # Instant Poison VIII, rank 8
+wotlk   57965 1  0        0.1 0  # Instant Poison IX, rank 9
+wotlk   57969 1  0        0.03 0  # Deadly Poison VIII, rank 8
+wotlk   57970 1  0        0.03 0  # Deadly Poison IX, rank 9
+wotlk   57974 2  0        0.04 0  # Wound Poison VI, rank 6
+wotlk   57975 2  0        0.04 0  # Wound Poison VII, rank 7
+wotlk   57992 1  0        0/0.09/0.18/0.27/0.36/0.45 0  # Envenom, rank 3
+wotlk   57993 1  0        0/0.09/0.18/0.27/0.36/0.45 0  # Envenom, rank 4
+wotlk   58432 1  0        0.0837 0  # Volley, rank 5
+wotlk   58433 1  0        0.0837 0  # Volley, rank 6
+wotlk   58604 1  0        0.049 0  # Lava Breath, rank 1
+wotlk   58607 1  0        0.049 0  # Lava Breath, rank 2
+wotlk   58608 1  0        0.049 0  # Lava Breath, rank 3
+wotlk   58609 1  0        0.049 0  # Lava Breath, rank 4
+wotlk   58610 1  0        0.049 0  # Lava Breath, rank 5
+wotlk   58611 1  0        0.049 0  # Lava Breath, rank 6
+wotlk   59879 1  0        0.055 0  # Blood Plague
+wotlk   59881 1  0        0.0175 0  # Rake, rank 1
+wotlk   59881 2  0        0.0175 0  # Rake, rank 1
+wotlk   59882 1  0        0.0175 0  # Rake, rank 2
+wotlk   59882 2  0        0.0175 0  # Rake, rank 2
+wotlk   59883 1  0        0.0175 0  # Rake, rank 3
+wotlk   59883 2  0        0.0175 0  # Rake, rank 3
+wotlk   59884 1  0        0.0175 0  # Rake, rank 4
+wotlk   59884 2  0        0.0175 0  # Rake, rank 4
+wotlk   59885 1  0        0.0175 0  # Rake, rank 5
+wotlk   59885 2  0        0.0175 0  # Rake, rank 5
+wotlk   59886 1  0        0.0175 0  # Rake, rank 6
+wotlk   59886 2  0        0.0175 0  # Rake, rank 6
+wotlk   59921 1  0        0.055 0  # Frost Fever
+wotlk   60051 1  0        0.14 0  # Explosive Shot, rank 2
+wotlk   60052 1  0        0.14 0  # Explosive Shot, rank 3
+wotlk   60053 1  0        0.14 0  # Explosive Shot, rank 4
+wotlk   61005 1  0        0.2 0  # Kill Shot, rank 2
+wotlk   61006 1  0        0.2 0  # Kill Shot, rank 3
+wotlk   61193 1  0        0.04 0  # Spirit Strike, rank 1
+wotlk   61193 2  0        0.04 0  # Spirit Strike, rank 1
+wotlk   61194 1  0        0.04 0  # Spirit Strike, rank 2
+wotlk   61194 2  0        0.04 0  # Spirit Strike, rank 2
+wotlk   61195 1  0        0.04 0  # Spirit Strike, rank 3
+wotlk   61195 2  0        0.04 0  # Spirit Strike, rank 3
+wotlk   61196 1  0        0.04 0  # Spirit Strike, rank 4
+wotlk   61196 2  0        0.04 0  # Spirit Strike, rank 4
+wotlk   61197 1  0        0.04 0  # Spirit Strike, rank 5
+wotlk   61197 2  0        0.04 0  # Spirit Strike, rank 5
+wotlk   61198 1  0        0.04 0  # Spirit Strike, rank 6
+wotlk   61198 2  0        0.04 0  # Spirit Strike, rank 6
+wotlk   62036 1  0        0.1 0  # Rune Strike
+wotlk   63668 1  0        0.02 0  # Black Arrow, rank 2
+wotlk   63669 1  0        0.02 0  # Black Arrow, rank 3
+wotlk   63670 1  0        0.02 0  # Black Arrow, rank 4
+wotlk   63671 1  0        0.02 0  # Black Arrow, rank 5
+wotlk   63672 1  0        0.02 0  # Black Arrow, rank 6
+wotlk   64377 2  0        0.049 0  # Barrel Toss, rank 1
+wotlk   64382 1  0        0.5 0  # Shattering Throw
+wotlk   66217 1  0        0.05 0  # Rune Strike, rank 1
+wotlk   67485 1  0        0.5 0  # Hand of Reckoning

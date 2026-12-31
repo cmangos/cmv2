@@ -63,7 +63,7 @@ BOOST_AUTO_TEST_CASE(a_new_database_gets_the_latest_schema)
         BOOST_TEST(opened->migration.to == latest);
         BOOST_TEST(!opened->migration.backup.has_value());
         for (auto const* table : {"setting", "secret", "account", "account_ban", "ip_ban", "account_logon", "realm",
-                 "realm_build", "rule", "rule_change", "experience", "start_place", "quest_experience", "quest_money"})
+                 "realm_build", "rule", "rule_change", "experience", "start_place", "quest_experience", "quest_money", "spell_power"})
             BOOST_TEST(opened->db.table_exists(table).value_or(false), table);
     }
     // Reopened: nothing to do.
@@ -197,6 +197,34 @@ BOOST_AUTO_TEST_CASE(rules_of_the_sixth_version_get_the_tables_of_the_quests)
         BOOST_TEST(made.size() >= after.tables.size());
         BOOST_TEST(all_of(*old) == made, boost::test_tools::per_element());
     }
+}
+
+// One of the version 7 gets the table of the shares, and keeps the rest: the quests somebody filled, what is changed.
+BOOST_AUTO_TEST_CASE(the_shares_of_the_power_come_with_the_eighth_version)
+{
+    auto seventh = db::schema();
+    seventh.migrations.resize(7);
+    auto eighth = db::schema();
+    eighth.migrations.resize(8);
+    BOOST_TEST(store::model_of(eighth).value().tables.size() == store::model_of(seventh).value().tables.size() + 1);
+
+    TestDatabase old{false};
+    BOOST_REQUIRE(store::migrate(*old, seventh, {.binary_version = "test", .now = 1, .backup = false}).has_value());
+    BOOST_REQUIRE(!old->table_exists("spell_power").value());
+    BOOST_REQUIRE(old->exec("INSERT INTO quest_money (game_id, level_id, difficulty_id, money) VALUES (1, 30, 2, 45)").has_value());
+    BOOST_REQUIRE(old->exec("INSERT INTO rule_change (realm_id, table_name, row_key, column_name, multiplies, new_value, author_kind, author, changed_at) VALUES "
+                            "(3, 'quest_money', '1/30/2', 'money', 0, '46', 0, 'mod', 9)").has_value());
+    auto const done = store::migrate(*old, eighth, {.binary_version = "test", .now = 2, .backup = false});
+    if (!done)
+        BOOST_FAIL(store::describe(done.error()));
+    BOOST_TEST(done->from == 7u);
+    BOOST_TEST(done->to == 8u);
+    BOOST_TEST(old->scalar_int64("SELECT money FROM quest_money WHERE game_id = 1")->value_or(0) == 45);
+    BOOST_TEST(old->scalar_int64("SELECT COUNT(*) FROM rule_change WHERE new_value = '46'")->value_or(0) == 1);
+    auto const add = "INSERT INTO spell_power (game_id, spell_id, effect_id, spell_share, attack_share, attack_share_1, attack_share_2, attack_share_3, attack_share_4, "
+                     "attack_share_5, attack_dice) VALUES (1, 27085, 1, 0.119, 0, 0, 0, 0, 0, 0, 0)";
+    BOOST_TEST(old->exec(add).has_value());
+    BOOST_TEST(refused(old->exec(add))); // one row for each effect
 }
 
 BOOST_AUTO_TEST_CASE(the_database_of_another_program_is_refused)

@@ -3,6 +3,7 @@
 // several races, classes and versions at once.
 #pragma once
 
+#include "game/combat/PowerShares.h"
 #include "game/rewards/Quests.h"
 #include "gamedata/BaseStats.h"
 #include "gamedata/StartBars.h"
@@ -31,6 +32,7 @@ struct Game // of a realm, all changes made
     gamedata::StartStats stats;
     gamedata::StartBars bars;
     rewards::QuestTables quests; // empty in the original: the program does not have them
+    combat::PowerShares powers;  // of the spells
 };
 [[nodiscard]] AllRows const& the_originals(); // read once
 [[nodiscard]] Game const& original_game(link::Expansion version); // nothing changed; made once

@@ -66,7 +66,7 @@ struct Base
         auto opened = file != nullptr ? store::Database::open(*file) : store::Database::connect(std::get<store::ServerOptions>(place));
         BOOST_REQUIRE_MESSAGE(opened, (opened ? std::string{} : store::describe(opened.error())));
         db = std::make_unique<store::Database>(std::move(*opened));
-        auto const made = store::migrate(*db, {0x54455354, {{1, "the rules", make_tables()}, {2, "the quests", {make_table(Table::quest_experience), make_table(Table::quest_money)}}}}, {.binary_version = "test", .now = 100, .backup = false});
+        auto const made = store::migrate(*db, {0x54455354, {{1, "the rules", make_tables()}, {2, "the quests", {make_table(Table::quest_experience), make_table(Table::quest_money)}}, {3, "the spells", {make_table(Table::spell_power)}}}}, {.binary_version = "test", .now = 100, .backup = false});
         BOOST_REQUIRE_MESSAGE(made, (made ? std::string{} : store::describe(made.error())));
         auto const written = write_originals(*db, whole);
         BOOST_REQUIRE_MESSAGE(written, (written ? std::string{} : store::describe(written.error())));
@@ -333,6 +333,60 @@ BOOST_AUTO_TEST_CASE(what_the_quests_give_is_given_by_others)
     BOOST_TEST(!makes_sense({"quest_money", "1/30", "money"}, How::sets, 5));
     BOOST_TEST(!makes_sense({"quest_money", "1/30/2", "experience"}, How::sets, 5));
     BOOST_TEST(!makes_sense({"quest_money", "1/30/2", "money"}, How::sets, -5));
+}
+
+// Spells whose share was measured on official servers, and others that show how the text is read.
+BOOST_AUTO_TEST_CASE(what_power_adds_to_the_spells)
+{
+    using combat::PowerShare;
+    using link::Expansion;
+    auto const of = [](Game const& game, Expansion version, std::uint32_t id, std::size_t effect, std::uint8_t points = 0) {
+        gamedata::Spell spell;
+        spell.id = id;
+        return combat::power_share(version, game.powers, spell, effect, points).value();
+    };
+    auto const original = [&](Expansion version, std::uint32_t id, std::size_t effect, std::uint8_t points = 0) { return of(original_game(version), version, id, effect, points); };
+    BOOST_TEST((original(Expansion::tbc, 42208, 0) == PowerShare{.spell = 0.143}));  // a wave of Blizzard
+    BOOST_TEST((original(Expansion::tbc, 27072, 1) == PowerShare{.spell = 0.814}));  // Frostbolt, its second effect
+    BOOST_TEST((original(Expansion::tbc, 27072, 0) == PowerShare{}));
+    BOOST_TEST((original(Expansion::tbc, 27019, 1) == PowerShare{0, 0.15, 0.15}));   // Arcane Shot
+    BOOST_TEST((original(Expansion::wotlk, 49045, 0) == PowerShare{0, 0.15, 0.15}));
+    BOOST_TEST((original(Expansion::classic, 14287, 0) == PowerShare{.spell = 0.429})); // it was of the power of spells
+    BOOST_TEST((original(Expansion::wotlk, 45477, 0) == PowerShare{0, 0.1, 0.1}));   // Icy Touch
+    BOOST_TEST((original(Expansion::classic, 26573, 0) == PowerShare{.spell = 0.042})); // Consecration, a tick
+    BOOST_TEST((original(Expansion::wotlk, 8680, 0) == PowerShare{0, 0.1, 0.1}));    // Instant Poison: as the client says it
+    // Eviscerate, Rip and Rupture: the points; the last ones added nothing to Rip and Rupture before 3.x.
+    BOOST_TEST((original(Expansion::classic, 31016, 0, 5) == PowerShare{0, 0.15, 0.15}));
+    BOOST_TEST((original(Expansion::wotlk, 48668, 0, 5) == PowerShare{0, 0.15, 0.15 + 0.04 * 5}));
+    BOOST_TEST(original(Expansion::tbc, 27008, 0, 4).attack == 0.04);
+    BOOST_TEST(original(Expansion::tbc, 27008, 0, 5).attack == 0.04);
+    BOOST_TEST(original(Expansion::wotlk, 49800, 0, 5).attack == 0.05);
+    BOOST_TEST(original(Expansion::tbc, 26867, 0, 5).attack == 0.03);
+    BOOST_TEST(original(Expansion::wotlk, 48672, 0, 1).attack == 0.015);
+    BOOST_TEST(original(Expansion::wotlk, 48672, 0, 5).attack == 0.0375);
+    BOOST_TEST((original(Expansion::tbc, 4'000'000, 0) == PowerShare{})); // of no spell
+
+    // In the database, whole; and changed like any other table.
+    BOOST_TEST((original_rows(*db).value() == whole));
+    BOOST_TEST(whole.at(static_cast<std::size_t>(Table::spell_power)).size() ==
+               original_game(Expansion::classic).powers.size() + original_game(Expansion::tbc).powers.size() + original_game(Expansion::wotlk).powers.size());
+    auto const set_share = [&](std::string const& row, std::string const& column, double value, Author const& by, How how = How::sets) {
+        Cell const cell{"spell_power", row, column};
+        BOOST_REQUIRE(makes_sense(cell, how, value));
+        BOOST_REQUIRE(change(*db, cell, realm, how, value, by, 200).has_value());
+    };
+    set_share("1/42208/1", "spell_share", 0.5, mod);
+    set_share("1/42208/1", "spell_share", 2, event, How::multiplies);
+    set_share("1/42209/1", "*", 0, mod);
+    set_share("1/27019/2", "attack_share_3", 0.25, mod);
+    auto const heard = from_wire(to_wire(changes(*db).value(), realm));
+    auto const now = game_of(whole, heard, every_realm, Expansion::tbc);
+    BOOST_TEST((of(now, Expansion::tbc, 42208, 0) == PowerShare{.spell = 1}));
+    BOOST_TEST((of(now, Expansion::tbc, 42209, 0) == PowerShare{}));
+    BOOST_TEST((of(now, Expansion::tbc, 27019, 1, 3) == PowerShare{0, 0.4, 0.4}));
+    BOOST_TEST((of(now, Expansion::tbc, 27019, 1, 2) == PowerShare{0, 0.15, 0.15}));
+    BOOST_TEST((game_of(whole, heard, every_realm, Expansion::classic).powers == original_game(Expansion::classic).powers));
+    BOOST_TEST(!makes_sense({"spell_power", "1/42208/1", "spell_share"}, How::sets, 11));
 }
 
 // What a realm is told makes there what it makes here, to the last bit; and nothing of the others.

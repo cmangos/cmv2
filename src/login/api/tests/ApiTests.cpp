@@ -1109,7 +1109,9 @@ BOOST_FIXTURE_TEST_CASE(the_rows_of_a_table_of_the_rules, Tables)
                 for (auto const& column : def.values)
                 {
                     auto const& its = one.at(column.name);
-                    values.push_back(its.is_string() ? double{std::stof(std::string{its.as_string()})} : static_cast<double>(its.as_int64()));
+                    // The places are floats, the other reals are not: the text of each is the shortest that gives it back.
+                    auto const read = [&](std::string const& text) { return def.table == rules::Table::start_place ? double{std::stof(text)} : std::stod(text); };
+                    values.push_back(its.is_string() ? read(std::string{its.as_string()}) : static_cast<double>(its.as_int64()));
                 }
                 BOOST_TEST_REQUIRE(seen.emplace(rules::key_of(def, std::string_view{one.at("row").as_string()}).value(), std::move(values)).second);
             }

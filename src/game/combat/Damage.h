@@ -139,7 +139,7 @@ struct SpellBlow
 // --- What the power of its caster adds to a spell ---
 
 // The share of the power of spells that an effect gets, as the client's row says: 3.3.5a alone. Nothing: the client does not say (1.12.1, 2.4.3), or the
-// spell is not of magic (its row then says 1, which means nothing). What a spell gets of the attack power is in no client.
+// spell is not of magic and its row says 1, which means nothing there, or it is physical. The whole of it, attack power too: PowerShares.h.
 [[nodiscard]] std::optional<double> power_share(Expansion version, gamedata::Spell const& spell, std::size_t effect) noexcept;
 // The one everyone reckons where the client says nothing, on what it casts for: 3.5 seconds give the whole, at least 1.5 and at most 7 count; a spell on an
 // area gets the half. For an aura that ticks, the share of all its ticks together: 15 seconds give the whole.
