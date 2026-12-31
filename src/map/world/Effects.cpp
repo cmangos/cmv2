@@ -9,11 +9,13 @@
 #include "map/world/Blows.h"
 #include "map/world/Book.h"
 #include "map/world/Casts.h"
+#include "map/world/ComboPoints.h"
 #include "map/world/Death.h"
 #include "map/world/Dispels.h"
 #include "map/world/Duels.h"
 #include "map/world/Fighting.h"
 #include "map/world/Immunities.h"
+#include "map/world/Interrupts.h"
 #include "map/world/Resisting.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
@@ -21,8 +23,10 @@
 #include "map/world/Stats.h"
 #include "map/world/Talents.h"
 #include "map/world/Travel.h"
+#include "map/world/WeaponBlows.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <optional>
 #include <utility>
@@ -52,6 +56,11 @@ bool is_there(std::uint8_t effects, std::size_t i) noexcept
 std::uint8_t without(std::uint8_t effects, std::uint8_t these) noexcept
 {
     return static_cast<std::uint8_t>(effects & ~these);
+}
+
+bool harms_at_once(std::uint8_t effect) noexcept
+{
+    return effect == spell_effect::damage || is_weapon_damage(effect);
 }
 
 // Those of its effects that put an aura.
@@ -120,7 +129,8 @@ void put(MapCopy& m, Landing const& it, std::uint8_t effects)
     if (it.on != it.caster && spells::is_channelled(it.spell))
         if (auto const* const cast = m.registry().try_get<Cast>(it.caster); cast == nullptr || !cast->channels || cast->spell != it.spell.id)
             return;
-    auto const how = caster_of(m, it.caster, it.spell);
+    auto how = caster_of(m, it.caster, it.spell);
+    how.combo_points = it.sent.points;
     AuraCast cast{.spell = it.spell, .caster = m.ref(it.caster).guid, .level = it.sent.level, .effects = effects, .harmful = !is_helpful(it.spell)};
     if (auto const lasts = lasting(m, it.caster, it.on, it.spell, how, it.sent.by_a_proc))
         cast.lasts = std::chrono::milliseconds{*lasts};
@@ -164,6 +174,7 @@ void do_one(MapCopy& m, Landing const& it, std::size_t i)
     case spell_effect::dispel:
     case spell_effect::dispel_mechanic:
     case spell_effect::steal: return take_auras_away(m, it.caster, on, spell, i, amount);
+    case spell_effect::interrupt: interrupt(m, it.caster, on, spell); return;
     case spell_effect::learn: learn(m, on, static_cast<std::uint32_t>(spell.effect_trigger_spell.at(i))); return;
     default: return;
     }
@@ -193,8 +204,11 @@ double aura_amount(MapCopy const& m, entt::entity caster, gamedata::Spell const&
 
 SentSpell settled(MapCopy& m, Leaving const& leaving)
 {
-    auto const& [spell, caster, on, effects, how, hostile] = leaving;
-    SentSpell out{.spell = spell.id, .effects = effects, .level = level_of(m, caster), .harmful = hostile, .flies = on != caster && spell.speed > 0};
+    auto const& [spell, caster, on, effects, given, hostile] = leaving;
+    auto how = given;
+    how.combo_points = combo_points(m, caster, on == caster ? entt::entity{entt::null} : on);
+    SentSpell out{.spell = spell.id, .effects = effects, .level = level_of(m, caster), .points = how.combo_points, .harmful = hostile,
+        .flies = on != caster && spell.speed > 0};
     auto const kept = kept_away(m, caster, on, spell, effects, hostile, how);
     out.missed = missed_by(m, caster, on, spell, how, {.hostile = hostile, .immune = kept.whole});
     if (out.missed)
@@ -202,15 +216,26 @@ SentSpell settled(MapCopy& m, Leaving const& leaving)
     out.effects = without(effects, kept.effects);
     bool heals = false;
     bool harms = false;
+    if (std::ranges::any_of(std::array{0U, 1U, 2U}, [&](std::size_t i) { return is_there(out.effects, i) && is_weapon_damage(spell.effect.at(i)); }))
+    {
+        out.damage = std::max(0.0, modified(spell, how, Op::damage, weapon_damage(m, caster, spell, out.effects, how)));
+        harms = true;
+    }
     for (std::size_t i = 0; i < 3; ++i)
     {
-        if (!is_there(out.effects, i))
+        if (!is_there(out.effects, i) || is_weapon_damage(spell.effect.at(i)))
             continue;
         double amount = spells::amount(spell, i, how).at(roll(m));
         if (spell.effect.at(i) == spell_effect::damage)
         {
-            out.damage += damage_of(m, caster, spell, i, how, amount);
+            auto const dice = is_finishing(spell) ? static_cast<double>(roll(m)) : 0;
+            out.damage += damage_of(m, caster, spell, i, how, amount, false, dice);
             harms = true;
+            continue;
+        }
+        if (spell.effect.at(i) == spell_effect::combo_points)
+        {
+            win_combo_points(m, caster, on, static_cast<std::int32_t>(amount), spell);
             continue;
         }
         if (spell.effect.at(i) == spell_effect::heal)
@@ -234,7 +259,8 @@ void land_spell(MapCopy& m, entt::entity from, entt::entity on, SentSpell const&
         return;
     auto const it_missed = [&](client::Miss why) { // the two fight, and it is heard of; not between friends
         if (sent.harmful)
-            strike(m, {.by = from, .on = on, .hit = {.kind = Hit::Kind::magic, .spell = spell->id, .schools = spells::schools_of(*spell), .missed = why, .by_a_proc = sent.by_a_proc}});
+            strike(m, {.by = from, .on = on, .hit = {.kind = strikes_with_a_weapon(*spell) ? Hit::Kind::ability : Hit::Kind::magic, .hand = hand_of(*spell),
+                                                 .spell = spell->id, .schools = spells::schools_of(*spell), .missed = why, .by_a_proc = sent.by_a_proc}});
     };
     if (sent.missed)
         return it_missed(*sent.missed);
@@ -242,7 +268,9 @@ void land_spell(MapCopy& m, entt::entity from, entt::entity on, SentSpell const&
     auto effects = sent.effects;
     if (on != from)
     {
-        auto const kept = kept_away(m, from, on, *spell, effects, sent.harmful, caster_of(m, from, *spell));
+        auto how = caster_of(m, from, *spell);
+        how.combo_points = sent.points;
+        auto const kept = kept_away(m, from, on, *spell, effects, sent.harmful, how);
         if (kept.whole)
         {
             tell_immune(m, from, on, spell->id, false);
@@ -261,8 +289,10 @@ void land_spell(MapCopy& m, entt::entity from, entt::entity on, SentSpell const&
             continue;
         if (is_there(auras, i))
             put(m, it, std::exchange(auras, std::uint8_t{0}));
-        else if (spell->effect.at(i) == spell_effect::damage && !std::exchange(struck, true))
+        else if (harms_at_once(spell->effect.at(i)))
         {
+            if (std::exchange(struck, true))
+                continue; // one blow for all of them
             harm(m, {.spell = *spell, .by = from, .on = on, .level = sent.level, .amount = sent.damage, .critical = sent.critical, .by_a_proc = sent.by_a_proc});
             if (life_of(m, on) != Life::alive || (sent.harmful && !may_strike(m, from, on)))
                 return; // it died, or its duel is over: the rest is lost
@@ -279,6 +309,12 @@ bool is_done_here(gamedata::Spell const& spell, std::size_t effect) noexcept
     {
     case 0:
     case spell_effect::damage:
+    case spell_effect::weapon_damage:
+    case spell_effect::weapon_damage_too:
+    case spell_effect::weapon_part:
+    case spell_effect::normal_weapon_damage:
+    case spell_effect::combo_points:
+    case spell_effect::interrupt:
     case spell_effect::aura:
     case spell_effect::heal:
     case spell_effect::energize:

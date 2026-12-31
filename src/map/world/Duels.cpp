@@ -3,6 +3,7 @@
 
 #include "game/client/packets/Duels.h"
 #include "map/world/Auras.h"
+#include "map/world/ComboPoints.h"
 #include "map/world/Death.h"
 #include "map/world/Fighting.h"
 #include "map/world/Objects.h"
@@ -97,7 +98,11 @@ void end(MapCopy& m, entt::entity loser, End how, std::function<void()> const& t
         take_harm_of(m, winner, m.ref(loser).guid);
         stop_fighting(m, winner); // the other one stays in combat for the time it takes
         for (auto const one : both)
+        {
+            if (combo_points(m, one, one == loser ? winner : loser) != 0)
+                lose_combo_points(m, one);
             cancel_attack(m, one);
+        }
         if (how == End::lost)
             cast_by_itself(m, loser, begs);
         if (the_blow)

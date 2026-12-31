@@ -6,6 +6,7 @@
 #include "extract/manifest/Manifest.h"
 #include "game/spells/Targets.h"
 #include "gamedata/ItemCards.h"
+#include "map/world/ComboPoints.h"
 #include "map/world/Recoveries.h"
 #include "map/world/Situation.h"
 
@@ -173,6 +174,8 @@ BOOST_DATA_TEST_CASE(all_those_of_the_classes, each_version, version)
             play.move(2, home_x + 3, 0, Opcode::MSG_MOVE_STOP);
             play.turn(2);
         }
+        if (world::is_finishing(spell))
+            world::win_combo_points(m, play.entity(1), play.entity(2), 5, spell);
         play.told.clear();
         said.clear();
         client::CastRequest request;

@@ -32,6 +32,7 @@ inline constexpr std::uint32_t not_shapeshifted = 0x00010000;
 inline constexpr std::uint32_t stealthed = 0x00020000;
 inline constexpr std::uint32_t npc_level_scaling = 0x00080000;
 inline constexpr std::uint32_t ends_attack = 0x00100000; // that of who casts it
+inline constexpr std::uint32_t no_active_defense = 0x00200000; // neither dodged, nor parried, nor blocked
 inline constexpr std::uint32_t while_dead = 0x00800000;
 inline constexpr std::uint32_t while_mounted = 0x01000000;
 inline constexpr std::uint32_t recovery_on_event = 0x02000000; // it recovers from when its aura ends
@@ -56,6 +57,7 @@ inline constexpr std::uint32_t immunity_purges = 0x00008000; // the immunity it 
 inline constexpr std::uint32_t not_on_caster = 0x00080000;
 inline constexpr std::uint32_t finishing_damage = 0x00100000;
 inline constexpr std::uint32_t finishing_duration = 0x00400000;
+inline constexpr std::uint32_t less_when_missed = 0x08000000; // most of its cost is given back
 inline constexpr std::uint32_t finishing = finishing_damage | finishing_duration; // it takes the combo points
 } // namespace attribute_ex
 
@@ -80,6 +82,7 @@ inline constexpr std::uint32_t no_action = 0x10000000; // it ends nothing that a
 // Spell::attributes_ex_c
 namespace attribute_ex_c
 {
+inline constexpr std::uint32_t blocked_whole = 0x00000008;    // one that is blocked does nothing; the others lose the value of the shield
 inline constexpr std::uint32_t before_the_delay = 0x00000010; // who is raised need not wait for its corpse
 inline constexpr std::uint32_t on_player = 0x00000100;
 inline constexpr std::uint32_t main_hand_weapon = 0x00000400;
@@ -141,6 +144,7 @@ namespace interrupt
 {
 inline constexpr std::uint8_t moving = 0x01;
 inline constexpr std::uint8_t pushed_back = 0x02;
+inline constexpr std::uint8_t by_a_spell = 0x08; // whose effect is that (68)
 inline constexpr std::uint8_t damage = 0x10; // stopped, not put back
 } // namespace interrupt
 

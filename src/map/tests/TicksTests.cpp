@@ -456,6 +456,8 @@ BOOST_DATA_TEST_CASE(not_done_by_halves, each_version, version)
     Afflicted play{version};
     for (auto const spell : {id::agony, id::bleeds})
     {
+        if (spell == id::bleeds && version == Expansion::classic)
+            continue; // the weapon has no part in it then
         play.cast(1, spell, 2);
         BOOST_TEST(play.refused(1) == play.number(spells::CastResult::spell_unavailable));
         play.turn(2);

@@ -28,6 +28,7 @@ struct SentSpell
     std::array<std::int32_t, 3> amounts{}; // by effect
     double damage = 0;        // of all those that harm at once: one blow
     std::uint8_t level = 1;   // of who cast it
+    std::uint8_t points = 0;  // of combo, that it was cast with
     bool critical = false;
     bool harmful = true;
     bool by_a_proc = false;

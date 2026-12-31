@@ -8,6 +8,7 @@
 #include "map/world/Bodies.h"
 #include "map/world/Book.h"
 #include "map/world/Casts.h"
+#include "map/world/ComboPoints.h"
 #include "map/world/Death.h"
 #include "map/world/Duels.h"
 #include "map/world/Effects.h"
@@ -16,6 +17,7 @@
 #include "map/world/Items.h"
 #include "map/world/Later.h"
 #include "map/world/Recoveries.h"
+#include "map/world/Resisting.h"
 #include "map/world/Runes.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
@@ -26,6 +28,7 @@
 #include "map/world/Swings.h"
 #include "map/world/Talents.h"
 #include "map/world/Travel.h"
+#include "map/world/WeaponBlows.h"
 
 #include <algorithm>
 #include <cmath>
@@ -124,6 +127,8 @@ void tell_start(MapCopy const& m, std::vector<std::uint64_t> to, entt::entity wh
     start.head = head_of(m, who, cast, client::cast_flag::start | (cast.triggered ? by_the_world : recovery_flag(spell)));
     start.cast_ms = ms;
     start.targets = cast.targets;
+    if (!cast.triggered)
+        start.ammunition = what_it_shoots(m, who, spell);
     if (auto const body = client::write_spell_start(start))
         m.send(std::move(to), Opcode::SMSG_SPELL_START, *body);
 }
@@ -187,6 +192,7 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
     go.targets = cast.targets;
     if (!cast.triggered)
     {
+        go.ammunition = what_it_shoots(m, who, spell); // the last one too
         Deal deal;
         if (cast.item && cast.item->used_up != 0)
             deal.losses.push_back({.item = cast.item->used_up, .count = 1});
@@ -200,6 +206,7 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
             return refuse(m, who, cast.spell, cast.count, why), false;
         }
     }
+    spells::Cost paid; // of a power, that may be given back
     if (!cast.item && !cast.triggered && (spell.attributes_ex_f & spells::attribute_ex_f::takes_nothing) == 0)
     {
         auto const cost = spells::cost(data, spell, caster, powers_of(m, who));
@@ -211,6 +218,7 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
         else if (cost.power >= 0 && cost.amount != 0)
         {
             pay(m, who, static_cast<std::uint8_t>(cost.power), cost.amount);
+            paid = cost;
             if (client::since(Expansion::wotlk)) // which tells its client what is left
                 go.power_left = power_now(m, who, static_cast<std::uint8_t>(cost.power));
             if (cost.power == spells::power::mana && (spell.attributes_ex_b & spells::attribute_ex_b::mana_still_comes) == 0)
@@ -223,6 +231,13 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
     if (on_unit && reach.target != 0)
         sent = settled(m, {.spell = spell, .caster = who, .on = on, .effects = reach.target, .how = caster, .hostile = hostile});
     bool const missed = sent && sent->missed;
+    if (missed && paid.amount != 0)
+        if (auto const back = given_back(m.shared().version, spell, caster, paid.amount); back != 0)
+        {
+            change_power(m, who, static_cast<std::uint8_t>(paid.power), back);
+            if (go.power_left)
+                *go.power_left += back;
+        }
     bool const itself = reach.caster != 0 && !(missed && (spell.attributes_ex & all_or_none) != 0);
     if (itself)
         go.hits.push_back(guid);
@@ -263,6 +278,8 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
         m.send(who, Opcode::SMSG_CAST_RESULT, *done);
     if (auto const body = client::write_spell_go(go))
         m.send(watchers(m, who, true), Opcode::SMSG_SPELL_GO, *body);
+    if (is_finishing(spell) && !missed)
+        lose_combo_points(m, who);
     if (!at_once)
         act_late(m, who, cast, spell);
     if (sent)
@@ -442,7 +459,7 @@ std::string not_done_here(gamedata::Spell const& spell, Expansion version, bool 
     if (!carries && (std::ranges::any_of(spell.reagent, [](auto const item) { return item > 0; }) || spell.totem != std::array<std::uint32_t, 2>{} ||
                         spell.required_totem_category != std::array<std::uint16_t, 2>{}))
         return "it takes something, or asks for a tool";
-    if (auto const why = left_to_a_script(spell); !why.empty())
+    if (auto const why = left_to_a_script(spell, version); !why.empty())
         return std::format("no row says all it does: {}", why);
     auto const reach = spells::reach_of(spell, on_unit);
     for (std::size_t i = 0; i < 3; ++i)
@@ -450,11 +467,6 @@ std::string not_done_here(gamedata::Spell const& spell, Expansion version, bool 
         auto const effect = spell.effect.at(i);
         if (effect == 0)
             continue;
-        bool const harms = effect == spell_effect::damage || (effect == spell_effect::aura && harms_by_ticks(spell.effect_aura.at(i)));
-        if (harms && spell.defense_type > of_magic)
-            return "it strikes as a weapon does, and none does yet";
-        if (harms && ((spell.attributes_ex & spells::attribute_ex::finishing) != 0 || spell.effect_points_per_combo.at(i) != 0))
-            return "nobody has combo points yet";
         if (does_nothing(spell, i))
             continue;
         if (!is_done_here(spell, i))
@@ -463,6 +475,8 @@ std::string not_done_here(gamedata::Spell const& spell, Expansion version, bool 
         if (effect == spell_effect::aura && !is_handled(version, kind))
             return std::format("nothing does its aura {} yet", kind);
         if (effect == spell_effect::aura && spell.proc_charges != 0 && (kind == aura_kind::modifies || kind == aura_kind::modifies_a_part))
+            return "nothing counts its charges yet";
+        if (effect == spell_effect::aura && spell.proc_charges != 0 && kind == aura_kind::damage_taken)
             return "nothing counts its charges yet";
         // Those two know the place that their second target speaks of: one's home, that of the flag of a duel.
         if (effect != spell_effect::teleport && effect != spell_effect::duel && ((reach.pet | reach.world | reach.unknown) >> i & 1U) != 0)

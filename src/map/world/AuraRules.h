@@ -35,6 +35,7 @@ inline constexpr std::uint16_t modifies_a_part = 108;  // a part of it
 inline constexpr std::uint16_t resists_mechanic = 117;     // percent, more to resist it whole
 inline constexpr std::uint16_t healing_taken = 118;    // percent
 inline constexpr std::uint16_t always_faster = 129;
+inline constexpr std::uint16_t keeps_points = 148;     // of combo: ComboPoints.h
 inline constexpr std::uint16_t also_faster = 171;
 inline constexpr std::uint16_t resists_dispel_type = 178; // as 117
 inline constexpr std::uint16_t shorter_mechanic = 232;       // harmful auras with this mechanic last less, all these together

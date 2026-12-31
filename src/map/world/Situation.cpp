@@ -8,6 +8,7 @@
 #include "map/world/Bodies.h"
 #include "map/world/Book.h"
 #include "map/world/Casts.h"
+#include "map/world/ComboPoints.h"
 #include "map/world/Death.h"
 #include "map/world/Dispels.h"
 #include "map/world/Emotes.h"
@@ -106,7 +107,32 @@ private:
     std::vector<gamedata::TotemCategory> m_tools;
 };
 
-// What it shoots with, and whether it has what that takes.
+// The weapon it shoots or throws with.
+struct Launcher
+{
+    link::msg::gen::ItemRow const* row = nullptr;
+    gamedata::ItemCard card;
+    [[nodiscard]] bool is_thrown() const noexcept { return card.numbers.item_subclass == 16; }
+    [[nodiscard]] bool is_loaded() const noexcept // a bow, a gun, a crossbow
+    {
+        auto const its = card.numbers.item_subclass;
+        return its == 2 || its == 3 || its == 18;
+    }
+};
+std::optional<Launcher> launcher(MapCopy const& m, entt::entity who)
+{
+    constexpr std::uint8_t ranged = 17;
+    auto const& rows = m.registry().get<Character>(who).rows.item;
+    auto const at = std::ranges::find_if(rows, [](auto const& row) { return row.container == 0 && row.slot == ranged; });
+    if (at == rows.end())
+        return std::nullopt;
+    auto const card = m.shared().tables->item_cards(m.shared().version)->find(static_cast<std::uint32_t>(at->entry));
+    if (!card || card->numbers.item_class != items::item_class::weapon)
+        return std::nullopt;
+    return Launcher{.row = &*at, .card = *card};
+}
+
+// Whether it has what that takes.
 struct Shooting
 {
     bool loaded = true;
@@ -114,29 +140,44 @@ struct Shooting
 };
 Shooting shooting(MapCopy& m, entt::entity who)
 {
-    constexpr std::uint8_t ranged = 17;
-    constexpr std::uint32_t bow = 2;
     constexpr std::uint32_t gun = 3;
-    constexpr std::uint32_t crossbow = 18;
     constexpr std::uint8_t arrow = 2; // subclasses of what is shot
     constexpr std::uint8_t bullet = 3;
-    auto const& rows = m.registry().get<Character>(who).rows.item;
-    auto const at = std::ranges::find_if(rows, [](auto const& row) { return row.container == 0 && row.slot == ranged; });
-    if (at == rows.end())
-        return {};
-    auto const& cards = m.shared().tables->item_cards(m.shared().version);
-    auto const card = cards->find(static_cast<std::uint32_t>(at->entry));
-    if (!card || card->numbers.item_class != items::item_class::weapon)
+    auto const with = launcher(m, who);
+    if (!with)
         return {};
     Shooting out;
-    if (card->numbers.ranged_mod_range > 0)
-        out.range = card->numbers.ranged_mod_range;
-    auto const its = card->numbers.item_subclass;
-    if (its != bow && its != gun && its != crossbow)
+    if (with->card.numbers.ranged_mod_range > 0)
+        out.range = with->card.numbers.ranged_mod_range;
+    if (!with->is_loaded())
         return out; // a wand, what is thrown
     auto const* const ammunition = worn(m, who).ammunition;
-    out.loaded = ammunition != nullptr && ammunition->item_class == items::item_class::projectile && ammunition->item_subclass == (its == gun ? bullet : arrow);
+    out.loaded = ammunition != nullptr && ammunition->item_class == items::item_class::projectile &&
+                 ammunition->item_subclass == (with->card.numbers.item_subclass == gun ? bullet : arrow);
     return out;
+}
+
+// One arrow, one bullet; one of what is thrown, where they are a stack.
+bool use_up_a_shot(MapCopy& m, entt::entity who, Deal& deal)
+{
+    auto const with = launcher(m, who);
+    if (!with)
+        return true;
+    if (with->is_thrown())
+    {
+        if (with->card.numbers.stackable > 1)
+            deal.losses.push_back({.item = static_cast<std::uint64_t>(with->row->item_id), .count = 1});
+        return true;
+    }
+    if (!with->is_loaded())
+        return true;
+    auto const all = holdings(m, who);
+    auto const entry = m.get(who, Field::PLAYER_AMMO_ID);
+    auto const at = std::ranges::find_if(all.items(), [&](auto const& item) { return item.kind->entry == entry && at_hand(all, item); });
+    if (entry == 0 || at == all.items().end())
+        return false;
+    deal.losses.push_back({.item = at->id, .count = 1});
+    return true;
 }
 
 float distance(float x, float y, float z)
@@ -250,10 +291,25 @@ std::optional<bool> is_outdoors(MapCopy const& m, entt::entity who)
     return true;
 }
 
+std::optional<client::Ammunition> what_it_shoots(MapCopy const& m, entt::entity who, gamedata::Spell const& spell)
+{
+    if ((spell.attributes & spells::attribute::ranged_slot) == 0 || !items_known(m.shared()))
+        return std::nullopt;
+    auto const with = launcher(m, who);
+    if (!with || (!with->is_thrown() && !with->is_loaded()))
+        return std::nullopt;
+    auto const shown = with->is_thrown() ? std::optional{with->card} : m.shared().tables->item_cards(m.shared().version)->find(m.get(who, Field::PLAYER_AMMO_ID));
+    if (!shown)
+        return std::nullopt;
+    return client::Ammunition{.display = shown->numbers.display_id, .inventory_type = shown->numbers.inventory_type};
+}
+
 bool use_up(MapCopy& m, entt::entity who, gamedata::Spell const& spell, Deal& deal)
 {
     if (!items_known(m.shared()) || (spell.attributes_ex_f & spells::attribute_ex_f::takes_nothing) != 0)
         return true;
+    if ((spell.attributes & spells::attribute::ranged_slot) != 0 && !use_up_a_shot(m, who, deal))
+        return false;
     std::optional<items::Holdings> all;
     for (std::size_t i = 0; i < spell.reagent.size(); ++i)
     {
@@ -301,6 +357,7 @@ Situation::Situation(MapCopy& m, entt::entity who, gamedata::Spell const& spell,
     state.in_combat = in_combat(m, who);
     state.form = r.get<Auras>(who).form;
     state.class_id = r.get<Character>(who).identity.class_id;
+    state.combo_points = combo_points(m, who, on == who ? entt::entity{entt::null} : on) != 0; // of a spell for itself: on whomever they are
     state.moving = (flags & (m.shared().version == Expansion::classic ? walks : walks | f::ascending | f::descending)) != 0;
     state.swimming = (flags & f::swimming) != 0;
     state.on_taxi = (m.get(who, Field::UNIT_FIELD_FLAGS) & on_a_flight) != 0;

@@ -120,7 +120,7 @@ inline constexpr std::uint32_t resists_snares = 60030;
 inline constexpr std::uint32_t together = 60031;      // harms, and gives mana to who casts it: both or none
 inline constexpr std::uint32_t holds = 60032;         // a channel: slower while it lasts
 inline constexpr std::uint32_t on_anyone = 60033;     // harms a unit of whatever side
-inline constexpr std::uint32_t stab = 60029;          // with a weapon
+inline constexpr std::uint32_t shot = 60029;          // with a bow: 50 more, at 40 yards a second
 inline constexpr std::uint32_t incinerate = 29722;    // has a rule that no row says
 inline constexpr std::uint32_t flurry = 60040;       // strikes 30 % faster
 inline constexpr std::uint32_t until_it_strikes = 60041; // an aura that ends when its player strikes
@@ -136,12 +136,26 @@ inline constexpr std::uint32_t resists_shadow = 60204;
 inline constexpr std::uint32_t shadow_shield = 60205;
 inline constexpr std::uint32_t critical_pains = 60206; // 3.3.5a: the ticks of that spell may be
 inline constexpr std::uint32_t agony = 980;            // a script's
-inline constexpr std::uint32_t bleeds = 60207;         // of a weapon
+inline constexpr std::uint32_t bleeds = 60207;         // as a Rend
 inline constexpr std::uint32_t no_shadow = 60208;      // no damage of it
 inline constexpr std::uint32_t with_the_swing = 60480; // mud, in place of the next swing
 inline constexpr std::uint32_t mine = 60481;           // two ranks of what one puts on oneself
 inline constexpr std::uint32_t mine_2 = 60482;
 inline constexpr std::uint32_t once_only = 60009; // makes the next spell quicker
+inline constexpr std::uint32_t sinister = 60300;   // with a weapon: as much as it for a normal speed and 68, and a point of combo
+inline constexpr std::uint32_t backstab = 60301;   // as much and 150, then half as much again of all that, and a point
+inline constexpr std::uint32_t eviscerate = 60302; // finishes: 54, and 170 for each point
+inline constexpr std::uint32_t hamstring = 60303;  // blocked, it does nothing
+inline constexpr std::uint32_t off_handed = 60304;
+inline constexpr std::uint32_t bash = 60305;       // stops a cast
+inline constexpr std::uint32_t overpower = 60306;  // neither dodged, nor parried, nor blocked; finishes
+inline constexpr std::uint32_t premeditation = 60307; // two points, for a time
+inline constexpr std::uint32_t slice = 60308;      // finishes, on oneself: lasts by the points
+inline constexpr std::uint32_t hammer = 60309;     // of light: from afar, with no weapon
+inline constexpr std::uint32_t takes_more = 60310; // half as much again, of all schools
+inline constexpr std::uint32_t untouchable = 60311; // immune to what is physical
+inline constexpr std::uint32_t heroic = 60313;     // in place of the next swing: 30 more
+inline constexpr std::uint32_t nimble = 60312;     // a passive: dodges, and strikes critically, ten times more in a hundred
 } // namespace id
 
 inline gamedata::Spell spell(std::uint32_t number, std::string_view name)
@@ -199,6 +213,7 @@ inline Magic small_magic(Expansion version)
     auto& heal = make(id::lesser_heal, "Lesser Heal", {{.effect = 10, .target = a_friend, .amount = 50}});
     heal.casting_time_index = 16;
     heal.interrupt_flags = 0x0F;
+    heal.prevention_type = 1;
     heal.mana_cost = 30;
     heal.range_index = 5;
     heal.spell_class_set = 6;
@@ -284,9 +299,13 @@ inline Magic small_magic(Expansion version)
     holds.duration_index = 31;
     holds.start_recovery_time = 0;
     make(id::on_anyone, "On Anyone", {{.effect = 2, .target = 25, .amount = 20}}).range_index = 5;
-    auto& stab = make(id::stab, "Stab", {{.effect = 2, .target = an_enemy, .amount = 20}});
-    stab.range_index = 5;
-    stab.defense_type = 2;
+    auto& shot = make(id::shot, "Shot", {{.effect = 58, .target = an_enemy, .amount = 50}});
+    shot.range_index = 5;
+    shot.defense_type = 3;
+    shot.attributes = 0x12;
+    shot.school_mask = 1;
+    shot.speed = 40;
+    shot.start_recovery_time = 0;
     auto& swung = make(id::with_the_swing, "With The Swing", {{.effect = 6, .target = an_enemy, .amount = -30, .aura = 33}});
     swung.attributes = 0x404;
     swung.power_type = 1;
@@ -324,6 +343,8 @@ inline Magic small_magic(Expansion version)
     agony.spell_class_set = 5;
     agony.spell_class_mask = {0x400, 0, 0};
     make(id::bleeds, "Bleeds", {{.effect = 6, .target = an_enemy, .amount = 5, .aura = 3, .period = 3000}});
+    all.back().spell_class_set = 4;
+    all.back().spell_class_mask = {0x20, 0, 0};
     auto& drain = make(id::drain_life, "Drain Life", {{.effect = 6, .target = an_enemy, .amount = 10, .aura = 53, .period = 1000}});
     drain.effect_amplitude[0] = 0.5F;
     drain.attributes_ex = 4;
@@ -462,6 +483,50 @@ inline Magic small_magic(Expansion version)
         one.start_recovery_time = 0;
         one.aura_interrupt_flags = number == id::flurry ? 0U : 0x1000U;
     }
+    // What strikes with a weapon.
+    auto const ability = [&](std::uint32_t number, std::string_view name, std::initializer_list<Effect> effects) -> gamedata::Spell& {
+        auto& out = make(number, name, effects);
+        out.attributes = 0x00050010;
+        out.attributes_ex = 0x08000200;
+        out.defense_type = 2;
+        out.prevention_type = 2;
+        out.range_index = 5;
+        out.power_type = 1;
+        out.mana_cost = 100;
+        out.start_recovery_time = 0;
+        out.school_mask = 1;
+        return out;
+    };
+    ability(id::sinister, "Sinister", {{.effect = 121, .target = an_enemy, .amount = 68}, {.effect = 80, .target = an_enemy, .amount = 1}});
+    ability(id::backstab, "Backstab",
+        {{.effect = 121, .target = an_enemy, .amount = 150}, {.effect = 31, .target = an_enemy, .amount = 150}, {.effect = 80, .target = an_enemy, .amount = 1}});
+    auto& evisc = ability(id::eviscerate, "Eviscerate", {{.effect = 2, .target = an_enemy, .amount = 54}, {.effect = 3, .target = itself}});
+    evisc.attributes_ex = 0x00100200;
+    evisc.effect_points_per_combo[0] = 170;
+    ability(id::hamstring, "Hamstring", {{.effect = 2, .target = an_enemy, .amount = 45}}).attributes_ex_c = 0x8;
+    ability(id::off_handed, "Off Hand", {{.effect = 58, .target = an_enemy, .amount = 20}}).attributes_ex_c = 0x01000000;
+    auto& bash = ability(id::bash, "Bash", {{.effect = 68, .target = an_enemy}, {.effect = 2, .target = an_enemy, .amount = 45}});
+    bash.duration_index = 32;
+    auto& over = ability(id::overpower, "Overpower", {{.effect = 121, .target = an_enemy, .amount = 35}});
+    over.attributes = 0x00250010;
+    over.attributes_ex = 0x08100200;
+    auto& ahead = ability(id::premeditation, "Premeditation", {{.effect = 80, .target = an_enemy, .amount = 2}, {.effect = 6, .target = itself, .amount = 2, .aura = 148, .misc = 1}});
+    ahead.defense_type = 0;
+    ahead.duration_index = 31;
+    auto& slice = ability(id::slice, "Slice", {{.effect = 6, .target = itself, .amount = 20, .aura = 138}});
+    slice.attributes_ex = 0x00400000;
+    slice.duration_index = 33;
+    auto& hammer = ability(id::hammer, "Hammer", {{.effect = 2, .target = an_enemy, .amount = 200}});
+    hammer.defense_type = 3;
+    hammer.school_mask = 2;
+    ability(id::heroic, "Heroic", {{.effect = 58, .target = an_enemy, .amount = 30}}).attributes = 0x00050014;
+    for (auto const& [number, aura, amount, misc] : {std::tuple{id::takes_more, 87, 50, 127}, std::tuple{id::untouchable, 39, 0, 1}})
+    {
+        auto& one = make(number, "", {{.effect = 6, .target = itself, .amount = amount, .aura = static_cast<std::uint16_t>(aura), .misc = misc}});
+        one.duration_index = 30;
+        one.start_recovery_time = 0;
+    }
+    make(id::nimble, "Nimble", {{.effect = 6, .target = itself, .amount = 10, .aura = 49}, {.effect = 6, .target = itself, .amount = 10, .aura = 52}}).attributes = 0x40;
     make(id::defends, "Parry", {{.effect = 22, .target = itself}, {.effect = 23, .target = itself}}).attributes = 0x40;
     make(id::slow_fall, "Slow Fall", {{.effect = 6, .target = itself, .aura = 105}}).attributes = 0x40; // here, a passive
     make(id::safe_fall, "Safe Fall", {{.effect = 6, .target = itself, .amount = 17, .aura = 144}}).attributes = 0x40;
@@ -497,7 +562,7 @@ inline Magic small_magic(Expansion version)
     if (version == Expansion::classic)
         for (auto& one : all)
         {
-            one.school = one.school_mask == 4 ? 2 : one.school_mask == 16 ? 4 : one.school_mask == 32 ? 5 : 1;
+            one.school = one.school_mask == 1 ? 0 : one.school_mask == 4 ? 2 : one.school_mask == 16 ? 4 : one.school_mask == 32 ? 5 : 1;
             one.school_mask = 0;
         }
     gamedata::SpellData data;
@@ -505,7 +570,8 @@ inline Magic small_magic(Expansion version)
     data.client = gamedata::Table<gamedata::Spell>{std::move(all)};
     data.cast_times = gamedata::Table<gamedata::SpellCastTime>{{{.id = 7, .base = 10'000}, {.id = 16, .base = 1500}}};
     data.durations = gamedata::Table<gamedata::SpellDuration>{{{.id = 8, .base = 15'000, .most = 15'000}, {.id = 21, .base = -1, .most = -1},
-        {.id = 30, .base = 1'800'000, .most = 1'800'000}, {.id = 31, .base = 8000, .most = 8000}}};
+        {.id = 30, .base = 1'800'000, .most = 1'800'000}, {.id = 31, .base = 8000, .most = 8000}, {.id = 32, .base = 6000, .most = 6000},
+        {.id = 33, .base = 6000, .most = 21'000}}};
     data.ranges = gamedata::Table<gamedata::SpellRange>{{{.id = 1}, {.id = 4, .most = 30, .most_friend = 30}, {.id = 5, .most = 40, .most_friend = 40}}};
     data.abilities = gamedata::Table<gamedata::SkillLineAbility>{{{.id = 1, .skill = 26, .spell = id::strike, .next_rank = id::strike_2, .acquired = 2},
         {.id = 2, .skill = 26, .spell = id::battle_stance, .acquired = 2}, {.id = 3, .skill = 56, .spell = id::lesser_heal, .acquired = 2},

@@ -24,7 +24,7 @@ public:
     explicit Magicians(Expansion given) : Fight(given, 60)
     {
         for (Guid const one : {1, 2})
-            for (auto const spell : {id::fireball, id::frostbolt, id::shock, id::barrier, id::mana_barrier, id::stab, id::incinerate, id::together, id::holds, id::on_anyone})
+            for (auto const spell : {id::fireball, id::frostbolt, id::shock, id::barrier, id::mana_barrier, id::incinerate, id::together, id::holds, id::on_anyone})
                 give(one, spell);
     }
     void give(Guid who, std::uint32_t spell) { world::learn(map(who), entity(who), spell); }
@@ -401,7 +401,7 @@ BOOST_DATA_TEST_CASE(a_wall, each_version, version)
 BOOST_DATA_TEST_CASE(not_done_by_halves, each_version, version)
 {
     Magicians play{version};
-    for (auto const spell : {id::stab, id::incinerate}) // a weapon's; one with a rule that its row does not say
+    for (auto const spell : {id::incinerate}) // a rule that its row does not say
     {
         play.cast(1, spell, 2);
         BOOST_TEST(play.refused(1) == play.number(spells::CastResult::spell_unavailable));

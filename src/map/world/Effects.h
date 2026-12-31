@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// What a spell does once it is cast. Done here, and nothing else yet: to harm, by magic and one alone, to put an aura, to take some away, to heal, to give a power, to teach a
-// spell, to go home, to raise the dead, to put a glyph, to go to its other set of talents.
+// What a spell does once it is cast. Done here, and nothing else yet: to harm one alone, by magic or with a weapon, to give points of combo, to
+// stop a cast, to put an aura, to take some away, to heal, to give a power, to teach a spell, to go home, to raise the dead, to put a glyph, to go to its other
+// set of talents.
 //
 // Its amounts are settled when it leaves (settled()), all it does when it lands: at once on who casts it, at the next turn on another, or after its
 // flight (Later.h). What it does to one, it does in the order of its effects; but what flies puts its auras before it harms.
@@ -23,16 +24,22 @@ inline constexpr std::uint8_t damage = 2;
 inline constexpr std::uint8_t teleport = 5;
 inline constexpr std::uint8_t aura = 6;
 inline constexpr std::uint8_t heal = 10;
+inline constexpr std::uint8_t weapon_damage = 17;      // that of the weapon, and so much; what its school was is no matter here
 inline constexpr std::uint8_t raise_a_part = 18; // the dead: a part of what they had
 inline constexpr std::uint8_t energize = 30;
+inline constexpr std::uint8_t weapon_part = 31;        // percent
 inline constexpr std::uint8_t learn = 36;
+inline constexpr std::uint8_t weapon_damage_too = 58;
 inline constexpr std::uint8_t heal_as_much_as_mine = 67; // all the health of who casts
 inline constexpr std::uint8_t dispel = 38;           // by dispel type
+inline constexpr std::uint8_t interrupt = 68;
 inline constexpr std::uint8_t glyph = 74;
 inline constexpr std::uint8_t script = 77;
+inline constexpr std::uint8_t combo_points = 80;
 inline constexpr std::uint8_t duel = 83;
 inline constexpr std::uint8_t dispel_mechanic = 108;
 inline constexpr std::uint8_t raise = 113; // so much health, and in its misc value so much mana
+inline constexpr std::uint8_t normal_weapon_damage = 121; // as weapon_damage, for a normal speed: WeaponBlows.h
 inline constexpr std::uint8_t steal = 126;
 inline constexpr std::uint8_t heal_a_part = 136;
 inline constexpr std::uint8_t energize_a_part = 137;
