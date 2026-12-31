@@ -4,6 +4,7 @@
 #include "game/client/packets/Objects.h"
 #include "map/tests/DuelPlay.h"
 #include "map/world/Duels.h"
+#include "map/world/Objects.h"
 #include "map/world/Sight.h"
 
 using namespace cm;
@@ -189,6 +190,51 @@ BOOST_DATA_TEST_CASE(a_server_may_have_other_rules, each_version, version)
     play.world->set_rules({}); // the original again, in the middle of it
     play.wait(12s);
     BOOST_TEST(play.is_over());
+}
+
+BOOST_DATA_TEST_CASE(the_flag_of_another_server, each_version, version)
+{
+    Two play{version};
+    auto const display = [&] { return play.map(1).get(play.map(1).find(play.flag()), Field::GAMEOBJECT_DISPLAYID); };
+    auto const named = [&](std::uint32_t entry) {
+        play.told.clear();
+        play.say(2, Opcode::CMSG_GAMEOBJECT_QUERY, client::write_object_query({.entry = entry, .guid = play.flag()}));
+        return client::read_object_query_response(play.heard(2, Opcode::SMSG_GAMEOBJECT_QUERY_RESPONSE).at(0)).value();
+    };
+    play.ask();
+    BOOST_TEST(display() == 787U);
+    BOOST_TEST(named(21680).display == 787U);
+    rules::Rules other;
+    BOOST_TEST(other.set(rules::Rule::duel_flag_display, 1287));
+    play.world->set_rules(other);
+    BOOST_TEST(display() == 787U); // the one that stands there does not change
+    play.answer(2, Opcode::CMSG_DUEL_CANCELLED, play.flag());
+    play.ask();
+    BOOST_TEST(display() == 1287U);
+    BOOST_TEST(named(21680).display == 1287U);
+    play.answer(2, Opcode::CMSG_DUEL_CANCELLED, play.flag());
+    // Its kind is what the spell says.
+    auto data = small_magic(version).spells;
+    auto rows = std::vector<gamedata::Spell>{data.client.rows().begin(), data.client.rows().end()};
+    std::ranges::find(rows, id::duel, &gamedata::Spell::id)->effect_misc_value[0] = 4321;
+    data.client = gamedata::Table<gamedata::Spell>{std::move(rows)};
+    data.index();
+    play.shared_tables->set_magic(version, {small_magic(version).skills, std::move(data)});
+    play.world->set_rules({});
+    play.ask();
+    BOOST_TEST((play.flag() >> 24U & 0xFFFFFFU) == 4321U);
+    BOOST_TEST(display() == 787U);
+    BOOST_TEST(named(4321).name == "Duel Flag");
+    BOOST_TEST(!named(21680).known);
+}
+
+// Nothing says which spell: the flag is the one that is known.
+BOOST_DATA_TEST_CASE(a_flag_without_the_data_of_the_client, each_version, version)
+{
+    Play play{version, Play::With::no_client_data};
+    play.enter(1, warrior);
+    BOOST_TEST(world::duel_flag(play.map(1)).entry == 21680U);
+    BOOST_TEST(world::duel_flag(play.map(1)).display == 787U);
 }
 
 BOOST_DATA_TEST_CASE(whom_one_may_not_ask, each_version, version)

@@ -25,13 +25,14 @@ namespace cm::map::world
 
 using client::Field;
 using client::Opcode;
+using rules::Rule;
 using namespace std::chrono_literals;
 
 namespace
 {
 
-constexpr auto comes_back_every = 2s;
-constexpr auto slowed_by_a_spell = 5s; // the mana
+constexpr auto comes_back_every = 2s;  // what comes in between is counted: the pace alone, not how much
+constexpr auto slowed_by_a_spell = 5s; // the mana; the client of 3.3.5a counts them too
 constexpr std::uint32_t defense = 95;
 constexpr std::uint32_t unarmed = 162;
 constexpr std::uint8_t every_attack = 7;
@@ -234,22 +235,25 @@ void come_back(MapCopy& m, entt::entity who, Deadline const& /*deadline*/)
     auto const health = m.get(who, Field::UNIT_FIELD_HEALTH);
     if (stats == nullptr || health == 0 || (m.get(who, Field::PLAYER_FLAGS) & player_flag::ghost) != 0)
         return;
+    auto const times = [&](Rule rule) { return m.shared().game.of(rule); };
     bool const fights = in_combat(m, who);
     if (auto const most = m.get(who, Field::UNIT_FIELD_MAXHEALTH); health < most)
     {
         auto const seat = static_cast<std::uint8_t>(m.get(who, Field::UNIT_FIELD_BYTES_1));
         auto const rate = fights ? stats->health_regen_combat : seat != 0 ? stats->health_regen_seated : stats->health_regen;
-        m.set(who, Field::UNIT_FIELD_HEALTH, moved(health, most, static_cast<double>(rate) * seconds, regen.health), m.by(who));
+        m.set(who, Field::UNIT_FIELD_HEALTH, moved(health, most, rate * times(Rule::regen_health) * seconds, regen.health), m.by(who));
     }
     auto const power = power_kind(m, who);
     auto const now = power_now(m, who, power);
     double rate = 0;
     switch (power)
     {
-    case 0: rate = regen.spell && m.now() - *regen.spell < slowed_by_a_spell ? stats->mana_regen_casting : stats->mana_regen; break;
-    case 3: rate = stats->energy_regen; break;
-    case 1:
-    case 6: rate = fights ? 0 : -stats->rage_decay; break;
+    case 0:
+        rate = times(Rule::regen_mana) * (regen.spell && m.now() - *regen.spell < slowed_by_a_spell ? stats->mana_regen_casting : stats->mana_regen);
+        break;
+    case 3: rate = times(Rule::regen_energy) * stats->energy_regen; break;
+    case 1: rate = fights ? 0 : -times(Rule::power_rage_loss) * stats->rage_decay; break;
+    case 6: rate = fights ? 0 : -times(Rule::power_runic_loss) * stats->rage_decay; break;
     default: break;
     }
     auto const most = power_most(m, who, power);

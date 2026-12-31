@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "map/world/Objects.h"
 
+#include "map/world/Book.h"
+#include "map/world/Effects.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
 #include "map/world/Subjects.h"
@@ -44,18 +46,29 @@ void on_question(MapCopy& m, entt::entity who, Packet const& packet)
     if (!asked)
         return;
     client::ObjectAnswer answer{.entry = asked->entry & 0x7FFFFFFFU, .known = false, .type = 0, .display = 0, .name = {}, .icon = {}, .opening = {}, .closing = {}};
-    if (asked->entry == duel_flag.entry)
+    if (auto const flag = duel_flag(m); asked->entry == flag.entry)
     {
         answer.known = true;
-        answer.type = duel_flag.type;
-        answer.display = duel_flag.display;
-        answer.name = duel_flag.name;
+        answer.type = flag.type;
+        answer.display = flag.display;
+        answer.name = flag.name;
     }
     if (auto const body = client::write_object_query_response(answer))
         m.send(who, Opcode::SMSG_GAMEOBJECT_QUERY_RESPONSE, *body);
 }
 
 } // namespace
+
+ObjectKind duel_flag(MapCopy const& m)
+{
+    constexpr std::uint32_t asks_for_a_duel = 7266;
+    ObjectKind out{.entry = 21680, .type = 16, .display = static_cast<std::uint32_t>(m.shared().game.of(rules::Rule::duel_flag_display)), .name = "Duel Flag"};
+    if (auto const* const spell = spell_of(m, asks_for_a_duel)) // not without the client's data
+        for (std::size_t i = 0; i < spell->effect.size(); ++i)
+            if (auto const entry = spell->effect_misc_value.at(i); spell->effect.at(i) == spell_effect::duel && entry > 0 && entry <= 0xFFFFFF) // what a GUID holds
+                out.entry = static_cast<std::uint32_t>(entry);
+    return out;
+}
 
 entt::entity set_object(MapCopy& m, ObjectKind const& kind, Place const& at, entt::entity maker)
 {

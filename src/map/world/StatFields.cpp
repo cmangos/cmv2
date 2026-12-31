@@ -2,6 +2,7 @@
 #include "map/world/StatFields.h"
 
 #include "game/client/Version.h"
+#include "map/world/Shared.h"
 
 #include <algorithm>
 #include <array>
@@ -110,10 +111,31 @@ void show_stats(MapCopy& m, entt::entity who, cm::stats::Stats const& s)
     real(Field::PLAYER_FIELD_MOD_HEALING_DONE_PCT, 1);
     for (std::size_t i = 0; i < s.ratings.size(); ++i)
         word(Field::PLAYER_FIELD_COMBAT_RATING_1, s.ratings.at(i), i);
-    real(Field::PLAYER_FIELD_MOD_MANA_REGEN, s.mana_regen);
-    real(Field::PLAYER_FIELD_MOD_MANA_REGEN_INTERRUPT, s.mana_regen_casting);
-    real(Field::UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER, s.mana_regen); // 3.3.5a
-    real(Field::UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER, s.mana_regen_casting);
+    show_regeneration(m, who, s);
+}
+
+void show_regeneration(MapCopy& m, entt::entity who, cm::stats::Stats const& s)
+{
+    using rules::Rule;
+    auto const real = [&, by = m.by(who)](Field field, double value, std::uint16_t offset = 0) {
+        m.set(who, field, value == 0 ? 0U : std::bit_cast<std::uint32_t>(static_cast<float>(value)), by, offset);
+    };
+    auto const rate = [&](Rule rule) { return m.shared().game.of(rule); };
+    auto const mana = s.mana_regen * rate(Rule::regen_mana);
+    auto const casting = s.mana_regen_casting * rate(Rule::regen_mana);
+    real(Field::PLAYER_FIELD_MOD_MANA_REGEN, mana);
+    real(Field::PLAYER_FIELD_MOD_MANA_REGEN_INTERRUPT, casting);
+    // 3.3.5a, for each power: what comes on top of what its client knows, that of the original game; the second one, in combat.
+    constexpr std::uint16_t rage = 1;
+    constexpr std::uint16_t energy = 3;
+    constexpr std::uint16_t runic_power = 6;
+    real(Field::UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER, mana);
+    real(Field::UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER, casting);
+    auto const more_energy = s.energy_regen * (rate(Rule::regen_energy) - 1);
+    real(Field::UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER, more_energy, energy);
+    real(Field::UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER, more_energy, energy);
+    real(Field::UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER, s.rage_decay * (1 - rate(Rule::power_rage_loss)), rage);
+    real(Field::UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER, s.rage_decay * (1 - rate(Rule::power_runic_loss)), runic_power);
 }
 
 } // namespace cm::map::world

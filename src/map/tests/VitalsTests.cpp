@@ -3,11 +3,15 @@
 #include "map/tests/SpellsPlay.h"
 
 #include "game/client/packets/Vitals.h"
+#include "map/world/StatFields.h"
 
 #include <cm/paths/Paths.h>
 
+#include <bit>
 #include <chrono>
 #include <cstdlib>
+#include <optional>
+#include <utility>
 
 using namespace cm;
 using namespace cm::map;
@@ -325,6 +329,127 @@ BOOST_DATA_TEST_CASE(rage_goes_away, each_version, version)
     BOOST_TEST((left > 0U && left < 200U));
     play.turn(400);
     BOOST_TEST(play.field(1, Field::UNIT_FIELD_POWER2) == 0U);
+}
+
+// What is there of so many points, some time later. No value: the rules of the original game.
+namespace
+{
+std::uint32_t after(Play& play, Guid who, Field field, std::uint32_t from, std::chrono::milliseconds time, std::optional<double> value = {}, rules::Rule rule = {})
+{
+    rules::Rules other;
+    if (value)
+        BOOST_TEST(other.set(rule, *value));
+    play.world->set_rules(other);
+    play.map(who).set(play.entity(who), field, from, {});
+    play.wait(time);
+    return play.field(who, field);
+}
+// But for the part of a turn that each time takes longer than two seconds.
+bool about(std::uint32_t one, std::uint32_t other)
+{
+    return one * 20 <= other * 21 + 40 && other * 20 <= one * 21 + 40;
+}
+} // namespace
+
+BOOST_AUTO_TEST_CASE(what_comes_back_on_another_server)
+{
+    using enum rules::Rule;
+    Play play{Expansion::classic};
+    play.enter(1, priest, {}, 30);
+    play.enter(2, rogue, {}, 30);
+    struct Way
+    {
+        Guid who;
+        Field field;
+        rules::Rule rule;
+    };
+    for (auto const& way : {Way{1, Field::UNIT_FIELD_HEALTH, regen_health}, Way{1, Field::UNIT_FIELD_POWER1, regen_mana}, Way{2, Field::UNIT_FIELD_POWER4, regen_energy}})
+    {
+        after(play, way.who, way.field, 10, 100ms);
+        auto const once = after(play, way.who, way.field, 10, 8s) - 10;
+        BOOST_TEST(once >= 20U);
+        auto const half = after(play, way.who, way.field, 10, 8s, 0.5, way.rule) - 10;
+        BOOST_TEST_CONTEXT("once " << once << ", half " << half)
+            BOOST_TEST(about(2 * half, once));
+        BOOST_TEST(after(play, way.who, way.field, 10, 8s, 0, way.rule) == 10U);
+        auto const again = after(play, way.who, way.field, 10, 8s) - 10; // the original again
+        BOOST_TEST(about(again, once));
+    }
+}
+
+BOOST_DATA_TEST_CASE(rage_that_stays, each_version, version)
+{
+    using enum rules::Rule;
+    Play play{version};
+    play.enter(1, warrior, {}, 30);
+    after(play, 1, Field::UNIT_FIELD_POWER2, 500, 100ms);
+    BOOST_TEST(about(500 - after(play, 1, Field::UNIT_FIELD_POWER2, 500, 8s), 100U)); // 2.5 points each two seconds, in tenths
+    BOOST_TEST(after(play, 1, Field::UNIT_FIELD_POWER2, 500, 8s, 0, power_rage_loss) == 500U);
+    BOOST_TEST(about(500 - after(play, 1, Field::UNIT_FIELD_POWER2, 500, 8s, 3, power_rage_loss), 300U));
+    BOOST_TEST(about(500 - after(play, 1, Field::UNIT_FIELD_POWER2, 500, 8s, 0, power_runic_loss), 100U)); // another one's
+}
+
+BOOST_AUTO_TEST_CASE(runic_power_that_stays)
+{
+    using enum rules::Rule;
+    Play play{Expansion::wotlk};
+    play.enter(1, 6, {}, 60);
+    BOOST_TEST_REQUIRE(int{world::power_kind(play.map(1), play.entity(1))} == 6);
+    after(play, 1, Field::UNIT_FIELD_POWER7, 500, 100ms);
+    BOOST_TEST(about(500 - after(play, 1, Field::UNIT_FIELD_POWER7, 500, 8s), 100U));
+    BOOST_TEST(after(play, 1, Field::UNIT_FIELD_POWER7, 500, 8s, 0, power_runic_loss) == 500U);
+    BOOST_TEST(about(500 - after(play, 1, Field::UNIT_FIELD_POWER7, 500, 8s, 3, power_runic_loss), 300U));
+    BOOST_TEST(about(500 - after(play, 1, Field::UNIT_FIELD_POWER7, 500, 8s, 0, power_rage_loss), 100U));
+}
+
+// The client of 3.3.5a counts by itself: 10 of energy a second, 12.5 tenths of rage or of runic power lost, and what these fields add to it.
+BOOST_AUTO_TEST_CASE(its_client_is_told_how_fast)
+{
+    using enum rules::Rule;
+    Play play{Expansion::wotlk};
+    play.enter(1, warrior, {}, 30);
+    auto const real = [&](Field field, std::uint16_t power) { return std::bit_cast<float>(play.word(1, field, power)); };
+    auto const calm = [&](std::uint16_t power) { return real(Field::UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER, power); };
+    auto const fighting = [&](std::uint16_t power) { return real(Field::UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER, power); };
+    auto const nothing_more = [&] {
+        for (std::uint16_t power = 1; power < 7; ++power)
+            BOOST_TEST((calm(power) == 0 && fighting(power) == 0));
+    };
+    nothing_more();
+    rules::Rules other;
+    BOOST_TEST((other.set(regen_energy, 1.5) && other.set(power_rage_loss, 0) && other.set(power_runic_loss, 3)));
+    play.world->set_rules(other);
+    BOOST_TEST((calm(3) == 5 && fighting(3) == 5));
+    BOOST_TEST((calm(1) == 12.5F && fighting(1) == 0)); // none goes away in combat
+    BOOST_TEST((calm(6) == -25 && fighting(6) == 0));
+    play.enter(2, warrior, {}, 30, home_x + 5); // who comes after, too
+    BOOST_TEST(std::bit_cast<float>(play.word(2, Field::UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER, 3)) == 5);
+    play.world->set_rules({});
+    nothing_more();
+}
+
+BOOST_AUTO_TEST_CASE(its_client_is_told_how_fast_its_mana_is)
+{
+    for (auto const version : {Expansion::tbc, Expansion::wotlk})
+    {
+        Play play{version};
+        play.enter(1, priest, {}, 30);
+        auto stats = *world::stats_of(play.map(1), play.entity(1));
+        stats.mana_regen = 6; // its rates are in the client's data
+        stats.mana_regen_casting = 2;
+        auto const now = [&](double rate) {
+            rules::Rules other;
+            BOOST_TEST(other.set(rules::Rule::regen_mana, rate));
+            play.world->set_rules(other);
+            world::show_regeneration(play.map(1), play.entity(1), stats);
+            bool const last = version == Expansion::wotlk;
+            return std::pair{std::bit_cast<float>(play.field(1, last ? Field::UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER : Field::PLAYER_FIELD_MOD_MANA_REGEN)),
+                std::bit_cast<float>(play.field(1, last ? Field::UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER : Field::PLAYER_FIELD_MOD_MANA_REGEN_INTERRUPT))};
+        };
+        BOOST_TEST((now(1) == std::pair{6.F, 2.F}));
+        BOOST_TEST((now(2.5) == std::pair{15.F, 5.F}));
+        BOOST_TEST((now(0) == std::pair{0.F, 0.F}));
+    }
 }
 
 // The client's own data: every race and class enters, knows its spells, and casts all that it can.

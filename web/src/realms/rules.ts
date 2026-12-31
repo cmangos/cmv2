@@ -20,8 +20,12 @@ export interface Rule {
 }
 
 export const groupOf = (rule: Rule) => rule.name.split('.')[0]!;
-export const colorOf = (group: string) => ({ xp: 'items', death: 'factions', sight: 'login', chat: 'supervisor', duel: 'social', logout: 'store' })[group] ?? 'web';
-export const known = (group: string) => ['xp', 'death', 'sight', 'chat', 'duel', 'logout'].includes(group);
+const colors: Record<string, string> = { xp: 'items', regen: 'map', power: 'relay', combat: 'web', fall: 'clients', death: 'factions', sight: 'login', chat: 'supervisor', duel: 'social', logout: 'store' };
+export const colorOf = (group: string) => colors[group] ?? 'web';
+export const known = (group: string) => group in colors;
+export const iconOf = (group: string) => (group === 'power' ? 'rage' : known(group) ? group : 'rules'); // that of a power button is another one
+// In the order of the page; those it does not know, at its end.
+export const rank = (group: string) => (known(group) ? Object.keys(colors).indexOf(group) : 99);
 
 // What the administrators set there, if they did. `realm` 0: for all of them.
 export const setOn = (rule: Rule, realm: number) => rule.changes.find((one) => one.by.startsWith('administrator ') && one.sets !== undefined && (one.realm ?? 0) === realm);
@@ -35,7 +39,7 @@ export const differs = (rule: Rule) => Number(rule.value) !== Number(rule.origin
 export const shown = (value: number | string) => Number(value).toLocaleString(language.code, { maximumFractionDigits: 2, useGrouping: false });
 // As it is typed: with a comma or a point; NaN: no number.
 export const typed = (text: string) => (/^\s*\d+([.,]\d+)?\s*$/.test(text) ? Number(text.replace(',', '.')) : NaN);
-export const stepOf = (rule: Rule) => (rule.unit === 'times' ? 0.5 : Number(rule.original) >= 300 ? 30 : Number(rule.original) >= 40 ? 5 : 1);
+export const stepOf = (rule: Rule) => (rule.unit === 'times' ? 0.5 : rule.unit === 'model' ? 1 : Number(rule.original) >= 300 ? 30 : Number(rule.original) >= 40 ? 5 : 1);
 
 // In the language of the page; a rule it does not know yet, in the words of the server.
 export const titleOf = (rule: Rule) => { const key = `rule.${rule.name}`; return has(key) ? t(key) : rule.name; };

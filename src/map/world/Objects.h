@@ -24,7 +24,8 @@ struct ObjectKind
     std::uint32_t display = 0;
     std::string_view name;
 };
-inline constexpr ObjectKind duel_flag{.entry = 21680, .type = 16, .display = 787, .name = "Duel Flag"};
+// Its number is that of the spell that sets it, its look is a rule of the server.
+[[nodiscard]] ObjectKind duel_flag(MapCopy const& m);
 
 // Appears before the eyes of those around, at the end of the turn. `maker` made it: of its faction, and a level above.
 entt::entity set_object(MapCopy& m, ObjectKind const& kind, Place const& at, entt::entity maker);

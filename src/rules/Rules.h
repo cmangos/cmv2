@@ -20,6 +20,7 @@ enum class Rule : std::uint8_t
     duel_return_distance,
     duel_return_time,
     duel_answer_time,
+    duel_flag_display,
     combat_leave_time,
     death_release_time,
     death_delay_step,
@@ -27,6 +28,14 @@ enum class Rule : std::uint8_t
     death_delay_forget,
     death_bones_time,
     death_living_distance,
+    death_corpse_part,
+    fall_damage,
+    fall_safe_height,
+    regen_health,
+    regen_mana,
+    regen_energy,
+    power_rage_loss,
+    power_runic_loss,
     sight_distance,
     sight_margin,
     chat_say_distance,
@@ -50,12 +59,13 @@ struct RuleDef
     std::string_view description;
 };
 
-inline constexpr std::array<RuleDef, 22> all{{
+inline constexpr std::array<RuleDef, 31> all{{
     {Rule::duel_countdown, "duel.countdown", 3, 1, 60, "seconds", "Between the moment a duel is accepted and its beginning"}, // below 1, the clients count for ever
     {Rule::duel_leave_distance, "duel.leave_distance", 50, 5, 500, "yards", "Who goes farther than this from the flag of its duel is told to come back"},
     {Rule::duel_return_distance, "duel.return_distance", 40, 5, 500, "yards", "How near the flag it must come back"},
     {Rule::duel_return_time, "duel.return_time", 10, 1, 600, "seconds", "How long it has for that, before it has lost (its client always shows 10)"},
     {Rule::duel_answer_time, "duel.answer_time", 65, 5, 600, "seconds", "A duel nobody answers is called off after this (the clients refuse by themselves after 60)"},
+    {Rule::duel_flag_display, "duel.flag_display", 787, 1, 65535, "model", "What the flag of a duel looks like: a number of the clients' GameObjectDisplayInfo. One they do not have: they show nothing"},
     {Rule::combat_leave_time, "combat.leave_time", 5, 0, 600, "seconds", "How long one stays in combat after the last blow or hostile spell; it ends within the two seconds that follow"},
     {Rule::death_release_time, "death.release_time", 360, 1, 3600, "seconds", "Who is dead and does not release its spirit is released after this (its client always shows 6 minutes)"},
     {Rule::death_delay_step, "death.delay_step", 30, 0, 600, "seconds", "How much longer a ghost waits for its corpse with each death that follows another soon; the first one: nothing"},
@@ -63,6 +73,14 @@ inline constexpr std::array<RuleDef, 22> all{{
     {Rule::death_delay_forget, "death.delay_forget", 150, 1, 86400, "seconds", "One of them is forgotten each time this goes by"},
     {Rule::death_bones_time, "death.bones_time", 3600, 1, 86400, "seconds", "How long the bones of a corpse stay, once its player lives again"},
     {Rule::death_living_distance, "death.living_distance", 40, 0, 533, "yards", "How near its corpse a ghost sees the living again"},
+    {Rule::death_corpse_part, "death.corpse_part", 0.5, 0, 1, "times", "Who takes its corpse back has this much of its health, of its mana and of its energy; 0: one point of health"},
+    {Rule::fall_damage, "fall.damage", 1, 0, 100, "times", "What a fall costs, as many times that of the original game, all the health at most; 0: nothing"},
+    {Rule::fall_safe_height, "fall.safe_height", 14.57, 3, 1000, "yards", "A fall of less than this costs nothing, and a higher one what it goes beyond it"}, // below 3, a jump would hurt
+    {Rule::regen_health, "regen.health", 1, 0, 100, "times", "The health that comes back by itself, as many times that of the original game"},
+    {Rule::regen_mana, "regen.mana", 1, 0, 100, "times", "The mana that comes back by itself, likewise"},
+    {Rule::regen_energy, "regen.energy", 1, 0, 100, "times", "The energy, likewise"},
+    {Rule::power_rage_loss, "power.rage_loss", 1, 0, 100, "times", "The rage that goes away out of combat, as many times that of the original game; 0: it stays"},
+    {Rule::power_runic_loss, "power.runic_loss", 1, 0, 100, "times", "The runic power, likewise (3.3.5a)"},
     {Rule::sight_distance, "sight.distance", 100, 20, 533, "yards", "Players and what stands in the world come into view this far; the farther, the more a crowd costs"},
     {Rule::sight_margin, "sight.margin", 25, 0, 200, "yards", "How much farther they must go to be out of view again: else they would blink at the edge"},
     {Rule::chat_say_distance, "chat.say_distance", 25, 1, 533, "yards", "How far one hears who speaks"},

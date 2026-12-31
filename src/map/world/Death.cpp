@@ -219,8 +219,8 @@ void on_reclaim(MapCopy& m, entt::entity who, Packet const& packet)
     if (!client::read_reclaim_corpse(packet.body) || ghost == nullptr || is_landing(m, who) || ghost->map != m.key().map || ms_before_its_corpse(m, who) != 0 ||
         !within(m.place(who), ghost->body, corpse_reach))
         return;
-    auto const half = [&](std::uint8_t power) { return power_most(m, who, power) / 2; };
-    revive(m, who, {.health = std::max(m.get(who, Field::UNIT_FIELD_MAXHEALTH) / 2, 1U), .mana = half(0), .energy = half(3)});
+    auto const part = [&](std::uint32_t most) { return static_cast<std::uint32_t>(m.shared().game.of(Rule::death_corpse_part) * most); };
+    revive(m, who, {.health = std::max(part(m.get(who, Field::UNIT_FIELD_MAXHEALTH)), 1U), .mana = part(power_most(m, who, 0)), .energy = part(power_most(m, who, 3))});
 }
 
 void on_answer(MapCopy& m, entt::entity who, Packet const& packet)
@@ -427,12 +427,14 @@ void revive(MapCopy& m, entt::entity who, Restored const& with)
 
 void fall(MapCopy& m, entt::entity who, float height)
 {
-    constexpr float harmless = 14.57F; // yards
+    constexpr float harmless = 14.57F; // yards: what is lost beyond them was measured on the official servers
     constexpr std::uint16_t feather_fall = 105;
     constexpr std::uint16_t hovers = 106;
     constexpr std::uint16_t safe_fall = 144;
-    if (height < harmless || life_of(m, who) != Life::alive)
+    auto const safe = yards_of(m, Rule::fall_safe_height);
+    if (height < safe || life_of(m, who) != Life::alive)
         return;
+    height -= safe - harmless;
     for (auto const& aura : m.registry().get<Auras>(who).all)
         if (auto const* const spell = spell_of(m, aura.spell); spell != nullptr && acts(m, who, aura, *spell))
             for (std::size_t i = 0; i < 3; ++i)
@@ -444,7 +446,7 @@ void fall(MapCopy& m, entt::entity who, float height)
                     height -= static_cast<float>(aura.amounts.at(i));
             }
     auto const most = m.get(who, Field::UNIT_FIELD_MAXHEALTH);
-    auto const part = std::min(0.018F * height - 0.2426F, 1.0F);
+    auto const part = std::min((0.018F * height - 0.2426F) * static_cast<float>(m.shared().game.of(Rule::fall_damage)), 1.0F);
     auto const damage = part <= 0 ? 0U : static_cast<std::uint32_t>(part * static_cast<float>(most));
     if (damage == 0)
         return;

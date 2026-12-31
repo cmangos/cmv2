@@ -4,6 +4,7 @@
 #include "map/world/Afar.h"
 #include "map/world/Happenings.h"
 #include "map/world/Shared.h"
+#include "map/world/StatFields.h"
 #include "map/world/Stats.h"
 #include "map/world/Sight.h"
 #include "map/world/Trade.h"
@@ -102,11 +103,16 @@ void World::set_tables(std::shared_ptr<Tables const> tables)
 void World::set_rules(rules::Rules const& rules)
 {
     using enum rules::Rule;
+    VersionOf const scope{m_shared->version};
     auto const before = std::exchange(m_shared->game, rules);
-    if (std::ranges::all_of(std::array{sight_distance, sight_margin, death_living_distance}, [&](auto rule) { return before.of(rule) == rules.of(rule); }))
-        return;
-    for (auto const& [guid, map] : m_shared->players) // those who stand still too
-        map->look_again(map->find(guid));
+    auto const changed = [&](auto... rule) { return ((before.of(rule) != rules.of(rule)) || ...); };
+    if (changed(sight_distance, sight_margin, death_living_distance))
+        for (auto const& [guid, map] : m_shared->players) // those who stand still too
+            map->look_again(map->find(guid));
+    if (changed(regen_mana, regen_energy, power_rage_loss, power_runic_loss)) // their clients count too
+        for (auto const& [guid, map] : m_shared->players)
+            if (auto const who = map->find(guid); auto const* const stats = world::stats_of(*map, who))
+                world::show_regeneration(*map, who, *stats);
 }
 
 void World::set_game(std::shared_ptr<rules::Game const> game)

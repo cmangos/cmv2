@@ -6,6 +6,8 @@
 #include <random>
 #include <set>
 
+#include <tuple>
+
 using namespace cm;
 using namespace cm::map;
 using namespace cm::map::test;
@@ -232,6 +234,37 @@ BOOST_DATA_TEST_CASE(the_delays_of_another_server, each_version, version)
 }
 
 // The bones of a server that keeps them a minute; and a ghost that sees the living from farther, at once, without a step.
+BOOST_DATA_TEST_CASE(what_it_has_with_its_corpse_on_another_server, each_version, version)
+{
+    Deaths play{version};
+    play.enter(1, priest, {}, 30);
+    auto const health = play.field(1, Field::UNIT_FIELD_MAXHEALTH);
+    auto const mana = play.field(1, Field::UNIT_FIELD_MAXPOWER1);
+    for (auto const& [part, its_health, its_mana] : {std::tuple{1.0, health, mana}, std::tuple{0.0, 1U, 0U}, std::tuple{0.5, health / 2, mana / 2}})
+    {
+        play.die_and_release(1);
+        rules::Rules other; // while it is a ghost
+        BOOST_TEST((other.set(rules::Rule::death_corpse_part, part) && other.set(rules::Rule::death_delay_count, 0)));
+        play.world->set_rules(other);
+        play.go(1, home_x + 10);
+        play.reclaim(1);
+        BOOST_TEST_REQUIRE((play.life(1) == Life::alive));
+        BOOST_TEST(play.health(1) == its_health);
+        BOOST_TEST(play.field(1, Field::UNIT_FIELD_POWER1) == its_mana);
+        play.go(1, home_x);
+    }
+    // A rogue, its energy.
+    play.enter(2, 4, {}, 30);
+    play.die_and_release(2);
+    rules::Rules other;
+    BOOST_TEST(other.set(rules::Rule::death_corpse_part, 0.75));
+    play.world->set_rules(other);
+    play.go(2, home_x + 10);
+    play.reclaim(2);
+    BOOST_TEST_REQUIRE((play.life(2) == Life::alive));
+    BOOST_TEST(play.field(2, Field::UNIT_FIELD_POWER4) == 75U);
+}
+
 BOOST_DATA_TEST_CASE(the_ghosts_of_another_server, each_version, version)
 {
     Deaths play{version};

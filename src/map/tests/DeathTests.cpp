@@ -322,6 +322,47 @@ BOOST_AUTO_TEST_CASE(it_falls_softly)
     BOOST_TEST(play.health(2) < most);
 }
 
+BOOST_DATA_TEST_CASE(the_falls_of_another_server, each_version, version)
+{
+    using enum rules::Rule;
+    Deaths play{version};
+    play.enter(1, warrior, {id::battle_stance}, 30);
+    play.turn();
+    auto const most = play.field(1, Field::UNIT_FIELD_MAXHEALTH);
+    // What its client is told it lost.
+    auto const costs = [&](float height, std::initializer_list<std::pair<rules::Rule, double>> changed) {
+        rules::Rules other;
+        for (auto const& [rule, value] : changed)
+            BOOST_TEST(other.set(rule, value));
+        play.world->set_rules(other);
+        play.type(1, ".revive");
+        play.map(1).set(play.entity(1), Field::UNIT_FIELD_HEALTH, most, {});
+        play.told.clear();
+        play.fall(1, height);
+        auto const told = play.heard(1, Opcode::SMSG_ENVIRONMENTALDAMAGELOG);
+        if (told.empty())
+            return 0U;
+        for (std::uint32_t damage = 1; damage <= most; ++damage)
+            if (told.at(0) == client::write_fall_damage(1, damage))
+                return damage;
+        return ~0U;
+    };
+    auto const part = [&](float of) { return static_cast<std::uint32_t>(of * static_cast<float>(most)); };
+    auto const near = [](std::uint32_t one, std::uint32_t other) { return one <= other + 1 && other <= one + 1; };
+    BOOST_TEST(near(costs(30, {}), part(0.2974F)));
+    BOOST_TEST(near(costs(30, {{fall_damage, 2}}), part(0.5948F)));
+    BOOST_TEST(costs(300, {{fall_damage, 0}}) == 0U);
+    BOOST_TEST(costs(40, {{fall_damage, 100}}) == most); // never more
+    // Twenty yards farther, nothing is lost under it, and little just above.
+    BOOST_TEST(costs(34, {{fall_safe_height, 34.57}}) == 0U);
+    BOOST_TEST(near(costs(50, {{fall_safe_height, 34.57}}), costs(30, {})));
+    // Ten less: 13 yards cost what 23 do.
+    BOOST_TEST(costs(13, {}) == 0U);
+    BOOST_TEST(near(costs(13, {{fall_safe_height, 4.57}}), part(0.1714F)));
+    BOOST_TEST(costs(4, {{fall_safe_height, 4.57}}) == 0U);
+    BOOST_TEST(near(costs(30, {}), part(0.2974F))); // the original again
+}
+
 BOOST_DATA_TEST_CASE(it_leaves_the_game_dead, each_version, version)
 {
     Deaths play{version};

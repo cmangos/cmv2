@@ -222,7 +222,7 @@ void ask_for_a_duel(MapCopy& m, entt::entity who, entt::entity whom)
         if (ground.ground == terrain::Ground::known || ground.building)
             at.z = ground.height;
     }
-    auto const flag = m.ref(set_object(m, duel_flag, at, who));
+    auto const flag = m.ref(set_object(m, duel_flag(m), at, who));
     for (auto const one : {who, whom})
     {
         m.registry().emplace<Duel>(one, Duel{.with = m.ref(one == who ? whom : who), .flag = flag, .asked_for_it = one == who, .deadline = 0, .out_since = {}});

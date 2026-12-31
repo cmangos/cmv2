@@ -9,7 +9,7 @@
   import type { RealmInfo } from '../map/types.ts';
   import { colors } from './model.ts';
   import { href } from './place.svelte.ts';
-  import { colorOf, differs, groupOf, helpOf, inherited, known, mine, others, setOn, shown, stepOf, titleOf, typed, unitOf, type Rule } from './rules.ts';
+  import { colorOf, differs, groupOf, helpOf, iconOf, inherited, mine, others, rank, setOn, shown, stepOf, titleOf, typed, unitOf, type Rule } from './rules.ts';
 
   let { realms, realm, can }: { realms: RealmInfo[]; realm: number; can: boolean } = $props();
 
@@ -30,10 +30,6 @@
   const found = $derived((rules ?? []).filter((one) => (!group || groupOf(one) === group) && (!only || differs(one)) &&
     fold(`${one.name} ${titleOf(one)} ${helpOf(one)} ${nameOf(groupOf(one))}`).includes(fold(search.trim()))));
 
-  function rank(of: string) {
-    const at = ['xp', 'death', 'sight', 'chat', 'duel', 'logout'].indexOf(of);
-    return at < 0 ? 99 : at;
-  }
   function nameOf(of: string) {
     const key = `rules.of.${of}`;
     return has(key) ? t(key) : of;
@@ -123,7 +119,7 @@
     <label class="search"><Icon of="search" size={18} /><input bind:value={search} placeholder={t('rules.search')} aria-label={t('rules.search')} /></label>
     <button aria-pressed={only} onclick={() => (only = !only)}>{t('rules.differs')} <em>{rules.filter(differs).length}</em></button>
     {#each groups as one (one)}
-      <button class={colorOf(one)} aria-pressed={group === one} onclick={() => (group = group === one ? '' : one)}><Icon of={known(one) ? one : 'rules'} size={17} />{nameOf(one)}</button>
+      <button class={colorOf(one)} aria-pressed={group === one} onclick={() => (group = group === one ? '' : one)}><Icon of={iconOf(one)} size={17} />{nameOf(one)}</button>
     {/each}
   </div>
 
@@ -132,7 +128,7 @@
       {const its = $derived(found.filter((rule) => groupOf(rule) === one))}
       {#if its.length}
         <section class={['card', colorOf(one)]} aria-label={nameOf(one)}>
-          <header><span class="tile"><Icon of={known(one) ? one : 'rules'} size={22} /></span><div><h3>{nameOf(one)}</h3><p>{wordsOf(one)}</p></div></header>
+          <header><span class="tile"><Icon of={iconOf(one)} size={22} /></span><div><h3>{nameOf(one)}</h3><p>{wordsOf(one)}</p></div></header>
           {#if one === 'xp'}
             <p class="example">{t('rules.example')} <span>{t('rules.example.kill')} <b>{example('kill')}</b></span> <span>{t('rules.example.quest')} <b>{example('quest')}</b></span> <span>{t('rules.example.explore')} <b>{example('explore')}</b></span></p>
           {/if}
