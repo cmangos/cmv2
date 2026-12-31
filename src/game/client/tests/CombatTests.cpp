@@ -255,6 +255,14 @@ BOOST_AUTO_TEST_CASE(spells_that_miss)
         BOOST_TEST((miss.targets.at(1).why == Miss::reflected));
     }
     ScopedVersion const version{Expansion::wotlk};
+    // Two that a spell ended; one that the strike of a weapon did.
+    auto const two = same_bytes("cf6dd2df018006dfe0641a8e8230f13c9500000002000000a4ea000000820e000000", read_broken_auras, write_broken_auras);
+    BOOST_TEST(two.spell == 38204U);
+    BOOST_TEST((two.auras == std::vector<BrokenAuras::One>{{60068, false}, {3714, false}}));
+    auto const one = same_bytes("db5c12af6830f1cf57ce6a018006000000000001000000f006000001", read_broken_auras, write_broken_auras);
+    BOOST_TEST(one.spell == 0U);
+    BOOST_TEST((one.auras == std::vector<BrokenAuras::One>{{1776, true}}));
+    BOOST_TEST(!read_broken_auras(from_hex("db5c12af6830f1cf57ce6a018006000000000002000000f006000001")));
     // A reason no client has; more of them than there are bytes.
     BOOST_TEST(!read_spell_log_miss(from_hex("01020000030000000000000000010000000400000000000000" "0c")));
     BOOST_TEST(!read_spell_log_miss(from_hex("010200000300000000000000" "00ffffffff" "0400000000000000" "02")));

@@ -14,6 +14,8 @@
 //   SMSG_SPELLNONMELEEDAMAGELOG  packed GUID whom, packed GUID who, u32 spell, u32 damage, 3.3.5a: u32 more than it had left; u8 school,
 //                                u32 absorbed, i32 resisted, u8 a tick of an aura, u8 not read, u32 blocked, u32 flags, u8 0
 //   SMSG_SPELLLOGMISS            u32 spell, u64 who, u8 0, u32 count, each: u64 whom, u8 why
+//   SMSG_SPELLBREAKLOG           3.3.5a (2.4.3 reads it, but was sent none): packed GUID whom, packed GUID who, u32 the spell that broke them (0: a weapon), u8 not read, u32 count,
+//                                each: u32 the spell of the aura, u8 it harmed
 //
 // A school is a number in 1.12.1 (0: physical), a mask since (1: physical).
 // Read, and written again to the byte, on 3,180,000 official strikes and 5,330,000 spells:
@@ -181,6 +183,25 @@ struct SpellLogMiss
 };
 [[nodiscard]] std::vector<std::uint8_t> write_spell_log_miss(SpellLogMiss const& miss);
 
+// Auras that ended because who had them was struck: told before they go, and before the blow.
+struct BrokenAuras
+{
+    std::uint64_t target = 0;
+    std::uint64_t caster = 0;
+    std::uint32_t spell = 0;
+    struct One
+    {
+        std::uint32_t spell = 0;
+        bool harmful = false;
+
+        friend bool operator==(One const&, One const&) = default;
+    };
+    std::vector<One> auras{};
+
+    friend bool operator==(BrokenAuras const&, BrokenAuras const&) = default;
+};
+[[nodiscard]] std::vector<std::uint8_t> write_broken_auras(BrokenAuras const& broken);
+
 // --- The tests ---
 
 [[nodiscard]] std::vector<std::uint8_t> write_attack_swing(std::uint64_t whom);
@@ -190,5 +211,6 @@ struct SpellLogMiss
 [[nodiscard]] cm::expected<Strike, std::string> read_strike(std::span<const std::uint8_t> body);
 [[nodiscard]] cm::expected<SpellDamage, std::string> read_spell_damage(std::span<const std::uint8_t> body);
 [[nodiscard]] cm::expected<SpellLogMiss, std::string> read_spell_log_miss(std::span<const std::uint8_t> body);
+[[nodiscard]] cm::expected<BrokenAuras, std::string> read_broken_auras(std::span<const std::uint8_t> body);
 
 } // namespace cm::client

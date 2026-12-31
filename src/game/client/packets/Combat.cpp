@@ -320,6 +320,22 @@ std::vector<std::uint8_t> write_spell_log_miss(SpellLogMiss const& miss)
     return std::move(w).take();
 }
 
+std::vector<std::uint8_t> write_broken_auras(BrokenAuras const& broken)
+{
+    bytes::Writer w{27 + (5 * broken.auras.size())};
+    put_guid(w, broken.target);
+    put_guid(w, broken.caster);
+    w.u32(broken.spell);
+    w.u8(0);
+    w.u32(static_cast<std::uint32_t>(broken.auras.size()));
+    for (auto const& one : broken.auras)
+    {
+        w.u32(one.spell);
+        w.u8(one.harmful ? 1 : 0);
+    }
+    return std::move(w).take();
+}
+
 cm::expected<SpellLogMiss, std::string> read_spell_log_miss(std::span<const std::uint8_t> body)
 {
     bytes::Reader r{body};
@@ -342,6 +358,25 @@ cm::expected<SpellLogMiss, std::string> read_spell_log_miss(std::span<const std:
     if (!r.at_end())
         return wrong("SMSG_SPELLLOGMISS");
     return miss;
+}
+
+cm::expected<BrokenAuras, std::string> read_broken_auras(std::span<const std::uint8_t> body)
+{
+    bytes::Reader r{body};
+    BrokenAuras broken;
+    broken.target = read_packed_guid(r);
+    broken.caster = read_packed_guid(r);
+    broken.spell = r.u32();
+    (void)r.u8();
+    auto const count = r.u32();
+    for (std::uint32_t i = 0; i < count && r.ok(); ++i)
+    {
+        auto const spell = r.u32();
+        broken.auras.push_back({.spell = spell, .harmful = r.u8() != 0});
+    }
+    if (!r.at_end() || broken.auras.size() != count)
+        return wrong("SMSG_SPELLBREAKLOG");
+    return broken;
 }
 
 } // namespace cm::client
