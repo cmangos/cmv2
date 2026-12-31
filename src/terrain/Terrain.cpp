@@ -441,6 +441,7 @@ void Terrain::under(Vec const& point, std::optional<double>& floor, Place& out) 
     if (below.room && first(below.room->height))
     {
         out.building = true;
+        out.room = below.room->flags;
         if (below.room->area != 0)
         {
             out.area = below.room->area;

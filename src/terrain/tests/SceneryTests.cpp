@@ -272,7 +272,10 @@ BOOST_AUTO_TEST_CASE(a_building_nobody_could_read)
 
 BOOST_AUTO_TEST_CASE(a_map_that_is_one_building)
 {
-    Village village{{house()}};
+    auto open_above = house();
+    open_above.groups[0].flags = 0x2000;
+    open_above.groups[1].flags = 0x8;
+    Village village{{open_above}};
     village.stand(0, {5, 7, 0}).areas = 0;
     village.areas = {{0, 0}, {2717, 2717}};
     auto const terrain = terrain_of(TerrainFile{tbc, 0, 717, true}, village);
@@ -281,9 +284,12 @@ BOOST_AUTO_TEST_CASE(a_map_that_is_one_building)
     BOOST_TEST(ground.zone == 717U);
     BOOST_TEST(ground.building);
     BOOST_TEST(terrain.at(5, 8, 6).zone == 2717U);
+    BOOST_TEST(ground.room.value() == 0x2000U);
+    BOOST_TEST(terrain.at(5, 8, 6).room.value() == 0x8U);
     auto const out = terrain.at(50, 8, 1);
     BOOST_TEST((out.ground == Ground::none));
     BOOST_TEST(!out.building);
+    BOOST_TEST(!out.room.has_value());
 }
 
 BOOST_AUTO_TEST_CASE(waters)

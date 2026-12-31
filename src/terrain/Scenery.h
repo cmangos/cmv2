@@ -70,6 +70,7 @@ public:
         double height = 0; // of its floor
         std::uint32_t area = 0; // AreaTable's numbers; 0: it has none of its own
         std::uint32_t zone = 0;
+        std::uint32_t flags = 0; // the client's, of its group
     };
     struct Below
     {

@@ -119,7 +119,7 @@ Scenery::Below Scenery::below(Vec const& point) const noexcept
         if (model.building())
         {
             until = touch->at;
-            out.room = Room{.height = height};
+            out.room = Room{.height = height, .flags = load<std::uint32_t>(model.group_at(touch->group) + 4)};
             if (placement.areas != unknown)
             {
                 auto const* const its = placements_at() + std::size_t{placements()} * placement_size + (std::size_t{placement.areas} + touch->group) * area_size;

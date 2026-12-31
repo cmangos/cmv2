@@ -57,6 +57,7 @@ struct Place
     Ground ground = Ground::none;
     float height = 0;            // with known and building only
     bool building = false;       // over a floor of a building; without the scenery, in its box: it may have other water and be in another area
+    std::optional<std::uint32_t> room; // with the scenery, over a floor of a building: the client's flags of its group (some are in the open air)
     std::optional<Water> water;  // the one the point is in, else the highest under it
     std::uint32_t zone = 0;      // AreaTable's numbers; 0: none
     std::uint32_t area = 0;      // the smallest: the zone itself where it has no part
