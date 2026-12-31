@@ -77,6 +77,14 @@ public:
             return gone;
         if (change.put.empty())
             return {};
+        // All of it is its key (a node of the taxis): there is nothing to write over.
+        if (domain.key.size() == domain.columns.size())
+        {
+            std::vector<Key> keys;
+            for (auto const& row : change.put)
+                keys.push_back(row.key());
+            return remove(domain, domain, keys).and_then([&] { return insert(domain, change.put); });
+        }
         // Written over the one that has its key, not in its place: what belongs to it stays.
         std::vector<int> parameters(domain.columns.size());
         std::string keys = "character_id";
@@ -229,6 +237,13 @@ cm::expected<void, Error> read_own_rows(store::Database& db, std::int64_t charac
         return done;
     CM_VAULT_OWN_ROWS(CM_VAULT_READ)
 #undef CM_VAULT_READ
+    // Half a place aboard, written by hand: the link would refuse the whole character for it. It is aboard nothing.
+    if (auto& place = out.character_place;
+        place && !(place->transport_guid && place->transport_x && place->transport_y && place->transport_z && place->transport_o))
+    {
+        place->transport_guid.reset();
+        place->transport_x = place->transport_y = place->transport_z = place->transport_o = std::nullopt;
+    }
     msg::rows::sort(out);
     return {};
 }

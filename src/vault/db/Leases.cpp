@@ -18,7 +18,7 @@ namespace
 constexpr std::string_view to_where_it_comes_back =
     "UPDATE character_place SET map_id = return_map_id, zone_id = 0, pos_x = return_x, pos_y = return_y, pos_z = return_z, "
     "orientation = return_o, instance_id = NULL, return_map_id = NULL, return_x = NULL, return_y = NULL, return_z = NULL, "
-    "return_o = NULL WHERE return_map_id IS NOT NULL AND character_id ";
+    "return_o = NULL, transport_guid = NULL, transport_x = NULL, transport_y = NULL, transport_z = NULL, transport_o = NULL WHERE return_map_id IS NOT NULL AND character_id ";
 
 cm::expected<void, store::Error> done(cm::expected<int, store::Error> const& result)
 {

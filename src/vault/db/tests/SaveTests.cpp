@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <format>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -70,6 +71,50 @@ BOOST_AUTO_TEST_CASE(after_a_fall_it_is_at_the_entrance)
     std::array const again{HeldBy{maria, here.process, epoch}};
     BOOST_REQUIRE(free_leases(*db, again, Left::where_it_comes_back).has_value());
     BOOST_TEST(read(maria).place.at.map == 1);
+}
+
+// Aboard a transport: it is still there after a fall; but not once it was brought back to an entrance.
+BOOST_AUTO_TEST_CASE(aboard_a_transport)
+{
+    auto const aboard = [](msg::WriteEntry entry, bool entrance) {
+        auto& at = *entry.difference.state.character_place;
+        at.transport_guid = 0x1FC0'0000'0000'0004;
+        at.transport_x = -7.5;
+        at.transport_y = 0;
+        at.transport_z = 11.25;
+        at.transport_o = 3.5;
+        if (entrance)
+        {
+            at.return_map_id = 530;
+            at.return_x = at.return_y = at.return_z = at.return_o = 1;
+        }
+        return entry;
+    };
+    for (bool const entrance : {false, true})
+    {
+        auto const epoch = taken(maria);
+        auto const written = aboard(whole(maria, epoch, 1, 5), entrance);
+        BOOST_REQUIRE((one(written).verdict == Verdict::applied));
+        std::array const held{HeldBy{maria, here.process, epoch}};
+        BOOST_REQUIRE(free_leases(*db, held, Left::where_it_comes_back).has_value());
+        auto const at = loaded(maria, taken(maria)).image.rows.character_place.value();
+        if (entrance)
+        {
+            BOOST_TEST(at.map_id == 530);
+            BOOST_TEST((!at.transport_guid && !at.transport_x && !at.transport_y && !at.transport_z && !at.transport_o));
+        }
+        else
+            BOOST_TEST((at == *written.difference.state.character_place));
+        BOOST_REQUIRE(db->exec("UPDATE character_lease SET process_id = NULL WHERE character_id = ?", maria).has_value());
+    }
+    // Half of it, written by hand: it comes in all the same, aboard nothing.
+    for (auto const* const half : {"transport_x = 1.5", "transport_guid = 7, transport_x = 1.5"})
+    {
+        BOOST_REQUIRE(db->exec(std::format("UPDATE character_place SET {} WHERE character_id = ?", half), maria).has_value());
+        auto const image = loaded(maria, taken(maria));
+        BOOST_TEST((!image.image.rows.character_place->transport_guid && !image.image.rows.character_place->transport_x), half);
+        BOOST_TEST(link::encode(image).has_value(), half);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(a_start_of_the_store_is_a_new_era)
@@ -178,7 +223,8 @@ BOOST_AUTO_TEST_CASE(what_is_written_is_what_is_read)
     auto all = whole(maria, epoch, 1, 5'000'000'001);
     all.difference.logout = true;
     *all.difference.state.character_place = {.map_id = 631, .zone_id = 4812, .pos_x = -0.1, .pos_y = 1e-9, .pos_z = 1234.0625, .orientation = 6.28, .instance_id = 1LL << 40,
-        .return_map_id = 571, .return_x = 1.5, .return_y = 2.5, .return_z = 3.5, .return_o = 4.5};
+        .return_map_id = 571, .return_x = 1.5, .return_y = 2.5, .return_z = 3.5, .return_o = 4.5,
+        .transport_guid = 0x1FC0'0000'0000'0009, .transport_x = -1.5, .transport_y = 0.1, .transport_z = 1e-9, .transport_o = 6.25};
     auto& progress = *all.difference.state.character_progress;
     progress = {.level = 80, .xp = 12, .money = 5'000'000'001, .health = 0, .played_total = 3601, .played_level = 61};
     BOOST_REQUIRE((one(all).verdict == Verdict::applied));
@@ -474,7 +520,7 @@ BOOST_AUTO_TEST_CASE(the_tables_hold_what_travels)
                     domain->name << "." << column.name << " does not travel");
         }
     }
-    BOOST_TEST(kept == 23U);
+    BOOST_TEST(kept == 25U);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -11,6 +11,7 @@
 #include <bit>
 #include <cstdint>
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -37,6 +38,8 @@ Done bind_one(store::Statement& statement, int parameter, T const& value)
 {
     if constexpr (std::is_same_v<T, std::uint64_t>)
         return statement.bind_value(parameter, std::bit_cast<std::int64_t>(value));
+    else if constexpr (std::is_same_v<T, std::optional<std::uint64_t>>)
+        return statement.bind_value(parameter, value.transform([](std::uint64_t it) { return std::bit_cast<std::int64_t>(it); }));
     else
         return statement.bind_value(parameter, value);
 }

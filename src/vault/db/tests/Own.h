@@ -90,6 +90,8 @@ inline void grow(gen::CharacterRows& rows, std::uint32_t character, std::int64_t
     rows.character_skill_forgotten.clear();
     rows.character_reputation.clear();
     rows.character_action.clear();
+    rows.character_taxi_node.clear();
+    rows.character_taxi_path.clear();
     rows.character_equipment_set.clear();
     rows.character_equipment_set_item.clear();
     for (std::int16_t i = 0; i < 2 + small(4); ++i)
@@ -98,6 +100,9 @@ inline void grow(gen::CharacterRows& rows, std::uint32_t character, std::int64_t
         rows.character_spell.push_back({.spell_id = 100 + number % 3 + i, .active = i % 2 == 0, .disabled = n % 2 == 0});
         rows.character_skill.push_back({.skill_id = 40 + i, .skill_value = number, .skill_max = 5 * i});
         rows.character_reputation.push_back({.faction_id = 60 + i, .standing = -number, .flags = i});
+        rows.character_taxi_node.push_back({.node_id = number % 7 + i});
+        if (n % 2 == 0)
+            rows.character_taxi_path.push_back({.step = i, .node_id = number + i});
         for (std::int16_t spec = 0; spec < specs; ++spec)
         {
             rows.character_talent.push_back({.spec = spec, .talent_id = 7 * i, .talent_rank = small(5)});

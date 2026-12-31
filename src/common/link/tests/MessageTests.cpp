@@ -1015,7 +1015,7 @@ BOOST_AUTO_TEST_CASE(an_event_names_its_characters)
 
 BOOST_AUTO_TEST_CASE(one_version)
 {
-    BOOST_TEST(protocol_version == 27);
+    BOOST_TEST(protocol_version == 28);
     BOOST_TEST(msg::Hello{}.version == protocol_version);
     BOOST_TEST(msg::Welcome{}.version == protocol_version);
 }

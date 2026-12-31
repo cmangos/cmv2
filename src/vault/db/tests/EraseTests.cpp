@@ -17,10 +17,13 @@
 #include <array>
 #include <format>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <sstream>
 #include <string>
+#include <type_traits>
+#include <variant>
 #include <vector>
 
 using namespace cm;
@@ -57,6 +60,8 @@ std::map<std::string, std::string> const names_a_character{
     {"character_spell", "character_id"},
     {"character_spell_cooldown", "character_id"},
     {"character_talent", "character_id"},
+    {"character_taxi_node", "character_id"},
+    {"character_taxi_path", "character_id"},
     {"calendar_event", "creator_id"},
     {"calendar_invite", "character_id"},
     {"gm_ticket", "character_id"},
@@ -86,7 +91,7 @@ std::map<std::string, std::string> const names_none{
     {"character_lease", "epoch last_seq needs_full process_id granted_at set_aside_at"},
     {"character_name", "realm_id"},
     {"character_outfit", "equip_slot display_id inventory_type enchant_visual"},
-    {"character_place", "map_id zone_id instance_id return_map_id"},
+    {"character_place", "map_id zone_id instance_id return_map_id transport_guid"},
     {"character_progress", "level xp money health played_total played_level logout_at"},
     {"character_reputation", "faction_id standing flags"},
     {"character_sheet", "mana rage energy runic_power home_map_id home_zone_id is_resting chosen_title watched_faction ammo_entry bank_bag_slots action_bars_shown "
@@ -97,6 +102,8 @@ std::map<std::string, std::string> const names_none{
     {"character_spell", "spell_id active disabled"},
     {"character_spell_cooldown", "spell_id item_entry category_id remaining_ms category_remaining_ms saved_at"},
     {"character_talent", "spec talent_id talent_rank"},
+    {"character_taxi_node", "node_id"},
+    {"character_taxi_path", "step node_id"},
     {"calendar_event", "event_id realm_id guild_id event_type repeat_option dungeon_id starts_at locks_at flags"},
     {"calendar_invite", "invite_id event_id status moderation answered_at"},
     {"gm_ticket", "ticket_id realm_id category state map_id created_at updated_at seen_at closed_at assignee_account_id"},
@@ -529,6 +536,112 @@ BOOST_FIXTURE_TEST_CASE(the_deleted_ones_go_once_they_are_old_enough, Everything
     BOOST_TEST(rest->damaged.empty());
     BOOST_TEST(deleted_before(*db, 3, now).value() == 3); // the odd one, and the two that are not old enough
     BOOST_TEST(restore_character(*db, 3, ids[3], rules).has_value());
+}
+
+// A base of before the flights were kept, with something in every table that it had: it becomes the one of today, and not a value of it changes.
+BOOST_FIXTURE_TEST_CASE(a_base_of_the_fourteenth_version_loses_nothing, Everything)
+{
+    fill();
+    auto before = schema();
+    before.migrations.resize(14);
+    auto const model = store::model_of(before).value();
+    using Cell = std::variant<std::monostate, std::int64_t, double, std::string, std::vector<std::uint8_t>>;
+    using Rows = std::multiset<std::vector<Cell>>;
+    auto const columns_of = [](store::Table const& table) {
+        std::string out;
+        for (auto const& column : table.columns)
+            out += (out.empty() ? "" : ", ") + column.name;
+        return out;
+    };
+    auto const all_of = [&](store::Database& from, store::Table const& table) {
+        Rows out;
+        auto const done = store::each_row(from.query(std::format("SELECT {} FROM {}", columns_of(table), table.name)), [&](store::Statement const& row) {
+            std::vector<Cell> cells;
+            for (int i = 0; auto const& column : table.columns)
+            {
+                if (row.is_null(i))
+                    cells.emplace_back(std::monostate{});
+                else if (column.type == store::ColumnType::integer)
+                    cells.emplace_back(row.int64(i));
+                else if (column.type == store::ColumnType::real)
+                    cells.emplace_back(row.real(i));
+                else if (column.type == store::ColumnType::text)
+                    cells.emplace_back(row.text(i));
+                else
+                    cells.emplace_back(std::vector<std::uint8_t>{row.blob(i).begin(), row.blob(i).end()});
+                ++i;
+            }
+            out.insert(std::move(cells));
+        });
+        BOOST_REQUIRE_MESSAGE(done, table.name << ": " << (done ? std::string{} : store::describe(done.error())));
+        return out;
+    };
+
+    cm::test::TempDir older{"cm_vault_db"};
+    std::unique_ptr<cm::test::ServerDatabase> other;
+    store::Place where = older / "store.db";
+    if (engine() != store::Engine::sqlite)
+    {
+        other = std::make_unique<cm::test::ServerDatabase>(engine());
+        where = other->options();
+    }
+    std::map<std::string, Rows> written;
+    {
+        auto on = other ? store::Database::connect(other->options()) : store::Database::open(older / "store.db");
+        BOOST_REQUIRE(on.has_value());
+        BOOST_REQUIRE(store::migrate(*on, before, {.binary_version = "older", .now = now, .backup = false}).has_value());
+        std::size_t filled = 0;
+        for (auto const& table : model.tables) // parents first
+        {
+            auto const& rows = written[table.name] = all_of(*db, table);
+            std::string marks;
+            for (std::size_t i = 0; i < table.columns.size(); ++i)
+                marks += i == 0 ? "?" : ", ?";
+            for (auto const& row : rows)
+            {
+                auto statement = on->prepare(std::format("INSERT INTO {} ({}) VALUES ({})", table.name, columns_of(table), marks));
+                BOOST_REQUIRE(statement.has_value());
+                for (int i = 1; auto const& cell : row)
+                    std::visit(
+                        [&]<class T>(T const& value) {
+                            if constexpr (std::is_same_v<T, std::monostate>)
+                                BOOST_REQUIRE(statement->bind_null(i++).has_value());
+                            else
+                                BOOST_REQUIRE(statement->bind_value(i++, value).has_value());
+                        },
+                        cell);
+                auto const done = statement->run();
+                BOOST_REQUIRE_MESSAGE(done, table.name << ": " << (done ? std::string{} : store::describe(done.error())));
+            }
+            filled += rows.empty() ? 0U : 1U;
+        }
+        BOOST_TEST(filled >= 35U);
+        BOOST_TEST(!written.contains("character_taxi_node"));
+    }
+
+    auto opened = open_database(where, "test", now);
+    BOOST_REQUIRE_MESSAGE(opened, (opened ? std::string{} : store::describe(opened.error())));
+    BOOST_TEST(opened->migration.from == 14U);
+    for (auto const& table : model.tables)
+        BOOST_TEST((all_of(opened->db, table) == written.at(table.name)), table.name);
+    db = std::make_unique<store::Database>(std::move(opened->db));
+    // She plays on, and what is new is kept with the rest.
+    auto const epoch = taken(vera);
+    auto const old = loaded(vera, epoch).image.rows;
+    BOOST_TEST(old.character_taxi_node.empty());
+    BOOST_TEST(!old.character_place->transport_guid.has_value());
+    BOOST_TEST(!old.character_spell.empty());
+    auto next = old;
+    next.character_taxi_node = {{.node_id = 2}, {.node_id = 45}};
+    next.character_taxi_path = {{.step = 1, .node_id = 2}, {.step = 2, .node_id = 45}};
+    auto& place = *next.character_place;
+    place.transport_guid = 0xFFFF'0000'0000'0001;
+    place.transport_x = place.transport_y = place.transport_z = place.transport_o = 0.5;
+    msg::WriteEntry write{vera, epoch, 1, {}};
+    write.difference.changes = msg::rows::difference(old, next);
+    auto const answer = one(write);
+    BOOST_REQUIRE_MESSAGE((answer.verdict == Verdict::applied), answer.why);
+    BOOST_TEST((loaded(vera, epoch).image.rows == next));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

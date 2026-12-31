@@ -407,6 +407,27 @@ std::vector<Operation> calendar()
     return out;
 }
 
+// Its flights, and the transport it is aboard: the same columns as in schema/character/.
+std::vector<Operation> travels()
+{
+    auto const owner = [] {
+        auto column = integer("character_id");
+        column.references("character_identity", "character_id", OnDelete::cascade);
+        return column;
+    };
+    std::vector<Operation> out;
+    auto known = table("character_taxi_node", {owner(), integer("node_id")});
+    known.primary_key({"character_id", "node_id"});
+    out.push_back(create_table(std::move(known)));
+    auto flight = table("character_taxi_path", {owner(), integer("step"), integer("node_id")});
+    flight.primary_key({"character_id", "step"});
+    out.push_back(create_table(std::move(flight)));
+    out.push_back(add_column("character_place", integer("transport_guid").nullable())); // a GUID, bit for bit
+    for (auto const* const name : {"transport_x", "transport_y", "transport_z", "transport_o"})
+        out.push_back(add_column("character_place", real(name).nullable()));
+    return out;
+}
+
 std::vector<Migration> migrations()
 {
     std::vector<Operation> first;
@@ -457,7 +478,7 @@ std::vector<Migration> migrations()
         {5, "friends and ignored", contacts()}, {6, "groups", groups()}, {7, "guilds", guilds()}, {8, "auctions", auctions()}, {9, "to erase characters", erasing()},
         {10, "the sheet of a character", sheet()}, {11, "spells, talents, skills, what a character is", own_rows()},
         {12, "what the clients keep here", client_data()}, {13, "tickets to the game masters", tickets()},
-        {14, "the calendar", calendar()}};
+        {14, "the calendar", calendar()}, {15, "flights, and who is aboard a transport", travels()}};
 }
 
 } // namespace

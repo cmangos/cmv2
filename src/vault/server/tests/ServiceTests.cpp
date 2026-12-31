@@ -237,7 +237,7 @@ BOOST_AUTO_TEST_CASE(a_new_one_is_empty_and_says_so)
     auto const status = server.ok("status");
     BOOST_TEST(status.at("realms").as_array().empty());
     BOOST_TEST(status.at("databases").as_array().size() == 1U);
-    BOOST_TEST(status.at("database").at("schema").as_int64() == 14);
+    BOOST_TEST(status.at("database").at("schema").as_int64() == 15);
     BOOST_TEST(status.at("service").as_string() == "store");
     auto const brief = server.ok("status", {{"brief", true}});
     BOOST_TEST(brief.at("databases").as_array().size() == 1U);

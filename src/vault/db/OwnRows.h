@@ -31,6 +31,8 @@
     X(character_skill_forgotten)                                                                                                           \
     X(character_reputation)                                                                                                                \
     X(character_action)                                                                                                                    \
+    X(character_taxi_node)                                                                                                                 \
+    X(character_taxi_path)                                                                                                                 \
     X(character_equipment_set)                                                                                                             \
     X(character_equipment_set_item)                                                                                                        \
     X(character_corpse)
