@@ -155,6 +155,20 @@ BOOST_AUTO_TEST_CASE(listeners_that_add_stop_and_set_off_others)
     second = listen<Died>(m, [&](MapCopy&, Died const&) { heard.emplace_back("second"); });
     play.toggle();
     BOOST_TEST(heard == (Texts{"first", "revived", "end of first", "lives", "third"}), in_order);
+    // Two things in one action: who begins to listen when the first is told does not hear of the second, that was done before.
+    auto const who = play.entity(3);
+    first.drop();
+    third.drop();
+    lives = listen<LivesAgain>(m, [&](MapCopy& on, LivesAgain const&) {
+        heard.emplace_back("lives");
+        third = listen<Died>(on, [&](MapCopy&, Died const&) { heard.emplace_back("late"); });
+    });
+    auto const other = listen<Died>(m, [&](MapCopy&, Died const&) { heard.emplace_back("in time"); });
+    heard.clear();
+    revive(m, who, {.health = 5});
+    die(m, who);
+    play.turn();
+    BOOST_TEST(heard == (Texts{"lives", "in time"}), in_order);
 }
 
 BOOST_AUTO_TEST_CASE(what_sets_itself_off_is_cut)
