@@ -118,7 +118,10 @@ void end(MapCopy& m, entt::entity loser, End how, std::function<void()> const& t
     if (fought)
     {
         auto const name = [&](entt::entity one) { return std::string_view{r.get<Character>(one).identity.name}; };
-        m.send(watchers(m, loser, true), Opcode::SMSG_DUEL_WINNER, client::write_duel_winner(how == End::fled, name(winner), name(loser)));
+        auto to = watchers(m, loser, true);
+        if (auto const its = r.get<Client>(winner).session; !std::ranges::contains(to, its)) // the other one fled out of its sight
+            to.push_back(its);
+        m.send(std::move(to), Opcode::SMSG_DUEL_WINNER, client::write_duel_winner(how == End::fled, name(winner), name(loser)));
     }
 }
 

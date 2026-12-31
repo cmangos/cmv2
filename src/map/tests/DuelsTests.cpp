@@ -149,6 +149,19 @@ BOOST_DATA_TEST_CASE(who_goes_too_far_flees, each_version, version)
     BOOST_TEST(told[0].at(0) == 1); // it fled
 }
 
+// Too far to be seen: the winner is told all the same.
+BOOST_DATA_TEST_CASE(who_flees_out_of_sight, each_version, version)
+{
+    Two play{version};
+    play.fight();
+    play.told.clear();
+    play.move(1, home_x + 5 + 400);
+    play.wait(12s);
+    BOOST_TEST(play.is_over());
+    for (Guid const one : {1, 2})
+        BOOST_TEST(play.heard(one, Opcode::SMSG_DUEL_WINNER).size() == 1U, "player " << one);
+}
+
 BOOST_DATA_TEST_CASE(who_goes_out_of_the_world_flees, each_version, version)
 {
     for (bool const begun : {false, true})
