@@ -20,11 +20,13 @@
 #include "game/client/packets/MoveOrders.h"
 #include "game/client/packets/Movement.h"
 #include "game/client/packets/Objects.h"
+#include "game/client/packets/Paths.h"
 #include "game/client/packets/People.h"
 #include "game/client/packets/Ping.h"
 #include "game/client/packets/Queries.h"
 #include "game/client/packets/Speeds.h"
 #include "game/client/packets/Talents.h"
+#include "game/client/packets/Taxi.h"
 #include "game/client/packets/Spells.h"
 #include "game/client/packets/Units.h"
 #include "game/client/packets/Trade.h"
@@ -76,6 +78,12 @@ constexpr auto readers = std::to_array<Reader>({
     &only<read_cancel_spell>,
     &only<read_spell_start>,
     &only<read_spell_go>,
+    [](Body b) { return again(b, [](Body one) { return read_unit_move(one); }, write_unit_move); },
+    [](Body b) { return again(b, [](Body one) { return read_unit_move(one, true); }, write_unit_move); },
+    &only<read_path_done>,
+    [](Body b) { return again(b, read_taxi_map, write_taxi_map); },
+    [](Body b) { return again(b, read_activate_taxi, write_activate_taxi); },
+    [](Body b) { return again(b, read_activate_taxi_express, write_activate_taxi_express); },
     [](Body b) { return again(b, read_attack_swing, write_attack_swing); },
     [](Body b) { return again(b, read_attack_start, write_attack_start); },
     [](Body b) { return again(b, read_attack_stop, write_attack_stop); },

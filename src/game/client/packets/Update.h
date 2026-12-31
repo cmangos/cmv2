@@ -20,7 +20,8 @@
 // Another player, as those who see it are told: CREATE_OBJECT 2, its packed GUID, type id 4, the same flags
 // without SELF, its movement as it moves now (Movement.h: its flags, its jump...), its
 // speeds, then only the values others see (Tables.h: shown()). Those it no longer sees: one block OUT_OF_RANGE_OBJECTS
-// (4): u32 count, their packed GUIDs, first in its update.
+// (4): u32 count, their packed GUIDs, first in its update. One that the server moves along a path (a taxi) has it after its speeds (Paths.h). The
+// client's own never has: it is told of it by a move of its own, after.
 //
 // For who sends them:
 //   - A block the client cannot take ends its reading of the packet; 2.4.3's and 3.3.5a's then show none of the objects of the
@@ -34,6 +35,7 @@
 #pragma once
 
 #include "game/client/packets/Movement.h"
+#include "game/client/packets/Paths.h"
 #include "game/client/tables/gen/Tables.h"
 
 #include <cm/bytes/Expected.h>
@@ -125,10 +127,11 @@ bool write_create_item_block(std::vector<std::uint8_t>& out, std::uint64_t guid,
 void write_values_block(std::vector<std::uint8_t>& out, std::uint64_t guid);
 template <link::Expansion E>
 bool write_values_head(std::vector<std::uint8_t>& out, std::uint64_t guid);
-// One block that creates another player than the client's own; its values follow (those others see).
+// One block that creates another player than the client's own; its values follow (those others see). `path`: it is on one
+// (under_way), and `movement` is where that has it now.
 template <link::Expansion E>
 bool write_create_player_block(std::vector<std::uint8_t>& out, std::uint64_t guid, MovementInfo const& movement,
-                               std::array<float, 8> const& speeds);
+                               std::array<float, 8> const& speeds, UnitPath const* path = nullptr);
 // One block OUT_OF_RANGE_OBJECTS: the objects the client forgets; the same in the three versions.
 template <link::Expansion E>
 bool write_out_of_range_block(std::vector<std::uint8_t>& out, std::span<const std::uint64_t> guids);
@@ -164,7 +167,9 @@ struct CreatedObject
     std::uint8_t type_id = 0;
     std::uint16_t flags = 0;
     Movement movement;
-    MovementInfo motion; // a living object's movement, as written
+    MovementInfo motion; // a living object's movement, as written (but for the flag of its path)
+    bool moves = false;  // along a path
+    UnitPath path;
     std::vector<std::uint32_t> values; // every field up to the end of the mask, 0 when not set
     std::vector<bool> set;
 };

@@ -12,9 +12,7 @@
 //   the movement: u32 flags, flags 2 (none in 1.12.1, u8 0, u16 0), u32 time, f32 x, y, z, orientation;
 //     f32 pitch (swimming; since 2.4.3 flying too); u32 fall time (0);
 //     f32 speeds: walk, run, run back, swim, swim back, [flight, flight back: since 2.4.3,] turn, [pitch: 3.3.5a]
-//   the path it is following, when it is (its flag in the movement, with FORWARD): u32 path flags, what it will face
-//     (an angle f32, a GUID u64, a point 3 × f32, or nothing), u32 ms passed, u32 ms in all, u32 its number;
-//     3.3.5a: f32 1, f32 1, f32 0, u32 0 (no jump); u32 count, the points; 3.3.5a: u8 1 when flown; its end
+//   the path it is following, when it is (its flag in the movement, with FORWARD): Paths.h, write_path
 //   then its values (Update.h).
 //
 // Not here yet: a creature aboard a transport (its GUID and its place on it): the crews of the boats and zeppelins.
@@ -24,6 +22,7 @@
 // Its values are those the official servers send: a value of 0 is not sent.
 #pragma once
 
+#include "game/client/packets/Paths.h"
 #include "game/client/packets/Update.h"
 
 #include <cm/bytes/Expected.h>
@@ -51,45 +50,6 @@ inline constexpr std::uint8_t flying = 0x20; // since 2.4.3
 inline constexpr std::uint8_t water_walking = 0x40;
 inline constexpr std::uint8_t hovering = 0x80;
 } // namespace unit_motion
-
-struct PathPoint
-{
-    float x = 0;
-    float y = 0;
-    float z = 0;
-
-    friend bool operator==(PathPoint const&, PathPoint const&) = default;
-};
-
-enum class PathFacing : std::uint8_t
-{
-    none, // where the path leads
-    angle,
-    target,
-    point
-};
-
-struct UnitPath
-{
-    std::uint32_t id = 0;
-    std::uint32_t passed_ms = 0; // how long ago it left
-    std::uint32_t duration_ms = 0;
-    bool running = false;
-    bool flying = false; // a smooth curve
-    bool cyclic = false; // and starts again: it has no end
-    PathFacing facing = PathFacing::none;
-    float angle = 0;
-    std::uint64_t target = 0;
-    PathPoint point;
-    // Every point the client's curve needs: one before the first and one after the last too.
-    std::vector<PathPoint> points;
-    PathPoint end;
-
-    friend bool operator==(UnitPath const&, UnitPath const&) = default;
-};
-
-// The most points a path is read with (the tests).
-inline constexpr std::uint32_t max_path_points = 1000;
 
 struct CreatedUnit
 {

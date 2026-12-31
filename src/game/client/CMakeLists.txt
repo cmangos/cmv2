@@ -42,6 +42,7 @@ add_library(cm_game_client STATIC
     packets/Speeds.cpp
     packets/Spells.cpp
     packets/Talents.cpp
+    packets/Taxi.cpp
     packets/Texts.cpp
     packets/Trade.cpp
     packets/Ticket.cpp
@@ -84,6 +85,7 @@ cm_add_test(cm_game_client_tests DOMAINS game
         tests/SpellsTests.cpp
         tests/TablesTests.cpp
         tests/TalentsTests.cpp
+        tests/TaxiTests.cpp
         tests/TextsTests.cpp
         tests/TradeTests.cpp
         tests/TicketTests.cpp
@@ -91,7 +93,7 @@ cm_add_test(cm_game_client_tests DOMAINS game
         tests/UpdateTests.cpp
         tests/VendorTests.cpp
         tests/VersionTests.cpp
-    LIBS cm::game_client)
+    LIBS cm::game_client cm::game_movement)
 
 # After a change of a table: cmake --build <build> --target cm_game_tablegen
 find_package(Python3 3.9 QUIET COMPONENTS Interpreter)

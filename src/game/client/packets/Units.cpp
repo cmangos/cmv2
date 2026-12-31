@@ -9,7 +9,7 @@
 
 #include <algorithm>
 #include <bit>
-#include <cmath>
+#include <utility>
 
 namespace cm::client
 {
@@ -30,22 +30,6 @@ constexpr std::uint8_t flag_vehicle = 0x80;
 constexpr std::uint32_t high_guid = 11; // 2.4.3: what the official servers wrote most
 constexpr std::uint8_t most_mask_blocks = 0x32;
 
-// Every version has its numbers of the flags of a path.
-struct Numbers
-{
-    std::uint32_t running;
-    std::uint32_t flying;
-    std::uint32_t cyclic;
-    std::uint32_t face_point;
-    std::uint32_t face_target;
-    std::uint32_t face_angle;
-};
-constexpr std::array<Numbers, 3> numbers{{
-    {0x100, 0x200, 0x100000, 0x10000, 0x20000, 0x40000},
-    {0x100, 0x200, 0x100000, 0x10000, 0x20000, 0x40000},
-    {0x1000, 0x2000, 0x80000, 0x8000, 0x10000, 0x20000},
-}};
-
 // The movement flags of unit_motion's bits, in their order; 0: the version is not told of it.
 constexpr std::array<std::uint32_t, 8> motion_flags(Expansion expansion) noexcept
 {
@@ -54,28 +38,11 @@ constexpr std::array<std::uint32_t, 8> motion_flags(Expansion expansion) noexcep
             move_flag::water_walking, move_flag::hover};
 }
 
-void write_point(bytes::Writer& w, PathPoint const& p)
-{
-    w.f32(p.x);
-    w.f32(p.y);
-    w.f32(p.z);
-}
-
-PathPoint read_point(bytes::Reader& r)
-{
-    PathPoint p;
-    p.x = r.f32();
-    p.y = r.f32();
-    p.z = r.f32();
-    return p;
-}
-
 } // namespace
 
 template <link::Expansion E>
 void write_create_unit_block(std::vector<std::uint8_t>& out, CreatedUnit const& u, UnitPath const* path)
 {
-    constexpr auto const& n = numbers[static_cast<std::size_t>(E)];
     constexpr bool wotlk = E >= Expansion::wotlk;
 
     out.push_back(u.appears ? create_object2 : create_object);
@@ -114,36 +81,7 @@ void write_create_unit_block(std::vector<std::uint8_t>& out, CreatedUnit const& 
         w.f32(u.speeds[i]);
 
     if (path != nullptr)
-    {
-        std::uint32_t const facing = path->facing == PathFacing::angle    ? n.face_angle
-                                     : path->facing == PathFacing::target ? n.face_target
-                                     : path->facing == PathFacing::point  ? n.face_point
-                                                                          : 0;
-        w.u32(facing | (path->running ? n.running : 0) | (path->flying ? n.flying : 0) |
-              (path->cyclic ? n.cyclic : 0));
-        if (path->facing == PathFacing::angle)
-            w.f32(path->angle);
-        else if (path->facing == PathFacing::target)
-            w.u64(path->target);
-        else if (path->facing == PathFacing::point)
-            write_point(w, path->point);
-        w.u32(path->passed_ms);
-        w.u32(path->duration_ms);
-        w.u32(path->id);
-        if constexpr (wotlk)
-        {
-            w.f32(1); // the duration's factor, and the next one's
-            w.f32(1);
-            w.f32(0); // no jump: its fall, its start
-            w.u32(0);
-        }
-        w.u32(static_cast<std::uint32_t>(path->points.size()));
-        for (auto const& p : path->points)
-            write_point(w, p);
-        if constexpr (wotlk)
-            w.u8(path->flying ? 1 : 0); // the curve: straight lines, or smooth
-        write_point(w, path->end);
-    }
+        write_path<E>(w, *path);
 
     if constexpr (E == Expansion::classic)
         w.u32(1);
@@ -279,7 +217,6 @@ cm::expected<ReadUnit, std::string> read_create_unit_block(std::span<const std::
         return cm::unexpected("SMSG_UPDATE_OBJECT: a creature's block: " + std::string{what});
     };
     auto const expansion = detail::process_expansion();
-    auto const& n = numbers[static_cast<std::size_t>(expansion)];
     bool const wotlk = since(Expansion::wotlk);
     bytes::Reader r{body};
     ReadUnit out;
@@ -329,50 +266,10 @@ cm::expected<ReadUnit, std::string> read_create_unit_block(std::span<const std::
         u.speeds[i] = r.f32();
     if (out.moves)
     {
-        auto& p = out.path;
-        auto how = r.u32();
-        auto const take = [&how](std::uint32_t bit) {
-            bool const set = (how & bit) != 0;
-            how &= ~bit;
-            return set;
-        };
-        p.running = take(n.running);
-        p.flying = take(n.flying);
-        p.cyclic = take(n.cyclic);
-        if (take(n.face_angle))
-        {
-            p.facing = PathFacing::angle;
-            p.angle = r.f32();
-        }
-        else if (take(n.face_target))
-        {
-            p.facing = PathFacing::target;
-            p.target = r.u64();
-        }
-        else if (take(n.face_point))
-        {
-            p.facing = PathFacing::point;
-            p.point = read_point(r);
-        }
-        if (how != 0)
-            return failed("other path flags");
-        p.passed_ms = r.u32();
-        p.duration_ms = r.u32();
-        p.id = r.u32();
-        if (wotlk)
-        {
-            bool const plain = r.f32() == 1.0F && r.f32() == 1.0F && r.f32() == 0.0F && r.u32() == 0;
-            if (!plain)
-                return failed("a path with a jump, or cut short");
-        }
-        auto const count = r.u32();
-        if (!r.ok() || count > max_path_points)
-            return failed("too many points, or cut short");
-        for (std::uint32_t i = 0; i < count && r.ok(); ++i)
-            p.points.push_back(read_point(r));
-        if (wotlk && (r.u8() != 0) != p.flying)
-            return failed("a curve that is not its flag's");
-        p.end = read_point(r);
+        auto path = read_path(r);
+        if (!path)
+            return failed(path.error());
+        out.path = std::move(*path);
     }
     if (!wotlk)
         r.u32();

@@ -43,7 +43,7 @@ void write_speeds(bytes::Writer& w, std::array<float, 8> const& speeds)
 // A block that creates a player, up to its values.
 template <link::Expansion E>
 void write_player_block(std::vector<std::uint8_t>& out, std::uint8_t kind, std::uint64_t guid, bool self,
-                        MovementInfo const& movement, std::array<float, 8> const& speeds)
+                        MovementInfo const& movement, std::array<float, 8> const& speeds, UnitPath const* path = nullptr)
 {
     out.push_back(kind);
     write_packed_guid(out, guid);
@@ -56,12 +56,36 @@ void write_player_block(std::vector<std::uint8_t>& out, std::uint8_t kind, std::
     }
     else
         out.push_back(static_cast<std::uint8_t>(flags | flag_high_guid));
-    write_movement_info<E>(out, movement);
-    bytes::Writer w{40};
+    if (path == nullptr)
+        write_movement_info<E>(out, movement);
+    else
+    {
+        auto going = movement;
+        going.flags |= move_flag::spline_enabled | move_flag::forward; // without the second its client leaves it where the path begins
+        write_movement_info<E>(out, going);
+    }
+    bytes::Writer w{path == nullptr ? std::size_t{40} : 100 + 12 * path->points.size()};
     write_speeds<E>(w, speeds);
+    if (path != nullptr)
+        write_path<E>(w, *path);
     if constexpr (E < link::Expansion::wotlk)
         w.u32(E < link::Expansion::tbc ? 1 : 0); // HIGHGUID: unused for a player
     append(out, w);
+}
+
+// The movement of who is on a path. Its flag says so, which no client may send, and which the reader of what they send refuses: read without it.
+cm::expected<MovementInfo, std::string> read_on_path(bytes::Reader& r, std::uint32_t on_path)
+{
+    constexpr std::size_t longest = 128;
+    auto ahead = r;
+    bytes::Writer plain{longest};
+    plain.u32(ahead.u32() & ~on_path);
+    for (auto const byte : ahead.bytes(std::min(ahead.remaining(), longest)))
+        plain.u8(byte);
+    bytes::Reader without{plain.view()};
+    auto motion = read_movement_info(without);
+    r.skip(without.position());
+    return motion;
 }
 
 } // namespace
@@ -227,9 +251,9 @@ bool write_values_head(std::vector<std::uint8_t>& out, std::uint64_t guid)
 
 template <link::Expansion E>
 bool write_create_player_block(std::vector<std::uint8_t>& out, std::uint64_t guid, MovementInfo const& movement,
-                               std::array<float, 8> const& speeds)
+                               std::array<float, 8> const& speeds, UnitPath const* path)
 {
-    write_player_block<E>(out, create_object, guid, false, movement, speeds);
+    write_player_block<E>(out, create_object, guid, false, movement, speeds, path);
     return true;
 }
 
@@ -246,11 +270,11 @@ bool write_out_of_range_block(std::vector<std::uint8_t>& out, std::span<const st
 }
 
 template bool write_create_player_block<link::Expansion::classic>(std::vector<std::uint8_t>&, std::uint64_t,
-                                                                  MovementInfo const&, std::array<float, 8> const&);
+                                                                  MovementInfo const&, std::array<float, 8> const&, UnitPath const*);
 template bool write_create_player_block<link::Expansion::tbc>(std::vector<std::uint8_t>&, std::uint64_t,
-                                                              MovementInfo const&, std::array<float, 8> const&);
+                                                              MovementInfo const&, std::array<float, 8> const&, UnitPath const*);
 template bool write_create_player_block<link::Expansion::wotlk>(std::vector<std::uint8_t>&, std::uint64_t,
-                                                                MovementInfo const&, std::array<float, 8> const&);
+                                                                MovementInfo const&, std::array<float, 8> const&, UnitPath const*);
 template bool write_out_of_range_block<link::Expansion::classic>(std::vector<std::uint8_t>&,
                                                                  std::span<const std::uint64_t>);
 template bool write_out_of_range_block<link::Expansion::tbc>(std::vector<std::uint8_t>&,
@@ -390,9 +414,9 @@ cm::expected<UpdateBlocks, std::string> read_update_blocks(std::span<const std::
             return cm::unexpected(std::string{"SMSG_UPDATE_OBJECT: update flags of no player and no item"});
         if (o.flags & flag_living)
         {
-            if (auto ahead = r; (ahead.u32() & move_flag::spline_enabled) != 0 && since(Expansion::tbc))
-                return cm::unexpected(std::string{"SMSG_UPDATE_OBJECT: a player on a path: not written here"});
-            auto const motion = read_movement_info(r);
+            auto const on_path = to_wire(detail::process_expansion(), move_flag::spline_enabled);
+            o.moves = (bytes::Reader{r}.u32() & on_path) != 0;
+            auto const motion = o.moves ? read_on_path(r, on_path) : read_movement_info(r);
             if (!motion)
                 return cm::unexpected("SMSG_UPDATE_OBJECT: " + motion.error());
             o.motion = *motion;
@@ -404,6 +428,13 @@ cm::expected<UpdateBlocks, std::string> read_update_blocks(std::span<const std::
             for (auto const i : speeds_told(detail::process_expansion())) // those not told, left as they are
                 if (auto const speed = r.f32(); i < o.movement.speeds.size())
                     o.movement.speeds[i] = speed;
+            if (o.moves)
+            {
+                auto path = read_path(r);
+                if (!path)
+                    return cm::unexpected("SMSG_UPDATE_OBJECT: " + path.error());
+                o.path = std::move(*path);
+            }
         }
         else if (o.flags & flag_has_position)
         {
