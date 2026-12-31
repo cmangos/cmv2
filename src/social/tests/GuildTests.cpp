@@ -389,6 +389,43 @@ BOOST_AUTO_TEST_CASE(a_command_waits_for_its_session)
     BOOST_TEST((last(*b, 7, GuildEventKind::result)->code == GuildCode::unavailable));
 }
 
+// It asked and never came in: the answer is for that character, not for whoever has its session by then.
+BOOST_AUTO_TEST_CASE(an_answer_to_who_never_came_names_it)
+{
+    auto const from = [](auto command) {
+        command.session = 7;
+        command.account = 100 + 5007;
+        command.character = 5007;
+        return command;
+    };
+    msg::GuildCommand of_guild;
+    of_guild.verb = GuildVerb::invite;
+    msg::GroupCommand of_group;
+    of_group.verb = msg::GroupVerb::invite;
+    msg::DungeonCommand dungeon;
+    dungeon.verb = msg::DungeonVerb::join;
+    realm->chat.on_guild(relay_b, from(of_guild), now);
+    realm->chat.on_group(relay_b, from(of_group), now);
+    realm->chat.on_dungeon(relay_b, from(dungeon), now);
+    realm->chat.on_chat(relay_b, from(msg::ChatSend{}), now);
+    BOOST_TEST(realm->chat.waiting() == 4u);
+    now += 3s;
+    realm->tick(now);
+    distributor.pump();
+    std::vector<msg::Recipient> const it{{.session = 7, .character = 5007}};
+    std::size_t kinds = 0;
+    auto const check = [&](auto const& events) {
+        kinds += events.empty() ? 0 : 1;
+        for (auto const& event : events)
+            BOOST_TEST((event.to == it));
+    };
+    check(b->all<msg::GuildEvent>());
+    check(b->all<msg::GroupEvent>());
+    check(b->all<msg::DungeonEvent>());
+    check(b->all<msg::SystemEvent>());
+    BOOST_TEST(kinds == 4u);
+}
+
 // One rank below its own is the highest it can give.
 BOOST_AUTO_TEST_CASE(nobody_is_made_ones_equal)
 {

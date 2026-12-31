@@ -41,6 +41,7 @@ BOOST_FIXTURE_TEST_CASE(entries_are_indexed_by_guid_name_and_zone, Fixture)
     BOOST_TEST(presence.size() == 2u);
     BOOST_REQUIRE(presence.find(4211) != nullptr);
     BOOST_TEST(presence.find(4211)->route.session == 77u);
+    BOOST_TEST(presence.find(4211)->route.character == 4211u);
     BOOST_TEST(presence.find_name("MARIA")->guid == 4211u);
     BOOST_TEST(presence.find_name("maria")->guid == 4211u);
     BOOST_TEST(presence.find_name("Nobody") == nullptr);
@@ -137,6 +138,7 @@ BOOST_FIXTURE_TEST_CASE(a_resync_takes_the_list_and_puts_the_missing_in_transit,
                                           player(4214, 15, "Carl", {3001, 81}, 2)};
     BOOST_TEST(presence.resync(2001, list, now, changes) == 2u);
     BOOST_TEST(presence.find(4211)->route.session == 80u);
+    BOOST_TEST(presence.find(4211)->route.character == 4211u);
     BOOST_TEST(presence.find(4214) != nullptr);
     BOOST_TEST(presence.find(4212)->in_transit);
     now += 11s;
