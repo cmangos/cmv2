@@ -38,6 +38,7 @@ struct Told
         Clock::time_point until{};
         std::uint8_t effects = 0; // that act
         std::uint8_t count = 0;   // shown on it
+        std::uint8_t puts = 0;    // 2.4.3, of what makes no pile: put again, it is another one
         friend bool operator==(One const&, One const&) = default;
     };
     std::vector<One> all;
@@ -114,10 +115,12 @@ void show_slots(MapCopy& m, entt::entity who)
 
 std::vector<Told::One> told_now(MapCopy const& m, Auras const& auras)
 {
+    bool const tells_ends = client::since(link::Expansion::tbc) && client::before(link::Expansion::wotlk);
     std::vector<Told::One> out;
     for (auto const& aura : auras.all)
         if (auto const* const spell = aura.slot != Aura::no_slot ? spell_of(m, aura.spell) : nullptr)
-            out.push_back({aura.slot, aura.id, aura.spell, aura.stacks, aura.caster, aura.until, aura.effects, shown_count(m, aura, *spell)});
+            out.push_back({aura.slot, aura.id, aura.spell, aura.stacks, aura.caster, aura.until, aura.effects, shown_count(m, aura, *spell),
+                tells_ends && spell->cumulative_aura <= 1 ? aura.puts : std::uint8_t{0}});
     std::ranges::sort(out, {}, &Told::One::slot);
     return out;
 }
@@ -139,6 +142,20 @@ void tell_time(MapCopy const& m, entt::entity who, client::ShownAura const& aura
     m.send(caster, again ? Opcode::SMSG_SET_EXTRA_AURA_INFO_NEED_UPDATE : Opcode::SMSG_SET_EXTRA_AURA_INFO, client::write_set_extra_aura_info(guid, aura));
 }
 
+// 2.4.3: to who put it, before anything else of it, that its time is over. Likewise when it is put again and is no pile: its client would say else that it
+// was renewed, the next time that it comes.
+void tell_over(MapCopy const& m, entt::entity who, Told::One const& one)
+{
+    if (client::before(link::Expansion::tbc) || client::since(link::Expansion::wotlk))
+        return;
+    auto const caster = m.find(one.caster);
+    if (caster == entt::null || !m.registry().all_of<Client>(caster))
+        return;
+    auto const guid = m.ref(who).guid;
+    if (caster == who || contains(m.registry().get<Sight>(caster).seen, guid))
+        m.send(caster, Opcode::SMSG_CLEAR_EXTRA_AURA_INFO, client::write_clear_extra_aura_info(guid, one.spell));
+}
+
 void tell_changes(MapCopy& m, entt::entity who)
 {
     auto* const told = m.registry().try_get<Told>(who);
@@ -149,6 +166,9 @@ void tell_changes(MapCopy& m, entt::entity who)
         return;
     auto const shown = all_shown(m, who);
     std::vector<client::ShownAura> changes;
+    for (auto const& one : told->all)
+        if (auto const there = std::ranges::find(now, one.slot, &Told::One::slot); there == now.end() || there->id != one.id || there->puts != one.puts)
+            tell_over(m, who, one);
     for (auto const& one : told->all)
         if (!std::ranges::contains(now, one.slot, &Told::One::slot))
             changes.push_back({.slot = one.slot});
@@ -167,7 +187,7 @@ void tell_changes(MapCopy& m, entt::entity who)
             if (as_before == *before)
                 continue; // put out, or acting again, or a charge less: its time is what it was
         }
-        tell_time(m, who, aura, before != told->all.end() && before->id == one.id && before->stacks == one.stacks);
+        tell_time(m, who, aura, before != told->all.end() && before->id == one.id && before->stacks == one.stacks && before->puts == one.puts);
     }
     std::ranges::sort(changes, {}, &client::ShownAura::slot);
     if (client::since(link::Expansion::wotlk) && !changes.empty())

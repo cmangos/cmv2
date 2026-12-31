@@ -48,6 +48,7 @@ struct Aura
     std::uint8_t effects = 0; // of these, those that act: a better aura may put the others out for a time
     std::uint8_t level = 1;   // its caster's
     std::uint8_t stacks = 1;
+    std::uint8_t puts = 1; // how many times it was cast there, round and round
     std::uint8_t slot = no_slot;
     std::uint16_t charges = 0; // left, of one that counts them: Procs.h
     bool harmful = false;

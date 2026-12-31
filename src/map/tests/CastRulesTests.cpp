@@ -322,7 +322,7 @@ BOOST_DATA_TEST_CASE(a_spell_cuts_the_channel, each_version, version)
     play.cast(1, id::lesser_heal, 2);
     BOOST_TEST(!play.has(id::evocation)); // it goes with it
     auto const names = play.names(1);
-    std::string const gone = version == Expansion::wotlk ? " SMSG_AURA_UPDATE" : "";
+    std::string const gone = version == Expansion::wotlk ? " SMSG_AURA_UPDATE" : version == Expansion::tbc ? " SMSG_CLEAR_EXTRA_AURA_INFO" : ""; // as the official servers
     BOOST_TEST(names == "MSG_CHANNEL_UPDATE" + gone + " SMSG_SPELL_START");
     play.wait(1500ms);
     BOOST_TEST(play.heard(1, Opcode::SMSG_SPELL_GO).size() == 1U);

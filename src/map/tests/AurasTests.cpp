@@ -155,8 +155,21 @@ BOOST_DATA_TEST_CASE(what_takes_whose_place, each_version, version)
     play.told.clear();
     play.put(1, id::fortitude, 2);
     BOOST_TEST(play.on(2) == (Ids{id::battle_stance, id::fortitude}), boost::test_tools::per_element());
-    if (version == Expansion::tbc) // its client would show the old time else
-        BOOST_TEST(play.heard(1, Opcode::SMSG_SET_EXTRA_AURA_INFO_NEED_UPDATE).size() == 1U);
+    // As the official servers: the time it had is over, then the one it has now.
+    BOOST_TEST(play.heard(1, Opcode::SMSG_SET_EXTRA_AURA_INFO_NEED_UPDATE).empty());
+    auto const over = play.heard(1, Opcode::SMSG_CLEAR_EXTRA_AURA_INFO);
+    BOOST_TEST(over.size() == (version == Expansion::tbc ? 1U : 0U));
+    if (version == Expansion::tbc)
+    {
+        BOOST_TEST((over.at(0) == client::write_clear_extra_aura_info(2, id::fortitude)));
+        BOOST_TEST(play.names(1).contains("SMSG_CLEAR_EXTRA_AURA_INFO SMSG_SET_EXTRA_AURA_INFO"));
+    }
+    BOOST_TEST(play.heard(2, Opcode::SMSG_CLEAR_EXTRA_AURA_INFO).empty()); // it did not cast it
+    play.told.clear();
+    play.cancel(2, Opcode::CMSG_CANCEL_AURA, id::fortitude);
+    BOOST_TEST(play.heard(1, Opcode::SMSG_CLEAR_EXTRA_AURA_INFO).size() == (version == Expansion::tbc ? 1U : 0U));
+    BOOST_TEST(play.heard(1, Opcode::SMSG_UPDATE_OBJECT).empty()); // before it is seen to go
+    play.put(1, id::fortitude, 2);
     // A better rank, of another; the prayer, that is the same for many. The worse one is refused then.
     play.put(3, id::fortitude_2, 2);
     BOOST_TEST(play.on(2) == (Ids{id::battle_stance, id::fortitude_2}), boost::test_tools::per_element());

@@ -353,6 +353,7 @@ std::uint32_t put_aura(MapCopy& m, entt::entity on, AuraCast const& cast)
         aura.id = same->id;
         aura.slot = same->slot;
         aura.periods = same->periods;
+        aura.puts = static_cast<std::uint8_t>(same->puts + 1U);
         aura.next = same->next;
         aura.stacks = static_cast<std::uint8_t>(std::min<unsigned>(same->stacks + 1U, std::clamp<unsigned>(cast.spell.cumulative_aura, 1, 255)));
         if (same->caster != cast.caster) // a pile stays its first one's
