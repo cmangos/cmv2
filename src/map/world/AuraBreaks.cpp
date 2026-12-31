@@ -32,12 +32,18 @@ void on_cancel(MapCopy& m, entt::entity who, Packet const& packet)
 {
     auto const id = client::read_cancel_spell(packet.body);
     auto const* const spell = id ? spell_of(m, *id) : nullptr;
-    if (spell == nullptr || (spell->attributes & spells::attribute::not_cancelable) != 0 || !is_helpful(*spell))
+    if (spell == nullptr || (spell->attributes & spells::attribute::not_cancelable) != 0)
         return;
     if (form_of(*spell) != 0 && m.registry().get<Character>(who).identity.class_id == warrior)
         return; // never without a stance
-    remove_auras_of(m, who, *id);
-    settle(m, who);
+    std::vector<std::uint32_t> all;
+    for (auto const& aura : m.registry().get<Auras>(who).all)
+        if (aura.spell == *id && aura.origin == Aura::Origin::cast && !aura.harmful)
+            all.push_back(aura.id);
+    for (auto const one : all)
+        remove_aura(m, who, one);
+    if (!all.empty())
+        settle(m, who);
 }
 
 void look_at_the_fragile(MapCopy& m)

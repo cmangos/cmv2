@@ -185,7 +185,6 @@ void load(MapCopy& m, entt::entity who)
         aura.caster = row.caster_guid;
         aura.stacks = static_cast<std::uint8_t>(std::clamp<int>(row.stack_count, 1, 255));
         aura.level = level_of(m, who); // its caster's is not kept
-        aura.harmful = !is_helpful(*spell);
         aura.bears = damage_it_bears(m, who, *spell); // what it had borne is not kept
         if (spell->proc_charges != 0) // all of them, when none was written
             aura.charges = static_cast<std::uint16_t>(std::clamp<std::int64_t>(row.charges > 0 ? std::int64_t{row.charges} : std::int64_t{spell->proc_charges}, 1, UINT16_MAX));
@@ -219,6 +218,7 @@ void load(MapCopy& m, entt::entity who)
         }
         if (aura.laid == 0)
             continue;
+        aura.harmful = aura_harms(*spell, aura.laid, false); // whose enemy it was is not kept
         // By the rules of today: those it was kept with may have been others.
         aura.slot = free_slot(auras, aura.harmful);
         auto const welcome = welcome_of(m, who, aura);
@@ -406,7 +406,7 @@ void put_by_itself(MapCopy& m, entt::entity who, std::uint32_t spell)
     if (its == nullptr)
         return;
     auto const level = level_of(m, who);
-    put_aura(m, who, {.spell = *its, .caster = m.ref(who).guid, .level = level, .effects = aura_effects(*its), .harmful = !is_helpful(*its),
+    put_aura(m, who, {.spell = *its, .caster = m.ref(who).guid, .level = level, .effects = aura_effects(*its), .harmful = aura_harms(*its, aura_effects(*its), false),
         .amounts = amounts_of(*its, level, modifiers_of(m, who))});
 }
 

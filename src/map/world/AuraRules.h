@@ -77,8 +77,13 @@ inline constexpr std::int32_t last_form = 64;
 [[nodiscard]] bool passive_is_shown(link::Expansion version, gamedata::Spell const& spell) noexcept;
 // A cast of a spell with this aura does all it says. Not: a passive's, that is left out.
 [[nodiscard]] bool is_handled(link::Expansion version, std::uint16_t aura) noexcept;
-// For who has it. By what it changes, for the auras handled here; the client's own rule is not in its data.
+// A spell as a whole, by whom it is for and what it does by itself, whoever it is cast on.
 [[nodiscard]] bool is_helpful(gamedata::Spell const& spell) noexcept;
+// Cast on someone: what is for anyone, as a dispel, helps a friend and harms an enemy.
+[[nodiscard]] bool harms(gamedata::Spell const& spell, bool an_enemy) noexcept;
+// These effects of it, once they are on someone, are shown as something that harms: those alone, whatever else the spell does to others. `an_enemy`: of
+// who cast it. As the official servers.
+[[nodiscard]] bool aura_harms(gamedata::Spell const& spell, std::uint8_t effects, bool an_enemy) noexcept;
 
 // The spells whose passives a form has while it lasts; 0: no more.
 [[nodiscard]] std::array<std::uint32_t, 2> passives_of_form(std::uint8_t form) noexcept;

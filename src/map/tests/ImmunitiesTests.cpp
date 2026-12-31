@@ -291,6 +291,28 @@ BOOST_DATA_TEST_CASE(what_a_shield_stops, each_version, version)
     BOOST_TEST(!world::immune_to_damage(play.map(1), play.entity(1), 1));
 }
 
+// What is for anyone helps a friend and harms an enemy.
+BOOST_DATA_TEST_CASE(a_dispel_does_not_go_through_a_shield, each_version, version)
+{
+    Shields play{version};
+    std::vector<bool> harmful;
+    auto const receipt = world::listen<world::SpellGone>(play.map(2), [&](world::MapCopy&, world::SpellGone const& it) { harmful.push_back(it.harmful); });
+    play.put(3, id::blessing, 2);
+    play.put(1, id::mark, 2);
+    play.put(2, id::late_bubble, 2);
+    BOOST_TEST_REQUIRE(play.has(2, id::mark));
+    harmful.clear();
+    play.put(1, id::dispel, 2);
+    BOOST_TEST((play.miss() == Miss::immune));
+    BOOST_TEST(play.has(2, id::blessing));
+    BOOST_TEST(play.has(2, id::late_bubble));
+    BOOST_TEST(harmful == std::vector{true}, boost::test_tools::per_element());
+    play.put(3, id::dispel, 2); // a friend's does
+    BOOST_TEST((play.miss() == std::nullopt));
+    BOOST_TEST(!play.has(2, id::mark));
+    BOOST_TEST(harmful == (std::vector{true, false}), boost::test_tools::per_element());
+}
+
 BOOST_DATA_TEST_CASE(who_is_banished_is_not_healed, each_version, version)
 {
     Shields play{version};

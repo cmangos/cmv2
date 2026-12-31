@@ -72,6 +72,26 @@ constexpr std::array creatures{
     std::pair{13321U, 6297U},  // a frog
 };
 
+constexpr std::uint8_t itself = 1; // Spell::implicit_target_a
+constexpr std::uint8_t anyone = 25;
+constexpr std::uint32_t is_debuff = 0x04000000; // Spell::attributes
+
+constexpr bool is_for_enemies(std::uint8_t target) noexcept
+{
+    return target == 6 || target == 15 || target == 16 || target == 24 || target == 28 || target == 54 || target == 104;
+}
+
+bool effect_harms(gamedata::Spell const& spell, std::size_t i) noexcept
+{
+    auto const first = spell.implicit_target_a.at(i);
+    return (harms_by_ticks(spell.effect_aura.at(i)) && first != itself) || is_for_enemies(first) || is_for_enemies(spell.implicit_target_b.at(i));
+}
+
+bool is_for_anyone(gamedata::Spell const& spell, std::size_t i) noexcept
+{
+    return spell.effect.at(i) != 0 && (spell.implicit_target_a.at(i) == anyone || spell.implicit_target_b.at(i) == anyone);
+}
+
 } // namespace
 
 bool harms_by_ticks(std::uint16_t kind) noexcept
@@ -155,18 +175,35 @@ bool is_handled(link::Expansion version, std::uint16_t aura) noexcept
 
 bool is_helpful(gamedata::Spell const& spell) noexcept
 {
-    constexpr std::uint32_t is_debuff = 0x04000000;
     if ((spell.attributes & is_debuff) != 0)
         return false;
-    constexpr std::uint8_t itself = 1;
     for (std::size_t i = 0; i < 3; ++i)
-        if (harms_by_ticks(spell.effect_aura.at(i)) && spell.implicit_target_a.at(i) != itself)
+        if (effect_harms(spell, i))
             return false;
-    // Cast on an enemy, it harms.
-    auto const enemies = [](std::uint8_t target) {
-        return target == 6 || target == 15 || target == 16 || target == 24 || target == 28 || target == 54 || target == 104;
-    };
-    return std::ranges::none_of(spell.implicit_target_a, enemies) && std::ranges::none_of(spell.implicit_target_b, enemies);
+    return true;
+}
+
+bool harms(gamedata::Spell const& spell, bool an_enemy) noexcept
+{
+    if (!is_helpful(spell))
+        return true;
+    for (std::size_t i = 0; an_enemy && i < 3; ++i)
+        if (is_for_anyone(spell, i))
+            return true;
+    return false;
+}
+
+bool aura_harms(gamedata::Spell const& spell, std::uint8_t effects, bool an_enemy) noexcept
+{
+    constexpr std::uint32_t passive = 0x40;
+    if ((spell.attributes & is_debuff) != 0)
+        return true;
+    if ((spell.attributes & passive) != 0)
+        return false;
+    for (std::size_t i = 0; i < 3; ++i)
+        if ((effects >> i & 1U) != 0 && (effect_harms(spell, i) || (an_enemy && is_for_anyone(spell, i))))
+            return true;
+    return false;
 }
 
 std::array<std::uint32_t, 2> passives_of_form(std::uint8_t form) noexcept

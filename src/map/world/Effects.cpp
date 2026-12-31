@@ -77,10 +77,10 @@ std::uint8_t auras_among(gamedata::Spell const& spell, std::uint8_t effects) noe
 }
 
 // How long its auras last on this one: what holds another player holds it less and less. Nothing: they have no end. 0: not at all.
-std::optional<std::uint32_t> lasting(MapCopy const& m, entt::entity caster, entt::entity on, gamedata::Spell const& spell, spells::Caster const& how, bool by_a_proc)
+std::optional<std::uint32_t> lasting(MapCopy const& m, entt::entity caster, entt::entity on, gamedata::Spell const& spell, spells::Caster const& how, bool hostile, bool by_a_proc)
 {
     auto const lasts = spells::duration(magic(m)->spells, spell, how);
-    if (!lasts || *lasts == 0 || on == caster || is_helpful(spell))
+    if (!lasts || *lasts == 0 || on == caster || !harms(spell, hostile))
         return lasts;
     return held_for(m, on, spell, *lasts, by_a_proc);
 }
@@ -90,7 +90,7 @@ spells::Stopped kept_away(MapCopy const& m, entt::entity caster, entt::entity on
 {
     auto out = stopped_by_immunity(m, caster, on, spell, effects, hostile);
     auto const auras = auras_among(spell, effects);
-    if (out.whole || auras == 0 || spells::duration(magic(m)->spells, spell, how).value_or(0) == 0 || lasting(m, caster, on, spell, how, false) != 0U)
+    if (out.whole || auras == 0 || spells::duration(magic(m)->spells, spell, how).value_or(0) == 0 || lasting(m, caster, on, spell, how, hostile, false) != 0U)
         return out;
     out.effects = static_cast<std::uint8_t>(out.effects | auras);
     out.whole = without(effects, out.effects) == 0;
@@ -138,8 +138,9 @@ void put(MapCopy& m, Landing const& it, std::uint8_t effects)
             return;
     auto how = caster_of(m, it.caster, it.spell);
     how.combo_points = it.sent.points;
-    AuraCast cast{.spell = it.spell, .caster = m.ref(it.caster).guid, .level = it.sent.level, .effects = effects, .harmful = !is_helpful(it.spell)};
-    if (auto const lasts = lasting(m, it.caster, it.on, it.spell, how, it.sent.by_a_proc))
+    AuraCast cast{.spell = it.spell, .caster = m.ref(it.caster).guid, .level = it.sent.level, .effects = effects,
+        .harmful = aura_harms(it.spell, effects, it.sent.harmful)};
+    if (auto const lasts = lasting(m, it.caster, it.on, it.spell, how, it.sent.harmful, it.sent.by_a_proc))
         cast.lasts = std::chrono::milliseconds{*lasts};
     for (std::size_t i = 0; i < 3; ++i)
         if (is_there(effects, i))

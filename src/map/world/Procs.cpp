@@ -191,7 +191,7 @@ void cast_it(MapCopy& m, entt::entity self, Going const& it)
         return;
     }
     // Neither one that harms on a friend, nor one that helps on an enemy.
-    if (is_helpful(*spell) == may_strike(m, self, on))
+    if (bool const enemy = may_strike(m, self, on); harms(*spell, enemy) != enemy)
         return;
     cast_by_a_proc(m, self, {.spell = it.cast, .on = on, .amount = it.amount, .starts = it.starts});
 }

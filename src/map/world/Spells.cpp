@@ -231,7 +231,7 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
     }
     FromCast const from{.number = ++m.registry().ctx().emplace<CastNumbers>().last, .cost = paid.amount,
         .sets_off = cast.by_a_proc || (!cast.triggered && (!cast.item || spell.spell_class_mask != spells::ClassMask{}))}; // an item's own sets nothing off
-    bool const hostile = on_unit && !is_helpful(spell) && may_strike(m, who, on);
+    bool const hostile = on_unit && may_strike(m, who, on) && harms(spell, true);
     auto reaching = all_reached(
         m, {.caster = who, .on = on_unit ? on : entt::null, .spell = spell, .how = caster, .place = aimed_at(cast.targets), .triggered = cast.triggered, .amount = cast.amount}, hostile, go);
     for (auto& [one, sent] : reaching.others)
