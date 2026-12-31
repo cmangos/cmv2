@@ -24,6 +24,7 @@
 //     do=script                 script: nobody wrote what it does, and nothing goes off; nothing: it is not for that; spend, breaks: see ProcAct
 //     do=renew                  the auras of `cast_bits` that who has the aura put on `to` last as long as when they came
 //     cast_bits=6:8000
+//     charges=1                 how many times the aura serves, when the client does not say: it is asked of its spell, not of the effect (Charges.h)
 //
 // Without any of it the table is made of what the client says: most auras go off, some too often. summary() says how it was made.
 #pragma once
@@ -164,6 +165,7 @@ struct ProcNote
     std::optional<Bits> cast_bits{};
     std::optional<std::uint16_t> on{};
     std::optional<std::uint16_t> part{};
+    std::optional<std::uint16_t> charges{};
     std::optional<std::uint8_t> schools{};
     std::optional<std::uint8_t> over{};
     std::optional<std::uint8_t> most{};

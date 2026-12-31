@@ -113,7 +113,8 @@ public:
 
     // One modifier comes, or goes (the same with the amount negated): each bit of its mask, with what it comes to now.
     // Bits and operations the version's client has not are left out. The client is told of them all, even of those it does nothing with.
-    std::vector<Total> add(Op op, bool percent, ClassMask const& mask, std::int32_t amount);
+    // `counted`: the number of the aura that gives it, when it has charges that casts spend (Charges.h); they grow with time.
+    std::vector<Total> add(Op op, bool percent, ClassMask const& mask, std::int32_t amount, std::uint32_t counted = 0);
     [[nodiscard]] std::span<const Total> totals() const noexcept { return m_totals; } // none is 0
 
     struct Sum
@@ -125,6 +126,12 @@ public:
     };
     // A modifier counts once for each bit it shares with the spell, or once in all: client_counts().
     [[nodiscard]] Sum sum(gamedata::Spell const& spell, Op op) const noexcept;
+
+    // Which of the `counted` ones changed this value of the spell, the oldest first. Of a cost or a time, those that are needed to bring it down to nothing,
+    // the talents counted before them.
+    [[nodiscard]] std::vector<std::uint32_t> counted(gamedata::Spell const& spell, Op op, std::int32_t value) const;
+    [[nodiscard]] bool counts_some() const noexcept { return !m_counted.empty(); }
+    [[nodiscard]] Modifiers without(std::uint32_t counted) const;
 
     // (value + flat) × percent, towards 0.
     [[nodiscard]] std::int32_t apply(gamedata::Spell const& spell, Op op, std::int32_t value) const noexcept;
@@ -139,7 +146,24 @@ private:
         std::int32_t value = 0;
     };
 
+    struct Counted // nearly always none
+    {
+        std::uint32_t aura = 0;
+        Op op{};
+        bool percent = false;
+        ClassMask mask{};
+        std::int32_t value = 0;
+    };
+    struct Whole64
+    {
+        std::int64_t flat = 0;
+        std::int64_t percent = 100; // as it comes, below 0 too
+    };
+    [[nodiscard]] bool is_for(gamedata::Spell const& spell) const noexcept;
+    [[nodiscard]] Whole64 summed(gamedata::Spell const& spell, Op op) const noexcept;
+
     std::vector<Total> m_totals; // in no order: a few dozen at most
+    std::vector<Counted> m_counted;
     std::vector<Whole> m_whole;
     link::Expansion m_version;
     std::uint8_t m_family = 0;

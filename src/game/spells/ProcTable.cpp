@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "game/spells/ProcTable.h"
 
+#include "game/spells/Charges.h"
 #include "game/spells/Targets.h"
 #include "gamedata/TextTable.h"
 
@@ -165,6 +166,7 @@ bool read_key(std::string_view key, std::string_view value, ProcNote& note)
     if (key == "cast") return read_number(value, 10, 0xFFFFFF, note.cast);
     if (key == "of") return read(of_words, value, note.of);
     if (key == "part") return read_number(value, 10, 10000, note.part);
+    if (key == "charges") return read_number(value, 10, 255, note.charges) && *note.charges != 0;
     if (key == "over") return read_number(value, 10, 255, note.over) && *note.over != 0;
     if (key == "most") return read_number(value, 10, 100, note.most);
     if (key == "to") return read(to_words, value, note.to);
@@ -190,6 +192,7 @@ void over(ProcNote& below, ProcNote const& above)
     over(below.cast_bits, above.cast_bits);
     over(below.on, above.on);
     over(below.part, above.part);
+    over(below.charges, above.charges);
     over(below.schools, above.schools);
     over(below.over, above.over);
     over(below.most, above.most);
@@ -341,7 +344,7 @@ ProcAct act_of(gamedata::Spell const& spell, std::size_t effect, bool cast_exist
         break;
     default: break;
     }
-    return spell.proc_charges != 0 ? ProcAct::spend : ProcAct::nothing;
+    return spell.proc_charges != 0 && !spent_by_casts(spell) ? ProcAct::spend : ProcAct::nothing;
 }
 
 ProcTo to_of(gamedata::Spell const& cast)

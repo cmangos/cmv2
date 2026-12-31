@@ -5,6 +5,16 @@
 # the official servers of 3.3.5a sent, where the two differ.
 #
 # games  spell  effect  what is so
+tbc,wotlk 17941 0 charges=1 # Shadow Trance: the client gives it none, and shows none, but the next spell takes it away
+tbc,wotlk 22008 0 charges=1 # Netherwind Focus: the client gives it none, and shows none, but the next spell takes it away
+tbc,wotlk 31834 0 charges=1 # Light's Grace: the client gives it none, and shows none, but the next spell takes it away
+tbc,wotlk 34936 0 charges=1 # Backlash: the client gives it none, and shows none, but the next spell takes it away
+wotlk 44401 0 charges=1 # Missile Barrage: the client gives it none, and shows none, but the next spell takes it away
+wotlk 48108 0 charges=1 # Hot Streak: the client gives it none, and shows none, but the next spell takes it away
+wotlk 51124 0 charges=1 # Killing Machine: the client gives it none, and shows none, but the next spell takes it away
+wotlk 54741 0 charges=1 # Firestarter: the client gives it none, and shows none, but the next spell takes it away
+wotlk 57761 0 charges=1 # Fireball!: the client gives it none, and shows none, but the next spell takes it away
+wotlk 64823 0 charges=1 # Elune's Wrath: the client gives it none, and shows none, but the next spell takes it away
 vanilla 324 0 on=empty rest=3500 cast=26364 to=other # Lightning Shield, rank 1
 vanilla 325 0 on=empty rest=3500 cast=26365 to=other # Lightning Shield, rank 2
 vanilla 905 0 on=empty rest=3500 cast=26366 to=other # Lightning Shield, rank 3
