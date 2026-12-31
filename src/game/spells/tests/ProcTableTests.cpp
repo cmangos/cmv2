@@ -202,6 +202,11 @@ BOOST_AUTO_TEST_CASE(real_auras_that_listen)
         BOOST_TEST_REQUIRE(data.has_value());
         ProcTable const table{*data, ClassMasks{version}, ProcNotes::own(version)};
         BOOST_TEST_MESSAGE(cm::link::to_string(version) << ": " << table.told());
+        // Without our own lines it is made all the same, and says so.
+        ProcTable const alone{*data, ClassMasks{version}, ProcNotes{version}};
+        BOOST_TEST(alone.summary().noted == 0U);
+        BOOST_TEST(alone.summary().scripts > table.summary().scripts);
+        BOOST_TEST_MESSAGE("  alone: " << alone.told());
         BOOST_TEST(table.summary().unknown == 0U);
         BOOST_TEST(table.summary().spells > (version == Expansion::classic ? 900U : version == Expansion::tbc ? 1200U : 1900U));
         auto const wrath = table.of(12322); // Unbridled Wrath

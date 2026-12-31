@@ -138,7 +138,7 @@ BOOST_AUTO_TEST_CASE(those_that_were_measured)
     for (auto const version : {Expansion::classic, Expansion::tbc, Expansion::wotlk})
     {
         Bench bench{version};
-        auto& vengeance = bench.aura(20049, 0x15550); // here not of swings
+        auto& vengeance = bench.aura(20049, 0x11154);
         vengeance.attributes_ex_c = 0x00080000;
         bench.aura(12322, 0x4).proc_chance = 40; // Unbridled Wrath
         auto& wisdom = bench.aura(20186, 0x222A8);
@@ -153,15 +153,15 @@ BOOST_AUTO_TEST_CASE(those_that_were_measured)
         bench.put(1, 20049);
         bench.put(2, 12322);
 
-        // Unbridled Wrath, of a swing: after it is told. Vengeance, of a critical strike only: before.
+        // Vengeance, of a critical strike only: before the blow is told; Unbridled Wrath, after.
         auto const crit = bench.happen({.on = proc_on::crit, .damage = 100});
-        BOOST_TEST_REQUIRE(crit.size() == 1U);
-        BOOST_TEST((crit[0].place == 2 && !crit[0].instant && crit[0].to == ProcTo::self));
-        auto const melee = spell_of(2);
-        auto const strike = bench.happen({.on = proc_on::crit, .spell = &melee, .damage = 100});
-        BOOST_TEST_REQUIRE(strike.size() == 1U);
-        BOOST_TEST((strike[0].place == 1 && strike[0].instant));
-        BOOST_TEST(bench.happen({.spell = &melee, .damage = 100}).empty());
+        BOOST_TEST_REQUIRE(crit.size() == 2U);
+        BOOST_TEST((crit[0].place == 2 && !crit[0].instant && crit[0].cast == 900U && crit[0].to == ProcTo::self));
+        BOOST_TEST((crit[1].place == 1 && crit[1].instant));
+        bench.now += 60'000;
+        auto const hit = bench.happen(swing);
+        BOOST_TEST_REQUIRE(hit.size() == 1U);
+        BOOST_TEST(hit[0].place == 2);
 
         if (version != Expansion::wotlk)
             continue;

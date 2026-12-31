@@ -101,7 +101,7 @@ struct Proc
     ProcLine const* line = nullptr; // what of the aura goes off; null: only a charge that a miss burned
     std::uint8_t place = 0;         // of the aura
     ProcAct act = ProcAct::nothing;
-    ProcTo to = ProcTo::self;       // never `side`: settled
+    ProcTo to = ProcTo::self;       // never `side`: settled. A spell that goes to its own caster (Targets.h) is cast by who gets it, whoever that is
     bool instant = false;
     bool spends = false;            // a charge of the aura: once for an event, on its first line. Without any left, the aura is to be taken away
     std::uint32_t cast = 0;
