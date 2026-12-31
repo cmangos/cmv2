@@ -29,7 +29,7 @@ inline constexpr std::uint32_t no_magic = 60909;      // no attack power of a sp
 
 inline constexpr float yards_of_a_shout(Expansion version)
 {
-    return version == Expansion::wotlk ? 30 : 20;
+    return version == Expansion::wotlk ? 30.0F : 20.0F;
 }
 
 inline Magic with_group_spells(Expansion version)
