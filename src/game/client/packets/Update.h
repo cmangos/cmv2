@@ -132,6 +132,19 @@ bool write_values_head(std::vector<std::uint8_t>& out, std::uint64_t guid);
 template <link::Expansion E>
 bool write_create_player_block(std::vector<std::uint8_t>& out, std::uint64_t guid, MovementInfo const& movement,
                                std::array<float, 8> const& speeds, UnitPath const* path = nullptr);
+// One block that creates what stands where it is and is neither a unit nor a game object: a corpse, an area on the ground (type 6); its values follow.
+struct Still
+{
+    std::uint64_t guid = 0;
+    std::uint8_t type_id = 0;
+    bool appears = false; // before the client's eyes: CREATE_OBJECT2
+    float x = 0;
+    float y = 0;
+    float z = 0;
+    float orientation = 0;
+};
+template <link::Expansion E>
+void write_create_still_block(std::vector<std::uint8_t>& out, Still const& what);
 // One block OUT_OF_RANGE_OBJECTS: the objects the client forgets; the same in the three versions.
 template <link::Expansion E>
 bool write_out_of_range_block(std::vector<std::uint8_t>& out, std::span<const std::uint64_t> guids);

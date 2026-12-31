@@ -69,6 +69,7 @@ inline constexpr std::uint32_t through_walls = 0x00000004;
 inline constexpr std::uint32_t any_level_target = 0x00000008;
 inline constexpr std::uint32_t auto_repeat = 0x00000020;
 inline constexpr std::uint32_t quiet_failure = 0x00000080;
+inline constexpr std::uint32_t jumps_from_caster = 0x00001000; // to the nearest of who casts, not of the one before
 inline constexpr std::uint32_t while_invisible = 0x00004000; // nor does it end invisibility
 inline constexpr std::uint32_t keeps_attack_timers = 0x00020000;
 inline constexpr std::uint32_t without_its_form = 0x00080000; // its forms bind only who is in one
@@ -102,6 +103,7 @@ namespace attribute_ex_d
 inline constexpr std::uint32_t while_casting = 0x00000080; // beside another spell, neither stopping the other
 inline constexpr std::uint32_t weapon_speed_cost = 0x00000400;
 inline constexpr std::uint32_t not_in_arena = 0x00010000;
+inline constexpr std::uint32_t jumping_missile = 0x00040000; // a shield, a hammer: it goes from one to another
 inline constexpr std::uint32_t never_bounces = 0x00100000; // a stronger aura of its kind does not keep it out
 inline constexpr std::uint32_t flying_area = 0x04000000;   // only where one may fly
 // Of its first effect, the two next bits of the others: when this effect finds nothing to dispel the spell is refused, whatever else it does.

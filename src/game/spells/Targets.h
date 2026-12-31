@@ -53,6 +53,10 @@ struct Reach
     std::uint8_t target = 0; // the unit it is cast on
     std::uint8_t pet = 0;
     std::uint8_t allies = 0; // of a group: Allies.h. Who casts, or the unit it is cast on, has them too, and is counted above
+    std::uint8_t enemies = 0; // around, or in front: Enemies.h
+    std::uint8_t jumps = 0;   // from who is counted above, to others: likewise
+    std::uint8_t ground = 0;  // laid there: likewise
+    std::uint8_t here = 0;    // another spell that who casts sets off where it stands: for nobody by itself
     std::uint8_t world = 0;  // to be asked of the world: who is around, places, objects
     std::uint8_t unknown = 0; // by a kind of target not known here: not to be cast
 

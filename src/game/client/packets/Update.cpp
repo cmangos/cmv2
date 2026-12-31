@@ -281,6 +281,45 @@ template bool write_out_of_range_block<link::Expansion::tbc>(std::vector<std::ui
                                                              std::span<const std::uint64_t>);
 template bool write_out_of_range_block<link::Expansion::wotlk>(std::vector<std::uint8_t>&,
                                                                std::span<const std::uint64_t>);
+
+template <link::Expansion E>
+void write_create_still_block(std::vector<std::uint8_t>& out, Still const& what)
+{
+    out.push_back(what.appears ? create_object_new : create_object);
+    write_packed_guid(out, what.guid);
+    bytes::Writer w{48};
+    auto const place = [&] {
+        w.f32(what.x);
+        w.f32(what.y);
+        w.f32(what.z);
+    };
+    w.u8(what.type_id);
+    if constexpr (E >= link::Expansion::wotlk)
+    {
+        w.u16(flag_position | flag_has_position);
+        w.u8(0); // the packed GUID of what carries it
+        place();
+        place();
+        w.f32(what.orientation);
+        w.f32(what.orientation);
+    }
+    else
+    {
+        w.u8(E == link::Expansion::classic ? flag_high_guid | flag_has_position : flag_low_guid | flag_high_guid | flag_has_position);
+        place();
+        w.f32(what.orientation);
+        if constexpr (E == link::Expansion::classic)
+            w.u32(1);
+        else
+            w.u64(what.guid); // its low word, its high word
+    }
+    auto const all = w.view();
+    out.insert(out.end(), all.begin(), all.end());
+}
+
+template void write_create_still_block<link::Expansion::classic>(std::vector<std::uint8_t>&, Still const&);
+template void write_create_still_block<link::Expansion::tbc>(std::vector<std::uint8_t>&, Still const&);
+template void write_create_still_block<link::Expansion::wotlk>(std::vector<std::uint8_t>&, Still const&);
 template void write_update_head<link::Expansion::classic>(std::vector<std::uint8_t>&, std::uint32_t, bool);
 template void write_update_head<link::Expansion::tbc>(std::vector<std::uint8_t>&, std::uint32_t, bool);
 template void write_update_head<link::Expansion::wotlk>(std::vector<std::uint8_t>&, std::uint32_t, bool);

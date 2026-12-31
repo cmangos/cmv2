@@ -17,7 +17,6 @@ namespace
 
 constexpr std::uint8_t a_fall = 2;
 constexpr std::uint32_t no_map = 0xFFFFFFFF;
-constexpr std::uint8_t create_object = 2;
 constexpr std::uint8_t type_corpse = 7;
 
 void write_xyz(bytes::Writer& w, WorldPlace const& at)
@@ -127,32 +126,7 @@ cm::expected<MoveOrderAck, std::string> read_water_walk_ack(std::span<const std:
 template <link::Expansion E>
 void write_create_corpse_block(std::vector<std::uint8_t>& out, std::uint64_t guid, float x, float y, float z, float orientation)
 {
-    out.push_back(create_object);
-    write_packed_guid(out, guid);
-    bytes::Writer w{48};
-    WorldPlace const at{.map = 0, .x = x, .y = y, .z = z};
-    w.u8(type_corpse);
-    if constexpr (E >= link::Expansion::wotlk)
-    {
-        w.u16(0x140);
-        w.u8(0); // the packed GUID of what carries it
-        write_xyz(w, at);
-        write_xyz(w, at);
-        w.f32(orientation);
-        w.f32(orientation);
-    }
-    else
-    {
-        w.u8(E == link::Expansion::classic ? 0x50 : 0x58);
-        write_xyz(w, at);
-        w.f32(orientation);
-        if constexpr (E == link::Expansion::classic)
-            w.u32(1);
-        else
-            w.u64(guid);
-    }
-    auto const all = w.view();
-    out.insert(out.end(), all.begin(), all.end());
+    write_create_still_block<E>(out, {.guid = guid, .type_id = type_corpse, .x = x, .y = y, .z = z, .orientation = orientation});
 }
 
 template void write_create_corpse_block<link::Expansion::classic>(std::vector<std::uint8_t>&, std::uint64_t, float, float, float, float);

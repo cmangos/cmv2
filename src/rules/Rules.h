@@ -26,6 +26,10 @@ enum class Rule : std::uint8_t
     combat_control_forget,
     combat_break_damage,
     cast_early,
+    cast_area_targets,
+    cast_cone_angle,
+    cast_jump_distance,
+    cast_moving_distance,
     proc_delay,
     death_release_time,
     death_delay_step,
@@ -68,7 +72,7 @@ struct RuleDef
     std::string_view description;
 };
 
-inline constexpr std::array<RuleDef, 40> all{{
+inline constexpr std::array<RuleDef, 44> all{{
     {Rule::duel_countdown, "duel.countdown", 3, 1, 60, "seconds", "Between the moment a duel is accepted and its beginning"}, // below 1, the clients count for ever
     {Rule::duel_leave_distance, "duel.leave_distance", 50, 5, 500, "yards", "Who goes farther than this from the flag of its duel is told to come back"},
     {Rule::duel_return_distance, "duel.return_distance", 40, 5, 500, "yards", "How near the flag it must come back"},
@@ -80,6 +84,10 @@ inline constexpr std::array<RuleDef, 40> all{{
     {Rule::combat_control_forget, "combat.control_forget", 15, 0, 600, "seconds", "The same again holds half as long, then a quarter, then not at all; it is whole again this long after the end of the last"},
     {Rule::combat_break_damage, "combat.break_damage", 1, 0, 100, "times", "The damage that a root or a fear bears before it breaks, as many times that of the original game; 0: the first blow breaks it"},
     {Rule::cast_early, "cast.early", 0.4, 0, 1.5, "seconds", "How long before the end of a recovery a spell is let go already: what a client asks does not come that regularly"},
+    {Rule::cast_area_targets, "cast.area_targets", 10, 0, 1000, "targets", "The damage a spell does at once to all those around is whole for this many; for more of them, each has less, and they have as much together (3.3.5a). 0: never less"},
+    {Rule::cast_cone_angle, "cast.cone_angle", 104, 1, 360, "degrees", "How wide a spell goes that strikes all those in front, half on each side"},
+    {Rule::cast_jump_distance, "cast.jump_distance", 10, 0, 100, "yards", "How far a spell jumps from one to the next: lightning, a cleave, a healing (a quarter farther in 3.3.5a)"},
+    {Rule::cast_moving_distance, "cast.moving_distance", 2, 0, 50, "yards", "How much farther goes a spell that strikes around who casts it, or in front, while it runs"},
     {Rule::proc_delay, "proc.delay", 0.4, 0, 5, "seconds", "What an aura or a talent sets off comes this long after the spell that did it; after a blow of a weapon, up to twice that. Those that go with the blow itself never wait"},
     {Rule::death_release_time, "death.release_time", 360, 1, 3600, "seconds", "Who is dead and does not release its spirit is released after this (its client always shows 6 minutes)"},
     {Rule::death_delay_step, "death.delay_step", 30, 0, 600, "seconds", "How much longer a ghost waits for its corpse with each death that follows another soon; the first one: nothing"},

@@ -28,15 +28,15 @@ BOOST_AUTO_TEST_CASE(who_has_each_effect)
     auto const fireball = made([](auto& s) { s.effect = {2, 6, 0}; s.implicit_target_a = {6, 6, 0}; });
     BOOST_TEST((reach_of(fireball, true) == Reach{.target = 3}));
     auto const drain = made([](auto& s) { s.effect = {6, 6, 6}; s.implicit_target_a = {6, 1, 22}; s.implicit_target_b = {0, 0, 15}; });
-    BOOST_TEST((reach_of(drain, true) == Reach{.caster = 2, .target = 1, .world = 4}));
+    BOOST_TEST((reach_of(drain, true) == Reach{.caster = 2, .target = 1, .enemies = 4}));
     auto const heal = made([](auto& s) { s.effect = {10, 0, 0}; s.implicit_target_a = {21, 0, 0}; });
     BOOST_TEST((reach_of(heal, false) == Reach{.caster = 1}));
     auto const lightning = made([](auto& s) { s.effect = {2, 0, 0}; s.implicit_target_a = {6, 0, 0}; s.effect_chain_targets = {3, 0, 0}; });
-    BOOST_TEST((reach_of(lightning, true) == Reach{.target = 1, .world = 1}));
+    BOOST_TEST((reach_of(lightning, true) == Reach{.target = 1, .jumps = 1}));
     auto const wave = made([](auto& s) { s.effect = {10, 0, 0}; s.implicit_target_a = {45, 0, 0}; });
     BOOST_TEST((reach_of(wave, true) == Reach{.target = 1})); // Healing Wave
     auto const chain = made([](auto& s) { s.effect = {10, 0, 0}; s.implicit_target_a = {45, 0, 0}; s.effect_chain_targets = {3, 0, 0}; });
-    BOOST_TEST((reach_of(chain, true) == Reach{.target = 1, .world = 1}));
+    BOOST_TEST((reach_of(chain, true) == Reach{.target = 1, .jumps = 1}));
     auto const strange = made([](auto& s) { s.effect = {2, 0, 0}; s.implicit_target_a = {110, 0, 0}; });
     BOOST_TEST((reach_of(strange, true) == Reach{.unknown = 1}));
     auto const silent = made([](auto& s) { s.effect = {3, 0, 0}; });

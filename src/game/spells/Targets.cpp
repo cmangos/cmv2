@@ -3,6 +3,7 @@
 
 #include "game/spells/Allies.h"
 #include "game/spells/Attributes.h"
+#include "game/spells/Enemies.h"
 
 namespace cm::spells
 {
@@ -10,6 +11,7 @@ namespace cm::spells
 namespace
 {
 
+constexpr std::uint8_t effect_trigger = 64;
 constexpr std::uint8_t effect_glyph = 74; // in one's own socket, though its row names an enemy
 
 } // namespace
@@ -136,6 +138,28 @@ Reach reach_of(gamedata::Spell const& spell, bool on_unit) noexcept
                 add(out.caster);
             continue;
         }
+        if (enemies_of(spell, i) != Around::nobody)
+        {
+            add(out.enemies);
+            continue;
+        }
+        if (ground_of(spell, i) != Around::nobody)
+        {
+            add(out.ground);
+            continue;
+        }
+        if (jumping_of(spell, i))
+        {
+            add(on_unit ? out.target : out.caster);
+            add(out.jumps);
+            continue;
+        }
+        // Another spell, that who casts sets off where it stands.
+        if (spell.effect[i] == effect_trigger && (spell.implicit_target_a[i] == 18 || spell.implicit_target_a[i] == 22) && spell.implicit_target_b[i] == 0)
+        {
+            add(out.here);
+            continue;
+        }
         auto const a = target_rule(spell.implicit_target_a[i]);
         auto const b = target_rule(spell.implicit_target_b[i]);
         if (a.where == Where::nowhere && b.where == Where::nowhere)
@@ -157,8 +181,7 @@ Reach reach_of(gamedata::Spell const& spell, bool on_unit) noexcept
             case Where::object:
             case Where::channel: add(out.world); break;
             }
-        // A healing that jumps: the first is known, the others are to be found. (45 alone does not jump: Healing Wave has it, for one target.) 37 and 61: Allies.h
-        // has them but for what is kept around someone, and for the dead.
+        // 37 and 61: Allies.h has them but for what is kept around someone, and for the dead.
         auto const spreads = [](std::uint8_t implicit) { return implicit == 37 || implicit == 61; };
         if (spell.effect_chain_targets[i] > 1 || spreads(spell.implicit_target_a[i]) || spreads(spell.implicit_target_b[i]))
             add(out.world);
