@@ -75,6 +75,7 @@ inline constexpr std::uint32_t battleground = 0x00000800;
 inline constexpr std::uint32_t on_ghost = 0x00001000;
 inline constexpr std::uint32_t lasts_in_death = 0x00100000; // its aura
 inline constexpr std::uint32_t off_hand_weapon = 0x01000000;
+inline constexpr std::uint32_t as_a_tick = 0x02000000;      // its damage disturbs no cast
 inline constexpr std::uint32_t any_condition = 0x10000000;  // neither its caster's state nor its target's counts
 inline constexpr std::uint32_t no_modifiers = 0x20000000;   // neither talents nor haste
 } // namespace attribute_ex_c
@@ -102,8 +103,15 @@ inline constexpr std::uint32_t any_caster_state = 0x01000000;
 namespace attribute_ex_f
 {
 inline constexpr std::uint32_t no_attack = 0x00000004;
+inline constexpr std::uint32_t never_put_back = 0x00008000; // by a blow, while it is cast
 inline constexpr std::uint32_t category_not_modified = 0x80000000;
 } // namespace attribute_ex_f
+
+// Spell::attributes_ex_g: 3.3.5a
+namespace attribute_ex_g
+{
+inline constexpr std::uint32_t disturbs_no_cast = 0x00000040;
+} // namespace attribute_ex_g
 
 // Spell::interrupt_flags
 namespace interrupt

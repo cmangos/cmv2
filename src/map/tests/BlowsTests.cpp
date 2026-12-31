@@ -22,7 +22,7 @@ public:
     explicit Fight(Expansion given) : Two(given)
     {
         for (Guid const one : {1, 2})
-            for (auto const spell : {id::sleep, id::mud_too, id::lesser_heal, id::hearthstone, id::evocation, id::bandage, id::with_blood})
+            for (auto const spell : {id::sleep, id::mud_too, id::lesser_heal, id::hearthstone, id::evocation, id::bandage, id::with_blood, id::steady})
                 world::learn(map(one), entity(one), spell);
         fight();
         set_health(1, 1000);
@@ -300,6 +300,8 @@ BOOST_DATA_TEST_CASE(a_blow_disturbs_a_cast, each_version, version)
     BOOST_TEST(casting());
     play.strike(1, 2, play.tick(10));
     play.strike(1, 2, {.kind = Hit::Kind::magic, .spell = id::fireball, .absorbed = 10});
+    for (auto const spell : {id::like_a_tick, id::quiet})
+        play.strike(1, 2, {.kind = Hit::Kind::magic, .spell = spell, .damage = 10});
     BOOST_TEST(delayed() == 0U);
     play.strike(1, 2, play.fire(10));
     BOOST_TEST(delayed() == 1U);
@@ -312,9 +314,20 @@ BOOST_DATA_TEST_CASE(a_blow_disturbs_a_cast, each_version, version)
     play.turn();
     play.strike(1, 2, play.tick(10));
     BOOST_TEST(casting());
+    play.strike(1, 2, {.kind = Hit::Kind::magic, .spell = id::quiet, .damage = 10});
+    BOOST_TEST(casting());
+    play.told.clear();
     play.strike(1, 2, play.fire(10));
     BOOST_TEST(!casting());
-    BOOST_TEST(delayed() == 1U);
+    BOOST_TEST(delayed() == 0U);
+    BOOST_TEST(play.refused(2) == play.number(spells::CastResult::interrupted_combat));
+    play.wait(2s);
+    play.cast(2, id::steady);
+    play.turn(8);
+    BOOST_TEST_REQUIRE(casting());
+    play.strike(1, 2, play.fire(10));
+    BOOST_TEST(casting());
+    BOOST_TEST(delayed() == 0U);
     play.wait(2s);
     play.cast(2, id::bandage);
     BOOST_TEST_REQUIRE(casting());
