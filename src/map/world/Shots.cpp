@@ -120,7 +120,7 @@ std::uint8_t count_of(Shooting const& what) noexcept
 
 Cast cast_of(MapCopy const& m, entt::entity who, Shooting const& what, std::uint32_t ms)
 {
-    Cast out{.spell = what.spell, .count = count_of(what), .targets = {}, .on = what.on, .item = {}, .since = m.now(), .until = m.now() + milliseconds{ms}, .from = m.place(who)};
+    Cast out{.spell = what.spell, .count = count_of(what), .targets = {}, .on = what.on, .item = {}, .since = m.now(), .until = m.now() + milliseconds{ms}, .from = footing(m, who)};
     out.targets.mask = client::target_flag::unit;
     out.targets.object = what.on.guid;
     out.repeats = !what.asked;
@@ -256,7 +256,7 @@ void look_at_their_steps(MapCopy& m)
     std::vector<entt::entity> stepped;
     for (auto&& [who, its] : m.registry().view<Shots>().each())
         if (its.aimed)
-            if (auto const& here = m.place(who); here.x != its.aimed->from.x || here.y != its.aimed->from.y || here.z != its.aimed->from.z)
+            if (auto const here = footing(m, who); here.x != its.aimed->from.x || here.y != its.aimed->from.y || here.z != its.aimed->from.z)
                 stepped.push_back(who);
     for (auto const who : stepped)
         cut(m, who, CastResult::interrupted);

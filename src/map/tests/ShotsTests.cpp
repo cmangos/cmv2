@@ -4,9 +4,12 @@
 
 #include "extract/manifest/Manifest.h"
 #include "gamedata/ItemCards.h"
+#include "map/world/Aboard.h"
 #include "map/world/Charges.h"
 #include "map/world/Recoveries.h"
 #include "map/world/Shots.h"
+#include "map/world/Transports.h"
+#include "rules/Game.h"
 
 #include <cm/paths/Paths.h>
 
@@ -251,6 +254,39 @@ BOOST_DATA_TEST_CASE(nothing_left_to_shoot, each_version, version)
     BOOST_TEST(last.contains("R:no_ammo"), last);
     BOOST_TEST(last.ends_with("X"), last);
     BOOST_TEST(!play.shoots());
+}
+
+// Two aboard the same ship: to be carried is no step.
+BOOST_DATA_TEST_CASE(a_wand_aboard_a_ship, each_version, version)
+{
+    Shooting play{version, true};
+    std::vector<movement::ShipNode> nodes;
+    for (float const x : {-30.0F, -10.0F, 100.0F, 200.0F, 300.0F})
+        nodes.push_back({.map = 0, .at = {home_x + x, home_y, home_z - 5}});
+    play.shared_tables->set_transports(version, gamedata::Transports{{{90, std::move(nodes)}}});
+    auto game = std::make_shared<rules::Game>(rules::original_game(version));
+    game->ships = {{900, {.path = 90, .speed = 2, .acceleration = 1, .display = 3015, .rocks = 0, .name = "Ship"}}};
+    play.world->set_game(std::move(game));
+    play.turn(12);
+    auto const& ship = *world::fleet_of(world::shared_of(*play.world)).ships.at(0);
+    while (ship.path.period_ms() - (world::MapCopy::ms_at(play.now) % ship.path.period_ms()) < 10'000) // not where its way begins again
+        play.turn();
+    for (Guid const who : {1U, 2U})
+    {
+        world::Place const on{.x = who == 1 ? 0.0F : 20.0F, .y = 0, .z = 5, .orientation = who == 1 ? 0.0F : half_turn};
+        client::MovementInfo info;
+        info.flags = client::move_flag::on_transport;
+        info.time = world::MapCopy::ms_at(play.now);
+        info.transport = {.guid = ship.guid, .x = on.x, .y = on.y, .z = on.z, .orientation = on.orientation, .time = 0};
+        play.say(who, Opcode::MSG_MOVE_HEARTBEAT, client::write_movement(info, who));
+        BOOST_REQUIRE(world::is_aboard(play.map(who), play.entity(who)));
+    }
+    play.turn();
+    play.told.clear();
+    auto const from = play.map(1).place(play.entity(1)).x;
+    play.ask();
+    BOOST_TEST(play.tale(1, 2s) == "0S 5G 15S 20G");
+    BOOST_TEST(play.map(1).place(play.entity(1)).x > from + 2);
 }
 
 BOOST_DATA_TEST_CASE(a_wand, each_version, version)

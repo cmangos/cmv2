@@ -696,6 +696,117 @@ BOOST_AUTO_TEST_CASE(the_map_is_killed_while_it_flies)
     }
 }
 
+namespace
+{
+
+// "guid x y z o" of its place aboard; "-": it is aboard nothing.
+std::string berth_kept(PlayBench const& bench, std::uint64_t guid)
+{
+    auto db = store::Database::open(bench.store_file(), {}).value();
+    std::string out;
+    BOOST_REQUIRE(store::each_row(db.query("SELECT transport_guid, transport_x, transport_y, transport_z, transport_o FROM character_place WHERE character_id = ?", static_cast<std::int64_t>(guid)),
+        [&](store::Statement const& row) {
+            out = row.is_null(0) ? "-" : std::format("{:x} {} {} {} {}", static_cast<std::uint64_t>(row.int64(0)), row.real(1), row.real(2), row.real(3), row.real(4));
+        }));
+    return out;
+}
+void board(Player& player, std::uint64_t guid)
+{
+    VersionOf const scope{player.version()};
+    client::MovementInfo info;
+    info.flags = client::move_flag::on_transport;
+    info.time = 1000;
+    info.transport = {.guid = PlayBench::ship(player.version()), .x = 3, .y = -2, .z = 6.5F, .orientation = 1.5F, .time = 0};
+    player.send(player.version() == Expansion::classic ? Opcode::MSG_MOVE_HEARTBEAT : Opcode::CMSG_MOVE_CHNG_TRANSPORT, client::write_movement(info, guid));
+    BOOST_REQUIRE(player.heard());
+}
+std::string aboard(Expansion version) { return std::format("{:x} 3 -2 6.5 1.5", PlayBench::ship(version)); }
+void check_it_is_aboard(Player& player, client::CreatedObject const& self)
+{
+    auto const& on = self.motion.transport;
+    BOOST_TEST(on.guid == PlayBench::ship(player.version()));
+    BOOST_TEST((on.x == 3 && on.y == -2 && on.z == 6.5F && on.orientation == 1.5F));
+    BOOST_TEST(self.movement.z == PlayBench::keel + 6.5F);
+    BOOST_TEST(player.came_along.contains(on.guid));
+}
+
+} // namespace
+
+// All of it by the store's disk.
+BOOST_AUTO_TEST_CASE(it_logs_out_aboard_and_comes_back_aboard)
+{
+    PlayBench bench{{.ships = true}};
+    for (auto const version : versions)
+        BOOST_TEST_CONTEXT(link::to_string(version))
+        {
+            auto& player = bench.master_in_world(version, "Maria");
+            auto const guid = bench.guid(version, "Maria");
+            BOOST_TEST(player.came_along.contains(PlayBench::ship(version)));
+            board(player, guid);
+            PlayBench::log_out(player);
+            BOOST_TEST(berth_kept(bench, guid) == aboard(version));
+            BOOST_TEST(there(bench, version, "Maria") == "0 " + place_of(PlayBench::start_x)); // where it boarded
+            check_it_is_aboard(player, bench.enter(player));
+            PlayBench::move(player, guid, PlayBench::start_x + 5, 2000); // it steps off
+            PlayBench::log_out(player);
+            BOOST_TEST(berth_kept(bench, guid) == "-");
+            BOOST_TEST(there(bench, version, "Maria") == "0 " + place_of(PlayBench::start_x + 5));
+            BOOST_TEST(bench.enter(player).motion.transport.guid == 0U);
+        }
+    refused_nothing(bench);
+}
+
+BOOST_AUTO_TEST_CASE(the_map_is_killed_while_it_is_aboard)
+{
+    for (auto const version : versions)
+    {
+        PlayBench bench{{.saves = 50ms, .ships = true}};
+        auto& player = bench.master_in_world(version, "Maria");
+        auto const guid = bench.guid(version, "Maria");
+        board(player, guid);
+        BOOST_TEST(eventually([&] { return berth_kept(bench, guid) == aboard(version); }));
+        bench.kill_map();
+        refused_nothing(bench);
+        BOOST_REQUIRE(player.comes_out());
+        bench.start_map();
+        bench.wait_for_worlds();
+        check_it_is_aboard(player, bench.enter(player));
+    }
+}
+
+// Rows that no map wrote, a ship that is no more: whoever has them comes in all the same, where its place says, and they go.
+BOOST_AUTO_TEST_CASE(rows_of_a_ship_that_mean_nothing)
+{
+    PlayBench bench{{.ships = true}};
+    for (auto const version : versions)
+    {
+        auto& player = bench.master_in_world(version, "Maria");
+        auto const guid = bench.guid(version, "Maria");
+        PlayBench::log_out(player);
+        auto const ship = static_cast<std::int64_t>(PlayBench::ship(version));
+        for (auto const& place : {std::format("transport_guid = {}, transport_x = 1e30, transport_y = 0, transport_z = 0, transport_o = 0", ship),
+                 std::format("transport_guid = {}, transport_x = 101, transport_y = 0, transport_z = 0, transport_o = 0", ship), std::format("transport_guid = {}, transport_x = 1", ship),
+                 std::format("transport_guid = {}, transport_x = 1, transport_y = 0, transport_z = 0, transport_o = 0", ship + 1), std::string{"transport_guid = 1, transport_x = 1, transport_y = 0, transport_z = 0, transport_o = 0"},
+                 std::string{"transport_guid = 0, transport_x = 0, transport_y = 0, transport_z = 0, transport_o = 0"}})
+            BOOST_TEST_CONTEXT(link::to_string(version) << " " << place)
+            {
+                bench.stop_store();
+                {
+                    auto db = store::Database::open(bench.store_file(), {}).value();
+                    BOOST_REQUIRE(db.execute_script(std::format("UPDATE character_place SET {} WHERE character_id = {};", place, guid)).has_value());
+                }
+                bench.start_store();
+                BOOST_REQUIRE(eventually([&] { return bench.worlds() == 3; }));
+                auto const self = bench.enter(player);
+                BOOST_TEST(self.motion.transport.guid == 0U);
+                BOOST_TEST(self.movement.x == PlayBench::start_x);
+                PlayBench::log_out(player);
+                BOOST_TEST(berth_kept(bench, guid) == "-");
+                refused_nothing(bench);
+            }
+    }
+}
+
 // Rows that no map wrote: whoever has them comes in all the same, stands on the ground, and they go.
 BOOST_AUTO_TEST_CASE(rows_of_a_flight_that_mean_nothing)
 {

@@ -119,7 +119,8 @@ void land(MapCopy& m, entt::entity who)
     motion.last.z = place.z;
     motion.last.orientation = place.orientation;
     motion.told_ms = m.now_ms();
-    motion.ground = place;
+    auto const* const aboard = m.registry().try_get<Aboard>(who);
+    motion.ground = aboard != nullptr && aboard->ashore.map == m.key().map ? aboard->ashore.place : place;
     motion.top = place.z;
     m.registry().emplace<Motion>(who, motion);
     m.registry().emplace<Pace>(who);

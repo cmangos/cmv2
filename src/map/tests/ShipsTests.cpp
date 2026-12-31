@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <memory>
 #include <set>
 
@@ -410,6 +411,101 @@ BOOST_DATA_TEST_CASE(where_it_is_kept, each_version, version)
     info.z = deck;
     play.say(1, Opcode::MSG_MOVE_HEARTBEAT, client::write_movement(info, 1));
     BOOST_TEST((play.state(1).place.map_id == 1 && play.state(1).place.zone_id == 15 && static_cast<float>(play.state(1).place.pos_x) == there_x + 5));
+}
+
+// It comes back with what was kept of it: aboard, wherever its ship is on that map; else where it boarded.
+BOOST_DATA_TEST_CASE(it_comes_back, each_version, version)
+{
+    Sailors play{version};
+    play.arrive(1, home_x + 2);
+    play.arrive(2, home_x + 5);
+    play.turn();
+    auto const before = play.state(1).place;
+    BOOST_TEST(!before.transport_guid.has_value());
+    play.board(1, on_deck);
+    play.wait(25s);
+    auto const kept = play.state(1);
+    BOOST_TEST_REQUIRE(kept.place.transport_guid.has_value());
+    BOOST_TEST((*kept.place.transport_guid == play.guid() && kept.place.transport_x == on_deck.x && kept.place.transport_y == on_deck.y && kept.place.transport_z == on_deck.z && kept.place.transport_o == on_deck.orientation));
+    auto const back = [&](Character who) {
+        play.world->remove(1);
+        play.told.clear();
+        play.enter(std::move(who));
+    };
+    play.world->remove(1);
+    play.wait(5s); // it sails on without it
+    back(kept);
+    BOOST_TEST(play.is_aboard(1));
+    BOOST_TEST(same(play.place(1), world::carried(play.of_ship(), on_deck)));
+    std::vector<std::uint64_t> earlier;
+    BOOST_TEST(play.created(1, 1, &earlier)->motion.transport.guid == play.guid());
+    BOOST_TEST(std::ranges::contains(earlier, play.guid()));
+    auto const told = client::read_login_verify_world(play.heard(1, Opcode::SMSG_LOGIN_VERIFY_WORLD).at(0)).value();
+    BOOST_TEST((told.map == 0U && told.x == play.place(1).x && told.z == play.place(1).z));
+    play.turn(2);
+    BOOST_TEST(play.sees(2, 1) == world::within(play.place(1), play.place(2), 100));
+    play.check_its_passengers(1, false);
+    // It is kept as it was, where it boarded too; it falls overboard, and is no more in the air than before.
+    BOOST_TEST((play.state(1).place.transport_guid == play.guid() && static_cast<float>(play.state(1).place.pos_x) == home_x + 2 && static_cast<float>(play.state(1).place.pos_z) == home_z));
+    play.move(1, play.place(1).x, f::falling);
+    BOOST_TEST((!play.state(1).place.transport_guid && !play.state(1).place.transport_x && !play.state(1).place.transport_o));
+    BOOST_TEST((static_cast<float>(play.state(1).place.pos_x) == home_x + 2 && static_cast<float>(play.state(1).place.pos_z) == home_z));
+
+    auto const ashore = [&] { return !play.is_aboard(1) && play.map_of(1) == 0 && play.place(1).x == home_x + 2 && play.place(1).z == home_z && !play.state(1).place.transport_guid; };
+    for (auto const wrong : {101.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
+    {
+        auto who = kept;
+        who.place.transport_y = wrong;
+        back(who);
+        BOOST_TEST(ashore());
+    }
+    auto who = kept;
+    who.place.transport_guid = play.guid() + 5;
+    back(who);
+    BOOST_TEST(ashore());
+    // It is on the other map: it left after this one, between two turns.
+    play.world->remove(1);
+    play.until(play.leaves_the_map() - 100);
+    play.now += 150ms;
+    BOOST_TEST(play.ship().path.at(play.ms()).map == 1U);
+    back(kept);
+    BOOST_TEST(ashore());
+    play.turn(3);
+    BOOST_TEST(ashore());
+    // And here again, before a turn.
+    play.world->remove(1);
+    play.until(play.period() - 100);
+    play.now += 150ms;
+    BOOST_TEST(play.ship().path.at(play.ms()).map == 0U);
+    back(kept);
+    BOOST_TEST(play.is_aboard(1));
+    // It sails no more.
+    play.world->remove(1);
+    play.sail({});
+    back(kept);
+    BOOST_TEST(ashore());
+}
+
+// It left the world on the road, or beyond it, by its ship: aboard, and where it boarded.
+BOOST_DATA_TEST_CASE(it_leaves_beyond_the_sea, each_version, version)
+{
+    Sailors play{version};
+    play.arrive(1, home_x + 2);
+    play.turn();
+    play.board(1, on_deck);
+    play.until(play.leaves_the_map() - 100);
+    play.turn(2);
+    for (int i = 0; i < 2; ++i) // on the road, then there
+    {
+        auto const at = play.state(1).place;
+        BOOST_TEST((at.map_id == 0 && at.transport_guid == play.guid() && at.transport_x == on_deck.x));
+        play.ready(1);
+        play.turn(5);
+    }
+    auto const kept = play.state(1);
+    play.world->remove(1);
+    play.enter(kept);
+    BOOST_TEST((!play.is_aboard(1) && play.map_of(1) == 0U && play.place(1).x == home_x + 2)); // its ship is on the map 1
 }
 
 // Being carried is no step; one of its own is.

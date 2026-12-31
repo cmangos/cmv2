@@ -2,6 +2,7 @@
 // A cast as it goes, for the files that make one: Spells.cpp, Channels.cpp. The others ask Spells.h.
 #pragma once
 
+#include "map/world/Aboard.h"
 #include "map/world/Spells.h"
 
 #include <vector>

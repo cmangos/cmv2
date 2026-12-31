@@ -3,7 +3,6 @@
 
 #include "game/spells/Attributes.h"
 #include "game/spells/Enemies.h"
-#include "map/world/Aboard.h"
 #include "map/world/AuraRules.h"
 #include "map/world/Auras.h"
 #include "map/world/Blows.h"

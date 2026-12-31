@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // A spell that lasts as long as its caster holds it: how it is told, shown and ended. And what a blow does to one that is held, or cast.
 #include "game/spells/Attributes.h"
-#include "map/world/Aboard.h"
 #include "map/world/Auras.h"
 #include "map/world/Book.h"
 #include "map/world/Casts.h"

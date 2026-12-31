@@ -29,6 +29,11 @@ bool is_known(MapCopy const& m, entt::entity who, std::uint64_t ship)
     return sight != nullptr && contains(sight->seen, ship) && !std::ranges::contains(sight->appeared, ship, &Link::guid);
 }
 
+bool may_stand(float x, float y, float z) noexcept // no number: false
+{
+    return std::abs(x) <= farthest_aboard && std::abs(y) <= farthest_aboard && std::abs(z) <= farthest_aboard;
+}
+
 float turned(float angle) noexcept // as a client says its own
 {
     constexpr auto turn = 2 * std::numbers::pi_v<float>;
@@ -58,12 +63,42 @@ std::optional<Destination> crossing(MapCopy const& m, entt::entity who, Aboard c
     return Destination{.map = to.map, .place = carried(place_of(path.at(to.start_ms)), its.on), .by = Passage{.ship = ship.entry, .on = its.on}};
 }
 
-// Where it boarded: the place of its ship is above the sea.
+// What is kept of it says that it is on a ship: there it is, if that one sails here now. Else it is where its map and its place say: where it boarded.
+void enter(MapCopy& m, entt::entity who)
+{
+    auto& character = m.registry().get<Character>(who);
+    auto& at = character.place;
+    if (!at.transport_guid || !character.rows.character_taxi_path.empty()) // the link lets no half of it through
+        return;
+    launch(m); // it may have come since the last turn
+    Place const on{.x = static_cast<float>(*at.transport_x), .y = static_cast<float>(*at.transport_y), .z = static_cast<float>(*at.transport_z), .orientation = static_cast<float>(*at.transport_o)};
+    auto const there = std::isfinite(on.orientation) && may_stand(on.x, on.y, on.z) && find_ship(m, *at.transport_guid) != nullptr ? in_the_world(m, *at.transport_guid, on) : std::nullopt;
+    if (!there)
+        return;
+    m.registry().emplace<Aboard>(who, Aboard{.ship = *at.transport_guid, .on = {.x = on.x, .y = on.y, .z = on.z, .orientation = turned(on.orientation)},
+        .ashore = {.map = m.key().map, .place = m.place(who)}, .zone = static_cast<std::uint32_t>(at.zone_id)});
+    m.put(who, *there);
+    at.pos_x = there->x; // as its client is told before its creation
+    at.pos_y = there->y;
+    at.pos_z = there->z;
+    at.orientation = there->orientation;
+}
+
+// Its ship and its place there; and where it boarded, for when that one is not there: the place of its ship is above the sea.
 void save(MapCopy const& m, entt::entity who, Character& rows)
 {
     auto const* const its = m.registry().try_get<Aboard>(who);
     if (its == nullptr)
+    {
+        rows.place.transport_guid.reset();
+        rows.place.transport_x = rows.place.transport_y = rows.place.transport_z = rows.place.transport_o = std::nullopt;
         return;
+    }
+    rows.place.transport_guid = its->ship;
+    rows.place.transport_x = its->on.x;
+    rows.place.transport_y = its->on.y;
+    rows.place.transport_z = its->on.z;
+    rows.place.transport_o = its->on.orientation;
     rows.place.map_id = static_cast<std::int32_t>(its->ashore.map);
     rows.place.pos_x = its->ashore.place.x;
     rows.place.pos_y = its->ashore.place.y;
@@ -120,7 +155,10 @@ std::optional<Place> in_the_world(MapCopy const& m, std::uint64_t ship, Place co
 {
     auto const at = m.find(ship);
     auto const* const its = at == entt::null ? nullptr : m.registry().try_get<Sailing>(at);
-    return its == nullptr ? std::nullopt : std::optional{carried(place_of(its->ship->path.at(m.now_ms())), on)};
+    if (its == nullptr)
+        return std::nullopt;
+    auto const now = its->ship->path.at(m.now_ms());
+    return now.map == m.key().map ? std::optional{carried(place_of(now), on)} : std::nullopt; // it may have left since the last turn
 }
 
 bool board(MapCopy& m, entt::entity who, client::MovementInfo& said)
@@ -129,7 +167,7 @@ bool board(MapCopy& m, entt::entity who, client::MovementInfo& said)
     auto const& on = said.transport;
     auto const ship = m.find(on.guid);
     auto* const sailing = ship == entt::null ? nullptr : r.try_get<Sailing>(ship);
-    if (sailing == nullptr || !is_known(m, who, on.guid) || std::abs(on.x) > farthest_aboard || std::abs(on.y) > farthest_aboard || std::abs(on.z) > farthest_aboard)
+    if (sailing == nullptr || !is_known(m, who, on.guid) || !may_stand(on.x, on.y, on.z))
         return false;
     auto* its = r.try_get<Aboard>(who);
     bool const boards = its == nullptr || its->ship != on.guid;
@@ -230,6 +268,7 @@ Arrival its_ship(MapCopy& road, entt::entity who)
 void aboard(Subjects& to)
 {
     to.carries<Aboard>();
+    to.enters(&enter);
     to.saves(&save);
 }
 

@@ -6,7 +6,8 @@
 //   it moves      only by its own steps: a cast, an aura that a step ends, look at where it stands aboard (footing())
 //   it crosses    just before its ship leaves for another map, it goes there, by the loading screen of the ship; it comes aboard, wherever the ship is by then.
 //                 When its client was so slow that the ship is gone again, it is put back where it boarded
-//   it leaves the world   it is kept where it last stood on the ground: where it boarded. Else it would come back above the sea
+//   it leaves the world   its place on its ship is kept, and where it last stood on the ground: where it boarded. When it comes back, it is aboard if its ship
+//                 is on that very map then; else, or when that ship sails no more, it is where it boarded. Never above the sea
 //   it dies       it lies there and is carried. A ghost could not come back to that corpse: once released it lives again, at its graveyard, as CMaNGOS does
 //   it is led     by the server (a fear): it stays where it is, there is no ground to flee on
 //

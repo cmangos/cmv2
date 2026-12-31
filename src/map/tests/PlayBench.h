@@ -39,6 +39,7 @@ public:
         std::chrono::milliseconds turn{20};
         bool items = false; // the cards of a few of them, and what a human warrior begins with
         bool taxis = false; // three nodes in a row from where they begin, 600 yards from each to the next, and free
+        bool ships = false; // one, that goes back and forth over the head of those who begin
     };
 
     PlayBench() : PlayBench(Rules{}) {}
@@ -97,6 +98,9 @@ public:
         if (m_rules.taxis)
             for (auto const version : versions)
                 tables->set_flights(version, three_nodes());
+        if (m_rules.ships)
+            for (auto const version : versions)
+                tables->set_transports(version, one_way());
         ok("rule.set", {{"name", "logout.time"}, {"value", std::format("{}", static_cast<double>(m_rules.logout.count()) / 1000)}});
         auto opened = Map::open(*m_io, its_log(), std::move(tables), std::move(options));
         BOOST_REQUIRE_MESSAGE(opened, (opened ? "" : opened.error()));
@@ -208,7 +212,18 @@ public:
     static constexpr float start_y = Player::Where{}.y;
     static constexpr float start_z = Player::Where{}.z;
 
+    static constexpr std::uint32_t mehley = 176231; // the ship: one of the original game, by a way invented here
+    static constexpr float keel = start_z + 10;
+    static std::uint64_t ship(Expansion version) { return std::uint64_t{client::transport_guid_high(version, true)} << 48U | mehley; }
+
 private:
+    static gamedata::Transports one_way()
+    {
+        std::vector<movement::ShipNode> nodes;
+        for (float const x : {-50.0F, 0.0F, 50.0F, 100.0F, 150.0F})
+            nodes.push_back({.map = 0, .at = {start_x + x, start_y, keel}});
+        return gamedata::Transports{{{292, std::move(nodes)}}};
+    }
     static gamedata::Flights three_nodes()
     {
         constexpr std::uint32_t gryphon = 541;
