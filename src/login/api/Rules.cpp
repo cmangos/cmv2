@@ -322,7 +322,7 @@ Result rows_of(TableDef const& def, Changes const& changed, std::int64_t realm, 
         return fail(code::not_found, std::format("no such row in {}: {}", def.name, listed(def.keys, [](auto const& one) { return one; })));
     json::array rows;
     std::size_t bytes = 0;
-    auto at = std::min(wanted.offset, std::ssize(keys));
+    auto at = std::min<std::int64_t>(wanted.offset, std::ssize(keys));
     for (auto const& key : keys | std::views::drop(at))
     {
         if (std::ssize(rows) >= wanted.limit)
