@@ -100,10 +100,10 @@ inline constexpr std::uint32_t quiet = 60018;
 inline constexpr std::uint32_t cat = 768;
 inline constexpr std::uint32_t bear = 5487;
 inline constexpr std::uint32_t furor = 17060; // a passive
-inline constexpr std::uint32_t vitality = 60031;    // a passive: a quarter more of energy
-inline constexpr std::uint32_t anger = 60032;       // a passive: 17 tenths of rage for five seconds
-inline constexpr std::uint32_t butchery = 60033;    // a passive: 20 of runic power, likewise
-inline constexpr std::uint32_t quick_runes = 60030; // a passive: those of blood come back twice as fast
+inline constexpr std::uint32_t vitality = 60131;    // a passive: a quarter more of energy
+inline constexpr std::uint32_t anger = 60132;       // a passive: 17 tenths of rage for five seconds
+inline constexpr std::uint32_t butchery = 60133;    // a passive: 20 of runic power, likewise
+inline constexpr std::uint32_t quick_runes = 60130; // a passive: those of blood come back twice as fast
 inline constexpr std::uint32_t steady = 60019;       // a cast that no blow puts back
 inline constexpr std::uint32_t frostbolt = 116;       // it flies: slower, then harmed; in 3.3.5a, healed for less too
 inline constexpr std::uint32_t shock = 8042;          // it does not: harmed, then slower
@@ -172,6 +172,7 @@ inline Magic small_magic(Expansion version)
     constexpr std::uint8_t an_enemy = 6;
     std::vector<gamedata::Spell> all;
     auto const make = [&](std::uint32_t number, std::string_view name, std::initializer_list<Effect> effects) -> gamedata::Spell& {
+        BOOST_REQUIRE_MESSAGE(!std::ranges::contains(all, number, &gamedata::Spell::id), name << ": the number " << number << " is that of another spell of these tests");
         auto& out = all.emplace_back(spell(number, name));
         for (auto const& one : effects)
             add(out, one);
