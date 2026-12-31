@@ -4,7 +4,9 @@
 #include "game/client/packets/MoveOrders.h"
 #include "game/client/packets/World.h"
 #include "map/world/Death.h"
+#include "map/world/Duels.h"
 #include "map/world/Emotes.h"
+#include "map/world/Fighting.h"
 #include "map/world/Moves.h"
 #include "map/world/Orders.h"
 #include "map/world/Shared.h"
@@ -43,8 +45,8 @@ void on_logout(MapCopy& m, entt::entity who, Packet const& /*empty*/)
 {
     auto& r = m.registry();
     auto const flags = r.get<Motion>(who).last.flags;
-    if ((flags & (f::falling | f::falling_far)) != 0)
-        return m.send(who, Opcode::SMSG_LOGOUT_RESPONSE, client::write_logout_response(1, false)); // not in the air
+    if ((flags & (f::falling | f::falling_far)) != 0 || in_combat(m, who) || is_in_a_duel(m, who))
+        return m.send(who, Opcode::SMSG_LOGOUT_RESPONSE, client::write_logout_response(1, false)); // "you can't do that right now"
     bool const at_once = r.get<Client>(who).account.security >= game_master || time_of(m, rules::Rule::logout_time).count() == 0;
     m.send(who, Opcode::SMSG_LOGOUT_RESPONSE, client::write_logout_response(0, at_once));
     bool const already = is_leaving(m, who);

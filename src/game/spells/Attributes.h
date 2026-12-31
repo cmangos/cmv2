@@ -110,14 +110,17 @@ namespace interrupt
 {
 inline constexpr std::uint8_t moving = 0x01;
 inline constexpr std::uint8_t pushed_back = 0x02;
+inline constexpr std::uint8_t damage = 0x10; // stopped, not put back
 } // namespace interrupt
 
 // Spell::aura_interrupt_flags and channel_interrupt_flags
 namespace aura_interrupt
 {
+inline constexpr std::uint32_t damage = 0x00000002; // a tick too
 inline constexpr std::uint32_t moving = 0x00000008;
 inline constexpr std::uint32_t turning = 0x00000010;
 inline constexpr std::uint32_t standing = 0x00040000; // food and drink: it ends with the seat
+inline constexpr std::uint32_t direct_damage = 0x01000000; // not that of a tick
 } // namespace aura_interrupt
 
 // Spell::power_type

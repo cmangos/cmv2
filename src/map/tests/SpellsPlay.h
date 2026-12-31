@@ -91,6 +91,10 @@ inline constexpr std::uint32_t slow_fall = 130;
 inline constexpr std::uint32_t safe_fall = 1860;
 inline constexpr std::uint32_t duel = 7266;
 inline constexpr std::uint32_t begs = 7267;
+inline constexpr std::uint32_t sleep = 60013;    // on an enemy: until it is struck
+inline constexpr std::uint32_t mud_too = 60014;  // on an enemy, whatever strikes it
+inline constexpr std::uint32_t bandage = 60015;  // a channel that a blow ends
+inline constexpr std::uint32_t with_blood = 60016; // costs health
 inline constexpr std::uint32_t once_only = 60009; // makes the next spell quicker
 } // namespace id
 
@@ -266,6 +270,23 @@ inline Magic small_magic(Expansion version)
     auto& begs = make(id::begs, "Beg", {{.effect = 6, .target = itself, .aura = 12}});
     begs.duration_index = 8;
     begs.start_recovery_time = 0;
+    for (auto const& [number, broken_by] : {std::pair{id::sleep, 0x2U}, std::pair{id::mud_too, 0U}})
+    {
+        auto& one = make(number, broken_by != 0 ? "Sleep" : "Mud Too", {{.effect = 6, .target = an_enemy, .amount = -30, .aura = 33}});
+        one.duration_index = 30;
+        one.range_index = 5;
+        one.start_recovery_time = 0;
+        one.aura_interrupt_flags = broken_by;
+    }
+    auto& bandage = make(id::bandage, "Bandage", {{.effect = 6, .target = itself, .amount = 5, .aura = 8, .period = 1000}});
+    bandage.attributes_ex = 4;
+    bandage.channel_interrupt_flags = 0x3C0E;
+    bandage.aura_interrupt_flags = 0x2;
+    bandage.duration_index = 31;
+    auto& blood = make(id::with_blood, "With Blood", {{.effect = 30, .target = itself, .amount = 5, .misc = 0}});
+    blood.power_type = -2;
+    blood.mana_cost = 20;
+    blood.start_recovery_time = 0;
     make(id::slow_fall, "Slow Fall", {{.effect = 6, .target = itself, .aura = 105}}).attributes = 0x40; // here, a passive
     make(id::safe_fall, "Safe Fall", {{.effect = 6, .target = itself, .amount = 17, .aura = 144}}).attributes = 0x40;
     make(id::presence, "Heroic Presence", {{.effect = 35, .target = itself, .amount = 1, .aura = 54}}).attributes = 0x40;

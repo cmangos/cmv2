@@ -48,6 +48,7 @@ struct Shared
         client::Opcode opcode{};
         Bytes body;
     };
+    bool something_happened = false; // on one of the maps: Happenings.h
     bool holds = false; // the first time of a turn: what is sent waits
     std::vector<Packet> held{};
 
@@ -64,6 +65,12 @@ struct Shared
     void release();
     [[nodiscard]] std::optional<std::uint64_t> session_of(Guid guid) const;
 };
+
+template <class E>
+std::vector<Hears<E>> const& subjects_that_hear(MapCopy const& m)
+{
+    return m.shared().subjects.hearing<E>();
+}
 
 // What a server may have otherwise, as it is now.
 [[nodiscard]] inline float yards_of(MapCopy const& m, rules::Rule rule)

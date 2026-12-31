@@ -2,6 +2,7 @@
 #include "map/World.h"
 
 #include "map/world/Afar.h"
+#include "map/world/Happenings.h"
 #include "map/world/Shared.h"
 #include "map/world/Stats.h"
 #include "map/world/Sight.h"
@@ -149,6 +150,7 @@ bool World::enter(std::uint64_t session, Character character, link::msg::Account
     for (auto const hook : shared.subjects.landing())
         hook(m, entity);
     world::appear(m, entity, world::Entry::login);
+    world::tell_happenings(shared);
     return true;
 }
 
@@ -162,6 +164,7 @@ void World::remove(Guid guid)
         hook(*at.map, at.entity);
     at.map->remove(at.entity);
     m_shared->players.erase(guid);
+    world::tell_happenings(*m_shared);
     if (m_shared->road.erase(guid) == 0 && at.map->is_deserted())
         m_shared->maps.erase(at.map->key());
 }
@@ -186,6 +189,7 @@ void World::packet(Guid guid, std::uint16_t number, std::span<const std::uint8_t
     auto const where = world::is_on_the_road(*at.map, at.entity) ? world::On::the_road_too : world::On::a_map;
     if (auto const handler = m_shared->subjects.find(number, where))
         handler(*at.map, at.entity, {.number = number, .body = body});
+    world::tell_happenings(*m_shared);
 }
 
 // --- A turn ---
@@ -209,7 +213,11 @@ void World::turn(Clock::time_point now)
     shared.now = now;
     auto const run = [&](MapCopy& m, Step step) {
         for (auto const system : shared.subjects.steps(step))
+        {
             system(m);
+            if (step == Step::act)
+                world::tell_happenings(shared);
+        }
     };
     world::release_due(shared);
     shared.holds = true;
@@ -221,6 +229,7 @@ void World::turn(Clock::time_point now)
     }
     shared.release();
     world::depart_all(shared);
+    world::tell_happenings(shared);
     for (auto const& [key, m] : shared.maps)
         run(*m, Step::send);
     if (shared.handlers.lost)

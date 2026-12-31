@@ -33,6 +33,7 @@ SUBJECT(vitals)
 SUBJECT(objects)
 SUBJECT(duels)
 SUBJECT(death)
+SUBJECT(fighting) // after duels
 SUBJECT(chat)
 SUBJECT(emotes)
 SUBJECT(names)

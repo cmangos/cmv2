@@ -36,7 +36,12 @@ enum class Life : std::uint8_t
 };
 [[nodiscard]] Life life_of(MapCopy const& m, entt::entity who); // a player
 
-void die(MapCopy& m, entt::entity who);
+struct Killer // nobody: the world, a command
+{
+    EntityRef by{};
+    std::uint32_t spell = 0;
+};
+void die(MapCopy& m, entt::entity who, Killer const& killer = {});
 void release(MapCopy& m, entt::entity who);
 // Nothing when it lives.
 struct Restored

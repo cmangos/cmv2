@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "map/world/MapCopy.h"
 
+#include "map/world/Happenings.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
 
@@ -198,7 +199,10 @@ void MapCopy::run_deadlines()
     m_deadlines.take(now(), m_due);
     for (auto const& one : m_due) // one added meanwhile waits for the next turn
         if (auto const entity = find(one.of); entity != entt::null)
+        {
             one.due(*this, entity, one);
+            tell_happenings(m_shared);
+        }
 }
 
 void MapCopy::send(std::vector<std::uint64_t> sessions, client::Opcode opcode, Bytes body) const

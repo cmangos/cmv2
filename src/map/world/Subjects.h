@@ -41,6 +41,8 @@
 // The road between two maps is one of them, where no turn is run: to.lands() goes there too, to.saves() and the facts of a player as well. What
 // is left of an aura there: until + time_on_the_road() - now().
 //
+// What happens to them (a blow, a death, an aura that goes) is heard of, once it is done: to.hears<Died>(&mourn), Happenings.h.
+//
 // The rules that hold for all:
 //   - a value the clients see is changed by m.set(who, field, value, m.by(asker)) and in no other way; a place, by m.put()
 //   - what happens later is m.later(time, who, &function): nothing is looked at every turn to see whether its time came
@@ -57,6 +59,7 @@
 
 #include "game/client/Handlers.h"
 #include "map/world/Commands.h"
+#include "map/world/Happenings.h"
 #include "map/world/MapCopy.h"
 
 #include <array>
@@ -94,6 +97,7 @@ public:
     using OnEntity = void (*)(MapCopy&, entt::entity);
     using OnSeen = void (*)(MapCopy const&, entt::entity viewer, entt::entity what);
     using OnSave = void (*)(MapCopy const&, entt::entity, Character&);
+    using OnBlow = void (*)(MapCopy&, Blow const&);
     using Carry = void (*)(entt::registry& from, entt::entity, entt::registry& to, entt::entity);
 
     Subjects(); // all those of Subjects.inc, for the version of who asks
@@ -116,6 +120,13 @@ public:
     }
     void dresses(OnEntity hook) { m_dressing.push_back(hook); } // what it wears changed: worn() of Items.h
     void saves(OnSave hook) { m_saves.push_back(hook); }        // its rows, as they are now
+    void strikes(OnBlow hook) { m_strikes.push_back(hook); }    // a blow is about to be told and to do what it does: Blows.h
+    // Something happened, on any map: void mourn(MapCopy&, Died const&). See Happenings.h.
+    template <class E>
+    void hears(Hears<E> hook)
+    {
+        std::get<AllHear<E>>(m_hears).push_back(hook);
+    }
     void command(Command command) { m_commands.add(command); }
 
     [[nodiscard]] OnPacket find(std::uint16_t number, On where = On::a_map) const noexcept;
@@ -129,6 +140,12 @@ public:
     [[nodiscard]] std::vector<OnEntity> const& arriving() const noexcept { return m_arrived; }
     [[nodiscard]] std::vector<OnEntity> const& dressing() const noexcept { return m_dressing; }
     [[nodiscard]] std::vector<OnSave> const& saving() const noexcept { return m_saves; }
+    [[nodiscard]] std::vector<OnBlow> const& striking() const noexcept { return m_strikes; }
+    template <class E>
+    [[nodiscard]] AllHear<E> const& hearing() const noexcept
+    {
+        return std::get<AllHear<E>>(m_hears);
+    }
     [[nodiscard]] Commands const& commands() const noexcept { return m_commands; }
 
 private:
@@ -149,6 +166,8 @@ private:
     std::vector<OnEntity> m_arrived;
     std::vector<OnSave> m_saves;
     std::vector<OnEntity> m_dressing;
+    std::vector<OnBlow> m_strikes;
+    ForEach<AllHear> m_hears;
     Commands m_commands;
 };
 

@@ -47,6 +47,12 @@ Auras const& auras_of(MapCopy const& m, entt::entity who)
     return m.registry().get<Auras>(who);
 }
 
+void it_is_gone(MapCopy& m, entt::entity who, Aura const& aura, Ending why)
+{
+    if (aura.origin == Aura::Origin::cast)
+        happened(m, AuraGone{.on = m.ref(who), .caster = aura.caster, .aura = aura.id, .spell = aura.spell, .harmful = aura.harmful, .why = why});
+}
+
 std::uint8_t free_slot(Auras const& auras, bool harmful)
 {
     std::bitset<256> taken;
@@ -73,10 +79,15 @@ void set_clocks(MapCopy& m, entt::entity who, Aura const& aura)
         m.later(aura.until, who, &wake);
 }
 
-void leave_form(MapCopy& m, entt::entity who)
+void leave_form(MapCopy& m, entt::entity who, Ending why)
 {
     auto& auras = auras_of(m, who);
-    std::erase_if(auras.all, [&](Aura const& aura) { return aura.origin == Aura::Origin::form || (auras.form_aura != 0 && aura.id == auras.form_aura); });
+    std::erase_if(auras.all, [&](Aura const& aura) {
+        if (aura.origin != Aura::Origin::form && (auras.form_aura == 0 || aura.id != auras.form_aura))
+            return false;
+        it_is_gone(m, who, aura, why);
+        return true;
+    });
     auras.form = 0;
     auras.form_aura = 0;
 }
@@ -153,7 +164,7 @@ void tick(MapCopy& m, entt::entity who, Aura const& aura, gamedata::Spell const&
     {
         auto const heal = std::max<std::int64_t>(kind == aura_kind::heals ? amount : part(m.get(who, Field::UNIT_FIELD_MAXHEALTH)), 0);
         gain.amount = static_cast<std::uint32_t>(heal);
-        gain.too_much = static_cast<std::uint32_t>(heal - change_health(m, who, heal));
+        gain.too_much = static_cast<std::uint32_t>(heal - give_health(m, who, heal));
         return m.send(watchers(m, who, true), Opcode::SMSG_PERIODICAURALOG, client::write_periodic_heal_log(gain, kind));
     }
     if (kind != aura_kind::gives_power && kind != aura_kind::gives_a_part_of_mana)
@@ -195,7 +206,7 @@ void wake(MapCopy& m, entt::entity who, Deadline const& /*deadline*/)
                     tick(m, who, copy, *spell, i);
             }
         if (auto const* const aura = find(); aura != nullptr && aura->lasts && aura->until <= now)
-            ended = remove_aura(m, who, id) || ended;
+            ended = remove_aura(m, who, id, Ending::over) || ended;
     }
     if (ended)
         settle(m, who);
@@ -359,7 +370,7 @@ void put_aura(MapCopy& m, entt::entity on, AuraCast const& cast)
     auto const now = m.now();
     auto const form = form_of(cast.spell);
     if (form != 0)
-        leave_form(m, on);
+        leave_form(m, on, Ending::replaced);
     auto& auras = auras_of(m, on);
     Aura aura;
     aura.slot = Aura::no_slot;
@@ -376,9 +387,12 @@ void put_aura(MapCopy& m, entt::entity on, AuraCast const& cast)
             aura.stacks = static_cast<std::uint8_t>(std::min<unsigned>(other.stacks + 1U, std::clamp<unsigned>(cast.spell.cumulative_aura, 1, 255)));
         }
         gone.push_back(other.id);
+        if (other.id != aura.id)
+            it_is_gone(m, on, other, Ending::replaced);
     }
     std::erase_if(auras.all, [&](Aura const& other) { return std::ranges::contains(gone, other.id); });
-    if (aura.id == 0)
+    bool const again = aura.id != 0;
+    if (!again)
     {
         aura.id = ++auras.last_id;
         aura.slot = free_slot(auras, cast.harmful);
@@ -401,6 +415,7 @@ void put_aura(MapCopy& m, entt::entity on, AuraCast const& cast)
         take_form(m, on, form, aura.id);
     if ((cast.spell.aura_interrupt_flags & spells::aura_interrupt::standing) != 0 && stand_state(m, on) == 0)
         stand(m, on, 1);
+    happened(m, AuraPut{.on = m.ref(on), .caster = aura.caster, .aura = aura.id, .spell = aura.spell, .stacks = aura.stacks, .harmful = aura.harmful, .again = again});
 }
 
 void put_by_itself(MapCopy& m, entt::entity who, std::uint32_t spell)
@@ -444,7 +459,7 @@ void wear_spells(MapCopy& m, entt::entity who, std::vector<WornSpell> spells)
             add_own(m, who, *spell, Aura::Origin::worn, one);
 }
 
-bool remove_aura(MapCopy& m, entt::entity who, std::uint32_t id)
+bool remove_aura(MapCopy& m, entt::entity who, std::uint32_t id, Ending why)
 {
     auto& auras = auras_of(m, who);
     auto const at = std::ranges::find(auras.all, id, &Aura::id);
@@ -452,9 +467,12 @@ bool remove_aura(MapCopy& m, entt::entity who, std::uint32_t id)
         return false;
     auto const gone = *at;
     if (gone.id == auras.form_aura)
-        leave_form(m, who);
+        leave_form(m, who, why);
     else
+    {
         auras.all.erase(at);
+        it_is_gone(m, who, gone, why);
+    }
     if (auto const* const spell = spell_of(m, gone.spell); spell != nullptr && !has_aura(m, who, gone.spell))
         aura_ended(m, gone.caster, *spell);
     return true;

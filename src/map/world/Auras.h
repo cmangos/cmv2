@@ -16,6 +16,7 @@
 #pragma once
 
 #include "gamedata/Spells.h"
+#include "map/world/Happenings.h"
 #include "map/world/MapCopy.h"
 
 #include <array>
@@ -97,7 +98,7 @@ struct WornSpell
 };
 void wear_spells(MapCopy& m, entt::entity who, std::vector<WornSpell> spells);
 // False: it has it not.
-bool remove_aura(MapCopy& m, entt::entity who, std::uint32_t id);
+bool remove_aura(MapCopy& m, entt::entity who, std::uint32_t id, Ending why = Ending::removed);
 void remove_auras_of(MapCopy& m, entt::entity who, std::uint32_t spell); // that were cast
 void remove_its_own(MapCopy& m, entt::entity who, std::uint32_t spell);  // likewise, by itself
 // After any of these, once.

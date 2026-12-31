@@ -51,7 +51,7 @@ BOOST_DATA_TEST_CASE(it_is_released, each_version, version)
     // Nothing comes back to a ghost, and nobody can heal it.
     play.wait(5s);
     BOOST_TEST(play.health(1) == 1U);
-    BOOST_TEST(world::change_health(play.map(1), play.entity(1), 50) == 0);
+    BOOST_TEST(world::give_health(play.map(1), play.entity(1), 50) == 0);
     BOOST_TEST((play.world->afar(1)->stats.status & link::msg::member_status::ghost) != 0);
     BOOST_TEST((play.world->afar(1)->stats.status & link::msg::member_status::dead) == 0);
 }

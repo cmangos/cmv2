@@ -4,6 +4,7 @@
 #include "game/client/packets/Duels.h"
 #include "map/world/Auras.h"
 #include "map/world/Death.h"
+#include "map/world/Fighting.h"
 #include "map/world/Objects.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
@@ -76,8 +77,9 @@ void take_harm_of(MapCopy& m, entt::entity who, std::uint64_t by)
         settle(m, who);
 }
 
-// `loser`: who gave up or fled; either of the two when it is called off.
-void end(MapCopy& m, entt::entity loser, End how)
+// `loser`: who gave up, fled or was struck down; either of the two when it is called off. In the order of the official servers: over, the harm taken away,
+// it begs, the blow, the flag goes, the winner is named.
+void end(MapCopy& m, entt::entity loser, End how, std::function<void()> const& the_blow = {})
 {
     auto& r = m.registry();
     auto const duel = r.get<Duel>(loser);
@@ -92,12 +94,13 @@ void end(MapCopy& m, entt::entity loser, End how)
     {
         take_harm_of(m, loser, m.ref(winner).guid);
         take_harm_of(m, winner, m.ref(loser).guid);
+        stop_fighting(m, winner); // the other one stays in combat for the time it takes
         for (auto const one : both)
             m.send(one, Opcode::SMSG_CANCEL_COMBAT, {});
         if (how == End::lost)
             cast_by_itself(m, loser, begs);
-        auto const name = [&](entt::entity one) { return std::string_view{r.get<Character>(one).identity.name}; };
-        m.send(watchers(m, loser, true), Opcode::SMSG_DUEL_WINNER, client::write_duel_winner(how == End::fled, name(winner), name(loser)));
+        if (the_blow)
+            the_blow();
     }
     for (auto const one : both)
     {
@@ -106,6 +109,11 @@ void end(MapCopy& m, entt::entity loser, End how)
     }
     if (auto const flag = m.find(duel.flag); flag != entt::null)
         take_object(m, flag);
+    if (fought)
+    {
+        auto const name = [&](entt::entity one) { return std::string_view{r.get<Character>(one).identity.name}; };
+        m.send(watchers(m, loser, true), Opcode::SMSG_DUEL_WINNER, client::write_duel_winner(how == End::fled, name(winner), name(loser)));
+    }
 }
 
 // Whoever leaves its map, the world or its life in the middle of one.
@@ -230,9 +238,15 @@ bool are_fighting(MapCopy const& m, entt::entity one, entt::entity other)
     return duel != nullptr && duel->phase == Duel::Phase::fought && m.find(duel->with) == other;
 }
 
-void lose_the_duel(MapCopy& m, entt::entity who)
+bool is_in_a_duel(MapCopy const& m, entt::entity who)
 {
-    end(m, who, End::lost);
+    auto const* const duel = m.registry().try_get<Duel>(who);
+    return duel != nullptr && duel->phase != Duel::Phase::asked;
+}
+
+void lose_the_duel(MapCopy& m, entt::entity who, std::function<void()> const& the_blow)
+{
+    end(m, who, End::lost, the_blow);
 }
 
 void duels(Subjects& to)

@@ -4,6 +4,7 @@
 #include "game/spells/Attributes.h"
 #include "map/world/AuraRules.h"
 #include "map/world/Auras.h"
+#include "map/world/Blows.h"
 #include "map/world/Bodies.h"
 #include "map/world/Book.h"
 #include "map/world/Casts.h"
@@ -11,6 +12,7 @@
 #include "map/world/Duels.h"
 #include "map/world/Effects.h"
 #include "map/world/Emotes.h"
+#include "map/world/Fighting.h"
 #include "map/world/Items.h"
 #include "map/world/Moves.h"
 #include "map/world/Recoveries.h"
@@ -43,7 +45,6 @@ namespace
 {
 
 constexpr std::uint8_t warrior = 1;
-constexpr std::uint32_t in_combat = 0x00080000; // UNIT_FIELD_FLAGS
 constexpr std::uint32_t too_far_above = 10; // levels: a rank is not for who is that much under it
 constexpr std::uint32_t travels = f::forward | f::backward | f::strafe_left | f::strafe_right | f::falling | f::falling_far;
 
@@ -100,15 +101,15 @@ spells::TargetState target_state(MapCopy const& m, entt::entity who, entt::entit
     auto const* const other = r.try_get<Player>(on);
     auto const* const corpse = r.try_get<Corpse>(on);
     out.aimed.itself = itself;
-    bool const fights = are_fighting(m, who, on);
-    out.aimed.helpable = !fights && (other != nullptr ? other->side : corpse->side) == r.get<Player>(who).side;
-    out.aimed.attackable = fights; // in a duel alone, for now
+    bool const strikes = may_strike(m, who, on);
+    out.aimed.helpable = !strikes && (other != nullptr ? other->side : corpse->side) == r.get<Player>(who).side;
+    out.aimed.attackable = strikes;
     out.aimed.in_party = itself;  // the groups are not known here
     out.aimed.in_raid = itself;
     out.aimed.alive = other != nullptr && life_of(m, on) == Life::alive;
     out.level = other != nullptr ? m.get(on, Field::UNIT_FIELD_LEVEL) : 1;
     out.player = true; // or what is left of one
-    out.in_combat = other != nullptr && (m.get(on, Field::UNIT_FIELD_FLAGS) & in_combat) != 0;
+    out.in_combat = other != nullptr && in_combat(m, on);
     out.seen = itself || contains(r.get<Sight>(who).seen, m.ref(on).guid);
     out.in_sight = itself || in_line_of_sight(m, here, there);
     out.in_front = itself || is_in_front(here, there);
@@ -137,7 +138,7 @@ Situation situation(MapCopy const& m, entt::entity who, gamedata::Spell const& s
     state.casting = r.all_of<Cast>(who);
     state.alive = life_of(m, who) == Life::alive;
     state.standing = stand_state(m, who) == 0;
-    state.in_combat = (m.get(who, Field::UNIT_FIELD_FLAGS) & in_combat) != 0;
+    state.in_combat = in_combat(m, who);
     state.form = r.get<Auras>(who).form;
     state.warrior = r.get<Character>(who).identity.class_id == warrior;
     state.moving = (r.get<Motion>(who).last.flags & travels) != 0;
@@ -262,7 +263,7 @@ void finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
         if (cost.runic_power_won != 0)
             change_power(m, who, 6, cost.runic_power_won);
         if (cost.power == spells::power::health)
-            change_health(m, who, -std::int64_t{cost.amount});
+            spend_health(m, who, cost.amount);
         else if (cost.power >= 0 && cost.amount != 0)
         {
             pay(m, who, static_cast<std::uint8_t>(cost.power), cost.amount);
@@ -282,6 +283,8 @@ void finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
     recovery.global_ms = 0; // it runs since the start
     cooldowns_of(m, who).start(spell.id, cast.item ? cast.item->kind : 0, recovery, time_of(m.now()));
 
+    if (on_unit && !is_helpful(spell) && may_strike(m, who, on))
+        fight(m, who, on); // from its departure on, whatever becomes of it
     if (spells::is_channelled(spell))
         if (auto const lasts = spells::duration(data, spell, caster); lasts && *lasts != 0)
             begin_channel(m, who, cast, *lasts);

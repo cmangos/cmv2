@@ -85,7 +85,7 @@ void heal(MapCopy& m, Doing const& doing, entt::entity on, std::int64_t amount, 
     if (critical)
         amount = static_cast<std::int64_t>(static_cast<double>(amount) * critical_heal);
     amount = std::max<std::int64_t>(amount, 0);
-    auto const healed = change_health(m, on, amount);
+    auto const healed = give_health(m, on, amount);
     client::Gain const gain{.target = m.ref(on).guid, .caster = m.ref(doing.caster).guid, .spell = doing.spell.id, .amount = static_cast<std::uint32_t>(amount),
         .too_much = static_cast<std::uint32_t>(amount - healed)};
     m.send(watchers(m, on, true), Opcode::SMSG_SPELLHEALLOG, client::write_heal_log(gain, critical));

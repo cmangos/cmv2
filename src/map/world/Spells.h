@@ -5,10 +5,10 @@
 //              the way (game/spells/Checks.h), or begun
 //   refused    too: a spell of which some effect does nothing here yet. It is never done by halves; the log says it once for each spell
 //   begun      all who see it are told; who comes to see it meanwhile too. The global cooldown runs from there
-//   stopped    by its player, by a step, by leaving its map; put back by a blow (push_back(), for the fight to come)
+//   stopped    by its player, by a step, by leaving its map; put back by a blow (push_back(), from Blows.h)
 //   ended      checked again, then paid, then its recovery begins, then it does what it does
 //
-// Between two players only; nobody can be harmed but in a duel (Duels.h). Without the client's data, everything is refused.
+// Between two players only; nobody can be harmed but by who may strike it (Fighting.h). Without the client's data, everything is refused.
 #pragma once
 
 #include "game/client/packets/Spells.h"

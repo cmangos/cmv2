@@ -6,11 +6,14 @@
 #include "game/spells/CastResult.h"
 #include "map/world/Afar.h"
 #include "map/world/Auras.h"
+#include "map/world/Blows.h"
 #include "map/world/Bodies.h"
 #include "map/world/Book.h"
 #include "map/world/Chat.h"
 #include "map/world/Effects.h"
 #include "map/world/Emotes.h"
+#include "map/world/Fighting.h"
+#include "map/world/Happenings.h"
 #include "map/world/Logout.h"
 #include "map/world/Moves.h"
 #include "map/world/Orders.h"
@@ -159,7 +162,7 @@ void lose_its_auras(MapCopy& m, entt::entity who)
             spell != nullptr && (spell->attributes_ex_c & spells::attribute_ex_c::lasts_in_death) == 0)
             out.push_back(aura.id);
     for (auto const id : out)
-        remove_aura(m, who, id);
+        remove_aura(m, who, id, Ending::death);
     settle(m, who);
 }
 
@@ -326,7 +329,7 @@ Life life_of(MapCopy const& m, entt::entity who)
     return m.get(who, Field::UNIT_FIELD_HEALTH) == 0 ? Life::dead : Life::alive;
 }
 
-void die(MapCopy& m, entt::entity who)
+void die(MapCopy& m, entt::entity who, Killer const& killer)
 {
     if (life_of(m, who) != Life::alive)
         return;
@@ -347,10 +350,12 @@ void die(MapCopy& m, entt::entity who)
         m.send(who, Opcode::SMSG_DEATH_RELEASE_LOC, client::write_release_place(client::WorldPlace{.map = at->map, .x = at->x, .y = at->y, .z = at->z}));
     lose_its_auras(m, who);
     empty_its_powers(m, who);
+    stop_fighting(m, who);
     m.set(who, Field::UNIT_FIELD_HEALTH, 0, m.by(who));
     mark(m, who, Field::UNIT_FIELD_FLAGS, cannot_act, true);
     mark(m, who, Field::PLAYER_FIELD_BYTES, release_timer, true); // in the same update: its client reads it when its health falls
     save_soon(m, who);
+    happened(m, Died{.who = m.ref(who), .by = killer.by, .spell = killer.spell});
 }
 
 void release(MapCopy& m, entt::entity who)
@@ -417,6 +422,7 @@ void revive(MapCopy& m, entt::entity who, Restored const& with)
     change_power(m, who, 3, std::int64_t{with.energy} - power_now(m, who, 3));
     m.look_again(who);
     save_soon(m, who);
+    happened(m, LivesAgain{.who = m.ref(who)});
 }
 
 void fall(MapCopy& m, entt::entity who, float height)
@@ -442,10 +448,9 @@ void fall(MapCopy& m, entt::entity who, float height)
     auto const damage = part <= 0 ? 0U : static_cast<std::uint32_t>(part * static_cast<float>(most));
     if (damage == 0)
         return;
-    m.send(watchers(m, who, true), Opcode::SMSG_ENVIRONMENTALDAMAGELOG, client::write_fall_damage(m.ref(who).guid, damage));
-    if (damage >= m.get(who, Field::UNIT_FIELD_HEALTH))
-        return die(m, who);
-    change_health(m, who, -std::int64_t{damage});
+    strike(m, {.on = who, .hit = {.kind = Hit::Kind::world, .damage = damage}}, [&](MapCopy& there, Taken const& /*taken*/) {
+        there.send(watchers(there, who, true), Opcode::SMSG_ENVIRONMENTALDAMAGELOG, client::write_fall_damage(there.ref(who).guid, damage));
+    });
 }
 
 entt::entity body_of(MapCopy const& m, std::uint64_t guid)

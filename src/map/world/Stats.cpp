@@ -10,6 +10,7 @@
 #include "map/world/Book.h"
 #include "map/world/Chat.h"
 #include "map/world/Death.h"
+#include "map/world/Fighting.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
 #include "map/world/StatFields.h"
@@ -31,7 +32,6 @@ namespace
 
 constexpr auto comes_back_every = 2s;
 constexpr auto slowed_by_a_spell = 5s; // the mana
-constexpr std::uint32_t in_combat = 0x00080000; // UNIT_FIELD_FLAGS
 constexpr std::uint32_t defense = 95;
 constexpr std::uint32_t unarmed = 162;
 constexpr std::uint8_t every_attack = 7;
@@ -234,7 +234,7 @@ void come_back(MapCopy& m, entt::entity who, Deadline const& /*deadline*/)
     auto const health = m.get(who, Field::UNIT_FIELD_HEALTH);
     if (stats == nullptr || health == 0 || (m.get(who, Field::PLAYER_FLAGS) & player_flag::ghost) != 0)
         return;
-    bool const fights = (m.get(who, Field::UNIT_FIELD_FLAGS) & in_combat) != 0;
+    bool const fights = in_combat(m, who);
     if (auto const most = m.get(who, Field::UNIT_FIELD_MAXHEALTH); health < most)
     {
         auto const seat = static_cast<std::uint8_t>(m.get(who, Field::UNIT_FIELD_BYTES_1));
@@ -480,13 +480,13 @@ void pay(MapCopy& m, entt::entity who, std::uint8_t power, std::uint32_t cost)
         m.set(who, its->now, m.get(who, its->now) - std::min(cost, m.get(who, its->now)), m.by(who));
 }
 
-std::int64_t change_health(MapCopy& m, entt::entity who, std::int64_t by)
+std::int64_t give_health(MapCopy& m, entt::entity who, std::int64_t more)
 {
     std::int64_t const before = m.get(who, Field::UNIT_FIELD_HEALTH);
     if (life_of(m, who) != Life::alive)
         return 0;
     std::int64_t const most = std::max(m.get(who, Field::UNIT_FIELD_MAXHEALTH), 1U);
-    auto const after = std::clamp<std::int64_t>(before + by, 1, most);
+    auto const after = std::clamp<std::int64_t>(before + std::max<std::int64_t>(more, 0), 1, most);
     m.set(who, Field::UNIT_FIELD_HEALTH, static_cast<std::uint32_t>(after), m.by(who));
     return after - before;
 }

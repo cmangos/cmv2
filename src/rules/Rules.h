@@ -20,6 +20,7 @@ enum class Rule : std::uint8_t
     duel_return_distance,
     duel_return_time,
     duel_answer_time,
+    combat_leave_time,
     death_release_time,
     death_delay_step,
     death_delay_count,
@@ -49,12 +50,13 @@ struct RuleDef
     std::string_view description;
 };
 
-inline constexpr std::array<RuleDef, 21> all{{
+inline constexpr std::array<RuleDef, 22> all{{
     {Rule::duel_countdown, "duel.countdown", 3, 1, 60, "seconds", "Between the moment a duel is accepted and its beginning"}, // below 1, the clients count for ever
     {Rule::duel_leave_distance, "duel.leave_distance", 50, 5, 500, "yards", "Who goes farther than this from the flag of its duel is told to come back"},
     {Rule::duel_return_distance, "duel.return_distance", 40, 5, 500, "yards", "How near the flag it must come back"},
     {Rule::duel_return_time, "duel.return_time", 10, 1, 600, "seconds", "How long it has for that, before it has lost (its client always shows 10)"},
     {Rule::duel_answer_time, "duel.answer_time", 65, 5, 600, "seconds", "A duel nobody answers is called off after this (the clients refuse by themselves after 60)"},
+    {Rule::combat_leave_time, "combat.leave_time", 5, 0, 600, "seconds", "How long one stays in combat after the last blow or hostile spell; it ends within the two seconds that follow"},
     {Rule::death_release_time, "death.release_time", 360, 1, 3600, "seconds", "Who is dead and does not release its spirit is released after this (its client always shows 6 minutes)"},
     {Rule::death_delay_step, "death.delay_step", 30, 0, 600, "seconds", "How much longer a ghost waits for its corpse with each death that follows another soon; the first one: nothing"},
     {Rule::death_delay_count, "death.delay_count", 4, 0, 20, "deaths", "How many of them count, at most: 4 of 30 seconds, two minutes. 0: nobody ever waits"},
