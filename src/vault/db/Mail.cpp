@@ -134,6 +134,24 @@ cm::expected<bool, Error> sender_is_there(store::Database& db, Letter const& let
         .transform([](auto const& one) { return one.has_value(); });
 }
 
+struct Two
+{
+    std::int64_t race = 0; // of the first
+    bool one_account = false;
+};
+cm::expected<Two, Error> about_two(store::Database& db, std::int64_t first, std::int64_t second)
+{
+    Two out;
+    auto const read = store::each_row(
+        db.query("SELECT a.race, CASE WHEN a.account_id = b.account_id THEN 1 ELSE 0 END FROM character_identity a, character_identity b "
+                 "WHERE a.character_id = ? AND b.character_id = ?",
+            first, second),
+        [&](store::Statement const& row) { out = {row.int64(0), row.int64(1) != 0}; });
+    if (!read)
+        return cm::unexpected(read.error());
+    return out;
+}
+
 // How long it stays where it goes back to: as long as it had here. One that never was here: a day at least, or it would be gone the
 // next minute.
 std::int64_t stays_there(Letter const& letter)
@@ -141,16 +159,16 @@ std::int64_t stays_there(Letter const& letter)
     return std::max<std::int64_t>(letter.expire_at - letter.deliver_at, 86'400);
 }
 
-// It arrives at once where it came from, with all that is still in it, and nobody pays for that.
-cm::expected<Told, Error> send_back(store::Database& db, Letter const& letter, std::int64_t now, std::int64_t stays)
+// It goes where it came from, with all that is still in it, and nobody pays for that.
+cm::expected<Told, Error> send_back(store::Database& db, Letter const& letter, std::int64_t arrives, std::int64_t stays)
 {
     auto const sender = letter.sender.value_or(0);
     auto const turned = db.exec("UPDATE mail SET receiver_id = ?, sender_character_id = ?, is_returned = 1, is_read = 0, cod = 0, deliver_at = ?, "
                                 "expire_at = ? WHERE mail_id = ?",
-        sender, letter.receiver, now, now + stays, letter.id);
+        sender, letter.receiver, arrives, arrives + stays, letter.id);
     if (!turned)
         return cm::unexpected(turned.error());
-    return Told{static_cast<std::uint32_t>(sender), letter.id, static_cast<std::uint32_t>(letter.receiver), now};
+    return Told{static_cast<std::uint32_t>(sender), letter.id, static_cast<std::uint32_t>(letter.receiver), arrives};
 }
 
 cm::expected<std::int64_t, Error> items_in(store::Database& db, Letter const& letter)
@@ -177,6 +195,9 @@ Outcome send(store::Database& db, Acting const& by, msg::MailSend const& wanted)
     auto const& receiver = *found;
     if (!receiver)
         return refuse(EconomyResult::recipient_not_found, wanted.recipient);
+    auto const who = about_two(db, *receiver, by.character);
+    if (!who)
+        return broken(who.error());
     // Returned, it would come back to the same mailbox, and be taken there as if it never had left.
     if (*receiver == by.character)
         return refuse(EconomyResult::invalid, "a mail to oneself");
@@ -188,6 +209,10 @@ Outcome send(store::Database& db, Acting const& by, msg::MailSend const& wanted)
         if (has->value_or(0) >= wanted.mailbox_limit)
             return refuse(EconomyResult::mailbox_full, wanted.recipient);
     }
+    if (wanted.races != 0 && (who->race < 1 || who->race > 32 || (wanted.races >> (who->race - 1) & 1U) == 0))
+        return refuse(EconomyResult::wrong_side, wanted.recipient);
+    if (wanted.own_only && !who->one_account)
+        return refuse(EconomyResult::other_account, wanted.recipient);
 
     Letter letter;
     letter.realm = by.map.realm;
@@ -197,7 +222,7 @@ Outcome send(store::Database& db, Acting const& by, msg::MailSend const& wanted)
     letter.subject = wanted.subject;
     letter.money = wanted.money;
     letter.price = wanted.cod;
-    letter.deliver_at = by.now + wanted.deliver_in;
+    letter.deliver_at = by.now + (who->one_account ? wanted.own_deliver_in : wanted.deliver_in);
     letter.expire_at = letter.deliver_at + wanted.expire_in;
     if (!wanted.body.empty())
     {
@@ -244,7 +269,10 @@ Outcome take_item(store::Database& db, Acting const& by, msg::MailTakeItem const
     Effects out;
     out.record = letter->id;
     Holder const own{HolderKind::character, by.character, by.map.realm};
-    out.moves.push_back({to_db(wanted.item.item), {own, to_db(wanted.to.container), wanted.to.slot}});
+    if (wanted.onto != 0)
+        out.stacks.push_back({to_db(wanted.item.item), to_db(wanted.onto)});
+    else
+        out.moves.push_back({to_db(wanted.item.item), {own, to_db(wanted.to.container), wanted.to.slot}});
     if (letter->price == 0)
         return out;
     auto const sender = letter->sender;
@@ -290,8 +318,20 @@ Outcome mark_read(store::Database& db, Acting const& by, msg::MailRead const& wa
     auto const letter = in_the_mailbox(db, by, wanted.mail);
     if (!letter)
         return cm::unexpected(letter.error());
-    if (auto const done = db.exec("UPDATE mail SET is_read = 1 WHERE mail_id = ?", letter->id); !done)
-        return broken(done.error());
+    if (wanted.copied)
+    {
+        auto const copied = db.exec("UPDATE mail SET is_copied = 1 WHERE mail_id = ? AND is_copied = 0", letter->id);
+        if (!copied)
+            return broken(copied.error());
+        if (*copied == 0)
+            return refuse(EconomyResult::version_conflict, std::format("the text of mail {} was copied already", wanted.mail));
+    }
+    else
+    {
+        auto const until = wanted.keep == 0 || letter->price != 0 ? letter->expire_at : std::min(letter->expire_at, by.now + wanted.keep);
+        if (auto const done = db.exec("UPDATE mail SET is_read = 1, expire_at = ? WHERE mail_id = ?", until, letter->id); !done)
+            return broken(done.error());
+    }
     Effects out;
     out.record = letter->id;
     return out;
@@ -309,7 +349,14 @@ Outcome give_back(store::Database& db, Acting const& by, msg::MailReturn const& 
         return broken(there.error());
     if (!*there)
         return refuse(EconomyResult::recipient_not_found, std::format("who sent mail {} is gone", wanted.mail));
-    auto const told = send_back(db, *letter, by.now, wanted.expire_in);
+    auto const items = items_in(db, *letter);
+    if (!items)
+        return broken(items.error());
+    auto const who = about_two(db, *letter->sender, by.character);
+    if (!who)
+        return broken(who.error());
+    auto const wait = *items == 0 ? 0U : who->one_account ? wanted.own_deliver_in : wanted.deliver_in;
+    auto const told = send_back(db, *letter, by.now + wait, wanted.expire_in);
     if (!told)
         return broken(told.error());
     Effects out;
@@ -326,11 +373,12 @@ Outcome throw_away(store::Database& db, Acting const& by, msg::MailDelete const&
     auto const items = items_in(db, *letter);
     if (!items)
         return broken(items.error());
-    if (*items != 0 || letter->money != 0)
+    if ((*items != 0 || letter->money != 0) && (!wanted.with_all || letter->price != 0))
         return refuse(EconomyResult::version_conflict, std::format("there is something left in mail {}", wanted.mail));
-    if (auto const gone = remove(db, *letter); !gone)
+    if (auto const gone = destroy_items(db, letter->holder()).and_then([&] { return remove(db, *letter); }); !gone)
         return broken(gone.error());
     Effects out;
+    out.price = letter->money; // nobody has it any more
     out.record = letter->id;
     return out;
 }
@@ -365,6 +413,8 @@ cm::expected<Acted, Error> mail(store::Database& db, MapOf const& map, msg::Mail
 {
     auto action = about(wanted, &take_item);
     action.items = {wanted.item};
+    if (wanted.onto != 0)
+        action.items.push_back({wanted.onto, wanted.to, wanted.onto_count});
     return act(db, map, action, now);
 }
 
@@ -425,7 +475,7 @@ cm::expected<msg::MailListReply, Error> mailbox(store::Database& db, MapOf const
     auto const read = store::each_row(
         db.query("SELECT mail_id, sender_kind, sender_character_id, sender_entry, subject, text_id, stationery, mail_template_id, money, cod, "
                  "is_read, is_returned, is_copied, is_cod_payment, expire_at FROM mail WHERE receiver_id = ? AND deliver_at <= ? ORDER BY "
-                 "deliver_at, mail_id LIMIT ?",
+                 "deliver_at DESC, mail_id DESC LIMIT ?",
             wanted.character, now, wanted.limit),
         [&](store::Statement const& row) {
             auto& one = out.mails.emplace_back();
@@ -447,6 +497,21 @@ cm::expected<msg::MailListReply, Error> mailbox(store::Database& db, MapOf const
         });
     if (!read)
         return cm::unexpected(read.error());
+    std::size_t texts = 0;
+    for (auto at = out.mails.begin(); wanted.with_text && at != out.mails.end(); ++at)
+    {
+        if (at->text == 0)
+            continue;
+        auto body = item_text(db, map.realm, to_db(at->text));
+        if (!body)
+            return cm::unexpected(body.error());
+        if (texts += body->text.size(); texts > msg::max_list_text)
+        {
+            out.mails.erase(at, out.mails.end());
+            break;
+        }
+        at->body = std::move(body->text);
+    }
     for (auto& one : out.mails)
     {
         auto items = read_items(db, {HolderKind::mail, to_db(one.mail), map.realm});
@@ -478,6 +543,35 @@ cm::expected<msg::MailSummary, Error> mail_summary(store::Database& db, std::int
     out.unread = static_cast<std::uint32_t>(unread->value_or(0));
     out.next_pending = next.has_value();
     out.next_in = next ? seconds(*next - now) : 0;
+    return out;
+}
+
+cm::expected<msg::MailSummary, Error> mail_pending(store::Database& db, MapOf const& map, msg::MailPending const& wanted, std::int64_t now)
+{
+    auto const may = may_read(db, map, wanted.character, wanted.epoch);
+    if (!may)
+        return cm::unexpected(may.error());
+    if (*may != Reads::yes)
+        return msg::MailSummary{};
+    auto out = mail_summary(db, wanted.character, now);
+    if (!out)
+        return out;
+    auto const read = store::each_row(
+        db.query("SELECT sender_kind, sender_character_id, sender_entry, stationery, deliver_at FROM mail WHERE receiver_id = ? AND is_read = 0 "
+                 "ORDER BY deliver_at DESC, mail_id DESC",
+            wanted.character),
+        [&](store::Statement const& row) {
+            msg::MailWaiting one{.kind = static_cast<MailSenderKind>(row.int64(0)), .sender = static_cast<std::uint32_t>(row.optional_int64(1).value_or(0)),
+                .sender_entry = static_cast<std::int32_t>(row.optional_int64(2).value_or(0)), .stationery = static_cast<std::uint16_t>(row.int64(3)),
+                .arrives_in = seconds(row.int64(4) - now), .since = seconds(now - row.int64(4))};
+            bool const known = std::ranges::any_of(out->waiting, [&](msg::MailWaiting const& other) {
+                return other.kind == one.kind && other.sender == one.sender && other.sender_entry == one.sender_entry;
+            });
+            if (!known && out->waiting.size() < msg::max_mail_waiting)
+                out->waiting.push_back(one);
+        });
+    if (!read)
+        return cm::unexpected(read.error());
     return out;
 }
 

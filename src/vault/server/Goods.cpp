@@ -146,6 +146,9 @@ void Goods::accept(std::shared_ptr<link::Connection> const& connection, ProcessI
     read<msg::MailList>(connection, from, [now = m_unix_now](store::Database& db, MapOf const& map, msg::MailList const& wanted) {
         return mailbox(db, map, wanted, now()).transform([](msg::MailListReply&& box) { return Made<msg::MailList>{std::move(box)}; });
     });
+    read<msg::MailPending>(connection, from, [now = m_unix_now](store::Database& db, MapOf const& map, msg::MailPending const& wanted) {
+        return mail_pending(db, map, wanted, now()).transform([](msg::MailSummary&& all) { return Made<msg::MailPending>{std::move(all)}; });
+    });
     read<msg::ItemText>(connection, from, [](store::Database& db, MapOf const& map, msg::ItemText const& wanted) {
         return item_text(db, map.realm, to_db(wanted.text)).transform([](msg::ItemTextReply&& text) { return Made<msg::ItemText>{std::move(text)}; });
     });

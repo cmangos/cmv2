@@ -57,7 +57,7 @@ struct EconomyParty
 struct ItemExpected
 {
     std::uint64_t item = 0; // durable id
-    ItemLocation location;
+    ItemLocation location{};
     std::uint32_t count = 1;
 
     static void fields(auto& self, auto& io)
@@ -90,6 +90,8 @@ enum class EconomyResult : std::uint8_t
     name_taken,          // charter: the name is a guild's or another charter's in the realm
     already_signed,      // charter: this account signed it already
     too_few_signatures,  // charter: fewer eligible signers than the map's minimum
+    wrong_side,          // mail: the recipient is not of a race the sender may write to
+    other_account,       // mail: what is in it may go to the characters of the sender's own account alone
 };
 
 // What the map applies to one of its characters once the action succeeded: absolute values, as a difference.
@@ -119,12 +121,12 @@ struct EconomyReply
     std::uint32_t culprit = 0;      // the party a numbering refusal is about; 0: none
     std::uint32_t last_applied = 0; // gap: the culprit's last seq applied
     std::uint64_t record = 0;       // ok: the record the action created (a mail, an auction); 0: none
-    std::vector<PartyChange> changes; // ok: per party, what to apply
-    std::string detail;               // invalid: what was refused
+    std::vector<PartyChange> changes{}; // ok: per party, what to apply
+    std::string detail{};               // invalid: what was refused
 
     static void fields(auto& self, auto& io)
     {
-        io.enumeration(self.result, EconomyResult::too_few_signatures);
+        io.enumeration(self.result, EconomyResult::other_account);
         io.u32(self.culprit);
         io.u32(self.last_applied);
         io.u64(self.record);

@@ -365,7 +365,7 @@ BOOST_AUTO_TEST_CASE(one_that_arrives_later)
 
     at += 3600;
     BOOST_TEST(box(bob, b).mails.size() == 2U);
-    BOOST_TEST(box(bob, b).mails[0].money == 60U); // the first that arrived
+    BOOST_TEST(box(bob, b).mails[0].money == 50U); // the last that arrived
     BOOST_TEST(box(bob, b).later == 0U);
     BOOST_TEST(box(bob, b, 1).mails.size() == 1U);
     BOOST_TEST(box(bob, b, 1).total == 2U);

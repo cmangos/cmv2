@@ -1125,7 +1125,7 @@ BOOST_AUTO_TEST_CASE(an_account_is_erased_once_the_maps_let_go)
     BOOST_TEST(erased.characters == 1U);
     BOOST_TEST(p.server.count("character_identity") == 1);
     BOOST_REQUIRE(p.loop.until([&] { return p.b.notices.size() == 2; }));
-    auto const back = p.mailbox(p.b, p.bob, 2).at(1); // behind the one he emptied
+    auto const back = p.mailbox(p.b, p.bob, 2).at(0); // before the one he emptied
     BOOST_TEST(back.returned);
     BOOST_TEST(back.cod == 0U);
     BOOST_TEST(back.sender == p.maria); // nobody has this number any more

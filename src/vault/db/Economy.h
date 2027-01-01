@@ -9,7 +9,7 @@
 //   the account    the money of the character, and of the mails and auctions the action touches, is counted before and after: what is missing is
 //                  exactly the price said to be paid, or nothing of it is kept
 //
-// All in one transaction. Items change place and are never made here (Items.h).
+// All in one transaction. Items change place, or go on another of their kind, and are never made here (Items.h).
 #pragma once
 
 #include "vault/db/Items.h"
@@ -70,6 +70,12 @@ struct Effects
         ItemPlace to;
     };
     std::vector<Move> moves;
+    struct Stack // all of one goes on another, which the character has: it is no more
+    {
+        std::int64_t item = 0;
+        std::int64_t onto = 0;
+    };
+    std::vector<Stack> stacks{};
     std::vector<std::int64_t> mails; // whose money may have changed, besides the one the action is about
     std::vector<std::int64_t> auctions{}; // likewise
     std::int64_t record = 0;         // what it made

@@ -222,17 +222,53 @@ struct PendingOrder
     friend bool operator==(PendingOrder const&, PendingOrder const&) = default;
 };
 
+// Who sent a mail (mail.sender_kind).
+enum class MailSenderKind : std::uint8_t
+{
+    player,        // a character: `sender` is its GUID
+    auction_house, // `sender_entry`: the auction house (world database)
+    creature,      // `sender_entry`: the creature (world database)
+    game_object,   // `sender_entry`: the object (world database)
+    item,          // `sender_entry`: the item (world database)
+    system,        // the store itself: an administrator, a mass mail
+};
+
+// Somebody whose letters were not read yet: the last of them.
+struct MailWaiting
+{
+    MailSenderKind kind = MailSenderKind::player;
+    std::uint32_t sender = 0;      // a player
+    std::int32_t sender_entry = 0; // anything else
+    std::uint16_t stationery = 41;
+    std::uint32_t arrives_in = 0;  // seconds; 0: it is there
+    std::uint32_t since = 0;       // seconds, once it is there
+
+    static void fields(auto& self, auto& io)
+    {
+        io.enumeration(self.kind, MailSenderKind::system);
+        io.u32(self.sender);
+        io.i32(self.sender_entry);
+        io.u16(self.stationery);
+        io.u32(self.arrives_in);
+        io.u32(self.since);
+    }
+    friend bool operator==(MailWaiting const&, MailWaiting const&) = default;
+};
+inline constexpr std::size_t max_mail_waiting = 3; // the clients show no more
+
 struct MailSummary
 {
     std::uint32_t unread = 0;
     bool next_pending = false;
     std::uint32_t next_in = 0; // seconds until the next mail arrives, when next_pending
+    std::vector<MailWaiting> waiting{}; // of different senders, the last one first
 
     static void fields(auto& self, auto& io)
     {
         io.u32(self.unread);
         io.boolean(self.next_pending);
         io.u32(self.next_in);
+        io.list(self.waiting, max_mail_waiting);
     }
     friend bool operator==(MailSummary const&, MailSummary const&) = default;
 };
@@ -368,6 +404,6 @@ struct CharacterSummary
 
 // The records, for Registry.h (round trips, fuzzing): they have no opcode of their own.
 using StoreDataRecords = TypeList<Appearance, Position, OutfitSlot, ShownPet, CharacterIdentity, ItemLocation,
-                                  PendingOrder, MailSummary, SocialIds, CharacterImage, Difference, CharacterSummary>;
+                                  PendingOrder, MailWaiting, MailSummary, SocialIds, CharacterImage, Difference, CharacterSummary>;
 
 } // namespace cm::link::msg

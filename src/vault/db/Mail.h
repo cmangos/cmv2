@@ -6,7 +6,7 @@
 //   taken         by who receives it, once it has arrived: an item (its price, if there is one, goes to the sender in a letter of its
 //                 own, and nothing else in this one has a price any more), or the money
 //   returned      the same letter, back to the player who sent it with what is still in it, once only
-//   deleted       once nothing is left in it
+//   deleted       once nothing is left in it, or with what is in it if who receives it says so, and owes nothing for it
 //   too old       it goes back by itself as if it was returned, if it can and if something is left in it; otherwise it is gone, with
 //                 what was in it
 //
@@ -66,10 +66,13 @@ struct HouseLetter
 
 // --- Reads only ---
 
-// What has arrived, the oldest first.
+// What has arrived, the last one first.
 [[nodiscard]] cm::expected<link::msg::MailListReply, store::Error> mailbox(
     store::Database& db, MapOf const& map, link::msg::MailList const& wanted, std::int64_t now);
 [[nodiscard]] cm::expected<link::msg::MailSummary, store::Error> mail_summary(store::Database& db, std::int64_t character, std::int64_t now);
+// The same, and whose letters are not read yet, or are on their way. For who holds it: anyone else has nothing.
+[[nodiscard]] cm::expected<link::msg::MailSummary, store::Error> mail_pending(
+    store::Database& db, MapOf const& map, link::msg::MailPending const& wanted, std::int64_t now);
 [[nodiscard]] cm::expected<link::msg::ItemTextReply, store::Error> item_text(store::Database& db, std::int64_t realm, std::int64_t text);
 
 // --- Too old ---

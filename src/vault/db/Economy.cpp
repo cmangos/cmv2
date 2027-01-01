@@ -103,6 +103,9 @@ public:
         for (auto const& move : effects->moves)
             if (auto const moved = this->move(move, out.reply.changes.front()); !moved)
                 return cm::unexpected(moved.error());
+        for (auto const& stack : effects->stacks)
+            if (auto const done = this->stack(stack, out.reply.changes.front()); !done)
+                return cm::unexpected(done.error());
         msg::rows::sort(out.reply.changes.front().items_added);
         out.told = std::move(effects->told);
 
@@ -167,7 +170,42 @@ private:
             change.items_removed.push_back(from_db(wanted.item));
         if (wanted.to.holder != own)
             return {};
-        auto rows = read_items(m_db, own, wanted.item);
+        return add_rows(wanted.item, change);
+    }
+
+    cm::expected<void, Refused> stack(Effects::Stack const& wanted, msg::PartyChange& change) const
+    {
+        Holder const own{HolderKind::character, m_acting.character, m_acting.map.realm};
+        auto const one = find_item(m_db, wanted.item);
+        if (!one)
+            return broken(one.error());
+        auto const other = find_item(m_db, wanted.onto);
+        if (!other)
+            return broken(other.error());
+        auto const& from = *one;
+        auto const& onto = *other;
+        if (!from || !onto || wanted.item == wanted.onto || from->entry != onto->entry || onto->place.holder != own)
+            return refuse(EconomyResult::slot_taken, std::format("item {}: not one to put {} on", wanted.onto, wanted.item));
+        for (auto const id : {wanted.item, wanted.onto})
+        {
+            auto const inside = has_inside(m_db, id);
+            if (!inside)
+                return broken(inside.error());
+            if (*inside)
+                return refuse(EconomyResult::invalid, std::format("item {}: there is something in it", id));
+        }
+        if (auto const more = m_db.exec("UPDATE item SET stack_count = stack_count + ? WHERE item_id = ?", from->count, wanted.onto); !more)
+            return broken(more.error());
+        if (auto const gone = m_db.exec("DELETE FROM item WHERE item_id = ?", wanted.item); !gone)
+            return broken(gone.error());
+        return add_rows(wanted.onto, change);
+    }
+
+    // What the character has at the end, with all that hangs on it.
+    cm::expected<void, Refused> add_rows(std::int64_t item, msg::PartyChange& change) const
+    {
+        Holder const own{HolderKind::character, m_acting.character, m_acting.map.realm};
+        auto rows = read_items(m_db, own, item);
         if (!rows)
             return broken(rows.error());
 #define CM_VAULT_ADD(table) std::ranges::move(rows->table, std::back_inserter(change.items_added.table));
