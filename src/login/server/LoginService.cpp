@@ -792,7 +792,7 @@ void LoginService::Impl::control_beat()
         }
     }
     trash->look();
-    control_timer.expires_after(std::min(longest_beat, options.limits.control / 4));
+    control_timer.expires_after(std::min({longest_beat, options.beat, options.limits.control / 4}));
     control_timer.async_wait([this](error_code const& error) {
         if (!error)
             control_beat();

@@ -177,6 +177,7 @@ public:
         options.data_dir = m_dir;
         options.database = m_dir / "login.db";
         options.log = &m_log;
+        options.beat = 20ms; // the tests wait for what it sees
         options.store = login::StoreLinkOptions{.host = "127.0.0.1", .port = m_store_link, .key = m_login_key, .centre_key = m_centre.fingerprint(), .software = "test", .transport = link::Transport::network};
         options.relay = login::RelayDoorOptions{.listen = {asio::ip::address_v4::loopback(), m_login_link}, .key = m_centre, .relay = m_relay_key.fingerprint(), .map = m_wanted.map, .software = "test", .transport = link::Transport::network};
         std::string why;

@@ -100,6 +100,7 @@ public:
         options.data_dir = m_dir;
         options.database = place();
         options.log = &m_log;
+        options.beat = 20ms; // the tests wait for what it sees
         if (m_change)
             m_change(options);
         auto opened = LoginService::open(std::move(options));

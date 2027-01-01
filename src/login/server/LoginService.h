@@ -59,6 +59,7 @@ struct LoginServiceOptions
     TrashTimes trash{};
     DiskOptions disk{};
     WatchLimits limits{};
+    std::chrono::milliseconds beat{1'000}; // how often it looks at who is where: the players of each realm, its worlds, the trash
 };
 
 class LoginService
