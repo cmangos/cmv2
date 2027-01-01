@@ -60,6 +60,17 @@ std::optional<Model> Objects::model_of(std::uint32_t number) const noexcept
     return its && its->model != unknown ? std::optional{model(its->model)} : std::nullopt;
 }
 
+bool Objects::hides(Display const& what, Placement const& there, Vec const& from, Vec const& to) const noexcept
+{
+    if (what.model == unknown)
+        return false;
+    auto const its = model(what.model);
+    if (!its.building() && what.flat_at(there))
+        return false; // nobody is stopped by it either
+    auto const way = as_the_model_has_it(there, from, to - from);
+    return its.meets(way.from, way.along, 1, its.building() ? Model::What::walls : Model::What::all, true).has_value();
+}
+
 cm::expected<Objects, std::string> Objects::of(std::filesystem::path const& root, link::Expansion expansion)
 {
     constexpr auto part = extract::parts::objects;

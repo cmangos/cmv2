@@ -60,7 +60,7 @@ struct MapService::Impl
     supervise::Watchdog::Watch watch;
     std::thread reader;
     bool reading = false;
-    using Seen = std::array<std::optional<std::filesystem::file_time_type>, 9>;
+    using Seen = std::array<std::optional<std::filesystem::file_time_type>, 12>;
     std::optional<Seen> read_at; // the files as they were when they were read
     bool stopping = false;
 
@@ -125,9 +125,11 @@ struct MapService::Impl
         };
         auto const items = [&](link::Expansion version) { return at(item_file(options.items, version)); };
         auto const terrain = [&](link::Expansion version) { return at(extract::manifest_path(options.client_data, version, extract::parts::terrain)); };
+        auto const objects = [&](link::Expansion version) { return at(extract::manifest_path(options.client_data, version, extract::parts::objects)); };
         return {at(options.client_data / "client.db"), items(link::Expansion::classic), items(link::Expansion::tbc), items(link::Expansion::wotlk),
             at(options.client_data / graveyards_file), at(options.client_data / spell_masks_file),
-            terrain(link::Expansion::classic), terrain(link::Expansion::tbc), terrain(link::Expansion::wotlk)};
+            terrain(link::Expansion::classic), terrain(link::Expansion::tbc), terrain(link::Expansion::wotlk),
+            objects(link::Expansion::classic), objects(link::Expansion::tbc), objects(link::Expansion::wotlk)};
     }
 
     // Made while we run, they are taken: who comes next has them.

@@ -67,6 +67,7 @@ public:
     {
         floors, // what faces up along the segment: a body coming down it stands there
         walls,  // what one cannot see through, from either side
+        all,    // all it is made of, from either side
     };
     // The first it meets before `until`; `any`: whichever it finds first.
     [[nodiscard]] std::optional<Touch> meets(Vec const& from, Vec const& along, double until, What what, bool any) const noexcept;

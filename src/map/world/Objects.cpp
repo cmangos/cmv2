@@ -10,6 +10,7 @@
 #include "map/world/Transports.h"
 
 #include <array>
+#include <bit>
 #include <cmath>
 
 namespace cm::map::world
@@ -102,6 +103,37 @@ entt::entity set_object(MapCopy& m, ObjectKind const& kind, Place const& at, ent
     m.told(object); // whoever sees it is told all of it
     m.registry().emplace<Object>(object, Object{.placed = placed, .type = kind.type});
     return object;
+}
+
+bool an_object_hides(MapCopy const& m, terrain::Vec const& from, terrain::Vec const& to)
+{
+    auto const* const models = m.shared().tables->objects(m.shared().version);
+    if (models == nullptr)
+        return false;
+    bool const in_bytes = m.shared().version == link::Expansion::wotlk;
+    // Few are there for now. Once the world has its own, those around have to be found by their place.
+    for (auto const [object, its] : m.registry().view<Object const>().each())
+    {
+        auto const look = models->display(m.get(object, Field::GAMEOBJECT_DISPLAYID));
+        if (!look || look->model == terrain::unknown)
+            continue;
+        auto const state = static_cast<std::uint8_t>(m.get(object, in_bytes ? Field::GAMEOBJECT_BYTES_1 : Field::GAMEOBJECT_STATE)); // the first of the bytes
+        bool const building = models->model(look->model).building();
+        if (!hides_the_sight(its.type, state, building))
+            continue;
+        auto const& at = its.placed;
+        terrain::Placement there{.where = {at.x, at.y, at.z}, .box = {}};
+        if (building) // its client stands it straight, at its own size
+            there.turned = {0, 0, std::sin(at.orientation / 2), std::cos(at.orientation / 2)};
+        else
+        {
+            there.turned = {at.rotation.x, at.rotation.y, at.rotation.z, at.rotation.w};
+            there.scale = std::bit_cast<float>(m.get(object, Field::OBJECT_FIELD_SCALE_X));
+        }
+        if (models->hides(*look, there, from, to))
+            return true;
+    }
+    return false;
 }
 
 void play_its_end(MapCopy& m, entt::entity object)

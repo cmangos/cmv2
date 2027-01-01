@@ -5,6 +5,7 @@
 
 #include "game/client/packets/Objects.h"
 #include "map/world/MapCopy.h"
+#include "terrain/Models.h"
 
 #include <string_view>
 
@@ -30,6 +31,20 @@ struct ObjectKind
 
 // Appears before the eyes of those around, at the end of the turn. `maker` made it: a level above.
 entt::entity set_object(MapCopy& m, ObjectKind const& kind, Place const& at, entt::entity maker);
+
+// Does such an object hide from a spell what is behind it? Measured on the official servers of 3.x; the few cases of 2.x agree, 1.x is not known:
+//   a door (0)          closed, it hides; open, either way, it does not
+//   a building          hides by its walls, as those of the scenery do: the gates and the towers of a battlefield (33). Broken, it is told with
+//                       another look, and hides by that one's. The ships are taken for the same: not measured
+//   anything else       never, however large, though a body is stopped by it: fires, banners, meeting stones, tents, buttons, chests
+[[nodiscard]] constexpr bool hides_the_sight(std::uint8_t type, std::uint8_t state, bool building) noexcept
+{
+    constexpr std::uint8_t door = 0;
+    return building || (type == door && state == client::object_state::closed);
+}
+// One of those that hide is between these two points. Never without the client's models of them (Tables::objects()).
+[[nodiscard]] bool an_object_hides(MapCopy const& m, terrain::Vec const& from, terrain::Vec const& to);
+
 void play_its_end(MapCopy& m, entt::entity object); // before the eyes of those around; then whoever asked removes it
 
 } // namespace cm::map::world

@@ -50,6 +50,13 @@ struct Placement
     auto const twice = cross(axis, what) * 2;
     return what + twice * by[3] + cross(axis, twice);
 }
+// A segment from a point of the world, as the model that is placed has it.
+struct Segment
+{
+    Vec from;
+    Vec along;
+};
+[[nodiscard]] Segment as_the_model_has_it(Placement const& placement, Vec const& from, Vec const& along) noexcept;
 // First `b`, then `a`.
 [[nodiscard]] inline std::array<double, 4> turn_then(std::array<double, 4> const& a, std::array<double, 4> const& b) noexcept
 {

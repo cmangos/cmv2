@@ -79,6 +79,29 @@ BOOST_AUTO_TEST_CASE(flat_where_it_stands)
     BOOST_TEST(!crate.flat_at(turned(0)));
 }
 
+// All an object (M2) is made of hides, though one sees past those of the scenery; of a building, only its walls.
+BOOST_AUTO_TEST_CASE(what_is_behind_one_that_hides)
+{
+    auto const all = Objects::parse(file(), Expansion::tbc).value();
+    auto const door = all.display(7).value(); // in its own x = 0, from y = -1 to 1, up to 2 yards
+    auto const turned = [](double degrees, float scale) {
+        auto const half = degrees * std::numbers::pi / 360;
+        return Placement{.where = {100, 50, 10}, .turned = {0, 0, static_cast<float>(std::sin(half)), static_cast<float>(std::cos(half))}, .scale = scale, .box = {}};
+    };
+    auto const hides = [&](Display const& what, Placement const& there, double x, double y) { // what is as far on the other side
+        return all.hides(what, there, {100 - x, 50 - y, 10.5}, {100 + x, 50 + y, 10.5});
+    };
+    BOOST_TEST(hides(door, turned(30, 1), 3, 0));
+    BOOST_TEST(hides(door, turned(30, 1), -3, 0)); // from behind too
+    BOOST_TEST(!all.hides(door, turned(30, 1), {98.5, 52, 10.5}, {100.5, 48.5, 10.5})); // along it
+    BOOST_TEST(!all.hides(door, turned(30, 1), {97, 50, 10.5}, {99, 50, 10.5})); // both before it
+    BOOST_TEST(!all.hides(door, turned(30, 1), {97, 50, 11.5}, {103, 50, 11.5}));    // over it
+    BOOST_TEST(all.hides(door, turned(30, 2), {97, 50, 11.5}, {103, 50, 11.5}));     // twice as high
+    BOOST_TEST(!hides(door, turned(0, 1), 3, 0)); // flat there: it stops nobody
+    BOOST_TEST(!hides(all.display(9).value(), turned(30, 1), 3, 0)); // a railing of a building: one sees through
+    BOOST_TEST(!hides(all.display(3).value(), turned(30, 1), 3, 0));
+}
+
 BOOST_AUTO_TEST_CASE(nothing_of_a_damaged_one)
 {
     auto const good = file();

@@ -27,6 +27,12 @@ Vec into(Placement const& placement, std::array<double, 4> const& back, Vec cons
 
 } // namespace
 
+Segment as_the_model_has_it(Placement const& placement, Vec const& from, Vec const& along) noexcept
+{
+    auto const turned = back(placement);
+    return {into(placement, turned, from), turn(turned, along) * (1 / static_cast<double>(placement.scale))};
+}
+
 Placement Scenery::placement(std::uint32_t which) const noexcept
 {
     auto const* const at = placements_at() + std::size_t{which} * placement_size;
@@ -105,9 +111,8 @@ Scenery::Below Scenery::below(Vec const& point) const noexcept
             return false;
         }
         auto const model = m_models->model(placement.model);
-        auto const turned = back(placement);
-        auto const touch = model.meets(into(placement, turned, point), turn(turned, down) * (1 / static_cast<double>(placement.scale)),
-            model.building() ? until : std::min(until, nearest), Model::What::floors, false);
+        auto const way = as_the_model_has_it(placement, point, down);
+        auto const touch = model.meets(way.from, way.along, model.building() ? until : std::min(until, nearest), Model::What::floors, false);
         if (!touch)
             return false;
         auto const height = point.z + down.z * touch->at;
@@ -144,8 +149,8 @@ bool Scenery::hides(Vec const& from, Vec const& to) const noexcept
         auto const model = m_models->model(placement.model);
         if (!model.building())
             return false;
-        auto const turned = back(placement);
-        out = model.meets(into(placement, turned, from), turn(turned, along) * (1 / static_cast<double>(placement.scale)), until, Model::What::walls, true).has_value();
+        auto const way = as_the_model_has_it(placement, from, along);
+        out = model.meets(way.from, way.along, until, Model::What::walls, true).has_value();
         return out;
     });
     return out;

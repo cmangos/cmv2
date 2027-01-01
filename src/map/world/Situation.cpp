@@ -17,6 +17,7 @@
 #include "map/world/Groups.h"
 #include "map/world/Items.h"
 #include "map/world/Moves.h"
+#include "map/world/Objects.h"
 #include "map/world/Reaching.h"
 #include "map/world/Reputation.h"
 #include "map/world/Runes.h"
@@ -289,13 +290,11 @@ spells::Caster caster_of(MapCopy const& m, entt::entity who, gamedata::Spell con
 
 bool in_line_of_sight(MapCopy const& m, Place const& from, Place const& to)
 {
-    auto const* const terrain = m.shared().tables->terrain(m.shared().version);
-    if (terrain == nullptr)
-        return true;
     // From eyes to eyes, whoever they are: the size of a player is not known here.
     constexpr double eyes = 2;
     auto const eyes_of = [](Place const& at) { return terrain::Vec{static_cast<double>(at.x), static_cast<double>(at.y), static_cast<double>(at.z) + eyes}; };
-    return terrain->sees(m.key().map, eyes_of(from), eyes_of(to));
+    auto const* const terrain = m.shared().tables->terrain(m.shared().version);
+    return (terrain == nullptr || terrain->sees(m.key().map, eyes_of(from), eyes_of(to))) && !an_object_hides(m, eyes_of(from), eyes_of(to));
 }
 
 spells::Powers powers_of(MapCopy const& m, entt::entity who)

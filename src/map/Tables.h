@@ -29,6 +29,7 @@
 #include "gamedata/Titles.h"
 #include "gamedata/Transports.h"
 #include "rules/Game.h"
+#include "terrain/Objects.h"
 #include "terrain/Terrains.h"
 
 #include <cm/link/Expansion.h>
@@ -176,6 +177,10 @@ public:
     // The ground and the walls of its maps. Null: there are none, one sees through everything.
     [[nodiscard]] terrain::Terrains const* terrain(link::Expansion version) const noexcept { return m_games.at(static_cast<std::size_t>(version)).terrain.get(); }
     void set_terrain(link::Expansion version, terrain::Terrains terrains) { game(version).terrain = std::make_shared<terrain::Terrains const>(std::move(terrains)); }
+    // What the objects of the game are made of, by their display. Null: one sees through them all, and objects_why_not() says why.
+    [[nodiscard]] terrain::Objects const* objects(link::Expansion version) const noexcept { return m_games.at(static_cast<std::size_t>(version)).objects.get(); }
+    void set_objects(link::Expansion version, terrain::Objects objects) { game(version).objects = std::make_shared<terrain::Objects const>(std::move(objects)); }
+    [[nodiscard]] std::string const& objects_why_not(link::Expansion version) const noexcept { return m_games.at(static_cast<std::size_t>(version)).objects_why_not; }
     // What is missing, and what to type; empty: nothing.
     [[nodiscard]] std::string const& why_not(link::Expansion version) const noexcept;
 
@@ -203,6 +208,8 @@ private:
         gamedata::Table<BankSlotPrice> bank_prices;
         gamedata::Table<AreaRules> areas;
         std::shared_ptr<terrain::Terrains const> terrain;
+        std::shared_ptr<terrain::Objects const> objects;
+        std::string objects_why_not = "none were given";
         std::string why_not;
     };
     [[nodiscard]] Game& game(link::Expansion version) { return m_games.at(static_cast<std::size_t>(version)); }

@@ -13,7 +13,7 @@
 // crates of a ship), of no flags: its triangles are those of an object.
 //
 // The bit 15 of a triangle (one can see through it) is, as in the scenery, that of all the triangles of an object (M2): it says what it is
-// made of, not that a closed door lets one see. Whoever asks of the sight has to say which objects hide.
+// made of, not that a closed door lets one see. Which objects hide is for a server to say; of one that does, hides() tells where.
 #pragma once
 
 #include "terrain/Scenery.h"
@@ -60,6 +60,9 @@ public:
     [[nodiscard]] std::optional<Display> display(std::uint32_t number) const noexcept;
     // None too when nothing of it stops a body.
     [[nodiscard]] std::optional<Model> model_of(std::uint32_t display) const noexcept;
+
+    // It is between them, as it stands there: a building by its walls, as those of the scenery; an object (M2) by all it is made of.
+    [[nodiscard]] bool hides(Display const& what, Placement const& there, Vec const& from, Vec const& to) const noexcept;
 
     [[nodiscard]] std::uint32_t models() const noexcept { return load<std::uint32_t>(m_bytes.data() + 24); }
     [[nodiscard]] std::uint32_t displays() const noexcept { return load<std::uint32_t>(m_bytes.data() + 28); }

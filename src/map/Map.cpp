@@ -481,6 +481,8 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
         else
             for (auto const& lacks : terrain->said())
                 log.info("{}: {}", about.name, lacks);
+        if (tables->objects(about.expansion) == nullptr)
+            log.info("{}: a closed door would hide nobody: {}", about.name, tables->objects_why_not(about.expansion));
     }
 
     // Its realm is gone, and its characters with it.
