@@ -336,10 +336,8 @@ void give_back(MapCopy& m, entt::entity who, MailRequest const& request, msg::Ma
 {
     if (!can_go_back(letter))
         return answer(m, who, request, MailError::internal);
-    auto const delay = static_cast<std::uint32_t>(std::llround(m.shared().game.of(Rule::mail_delay)));
     (void)ask_the_store(m, who, request,
-        msg::MailReturn{.receiver = {}, .mail = letter.mail, .deliver_in = delay, .own_deliver_in = client::before(Expansion::tbc) ? delay : 0,
-            .expire_in = seconds(m, Rule::mail_days) + (client::since(Expansion::wotlk) ? day : 0)},
+        msg::MailReturn{.receiver = {}, .mail = letter.mail, .expire_in = seconds(m, Rule::mail_days) + (client::since(Expansion::wotlk) ? day : 0)},
         {});
 }
 

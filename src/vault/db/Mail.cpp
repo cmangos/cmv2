@@ -159,16 +159,16 @@ std::int64_t stays_there(Letter const& letter)
     return std::max<std::int64_t>(letter.expire_at - letter.deliver_at, 86'400);
 }
 
-// It goes where it came from, with all that is still in it, and nobody pays for that.
-cm::expected<Told, Error> send_back(store::Database& db, Letter const& letter, std::int64_t arrives, std::int64_t stays)
+// It is at once where it came from, with all that is still in it, and nobody pays for that.
+cm::expected<Told, Error> send_back(store::Database& db, Letter const& letter, std::int64_t now, std::int64_t stays)
 {
     auto const sender = letter.sender.value_or(0);
     auto const turned = db.exec("UPDATE mail SET receiver_id = ?, sender_character_id = ?, is_returned = 1, is_read = 0, cod = 0, deliver_at = ?, "
                                 "expire_at = ? WHERE mail_id = ?",
-        sender, letter.receiver, arrives, arrives + stays, letter.id);
+        sender, letter.receiver, now, now + stays, letter.id);
     if (!turned)
         return cm::unexpected(turned.error());
-    return Told{static_cast<std::uint32_t>(sender), letter.id, static_cast<std::uint32_t>(letter.receiver), arrives};
+    return Told{static_cast<std::uint32_t>(sender), letter.id, static_cast<std::uint32_t>(letter.receiver), now};
 }
 
 cm::expected<std::int64_t, Error> items_in(store::Database& db, Letter const& letter)
@@ -349,14 +349,7 @@ Outcome give_back(store::Database& db, Acting const& by, msg::MailReturn const& 
         return broken(there.error());
     if (!*there)
         return refuse(EconomyResult::recipient_not_found, std::format("who sent mail {} is gone", wanted.mail));
-    auto const items = items_in(db, *letter);
-    if (!items)
-        return broken(items.error());
-    auto const who = about_two(db, *letter->sender, by.character);
-    if (!who)
-        return broken(who.error());
-    auto const wait = *items == 0 ? 0U : who->one_account ? wanted.own_deliver_in : wanted.deliver_in;
-    auto const told = send_back(db, *letter, by.now + wait, wanted.expire_in);
+    auto const told = send_back(db, *letter, by.now, wanted.expire_in);
     if (!told)
         return broken(told.error());
     Effects out;

@@ -283,7 +283,7 @@ struct MailRead
 };
 
 // map → the store (dwk, in the receiver's sequence): the mail back to its sender, with what it still carries (items,
-// money; the cash on delivery cancelled), as a new mail in the sender's mailbox. Only a player's mail never returned
+// money; the cash on delivery cancelled), as a new mail in the sender's mailbox, where it is at once. Only a player's mail never returned
 // before. The sender's holder, if any, gets a Notice.
 struct MailReturn
 {
@@ -294,17 +294,13 @@ struct MailReturn
     std::uint64_t key = 0;
     EconomyParty receiver{};
     std::uint64_t mail = 0;
-    std::uint32_t deliver_in = 0;     // seconds before it arrives there, when it carries items
-    std::uint32_t own_deliver_in = 0; // the same, between two characters of one account
-    std::uint32_t expire_in = 0;      // the returned mail's (the game's)
+    std::uint32_t expire_in = 0; // the returned mail's (the game's)
 
     static void fields(auto& self, auto& io)
     {
         io.u64(self.key, limits::min_key, limits::max_key);
         io.object(self.receiver);
         io.u64(self.mail);
-        io.u32(self.deliver_in);
-        io.u32(self.own_deliver_in);
         io.u32(self.expire_in);
     }
     friend bool operator==(MailReturn const&, MailReturn const&) = default;

@@ -127,9 +127,9 @@ BOOST_AUTO_TEST_CASE(a_letter_read_or_copied)
     BOOST_TEST((ask(msg::MailRead{.key = 1, .receiver = by_bob(), .mail = mail, .copied = true}).reply.result == EconomyResult::ok));
     BOOST_TEST((ask(msg::MailRead{.key = 1, .receiver = by_bob(), .mail = mail, .copied = true}).reply.result == EconomyResult::version_conflict));
 
-    // Back with what is in it, it takes as long as it did to come.
-    auto const back = ask(msg::MailReturn{.key = 1, .receiver = by_bob(), .mail = mail, .deliver_in = 3600, .own_deliver_in = 3600, .expire_in = day});
-    BOOST_TEST(back.told.at(0).arrives_at == at + 3600);
+    // Back with what is in it, it is there at once.
+    auto const back = ask(msg::MailReturn{.key = 1, .receiver = by_bob(), .mail = mail, .expire_in = day});
+    BOOST_TEST(back.told.at(0).arrives_at == at);
 }
 
 BOOST_AUTO_TEST_CASE(thrown_away_with_what_is_in_it)
