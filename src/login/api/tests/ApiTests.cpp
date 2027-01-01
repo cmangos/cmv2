@@ -937,6 +937,9 @@ BOOST_AUTO_TEST_CASE(the_message_of_the_day_of_a_realm)
     BOOST_TEST(set(std::string(1024, 'a')).size() == 1024U);
     BOOST_TEST(set(" \n ").empty());
     BOOST_TEST(field(api.ok("realm.create", {{"name", "Greeted"}, {"motd", "Hello"}}), "motd") == "Hello");
+    // A word of welcome with its name when nothing is said, none when it is said so.
+    BOOST_TEST(field(api.ok("realm.create", {{"name", "Silent"}, {"motd", ""}}), "motd").empty());
+    BOOST_TEST(field(api.ok("realm.create", {{"name", "Lilac"}}), "motd").starts_with("Welcome to the CMaNGOS v2 server, Lilac.\n"));
 }
 
 // A client changes these names, then does not find the realm by what is left.

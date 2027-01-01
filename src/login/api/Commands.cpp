@@ -196,7 +196,7 @@ constexpr ArgSpec realm_online{.name = "online",
     .help = "shown online in the realm list (default on)"};
 constexpr ArgSpec realm_motd{.name = "motd",
     .type = ArgType::text,
-    .help = "message of the day, for who enters the world: \\n begins a new line, a line of over 99 bytes goes on in the next (empty: none)",
+    .help = "message of the day, for who enters the world: \\n begins a new line, a line of over 99 bytes goes on in the next (empty: none; a new realm has a word of welcome)",
     .max_length = link::limits::motd,
     .lines = true};
 

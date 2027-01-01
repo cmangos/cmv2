@@ -38,6 +38,7 @@
     const wanted = { ...form, name: form.name.trim(), address: form.address.trim(), motd: form.motd.trim(), max_players: form.max_players ?? 0, port: form.port ?? 8085 };
     const args: Args = {};
     for (const key of Object.keys(start) as (keyof typeof start)[]) if (!before || wanted[key] !== start[key]) args[key] = wanted[key];
+    if (!before && wanted.motd === '') delete args.motd; // the server's own word of welcome
     if (before && Object.keys(args).length === 0) {
       dialog?.close();
       return;
@@ -93,7 +94,7 @@
       </select>
     </label>
     <label>{t('realm.motd')}<textarea bind:value={form.motd} rows="3" maxlength={longest}></textarea></label>
-    <p class="muted">{t('realm.motd.help')}</p>
+    <p class="muted">{t(before ? 'realm.motd.help' : 'realm.motd.new')}</p>
     {#if !before}<p class="muted">{t('realm.database.help')}</p>{/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <div class="actions">

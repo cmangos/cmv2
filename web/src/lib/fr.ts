@@ -241,6 +241,7 @@ export const fr: Record<Key, string> = {
   'realm.who': 'Qui peut entrer',
   'realm.motd': 'Mot du jour',
   'realm.motd.help': 'Affiché dans le chat aux joueurs qui entrent en jeu. Vide : rien ne s’affiche.',
+  'realm.motd.new': 'Affiché dans le chat aux joueurs qui entrent en jeu. Laissé vide : un mot de bienvenue, à changer ou à retirer ensuite.',
   'realm.motd.long': 'Le mot du jour est trop long : 1024 octets au plus (une lettre accentuée compte pour deux).',
   'realm.database': 'Base',
   'realm.database.help': 'Ses personnages iront dans la base commune. Pour lui donner la sienne : cm realm create <nom> --database …',

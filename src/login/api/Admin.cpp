@@ -340,6 +340,12 @@ cm::expected<std::string, ApiError> realm_motd(std::string_view text)
     return out;
 }
 
+// What a realm says until somebody writes something else, or nothing.
+std::string first_motd(std::string_view realm)
+{
+    return std::format("Welcome to the CMaNGOS v2 server, {}.\nHave fun! If you have any issue, join us on Discord: https://discord.gg/Dgzerzb", realm);
+}
+
 cm::expected<std::string, ApiError> realm_address(std::string_view address)
 {
     bool const valid = !address.empty() && std::ranges::all_of(address, [](char c) {
@@ -1304,7 +1310,7 @@ private:
                 if (!id)
                     return cm::unexpected(id.error());
                 // The rest is the schema's defaults: wotlk, normal, on 127.0.0.1, online.
-                auto const inserted = exec(db, "INSERT INTO realm (realm_id, name, name_key, port) VALUES (?, ?, ?, ?)", *id, name, db::ascii_lower(name), port);
+                auto const inserted = exec(db, "INSERT INTO realm (realm_id, name, name_key, port, motd) VALUES (?, ?, ?, ?, ?)", *id, name, db::ascii_lower(name), port, first_motd(name));
                 if (!inserted)
                     return cm::unexpected(inserted.error());
                 if (auto const written = write_realm_fields(db, *id, args); !written)

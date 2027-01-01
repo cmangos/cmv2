@@ -240,6 +240,7 @@ export const en = {
   'realm.who': 'Who may get in',
   'realm.motd': 'Message of the day',
   'realm.motd.help': 'Shown in the chat to players as they enter the game. Empty: nothing is shown.',
+  'realm.motd.new': 'Shown in the chat to players as they enter the game. Left empty: a word of welcome, which you can change or remove later.',
   'realm.motd.long': 'The message of the day is too long: 1024 bytes at most (an accented letter counts for two).',
   'realm.database': 'Database',
   'realm.database.help': 'Its characters will go to the common database. To give it its own: cm realm create <name> --database …',
