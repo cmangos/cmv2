@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 // The ports of the test servers (lib/link/testing): drawn outside the ephemeral range, free, reserved per process; the
 // "listening on" lines; a start tried again on another port when its address is in use.
+#include <cm/link/ServerPort.h>
 #include <cm/link/test/Ports.h>
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/ip/udp.hpp>
 #include <boost/test/unit_test.hpp>
 
 #include <set>
@@ -28,6 +30,15 @@ BOOST_AUTO_TEST_CASE(picked_ports_are_outside_the_ephemeral_range_free_and_never
         BOOST_TEST(port >= range.first);
         BOOST_TEST(port <= range.last);
         BOOST_TEST(seen.insert(port).second); // reserved for this process: never handed out again
+        // And for every other process: the system gives its mark to nobody else.
+        boost::asio::io_context marks;
+        boost::asio::ip::udp::socket mark{marks, boost::asio::ip::udp::v4()};
+#ifdef _WIN32
+        mark.set_option(cm::link::ServerPort{true});
+#endif
+        boost::system::error_code taken;
+        mark.bind({boost::asio::ip::address_v4::loopback(), port}, taken);
+        BOOST_TEST(taken.failed());
         // Free: a server can listen on it.
         boost::asio::io_context io;
         boost::asio::ip::tcp::acceptor acceptor{io, {boost::asio::ip::make_address("127.0.0.1"), port}};

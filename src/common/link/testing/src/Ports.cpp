@@ -5,6 +5,7 @@
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/ip/udp.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -12,14 +13,13 @@
 #include <fstream>
 #include <mutex>
 #include <random>
-#include <set>
 #include <sstream>
 #include <thread>
+#include <utility>
 #include <vector>
 
-#if defined(__unix__)
+#ifndef _WIN32
 #include <fcntl.h>
-#include <sys/file.h>
 #include <unistd.h>
 #endif
 
@@ -43,7 +43,7 @@ std::mt19937& generator()
     static std::mt19937 random{[] {
         std::random_device device;
         auto const now = static_cast<std::uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-#if defined(__unix__)
+#ifndef _WIN32
         return device() ^ now ^ (static_cast<std::uint32_t>(::getpid()) << 16U);
 #else
         return device() ^ now;
@@ -52,48 +52,29 @@ std::mt19937& generator()
     return random;
 }
 
-#if defined(__unix__)
-// The lock files of this process's ports: open until it ends (the kernel drops the locks then, even after a crash).
-std::vector<int>& held_locks()
+// What tells the other test processes that a port is ours: the UDP port of the same number, bound until this process ends. The system
+// gives it to one process at a time, on every system, and takes it back even after a crash; whoever reads another TMPDIR sees it too.
+// The servers of the tests are all TCP: they do not meet it.
+bool reserve(std::uint16_t port)
 {
-    static std::vector<int> fds;
-    return fds;
-}
-
-enum class Lock
-{
-    taken,      // ours now
-    elsewhere,  // another test process holds it (or this one did already)
-    unavailable // no lock directory: go on without
-};
-
-Lock lock_port(std::uint16_t port)
-{
-    std::error_code ec;
-    auto const dir = std::filesystem::temp_directory_path(ec) / "cm_test_ports";
-    if (ec)
-        return Lock::unavailable;
-    std::filesystem::create_directories(dir, ec);
-    auto const file = (dir / std::to_string(port)).string();
-    int const fd = ::open(file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0666);
-    if (fd < 0)
-        return Lock::unavailable;
-    // flock() belongs to the open file description: a second open of the same file, even in this process, is refused.
-    if (::flock(fd, LOCK_EX | LOCK_NB) != 0)
-    {
-        ::close(fd);
-        return Lock::elsewhere;
-    }
-    held_locks().push_back(fd);
-    return Lock::taken;
-}
-
-void unlock_last()
-{
-    ::close(held_locks().back()); // closing the descriptor releases the lock
-    held_locks().pop_back();
-}
+    static boost::asio::io_context io;
+    static std::vector<boost::asio::ip::udp::socket> held;
+    boost::asio::ip::udp::socket mark{io};
+    boost::system::error_code error;
+    mark.open(boost::asio::ip::udp::v4(), error);
+    if (error)
+        return false;
+#ifdef _WIN32
+    mark.set_option(link::ServerPort{true}, error); // nobody beside us, whatever it asks for
+#else
+    (void)::fcntl(mark.native_handle(), F_SETFD, FD_CLOEXEC); // not kept by a program we start
 #endif
+    mark.bind({boost::asio::ip::address_v4::loopback(), port}, error);
+    if (error)
+        return false;
+    held.push_back(std::move(mark));
+    return true;
+}
 
 } // namespace
 
@@ -136,7 +117,7 @@ bool port_is_free(std::uint16_t port)
     return !error;
 }
 
-std::uint16_t pick_port()
+std::uint16_t pick_port(std::uint16_t in_a_row)
 {
     std::lock_guard const guard{picking()};
     auto const range = test_ports();
@@ -144,23 +125,12 @@ std::uint16_t pick_port()
     for (int attempt = 0; attempt < 1000; ++attempt)
     {
         auto const port = static_cast<std::uint16_t>(draw(generator()));
-#if defined(__unix__)
-        auto const lock = lock_port(port);
-        if (lock == Lock::elsewhere)
-            continue;
-        if (port_is_free(port))
+        // Reserved first, then looked at: of two that draw it at once, one goes no further. Taken by another program, it stays reserved for nothing.
+        bool all = port + in_a_row - 1 <= range.last;
+        for (int i = 0; all && i < in_a_row; ++i)
+            all = reserve(static_cast<std::uint16_t>(port + i)) && port_is_free(static_cast<std::uint16_t>(port + i));
+        if (all)
             return port;
-        if (lock == Lock::taken)
-            unlock_last();
-#else
-        // No lock between processes here; at least this one never gets the same again.
-        static std::set<std::uint16_t> given;
-        if (!given.contains(port) && port_is_free(port))
-        {
-            given.insert(port);
-            return port;
-        }
-#endif
     }
     return 0; // nothing free in 1000 draws: the caller's start fails and says so
 }

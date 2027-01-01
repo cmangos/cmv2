@@ -568,7 +568,7 @@ BOOST_AUTO_TEST_CASE(two_realms_of_a_version_do_not_share_a_port)
     BOOST_TEST(eventually([&] { return second().at("online").as_bool(); }));
     BOOST_TEST(!second().contains("no_door"));
     // Without a port, one is found.
-    auto const base = cm::link::test::pick_port();
+    auto const base = cm::link::test::pick_port(2);
     bench.ok("setting.set", {{"key", "game.port"}, {"value", std::to_string(base)}});
     BOOST_TEST(bench.ok("realm.create", {{"name", "Third"}, {"expansion", "wotlk"}}).at("port").as_int64() == base);
     BOOST_TEST(bench.ok("realm.create", {{"name", "Fourth"}, {"expansion", "wotlk"}}).at("port").as_int64() == base + 1);

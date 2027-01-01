@@ -6,7 +6,7 @@
 //   - a server that can listen on port 0 and say its port (its own "listening on <host>:<port>" line, its status)
 //     does so, and the test waits for that line, not for a successful connection (which may reach another server);
 //   - otherwise, pick_port(): a port outside the kernel's ephemeral range (never handed to a connection nor a bind(0)),
-//     free now, and reserved for this test process until it ends (a lock file), so that no other test picks it, even
+//     free now, and reserved for this test process until it ends (the UDP port of the same number), so that no other test picks it, even
 //     while its server stops and starts again on it;
 //   - and the server is started again on another port when it reports its address in use anyway (a program outside
 //     the tests took it): start_on_a_free_port().
@@ -40,8 +40,9 @@ struct PortRange
 [[nodiscard]] bool port_is_free(std::uint16_t port);
 
 // A port for a test server: at random in test_ports(), free now, reserved for this process until it ends (other test
-// processes calling pick_port() skip it; this one never gets it twice). Lock files: <tmp>/cm_test_ports/<port>.
-[[nodiscard]] std::uint16_t pick_port();
+// processes calling pick_port() skip it, whatever the system; this one never gets it twice).
+// In a row: this one and those that follow it, for who takes the next by itself.
+[[nodiscard]] std::uint16_t pick_port(std::uint16_t in_a_row = 1);
 
 // The text says the address was in use ("Address already in use", EADDRINUSE).
 [[nodiscard]] bool address_in_use(std::string_view text);
