@@ -85,15 +85,16 @@ std::size_t degree_of(Shared& shared, std::uint32_t area, double share, std::siz
     constexpr int soon = 200; // beyond so many changes, what it was says nothing of what it is
     auto& weathers = shared.weathers;
     auto const every = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>{shared.game.of(Rule::weather_interval)});
+    auto const turns = turns_of(shared.game);
     auto const [at, is_new] = weathers.skies.try_emplace(area);
     auto& sky = at->second;
     if (is_new || shared.now - sky.since >= soon * every)
     {
-        sky.degree = any_degree(share, degrees, roll(weathers));
+        sky.degree = any_degree(share, degrees, roll(weathers), turns);
         sky.since = shared.now - std::chrono::duration_cast<Clock::duration>(every * roll(weathers));
     }
     for (; shared.now - sky.since >= every; sky.since += every)
-        sky.degree = next_degree(sky.degree, share, degrees, roll(weathers));
+        sky.degree = next_degree(sky.degree, share, degrees, roll(weathers), turns);
     sky.degree = std::min(sky.degree, degrees); // the table changed
     return sky.degree;
 }
@@ -303,11 +304,10 @@ float grade_of(std::uint32_t state) noexcept
 namespace
 {
 
-constexpr double heavier = gets_worse / gets_better; // how much of the time it is at a degree, for the time it is at the one below
-
 // How long it is not fine, for the time it is at its lightest.
-double all_degrees(std::size_t degrees) noexcept
+double all_degrees(std::size_t degrees, Turns const& turns) noexcept
 {
+    auto const heavier = turns.worse / turns.better; // how much of the time it is at a degree, for the time it is at the one below
     double out = 0;
     double part = 1;
     for (std::size_t i = 0; i < degrees; ++i, part *= heavier)
@@ -317,36 +317,43 @@ double all_degrees(std::size_t degrees) noexcept
 
 } // namespace
 
-Odds odds_of(double share, std::size_t degrees) noexcept
+Turns turns_of(rules::Rules const& rules) noexcept
+{
+    auto const better = rules.of(Rule::weather_gets_better) / 100;
+    return {.better = better, .worse = std::min(rules.of(Rule::weather_gets_worse) / 100, 1 - better)};
+}
+
+Odds odds_of(double share, std::size_t degrees, Turns const& turns) noexcept
 {
     if (share <= 0 || degrees == 0)
         return {.begins = 0, .ends = 1};
     if (share >= 1)
         return {.begins = 1, .ends = 0};
     // As often as it begins, it ends: (1 - share) x begins = share / all x ends.
-    auto const all = all_degrees(degrees);
-    auto const begins = share / all * gets_better / (1 - share);
+    auto const all = all_degrees(degrees, turns);
+    auto const begins = share / all * turns.better / (1 - share);
     if (begins <= 1)
-        return {.begins = begins, .ends = gets_better};
+        return {.begins = begins, .ends = turns.better};
     return {.begins = 1, .ends = (1 - share) * all / share};
 }
 
-std::size_t next_degree(std::size_t now, double share, std::size_t degrees, double roll) noexcept
+std::size_t next_degree(std::size_t now, double share, std::size_t degrees, double roll, Turns const& turns) noexcept
 {
-    auto const odds = odds_of(share, degrees);
+    auto const odds = odds_of(share, degrees, turns);
     if (now == 0)
         return roll < odds.begins ? 1 : 0;
-    auto const better = now == 1 ? odds.ends : gets_better;
+    auto const better = now == 1 ? odds.ends : turns.better;
     if (roll < better)
         return now - 1;
-    return roll < better + gets_worse && now < degrees ? now + 1 : now;
+    return roll < better + turns.worse && now < degrees ? now + 1 : now;
 }
 
-std::size_t any_degree(double share, std::size_t degrees, double roll) noexcept
+std::size_t any_degree(double share, std::size_t degrees, double roll, Turns const& turns) noexcept
 {
     if (roll >= share || degrees == 0)
         return 0;
-    auto left = roll / share * all_degrees(degrees);
+    auto left = roll / share * all_degrees(degrees, turns);
+    auto const heavier = turns.worse / turns.better;
     double part = 1;
     std::size_t out = 1;
     for (; out < degrees && left >= part; ++out, part *= heavier)

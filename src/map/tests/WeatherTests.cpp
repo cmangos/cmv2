@@ -229,19 +229,26 @@ BOOST_AUTO_TEST_SUITE(how_it_goes)
 // It is what it is for as much of the time as it should: that share of the time stays the same, whatever it was, from one change to the next.
 BOOST_AUTO_TEST_CASE(so_much_of_the_time)
 {
+    auto const ruled = [](double better, double worse) {
+        rules::Rules rules;
+        BOOST_TEST((rules.set(rules::Rule::weather_gets_better, better) && rules.set(rules::Rule::weather_gets_worse, worse)));
+        return turns_of(rules);
+    };
+    BOOST_TEST((turns_of({}).better == Turns{}.better && turns_of({}).worse == Turns{}.worse));
+    for (auto const& turns : {Turns{}, ruled(10, 5), ruled(5, 40), ruled(50, 0), ruled(80, 100), ruled(100, 100)})
     for (auto const share : {0.01, 0.05, 0.15, 0.5, 0.75, 0.9, 0.99})
         for (std::size_t degrees = 1; degrees <= 4; ++degrees)
         {
             constexpr int parts = 20'000;
             std::vector<double> at(degrees + 1);
             for (int i = 0; i < parts; ++i)
-                at.at(any_degree(share, degrees, (i + 0.5) / parts)) += 1.0 / parts;
+                at.at(any_degree(share, degrees, (i + 0.5) / parts, turns)) += 1.0 / parts;
             BOOST_TEST(std::fabs(1 - at.at(0) - share) < 0.001);
             std::vector<double> after(degrees + 1);
             for (std::size_t from = 0; from <= degrees; ++from)
                 for (int i = 0; i < parts; ++i)
                 {
-                    auto const to = next_degree(from, share, degrees, (i + 0.5) / parts);
+                    auto const to = next_degree(from, share, degrees, (i + 0.5) / parts, turns);
                     BOOST_REQUIRE((to <= degrees && (to > from ? to - from : from - to) <= 1)); // one at a time
                     after.at(to) += at.at(from) / parts;
                 }

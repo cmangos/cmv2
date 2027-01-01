@@ -11,6 +11,7 @@
 #include "game/client/tables/gen/Tables.h"
 #include "gamedata/GameChannels.h"
 #include "relay/ZoneNames.h"
+#include "rules/Rules.h"
 
 #include <cm/link/Reconnector.h>
 #include <cm/link/msg/Session.h>
@@ -63,6 +64,7 @@ public:
 
     void set_channels(std::shared_ptr<ChannelNames const> names);
     void set_zones(std::shared_ptr<AllZoneNames const> zones);
+    void set_rules(std::uint8_t realm, rules::Rules const& now); // of this realm; none: those of the original game
 
     // On its way into the world: said before its map hears of it.
     void comes(std::uint64_t session, link::Expansion version, std::uint8_t realm, std::uint32_t character, link::msg::AccountFact const& account);

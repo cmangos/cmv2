@@ -77,9 +77,9 @@ private:
     std::chrono::seconds m_delay{0};
 };
 
-// How often a session may ask, a game master's too. A /who every 5 s, counted from the last one that was served, as on the official
-// servers; those that come sooner get no answer. The friends: so many changes, and so many notes, a second.
-inline constexpr std::chrono::seconds who_every{5};
+// How often a session may ask, a game master's too. A /who every 5 s on the official servers (rule chat.who_time), counted from the last one
+// that was served; those that come sooner get no answer. A /whois as often, whatever the rule says. The friends: so many changes, and so many notes, a second.
+inline constexpr std::chrono::seconds whois_every{5};
 inline constexpr std::size_t contact_changes_per_second = 10;
 inline constexpr std::size_t contact_notes_per_second = 50;
 
@@ -89,7 +89,7 @@ public:
     using Clock = std::chrono::steady_clock;
 
     // Whether this request may be handled at `now`; it counts then, and only then.
-    [[nodiscard]] bool take(client::Opcode opcode, Clock::time_point now) noexcept;
+    [[nodiscard]] bool take(client::Opcode opcode, Clock::time_point now, Clock::duration who_every) noexcept;
 
 private:
     // The times of the last N taken: one more when the oldest is a `span` ago (a window that slides).

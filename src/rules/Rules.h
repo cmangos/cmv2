@@ -62,6 +62,7 @@ enum class Rule : std::uint8_t
     chat_say_distance,
     chat_yell_distance,
     chat_emote_distance,
+    chat_who_time,
     logout_time,
     xp_rate,
     xp_rate_kill,
@@ -74,6 +75,8 @@ enum class Rule : std::uint8_t
     weather_enabled,
     weather_interval,
     weather_rate,
+    weather_gets_better,
+    weather_gets_worse,
     flight_speed,
     mail_price,
     mail_delay,
@@ -113,7 +116,7 @@ struct RuleDef
     Level level = Level::common;
 };
 
-inline constexpr std::array<RuleDef, 72> all{{
+inline constexpr std::array<RuleDef, 75> all{{
     {Rule::duel_countdown, "duel.countdown", 3, 1, 60, "seconds", "Between the moment a duel is accepted and its beginning"}, // below 1, the clients count for ever
     {Rule::duel_leave_distance, "duel.leave_distance", 50, 5, 500, "yards", "Who goes farther than this from the flag of its duel is told to come back"},
     {Rule::duel_return_distance, "duel.return_distance", 40, 5, 500, "yards", "How near the flag it must come back", Level::more},
@@ -161,6 +164,7 @@ inline constexpr std::array<RuleDef, 72> all{{
     {Rule::chat_say_distance, "chat.say_distance", 25, 1, 533, "yards", "How far one hears who speaks"},
     {Rule::chat_yell_distance, "chat.yell_distance", 300, 1, 1000, "yards", "How far one hears who yells"},
     {Rule::chat_emote_distance, "chat.emote_distance", 25, 1, 533, "yards", "How far the line of an emote is read, /wave or /me"},
+    {Rule::chat_who_time, "chat.who_time", 5, 0, 600, "seconds", "Between two /who of a player: one that comes sooner gets no answer; 0: none is refused", Level::more},
     {Rule::logout_time, "logout.time", 20, 0, 600, "seconds", "How long one sits before it leaves the game; 0: at once, as a game master (the clients always show 20)"},
     {Rule::xp_rate, "xp.rate", 1, 0, 1000, "times", "All the experience one earns, as many times that of the original game; those of a kind, below, come on top of it"},
     {Rule::xp_rate_kill, "xp.rate_kill", 1, 0, 1000, "times", "That of the monsters, on top of xp.rate"},
@@ -173,6 +177,8 @@ inline constexpr std::array<RuleDef, 72> all{{
     {Rule::weather_enabled, "weather.enabled", 1, 0, 1, "on/off", "Whether it rains, snows and blows; 0: fine everywhere, but where a game master says otherwise"},
     {Rule::weather_interval, "weather.interval", 1800, 10, 86400, "seconds", "How often the weather of a place may change, by one degree at a time", Level::more},
     {Rule::weather_rate, "weather.rate", 1, 0, 100, "times", "How much of the time it rains, snows or blows, as many times what the table weather says, all of it at most; a place where it always does is left alone"},
+    {Rule::weather_gets_better, "weather.gets_better", 35, 1, 100, "percent", "Bad weather is one degree lighter, or over, so often each time it may change: the less, the longer it lasts, and the more rarely it comes, for it is there as much of the time", Level::more},
+    {Rule::weather_gets_worse, "weather.gets_worse", 15, 0, 100, "percent", "One degree heavier, so often; with weather.gets_better, no more than each time. 0: always light", Level::more},
     {Rule::flight_speed, "flight.speed", 30, 1, 50, "yards a second", "How fast the taxis fly, but for those of the table flight_mount that have a speed of their own"}, // the clients go no faster than 50
     {Rule::mail_price, "mail.price", 30, 0, 1000000, "copper", "What a letter costs; with items, that much for each of them (their clients always show 30)"},
     {Rule::mail_delay, "mail.delay", 3600, 0, 2592000, "seconds", "How long a letter with items is on its way; at once between the characters of one account, but in 1.12.1, where money takes as long too"},

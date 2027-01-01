@@ -291,13 +291,13 @@ void ContactSession::list_asked(Time now)
     m_delay = std::clamp(m_delay * 2, first_ask_again, most_ask_again);
 }
 
-bool PeopleLimits::take(Opcode opcode, Clock::time_point now) noexcept
+bool PeopleLimits::take(Opcode opcode, Clock::time_point now, Clock::duration who_every) noexcept
 {
     using namespace std::chrono_literals;
     switch (opcode)
     {
     case Opcode::CMSG_WHO: return m_who.take(now, who_every);
-    case Opcode::CMSG_WHOIS: return m_whois.take(now, who_every);
+    case Opcode::CMSG_WHOIS: return m_whois.take(now, whois_every);
     case Opcode::CMSG_SET_CONTACT_NOTES: return m_notes.take(now, 1s);
     default: return m_changes.take(now, 1s);
     }

@@ -15,6 +15,7 @@
 #include "game/client/packets/WorldInfo.h"
 #include "map/world/MapCopy.h"
 #include "rules/Climates.h"
+#include "rules/Rules.h"
 
 #include <chrono>
 #include <cstdint>
@@ -31,20 +32,26 @@ namespace cm::map::world
 [[nodiscard]] std::span<const std::uint32_t> degrees_of(std::uint32_t const& state) noexcept;
 [[nodiscard]] float grade_of(std::uint32_t state) noexcept;
 
+// Of a degree above the first, each time it may change: rules weather.gets_better and gets_worse.
+struct Turns
+{
+    double better = 0.35;
+    double worse = 0.15; // with the other, 1 at most
+};
+[[nodiscard]] Turns turns_of(rules::Rules const& rules) noexcept;
+
 // Of each time it may change.
 struct Odds
 {
     double begins = 0; // when it is fine
     double ends = 0;   // when it is at its lightest
 };
-inline constexpr double gets_better = 0.35;
-inline constexpr double gets_worse = 0.15;
 // So that it is not fine for that share of the time (below 1), with so many degrees.
-[[nodiscard]] Odds odds_of(double share, std::size_t degrees) noexcept;
+[[nodiscard]] Odds odds_of(double share, std::size_t degrees, Turns const& turns = {}) noexcept;
 // 0: fine. `roll`: from 0 to 1, without it.
-[[nodiscard]] std::size_t next_degree(std::size_t now, double share, std::size_t degrees, double roll) noexcept;
+[[nodiscard]] std::size_t next_degree(std::size_t now, double share, std::size_t degrees, double roll, Turns const& turns = {}) noexcept;
 // One taken at random among all it will ever be.
-[[nodiscard]] std::size_t any_degree(double share, std::size_t degrees, double roll) noexcept;
+[[nodiscard]] std::size_t any_degree(double share, std::size_t degrees, double roll, Turns const& turns = {}) noexcept;
 
 [[nodiscard]] rules::Season season_of(std::chrono::system_clock::time_point now); // as the date here, which is the clients'
 

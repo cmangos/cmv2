@@ -400,8 +400,12 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                 self->take_realms(std::move(now));
         });
         connection->on<msg::RealmRules>([weak](msg::RealmRules const& now) {
-            if (auto const self = weak.lock(); self && !self->stopped)
-                self->rules[now.realm] = rules::from_wire(now);
+            auto const self = weak.lock();
+            if (!self || self->stopped)
+                return;
+            auto const& its = self->rules[now.realm] = rules::from_wire(now);
+            if (self->social)
+                self->social->set_rules(now.realm, rules::final_values(its, rules::every_realm));
         });
         connection->on<msg::Kick>([weak, to = std::weak_ptr{connection}](msg::Kick const& kick) {
             auto const self = weak.lock();

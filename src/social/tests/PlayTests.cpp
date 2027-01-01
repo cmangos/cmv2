@@ -9,6 +9,7 @@
 
 #include "game/client/packets/Ticket.h"
 #include "relay/People.h"
+#include "rules/Rules.h"
 
 using namespace cm;
 using namespace cm::map::test;
@@ -153,12 +154,13 @@ BOOST_AUTO_TEST_CASE(who_is_there)
 BOOST_AUTO_TEST_CASE(who_is_in_a_zone_by_its_name)
 {
     SocialBench bench;
+    std::chrono::duration<double> const who_every{rules::Rules{}.of(rules::Rule::chat_who_time)};
     // Where Bella walked is said by her map, what is asked by the relay: the first answer may be of the moment before.
-    auto const finds = [](Player& asker, std::vector<std::string_view> const& words, std::string const& name) {
+    auto const finds = [who_every](Player& asker, std::vector<std::string_view> const& words, std::string const& name) {
         return eventually([&] {
             if (SocialBench::who(asker, {}, words) == std::vector{name})
                 return true;
-            std::this_thread::sleep_for(relay::who_every); // asked sooner, it is not answered
+            std::this_thread::sleep_for(who_every); // asked sooner, it is not answered
             return false;
         });
     };
@@ -176,7 +178,7 @@ BOOST_AUTO_TEST_CASE(who_is_in_a_zone_by_its_name)
             BOOST_TEST(finds(anna, {"marche"}, "Bella"));
             BOOST_TEST(finds(bella, {"elwynn", "nn"}, "Anna"));
             BOOST_REQUIRE(eventually([&] { return anna.heard(); }));
-            std::this_thread::sleep_for(relay::who_every);
+            std::this_thread::sleep_for(who_every);
             BOOST_TEST(SocialBench::who(anna, {}, {"westfall"}).empty()); // not in French
         }
     }

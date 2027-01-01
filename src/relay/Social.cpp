@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <deque>
 #include <map>
 #include <string>
@@ -91,6 +92,7 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
     std::shared_ptr<link::Connection> link; // while it is there
     std::shared_ptr<ChannelNames const> names = std::make_shared<ChannelNames const>();
     std::shared_ptr<AllZoneNames const> zones = std::make_shared<AllZoneNames const>();
+    std::map<std::uint8_t, rules::Rules> rules; // by realm
     std::array<client::HandlerTable<Handler>, link::expansion_count> tables;
     std::map<std::uint64_t, Session> sessions;
     std::deque<std::uint64_t> asks; // sessions for which something is to be asked
@@ -792,9 +794,15 @@ struct Social::Impl : std::enable_shared_from_this<Impl>
 
     // --- Its friends, and who is there ---
 
+    [[nodiscard]] std::chrono::milliseconds who_every(std::uint8_t realm) const
+    {
+        auto const its = rules.find(realm);
+        return std::chrono::milliseconds{std::llround((its != rules.end() ? its->second : rules::Rules{}).of(rules::Rule::chat_who_time) * 1000)};
+    }
+
     void on_people(std::uint64_t id, Session& session, Opcode opcode, std::span<const std::uint8_t> body)
     {
-        if (!session.limits.take(opcode, Clock::now()))
+        if (!session.limits.take(opcode, Clock::now(), who_every(session.realm)))
             return;
         auto request = people_request(opcode, body, session.contacts, game_master(session), [&](std::string_view word) {
             auto const& its = zones->at(static_cast<std::size_t>(session.version));
@@ -839,6 +847,11 @@ void Social::set_channels(std::shared_ptr<ChannelNames const> names)
 void Social::set_zones(std::shared_ptr<AllZoneNames const> zones)
 {
     m_impl->zones = std::move(zones);
+}
+
+void Social::set_rules(std::uint8_t realm, rules::Rules const& now)
+{
+    m_impl->rules.insert_or_assign(realm, now);
 }
 
 void Social::comes(std::uint64_t id, Expansion version, std::uint8_t realm, std::uint32_t character, msg::AccountFact const& account)

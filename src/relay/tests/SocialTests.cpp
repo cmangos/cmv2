@@ -403,20 +403,24 @@ BOOST_AUTO_TEST_CASE(a_session_asks_so_often_and_no_more)
 {
     PeopleLimits limits;
     auto const start = PeopleLimits::Clock::time_point{} + 1h;
-    auto const who = [&](std::chrono::milliseconds at) { return limits.take(Opcode::CMSG_WHO, start + at); };
+    auto const who = [&](std::chrono::milliseconds at) { return limits.take(Opcode::CMSG_WHO, start + at, 5s); };
     BOOST_TEST(who(0ms));
     BOOST_TEST(!who(3000ms));
     BOOST_TEST(!who(4999ms));
     BOOST_TEST(who(5000ms)); // from the last served, not from those ignored
     BOOST_TEST(!who(9999ms));
-    BOOST_TEST(limits.take(Opcode::CMSG_WHOIS, start + 9999ms)); // its own delay
-    BOOST_TEST(!limits.take(Opcode::CMSG_WHOIS, start + 10s));
+    BOOST_TEST(limits.take(Opcode::CMSG_WHOIS, start + 9999ms, 5s)); // its own delay
+    BOOST_TEST(!limits.take(Opcode::CMSG_WHOIS, start + 10s, 5s));
+
+    // Its own rule: none is refused, or only after a minute.
+    BOOST_TEST((limits.take(Opcode::CMSG_WHO, start + 9999ms, 0s) && limits.take(Opcode::CMSG_WHO, start + 9999ms, 0s)));
+    BOOST_TEST((!limits.take(Opcode::CMSG_WHO, start + 69s, 1min) && limits.take(Opcode::CMSG_WHO, start + 70s, 1min)));
 
     // Changes and lists together, 10 in any second; the notes apart, 50.
     auto const change = [&](std::size_t i, std::chrono::milliseconds at) {
         constexpr std::array kinds{Opcode::CMSG_ADD_FRIEND, Opcode::CMSG_DEL_FRIEND, Opcode::CMSG_ADD_IGNORE,
                                    Opcode::CMSG_DEL_IGNORE, Opcode::CMSG_CONTACT_LIST};
-        return limits.take(kinds[i % kinds.size()], start + at);
+        return limits.take(kinds[i % kinds.size()], start + at, 5s);
     };
     for (std::size_t i = 0; i < 10; ++i)
         BOOST_TEST(change(i, 100ms * i));
@@ -425,7 +429,7 @@ BOOST_AUTO_TEST_CASE(a_session_asks_so_often_and_no_more)
     BOOST_TEST(!change(0, 1099ms));
     int notes = 0;
     for (int i = 0; i < 60; ++i)
-        notes += limits.take(Opcode::CMSG_SET_CONTACT_NOTES, start + 1ms * i) ? 1 : 0;
+        notes += limits.take(Opcode::CMSG_SET_CONTACT_NOTES, start + 1ms * i, 5s) ? 1 : 0;
     BOOST_TEST(notes == 50);
 }
 
