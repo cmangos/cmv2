@@ -167,15 +167,17 @@ inline Bytes make_group(GroupSource const& source)
     return std::move(w).take();
 }
 
-// An object: a triangle for each three corners.
-inline Bytes make_object(link::Expansion e, std::vector<std::array<float, 3>> const& vertices, std::vector<std::uint16_t> const& corners)
+// An object: a triangle for each three corners. `box`: that of what stops a body, as its file says it, the greatest first.
+inline Bytes make_object(link::Expansion e, std::vector<std::array<float, 3>> const& vertices, std::vector<std::uint16_t> const& corners, terrain::Box const& box = {})
 {
     bytes::Writer w{1024};
     w.u32(0x3032444D);
     w.u32(e == link::Expansion::wotlk ? 264 : e == link::Expansion::tbc ? 260 : 256);
     auto const head = e == link::Expansion::wotlk ? 0xD8U : 0xECU;
-    while (w.size() < head)
+    while (w.size() < head - 28)
         w.u32(0x44444444);
+    put_box(w, {{box.max[0], box.max[1], box.max[2]}, {box.min[0], box.min[1], box.min[2]}});
+    w.f32(1);
     constexpr std::uint32_t body = 0x140;
     w.u32(static_cast<std::uint32_t>(corners.size()));
     w.u32(body);

@@ -48,6 +48,8 @@ struct BuildingGroup
 
 // No triangle: one passes through it.
 [[nodiscard]] cm::expected<terrain::ModelSource, std::string> read_object(std::span<const std::uint8_t> bytes);
+// The box its file says that what stops a body is in. The client asks it, not the triangles, whether a game object stops anybody.
+[[nodiscard]] cm::expected<terrain::Box, std::string> read_object_box(std::span<const std::uint8_t> bytes);
 
 // How the world's files turn what they place: degrees around y, then z, then x, of theirs.
 [[nodiscard]] std::array<float, 4> turned_by(std::array<float, 3> const& degrees);

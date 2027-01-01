@@ -4,6 +4,7 @@
 #include "extract/images/Making.h"
 #include "extract/manifest/Manifest.h"
 #include "extract/terrain/Scenery.h"
+#include "extract/terrain/WholeModels.h"
 #include "extract/terrain/WorldFiles.h"
 #include "terrain/Terrain.h"
 #include "terrain/TerrainFile.h"
@@ -105,15 +106,10 @@ cm::expected<World, std::string> read_world(ClientFiles const& client)
     if (!areas)
         return cm::unexpected(areas.error());
     out.zones = zones_of(areas->table);
-    if (version == link::Expansion::wotlk)
-    {
-        auto const liquids = read_table(client, "LiquidType", 180);
-        if (!liquids)
-            return cm::unexpected(liquids.error());
-        for (std::uint32_t r = 0; r < liquids->table.records(); ++r)
-            if (auto const kind = liquids->table.u32(r, 3); kind <= std::to_underlying(terrain::Liquid::slime))
-                out.liquids.emplace(liquids->table.u32(r, 0), static_cast<terrain::Liquid>(kind));
-    }
+    auto liquids = liquid_kinds(client);
+    if (!liquids)
+        return cm::unexpected(liquids.error());
+    out.liquids = std::move(*liquids);
     return out;
 }
 

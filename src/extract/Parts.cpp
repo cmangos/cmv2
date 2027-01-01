@@ -3,6 +3,7 @@
 
 #include "extract/db/Database.h"
 #include "extract/images/Images.h"
+#include "extract/terrain/Objects.h"
 #include "extract/terrain/Terrain.h"
 
 namespace cm::extract
@@ -15,6 +16,7 @@ std::span<const Part> all_parts()
         {parts::icons, [](PartContext const& context) { return make_icons(context); }},
         {parts::maps, [](PartContext const& context) { return make_world_maps(context); }},
         {parts::terrain, make_terrain},
+        {parts::objects, make_objects},
     };
     return all;
 }

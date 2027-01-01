@@ -2,7 +2,7 @@
 #include "extract/terrain/Scenery.h"
 
 #include "extract/manifest/Manifest.h"
-#include "extract/terrain/ModelFiles.h"
+#include "extract/terrain/WholeModels.h"
 
 #include <cm/paths/Paths.h>
 
@@ -71,62 +71,26 @@ struct Made
     std::vector<BuildingRoot::Object> objects{};
 };
 
-// The world's files name an object as it was before the client was packed.
-std::string file_of(std::string const& model)
+Done read_model(PartContext const& context, LiquidKinds const& kinds, Made& out)
 {
-    auto name = lower(model);
-    if (name.ends_with(".mdx") || name.ends_with(".mdl"))
-        name.replace(name.size() - 3, 3, "m2");
-    return name;
-}
-
-Done read_whole_building(PartContext const& context, LiquidKinds const& kinds, Made& out)
-{
-    auto const root_bytes = context.client.read(out.name);
-    if (!root_bytes)
-        return cm::unexpected(root_bytes.error());
-    auto root = read_building(*root_bytes);
-    if (!root)
-        return cm::unexpected(root.error());
-    out.id = root->number;
-    terrain::ModelSource source;
-    source.building = true;
-    std::vector<bool> in_a_group(root->objects.size());
-    auto const stem = out.name.substr(0, out.name.rfind('.'));
-    for (std::uint32_t g = 0; g < root->groups; ++g)
+    if (!out.building)
     {
-        auto const name = std::format("{}_{:03}.wmo", stem, g);
-        auto const bytes = context.client.read(name);
-        if (!bytes)
-            return cm::unexpected(bytes.error());
-        auto group = read_building_group(*bytes, context.client.expansion(), root->liquid_types, kinds);
-        if (!group)
-            return cm::unexpected(name + ": " + group.error());
-        for (auto const object : group->objects)
-            if (object < in_a_group.size())
-                in_a_group[object] = true;
-        out.groups.push_back(group->number);
-        source.groups.push_back(std::move(group->group));
+        auto const source = read_whole_object(context.client, out.name);
+        if (!source)
+            return cm::unexpected(source.error());
+        out.box = source->source.box();
+        if (out.box)
+            out.bytes = encode(source->source);
+        return {};
     }
-    for (std::size_t o = 0; o < root->objects.size(); ++o)
-        if (in_a_group[o])
-            out.objects.push_back(std::move(root->objects[o]));
-    out.box = source.box();
-    out.bytes = encode(source);
-    return {};
-}
-
-Done read_whole_object(PartContext const& context, Made& out)
-{
-    auto const bytes = context.client.read(out.name);
-    if (!bytes)
-        return cm::unexpected(bytes.error());
-    auto const source = read_object(*bytes);
-    if (!source)
-        return cm::unexpected(source.error());
-    out.box = source->box();
-    if (out.box)
-        out.bytes = encode(*source);
+    auto whole = read_whole_building(context.client, out.name, kinds);
+    if (!whole)
+        return cm::unexpected(whole.error());
+    out.id = whole->number;
+    out.groups = std::move(whole->groups);
+    out.objects = std::move(whole->objects);
+    out.box = whole->source.box();
+    out.bytes = encode(whole->source);
     return {};
 }
 
@@ -152,7 +116,7 @@ Done make_scenery(PartContext const& context, LiquidKinds const& kinds, std::map
     auto const read = [&](std::size_t from) {
         return share(context, models.size() - from, [&](std::size_t i) -> Done {
             auto& one = models[from + i];
-            if (auto done = one.building ? read_whole_building(context, kinds, one) : read_whole_object(context, one); !done)
+            if (auto done = read_model(context, kinds, one); !done)
                 one.error = done.error();
             return {};
         });

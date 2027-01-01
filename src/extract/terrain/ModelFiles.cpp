@@ -100,6 +100,19 @@ std::pair<double, double> sine_and_cosine(double degrees) noexcept
     }
 }
 
+// Where the head of an object tells what stops a body in it: a box, a radius, then its triangles and their corners.
+cm::expected<std::size_t, std::string> solid_part(View bytes)
+{
+    bytes::Reader r{bytes};
+    constexpr std::uint32_t magic = 0x3032444D; // "MD20"
+    auto const is_one = r.u32() == magic;
+    auto const version = r.u32();
+    if (!r.ok() || !is_one)
+        return cm::unexpected(std::string{"damaged (not a model)"});
+    constexpr std::uint32_t of_wotlk = 264;
+    return std::size_t{version >= of_wotlk ? 0xBCU : 0xD0U};
+}
+
 } // namespace
 
 std::array<float, 4> turned_by(std::array<float, 3> const& degrees)
@@ -309,18 +322,30 @@ cm::expected<BuildingGroup, std::string> read_building_group(View bytes, link::E
     return out;
 }
 
+cm::expected<terrain::Box, std::string> read_object_box(View bytes)
+{
+    auto const from = solid_part(bytes);
+    if (!from)
+        return cm::unexpected(from.error());
+    bytes::Reader r{bytes};
+    r.skip(*from);
+    auto box = read_box(r);
+    if (!r.ok() || !good_box(box))
+        return cm::unexpected(std::string{"damaged (the box of what stops a body in it)"});
+    for (int i = 0; i < 3; ++i) // most files have the greatest first: the client takes them in either order
+        if (box.max[i] < box.min[i])
+            std::swap(box.min[i], box.max[i]);
+    return box;
+}
+
 cm::expected<terrain::ModelSource, std::string> read_object(View bytes)
 {
     auto const fail = [](char const* what) { return cm::unexpected(std::format("damaged ({})", what)); };
-    bytes::Reader r{bytes};
-    constexpr std::uint32_t magic = 0x3032444D; // "MD20"
-    auto const is_one = r.u32() == magic;
-    auto const version = r.u32();
-    if (!r.ok() || !is_one)
-        return fail("not a model");
-    constexpr std::uint32_t of_wotlk = 264;
+    auto const from = solid_part(bytes);
+    if (!from)
+        return cm::unexpected(from.error());
     bytes::Reader head{bytes};
-    head.skip(version >= of_wotlk ? 0xD8 : 0xEC);
+    head.skip(*from + 24 + 4); // its box, its radius
     std::size_t const corners = head.u32();
     std::size_t const corners_at = head.u32();
     std::size_t const vertices = head.u32();
