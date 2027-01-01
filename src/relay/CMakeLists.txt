@@ -15,7 +15,7 @@ cm_add_test(cm_relay_tests DOMAINS relay DISK PARTS 3 TIMEOUT 300 SOURCES tests/
 cm_add_test(cm_relay_social_tests DOMAINS relay social SOURCES tests/SocialTests.cpp tests/CalendarTests.cpp tests/DungeonTests.cpp tests/GroupTests.cpp tests/GuildTests.cpp tests/ArrivalTests.cpp LIBS cm::relay)
 cm_add_test(cm_relay_packet_log_tests DOMAINS relay SOURCES tests/PacketLogTests.cpp LIBS cm::relay)
 # What the players write to the game masters, with all the services and a map.
-cm_add_test(cm_relay_ticket_tests DOMAINS relay DISK TIMEOUT 300 SOURCES tests/TicketTests.cpp
+cm_add_test(cm_relay_ticket_tests DOMAINS relay TIMEOUT 300 SOURCES tests/TicketTests.cpp
     LIBS cm::map cm::relay cm::crypto cm::link_testing cm::login_protocol cm::login_server cm::login_testing cm::paths cm::vault_server)
 # What a client keeps here: alone, then with all the services and a map.
 cm_add_test(cm_relay_client_data_tests DOMAINS relay DISK PARTS 2 TIMEOUT 300 SOURCES tests/ClientDataTests.cpp
