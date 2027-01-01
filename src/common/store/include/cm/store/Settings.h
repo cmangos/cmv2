@@ -87,7 +87,7 @@ public:
     [[nodiscard]] std::vector<Entry> entries() const;
     [[nodiscard]] std::vector<std::string> const& unknown_keys() const noexcept { return m_unknown; }
 
-    // A change of one setting in two steps, for a program whose database is on another thread (AsyncDatabase): write() there
+    // A change of one setting in two steps, for a program whose database is on another thread: write() there
     // (it reads nothing that apply() changes), then apply() where the Settings live. The value is checked by write().
     struct Change
     {

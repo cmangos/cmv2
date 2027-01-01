@@ -6,7 +6,7 @@ find_package(OpenSSL 3 REQUIRED GLOBAL)
 find_package(Threads REQUIRED)
 cm_find_libpq(CM_LIBPQ) # empty: built without PostgreSQL
 
-add_library(cm_store STATIC src/AsyncDatabase.cpp src/Connection.cpp src/Counter.cpp src/Database.cpp src/Migrations.cpp
+add_library(cm_store STATIC src/Connection.cpp src/Counter.cpp src/Database.cpp src/Migrations.cpp
     src/Mysql.cpp src/Operations.cpp src/PendingCommands.cpp src/ReadPool.cpp src/Settings.cpp src/Structure.cpp src/Tables.cpp
     src/Units.cpp
     src/Vfs.cpp src/Writer.cpp)
@@ -24,7 +24,7 @@ if(CM_LIBPQ)
 endif()
 
 cm_add_test(cm_store_tests DOMAINS store DISK PARTS 4
-    SOURCES tests/AsyncDatabaseTests.cpp tests/CrashTests.cpp tests/DatabaseTests.cpp tests/MigrationTests.cpp
+    SOURCES tests/CrashTests.cpp tests/DatabaseTests.cpp tests/MigrationTests.cpp
             tests/PendingCommandsTests.cpp tests/ReadPoolTests.cpp tests/ServerIdentityTests.cpp tests/ServerTests.cpp tests/ServerWriterTests.cpp tests/SettingsTests.cpp
             tests/TablesTests.cpp tests/VfsTests.cpp tests/WriterTests.cpp
     LIBS cm::store OpenSSL::SSL OpenSSL::Crypto)
