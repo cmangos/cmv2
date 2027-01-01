@@ -633,7 +633,10 @@ void add_client_data(fs::path const& to)
 
 // The three games on a new server, with the real programs, each of which is killed while characters are made. Without the client's
 // data first: everything works but that, and what to type is said.
-BOOST_AUTO_TEST_CASE(a_service_that_dies_costs_no_character_and_makes_none_twice)
+namespace
+{
+
+void services_die_while_characters_are_made(cm::link::Expansion version)
 {
     using cm::link::Expansion;
     using cm::relay::test::Player;
@@ -658,16 +661,16 @@ BOOST_AUTO_TEST_CASE(a_service_that_dies_costs_no_character_and_makes_none_twice
         auto wanted = cm::relay::test::maria(name);
         player.send(Opcode::CMSG_CHAR_CREATE, cm::client::write(wanted));
     };
-    auto const enter = [&](Expansion version) {
+    auto const enter = [&](Expansion its) {
         std::optional<Player> out;
         BOOST_TEST_REQUIRE(eventually([&] {
-            out.emplace(version, "player" + std::to_string(static_cast<int>(version)), port, game_port);
+            out.emplace(its, "player" + std::to_string(static_cast<int>(its)), port, game_port);
             return out->logged_in() && out->enter().code == ResponseCode::AUTH_OK;
         }), screen);
         return std::move(*out);
     };
-    for (auto const version : cm::relay::test::versions)
-        (void)server.ok({"account", "create", "player" + std::to_string(static_cast<int>(version))}, "PLAYER" + std::to_string(static_cast<int>(version)) + "\n");
+    for (auto const each : cm::relay::test::versions)
+        (void)server.ok({"account", "create", "player" + std::to_string(static_cast<int>(each))}, "PLAYER" + std::to_string(static_cast<int>(each)) + "\n");
 
     {
         BOOST_TEST_REQUIRE(eventually([&] { return server.ok({"status"}).contains("No character can be created on the realms of wotlk: "); }), screen);
@@ -684,62 +687,69 @@ BOOST_AUTO_TEST_CASE(a_service_that_dies_costs_no_character_and_makes_none_twice
     add_client_data(server.data / "client");
     BOOST_TEST_REQUIRE(eventually([&] { return !server.ok({"status"}).contains("No character can be created"); }), screen);
 
-    std::array<std::string, 3> const victims{"store", "relay", "login"};
-    int round = 0;
+    std::vector<std::string> victims{"store", "relay", "login"};
+    if (version == Expansion::wotlk) // the third fall of the store in ten minutes: the server waits for an administrator
+        victims.insert(victims.end(), {"store", "store"});
     int falls = 0;
-    for (auto const version : cm::relay::test::versions)
-        for (auto const& victim : victims) // three times each: at five, the supervisor gives one up
+    int round = 3 * static_cast<int>(version);
+    for (auto const& victim : victims)
+    {
+        int const wait_ms = 3 * static_cast<int>(version);
+        auto const realm = std::to_string(static_cast<int>(version) + 1);
+        std::string const name = std::string{"Za"} + static_cast<char>('a' + round++);
+        BOOST_TEST_CONTEXT(victim << " killed " << wait_ms << " ms after " << name << " was asked for, in " << cm::link::to_string(version))
         {
-            int const wait_ms = 3 * static_cast<int>(version);
-            auto const realm = std::to_string(static_cast<int>(version) + 1);
-            std::string const name = std::string{"Za"} + static_cast<char>('a' + round++);
-            BOOST_TEST_CONTEXT(victim << " killed " << wait_ms << " ms after " << name << " was asked for, in " << cm::link::to_string(version))
+            auto player = enter(version);
+            auto const pid = [&] {
+                auto const now = server.run({"status", "--service", victim, "--json"});
+                return now.code == 0 ? now.data().at("pid").as_int64() : 0;
+            };
+            auto const before = pid();
+            BOOST_TEST_REQUIRE(before != 0);
+            auto const asked = std::chrono::steady_clock::now();
+            make(player, name);
+            std::this_thread::sleep_for(std::chrono::milliseconds{wait_ms});
+            platform::kill_process(static_cast<platform::Pid>(before));
+            if (victim == "store" && ++falls % 3 == 0)
+                BOOST_TEST_REQUIRE(eventually([&] { return server.run({"service", "resume"}).code == 0; }), screen);
+            auto const answer = player.wait_for(Opcode::SMSG_CHAR_CREATE);
+            // On a slow machine, a store that an administrator brings back comes too late: a failure is said then, and the list tells.
+            bool const in_time = std::chrono::steady_clock::now() - asked < cm::relay::RelayTimes{}.screen;
+            BOOST_TEST_REQUIRE(eventually([&] { return pid() != 0 && pid() != before && open_realms() == 3; }), screen);
+            auto const count = [&] {
+                auto const all = server.run({"char", "list", name, "--realm", realm, "--json"});
+                return all.code == 0 ? std::ssize(all.data().at("characters").as_array()) : -1;
+            };
+            BOOST_TEST_REQUIRE(eventually([&] { return count() >= 0; }), screen);
+            if (victim == "relay")
+                BOOST_TEST(count() <= 1);
+            else // nobody was sent away, and it was made
             {
-                auto player = enter(version);
-                auto const pid = [&] {
-                    auto const now = server.run({"status", "--service", victim, "--json"});
-                    return now.code == 0 ? now.data().at("pid").as_int64() : 0;
-                };
-                auto const before = pid();
-                BOOST_TEST_REQUIRE(before != 0);
-                auto const asked = std::chrono::steady_clock::now();
-                make(player, name);
-                std::this_thread::sleep_for(std::chrono::milliseconds{wait_ms});
-                platform::kill_process(static_cast<platform::Pid>(before));
-                // The third fall of the store in ten minutes: the server waits for an administrator.
-                if (victim == "store" && ++falls % 3 == 0)
-                    BOOST_TEST_REQUIRE(eventually([&] { return server.run({"service", "resume"}).code == 0; }), screen);
-                auto const answer = player.wait_for(Opcode::SMSG_CHAR_CREATE);
-                // On a slow machine, a store that an administrator brings back comes too late: a failure is said then, and the list tells.
-                bool const in_time = std::chrono::steady_clock::now() - asked < cm::relay::RelayTimes{}.screen;
-                BOOST_TEST_REQUIRE(eventually([&] { return pid() != 0 && pid() != before && open_realms() == 3; }), screen);
-                auto const count = [&] {
-                    auto const all = server.run({"char", "list", name, "--realm", realm, "--json"});
-                    return all.code == 0 ? std::ssize(all.data().at("characters").as_array()) : -1;
-                };
-                BOOST_TEST_REQUIRE(eventually([&] { return count() >= 0; }), screen);
-                if (victim == "relay")
-                    BOOST_TEST(count() <= 1);
-                else // nobody was sent away, and it was made
-                {
-                    BOOST_REQUIRE(answer.has_value());
-                    cm::client::VersionOf const scope{version};
-                    bool const made = cm::client::read_char_result(*answer).value() == ResponseCode::CHAR_CREATE_SUCCESS;
-                    BOOST_TEST((made || !in_time), screen);
-                    BOOST_TEST((count() == 1 || (!made && count() == 0)));
-                    BOOST_TEST(player.list().value().size() <= 10U);
-                }
-                // Its player sees the truth, and its name serves once more.
-                auto again = enter(version);
-                auto const seen = again.list().value();
-                BOOST_TEST(std::ranges::count(seen, name, &cm::client::CharEnumEntry::name) == count());
-                if (count() == 1)
-                    BOOST_TEST((again.remove(std::ranges::find(seen, name, &cm::client::CharEnumEntry::name)->guid) == ResponseCode::CHAR_DELETE_SUCCESS));
-                BOOST_TEST((again.create(cm::relay::test::maria(name)) == ResponseCode::CHAR_CREATE_SUCCESS));
-                BOOST_TEST((again.remove(again.list().value().back().guid) == ResponseCode::CHAR_DELETE_SUCCESS));
+                BOOST_REQUIRE(answer.has_value());
+                cm::client::VersionOf const scope{version};
+                bool const made = cm::client::read_char_result(*answer).value() == ResponseCode::CHAR_CREATE_SUCCESS;
+                BOOST_TEST((made || !in_time), screen);
+                BOOST_TEST((count() == 1 || (!made && count() == 0)));
+                BOOST_TEST(player.list().value().size() <= 10U);
             }
+            // Its player sees the truth, and its name serves once more.
+            auto again = enter(version);
+            auto const seen = again.list().value();
+            BOOST_TEST(std::ranges::count(seen, name, &cm::client::CharEnumEntry::name) == count());
+            if (count() == 1)
+                BOOST_TEST((again.remove(std::ranges::find(seen, name, &cm::client::CharEnumEntry::name)->guid) == ResponseCode::CHAR_DELETE_SUCCESS));
+            BOOST_TEST((again.create(cm::relay::test::maria(name)) == ResponseCode::CHAR_CREATE_SUCCESS));
+            BOOST_TEST((again.remove(again.list().value().back().guid) == ResponseCode::CHAR_DELETE_SUCCESS));
         }
+    }
 }
+
+} // namespace
+
+// Each at the same time as the others (cm/test/Parts.h), on a server of its own, where all of them fall one after the other.
+BOOST_AUTO_TEST_CASE(services_that_die_cost_no_character_and_make_none_twice_1_12_1) { services_die_while_characters_are_made(cm::link::Expansion::classic); }
+BOOST_AUTO_TEST_CASE(services_that_die_cost_no_character_and_make_none_twice_2_4_3) { services_die_while_characters_are_made(cm::link::Expansion::tbc); }
+BOOST_AUTO_TEST_CASE(services_that_die_cost_no_character_and_make_none_twice_3_3_5a) { services_die_while_characters_are_made(cm::link::Expansion::wotlk); }
 
 // The trash is emptied while the services are killed, at another moment each time. An account never goes before its characters, all of
 // them go in the end, and what somebody else had sent them comes back to him once.
@@ -905,7 +915,10 @@ BOOST_AUTO_TEST_CASE(accounts_are_erased_whatever_falls)
 // Players walk, talk to the server and leave, and each program is killed meanwhile, at another moment each time. What was sent and
 // heard comes back or not, by what fell; never a place where nobody was, never one before the last that was written, never a
 // character in two places, and everyone plays again.
-BOOST_AUTO_TEST_CASE(a_service_that_dies_while_they_play)
+namespace
+{
+
+void services_die_while_they_play(cm::link::Expansion version)
 {
     using cm::link::Expansion;
     using cm::relay::test::Player;
@@ -932,18 +945,18 @@ BOOST_AUTO_TEST_CASE(a_service_that_dies_while_they_play)
     BOOST_TEST_REQUIRE(eventually([&] { return !server.ok({"status"}).contains("No character can be created"); }), screen);
     auto const address = std::string{status_of("login").at("realms").at(0).at("address").as_string()};
     auto const game_port = static_cast<std::uint16_t>(std::stoi(address.substr(address.rfind(':') + 1)));
-    auto const enter = [&](Expansion version) {
+    auto const enter = [&](Expansion its) {
         std::optional<Player> out;
         BOOST_TEST_REQUIRE(eventually([&] {
-            out.emplace(version, "player" + std::to_string(static_cast<int>(version)), port, game_port);
+            out.emplace(its, "player" + std::to_string(static_cast<int>(its)), port, game_port);
             return out->logged_in() && out->enter().code == ResponseCode::AUTH_OK;
         }), screen);
         return std::move(*out);
     };
-    auto const kept = [&](Expansion version) { // where the store has it
+    auto const kept = [&](Expansion its) { // where the store has it
         json::object out;
         BOOST_TEST_REQUIRE(eventually([&] {
-            auto const shown = server.run({"char", "show", "Maria", "--realm", std::to_string(static_cast<int>(version) + 1), "--json"});
+            auto const shown = server.run({"char", "show", "Maria", "--realm", std::to_string(static_cast<int>(its) + 1), "--json"});
             if (shown.code == 0)
                 out = shown.data().as_object();
             return shown.code == 0;
@@ -953,90 +966,98 @@ BOOST_AUTO_TEST_CASE(a_service_that_dies_while_they_play)
     auto const x_of = [](json::object const& character) { return std::stod(std::string{character.at("position").as_string()}); };
 
     std::map<Expansion, std::uint64_t> guids;
-    for (auto const version : cm::relay::test::versions)
+    for (auto const each : cm::relay::test::versions)
     {
-        auto const number = std::to_string(static_cast<int>(version));
+        auto const number = std::to_string(static_cast<int>(each));
         // A master of the game leaves without waiting.
         (void)server.ok({"account", "create", "player" + number, "--gm", "2"}, "PLAYER" + number + "\n");
-        auto player = enter(version);
+        auto player = enter(each);
         BOOST_REQUIRE((player.create(cm::relay::test::maria()) == ResponseCode::CHAR_CREATE_SUCCESS));
-        guids[version] = player.list().value().front().guid;
+        guids[each] = player.list().value().front().guid;
     }
 
-    std::array<std::string, 4> const victims{"map", "store", "relay", "login"};
+    std::vector<std::string> victims{"map", "store", "relay", "login"};
+    if (version == Expansion::wotlk) // the third fall of the store in ten minutes: the server waits for an administrator
+        victims.insert(victims.end(), {"store", "store"});
     int falls = 0;
-    int round = 0;
-    for (auto const version : cm::relay::test::versions)
-        for (auto const& victim : victims)
+    int round = 4 * static_cast<int>(version);
+    for (auto const& victim : victims)
+    {
+        int const steps = 5 + (round % 5); // sent and heard
+        int const more = round % 7;        // sent, and perhaps heard
+        bool const leaves = round % 3 == 0;
+        ++round;
+        BOOST_TEST_CONTEXT(victim << " killed after " << steps << " steps and " << more << " more" << (leaves ? ", as its player leaves, in " : ", in ") << cm::link::to_string(version))
         {
-            int const steps = 5 + (round % 5); // sent and heard
-            int const more = round % 7;        // sent, and perhaps heard
-            bool const leaves = round % 3 == 0;
-            ++round;
-            BOOST_TEST_CONTEXT(victim << " killed after " << steps << " steps and " << more << " more" << (leaves ? ", as its player leaves, in " : ", in ") << cm::link::to_string(version))
+            auto const guid = guids.at(version);
+            auto const before = x_of(kept(version));
+            auto player = enter(version);
+            BOOST_REQUIRE(player.list().has_value());
+            auto const self = player.enter_world(guid);
+            BOOST_TEST_REQUIRE(self.has_value(), screen);
+            BOOST_TEST(std::abs(static_cast<double>(self->movement.x) - before) < 0.01);
+            auto const start = self->movement.x;
+            std::uint32_t ms = 1000;
+            auto const step = [&](int number) { player.move(guid, {.x = start + static_cast<float>(number)}, ms += 100); };
+            for (int i = 1; i <= steps; ++i)
+                step(i);
+            BOOST_TEST_REQUIRE(player.heard(), screen);
+            auto const pid = [&] {
+                auto const now = status_of(victim);
+                return now.contains("pid") ? now.at("pid").as_int64() : 0;
+            };
+            auto const old = pid();
+            BOOST_TEST_REQUIRE(old != 0);
+            for (int i = 1; i <= more; ++i)
+                step(steps + i);
+            if (leaves)
+                player.send(Opcode::CMSG_LOGOUT_REQUEST);
+            platform::kill_process(static_cast<platform::Pid>(old));
+            if (victim == "store" && ++falls % 3 == 0)
+                BOOST_TEST_REQUIRE(eventually([&] { return server.run({"service", "resume"}).code == 0; }), screen);
+            if (victim == "login" && !leaves) // it plays on
             {
-                auto const guid = guids.at(version);
-                auto const before = x_of(kept(version));
-                auto player = enter(version);
-                BOOST_REQUIRE(player.list().has_value());
-                auto const self = player.enter_world(guid);
-                BOOST_TEST_REQUIRE(self.has_value(), screen);
-                BOOST_TEST(std::abs(static_cast<double>(self->movement.x) - before) < 0.01);
-                auto const start = self->movement.x;
-                std::uint32_t ms = 1000;
-                auto const step = [&](int number) { player.move(guid, {.x = start + static_cast<float>(number)}, ms += 100); };
-                for (int i = 1; i <= steps; ++i)
-                    step(i);
-                BOOST_TEST_REQUIRE(player.heard(), screen);
-                auto const pid = [&] {
-                    auto const now = status_of(victim);
-                    return now.contains("pid") ? now.at("pid").as_int64() : 0;
-                };
-                auto const old = pid();
-                BOOST_TEST_REQUIRE(old != 0);
-                for (int i = 1; i <= more; ++i)
-                    step(steps + i);
-                if (leaves)
-                    player.send(Opcode::CMSG_LOGOUT_REQUEST);
-                platform::kill_process(static_cast<platform::Pid>(old));
-                if (victim == "store" && ++falls % 3 == 0)
-                    BOOST_TEST_REQUIRE(eventually([&] { return server.run({"service", "resume"}).code == 0; }), screen);
-                if (victim == "login" && !leaves) // it plays on
-                {
-                    step(steps + more + 1);
-                    BOOST_TEST(player.heard(), screen);
-                    player.send(Opcode::CMSG_LOGOUT_REQUEST);
-                }
-                if (victim == "relay")
-                    BOOST_TEST(player.is_closed(), screen);
-                else
-                    BOOST_TEST(player.comes_out(), screen);
-                BOOST_TEST_REQUIRE(eventually([&] { return pid() != 0 && pid() != old && open(); }), screen);
-
-                BOOST_TEST(eventually([&] { return !kept(version).at("in_world").as_bool(); }), screen);
-                auto const now = x_of(kept(version));
-                auto const walked = now - before;
-                BOOST_TEST(std::abs(walked - std::round(walked)) < 0.02); // a step that was made
-                BOOST_TEST(walked > -0.02);
-                BOOST_TEST(walked < steps + more + 1.02);
-                if (victim == "relay") // the map wrote what it had heard
-                    BOOST_TEST(walked > steps - 0.02);
-                if (victim == "login")
-                    BOOST_TEST(walked > steps + more + (leaves ? 0 : 1) - 0.02);
+                step(steps + more + 1);
+                BOOST_TEST(player.heard(), screen);
+                player.send(Opcode::CMSG_LOGOUT_REQUEST);
             }
+            if (victim == "relay")
+                BOOST_TEST(player.is_closed(), screen);
+            else
+                BOOST_TEST(player.comes_out(), screen);
+            BOOST_TEST_REQUIRE(eventually([&] { return pid() != 0 && pid() != old && open(); }), screen);
+
+            BOOST_TEST(eventually([&] { return !kept(version).at("in_world").as_bool(); }), screen);
+            auto const now = x_of(kept(version));
+            auto const walked = now - before;
+            BOOST_TEST(std::abs(walked - std::round(walked)) < 0.02); // a step that was made
+            BOOST_TEST(walked > -0.02);
+            BOOST_TEST(walked < steps + more + 1.02);
+            if (victim == "relay") // the map wrote what it had heard
+                BOOST_TEST(walked > steps - 0.02);
+            if (victim == "login")
+                BOOST_TEST(walked > steps + more + (leaves ? 0 : 1) - 0.02);
         }
+    }
     // They all play again, once each.
     std::vector<Player> all;
-    for (auto const version : cm::relay::test::versions)
+    for (auto const each : cm::relay::test::versions)
     {
-        auto& player = all.emplace_back(enter(version));
+        auto& player = all.emplace_back(enter(each));
         BOOST_REQUIRE(player.list().has_value());
-        BOOST_TEST(player.enter_world(guids.at(version)).has_value(), screen);
+        BOOST_TEST(player.enter_world(guids.at(each)).has_value(), screen);
     }
     BOOST_TEST(status_of("map").at("players").as_int64() == 3);
     BOOST_TEST(server.ok({"stop"}).ends_with("stopped\n"));
     BOOST_TEST(centre.ended());
 }
+
+} // namespace
+
+// Each at the same time as the others, on a server of its own, where all of them fall one after the other.
+BOOST_AUTO_TEST_CASE(services_that_die_while_they_play_1_12_1) { services_die_while_they_play(cm::link::Expansion::classic); }
+BOOST_AUTO_TEST_CASE(services_that_die_while_they_play_2_4_3) { services_die_while_they_play(cm::link::Expansion::tbc); }
+BOOST_AUTO_TEST_CASE(services_that_die_while_they_play_3_3_5a) { services_die_while_they_play(cm::link::Expansion::wotlk); }
 
 // The administration page of a whole server: open it, watch a service fall and come back, change the password, stop.
 BOOST_AUTO_TEST_CASE(the_page_shows_the_server_as_it_lives)
