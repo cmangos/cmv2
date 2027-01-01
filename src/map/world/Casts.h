@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: MIT
-// A cast as it goes, for the files that make one: Spells.cpp, Channels.cpp. The others ask Spells.h.
+// A cast as it goes, for the files that make one. The others ask Spells.h.
+//
+//   Spells.cpp         asked for, begun, stopped; its end when its time has gone by
+//   CastRefusals.cpp   what stands in its way
+//   CastEnds.cpp       paid, done, told; or failed
+//   CastsByOthers.cpp  one that its player did not ask for: an aura, another spell, the world
+//   Channels.cpp       one that lasts
 #pragma once
 
 #include "map/world/Aboard.h"
@@ -39,9 +45,10 @@ void refuse(MapCopy const& m, entt::entity who, std::uint32_t spell, std::uint8_
 // Recoveries.cpp. It was just told: a recovery that waits for the end of the fight begins now if there is none.
 void recovers_after_combat(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell const& spell);
 
-// Its steps, one by one. What the checks ask, then what they leave to who has the world.
+// CastRefusals.cpp. What the checks ask, then what they leave to who has the world.
 class Situation;
 [[nodiscard]] spells::Refusal refusal(MapCopy const& m, entt::entity who, gamedata::Spell const& spell, Situation& now, entt::entity on, std::optional<ByItem> const& item);
+// CastEnds.cpp.
 void tell_start(MapCopy const& m, std::vector<std::uint64_t> to, entt::entity who, Cast const& cast, gamedata::Spell const& spell, std::uint32_t ms);
 // Everything went well: it is paid, done, told. `at_once`: nobody heard of it yet. False: what it uses up could not be taken, and that was said.
 bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell const& spell, bool at_once);
@@ -53,6 +60,9 @@ enum class Failed : std::uint8_t
     stopped,
 };
 void tell_failed(MapCopy const& m, entt::entity who, Cast const& cast, spells::Refusal const& why, Failed how);
+void fail_at_its_end(MapCopy& m, entt::entity who, Cast const& cast, spells::Refusal const& why);
+// What did not happen gives the global cooldown back: so does its client, whatever it is told of its failure.
+void give_back_global(MapCopy& m, entt::entity who, std::uint32_t spell);
 // A blow makes it last longer, and that is told: by how much; 0: not any more (Channels.cpp). Its deadline is for who has it.
 Clock::duration put_back(MapCopy& m, entt::entity who, Cast& cast);
 
