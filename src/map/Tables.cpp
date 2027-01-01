@@ -146,6 +146,10 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
             say(!races ? races.error() : !texts ? texts.error() : emotes.error());
             continue;
         }
+        if (auto shapes = gamedata::Shapes::read(*client))
+            game.shapes = std::move(*shapes);
+        else
+            say(shapes.error());
         if (auto channels = gamedata::GameChannels::read(client_data, version))
             game.channels = std::move(*channels);
         else

@@ -8,6 +8,8 @@
 
 #include <cm/paths/Paths.h>
 
+#include <bit>
+#include <cmath>
 #include <cstdlib>
 #include <utility>
 
@@ -70,6 +72,47 @@ BOOST_DATA_TEST_CASE(a_druid_looks_like_its_form, each_version, version)
     BOOST_TEST(display(2) == play.field(2, Field::UNIT_FIELD_NATIVEDISPLAYID));
 }
 
+// As the official servers of each version told it: a tauren, one that grows, one that is a bear.
+BOOST_DATA_TEST_CASE(how_big_it_is, each_version, version)
+{
+    Play play{version};
+    gamedata::Shapes shapes;
+    shapes.set(59, {.model = 59, .size = 1.35F, .display = 1.35F});
+    shapes.set(777, {.model = 50, .size = 2, .display = 2});
+    play.shared_tables->set_shapes(version, shapes);
+    play.enter(druid_of(1, tauren, 0, 0, {id::growth, id::growth_too, id::bear}));
+    bool const last = version == Expansion::wotlk;
+    float const own = version == Expansion::classic ? 1.35F : 1.0F; // what its client does not know by itself
+    auto const is = [&](float size, float radius, float reach) {
+        auto const near = [&](Field field, float wanted) { return std::abs(std::bit_cast<float>(play.field(1, field)) - wanted) < 0.001F; };
+        BOOST_TEST(near(Field::OBJECT_FIELD_SCALE_X, size), std::bit_cast<float>(play.field(1, Field::OBJECT_FIELD_SCALE_X)) << " for " << size);
+        BOOST_TEST(near(Field::UNIT_FIELD_BOUNDINGRADIUS, radius), std::bit_cast<float>(play.field(1, Field::UNIT_FIELD_BOUNDINGRADIUS)) << " for " << radius);
+        BOOST_TEST(near(Field::UNIT_FIELD_COMBATREACH, last ? 1.5F : reach), std::bit_cast<float>(play.field(1, Field::UNIT_FIELD_COMBATREACH)) << " for " << reach);
+    };
+    is(own, 0.9747F, 4.05F);
+    play.cast(1, id::growth);
+    play.turn(2);
+    is(own * 1.5F, last ? 0.9747F * 1.5F : 0.9747F, 4.05F);
+    play.wait(1500ms); // as long as all spells are
+    play.cast(1, id::growth_too); // they add up
+    play.turn(2);
+    is(own * 1.8F, last ? 0.9747F * 1.8F : 0.9747F, 4.05F);
+    // It looks like something else: all of it is reckoned again.
+    auto const game = std::to_string(static_cast<int>(version));
+    play.world->set_game(realm_with(version, {{{"form_look", game + "/5/6", "display"}, 777}, {{"form_look", game + "/5/6", "colour_of"}, 0}}));
+    play.cast(1, id::bear);
+    play.turn(2);
+    is((version == Expansion::classic ? 2.0F : 1.0F) * 1.8F, 0.208F * 2 * 1.8F, 1.5F * 2 * 1.8F);
+    play.cancel(1, Opcode::CMSG_CANCEL_AURA, id::growth);
+    play.cancel(1, Opcode::CMSG_CANCEL_AURA, id::growth_too);
+    play.cancel(1, Opcode::CMSG_CANCEL_AURA, id::bear);
+    play.turn(2);
+    is(own, 0.9747F, 4.05F);
+    // A realm that has it otherwise.
+    play.world->set_game(realm_with(version, {{{"body", game + "/59", "radius"}, 1}}));
+    is(own, 1.35F, 4.05F);
+}
+
 // What goes with a form is what the realm says when it is taken.
 BOOST_DATA_TEST_CASE(the_spells_of_a_form, each_version, version)
 {
@@ -124,6 +167,12 @@ BOOST_DATA_TEST_CASE(those_of_the_clients, each_version, version)
     auto const* const magic = tables->magic(version);
     BOOST_TEST_REQUIRE(magic != nullptr, tables->why_not(version));
     auto const& game = rules::original_game(version);
+    // The bodies, as the official servers told them: a tauren, a gnome, a human woman; then a guard who looks like a gnome, by his own display.
+    auto const& shapes = tables->shapes(version);
+    auto const radius = [&](std::uint32_t one) { return static_cast<float>(game.bodies.at(shapes.of(one).model).radius) * shapes.of(one).size; };
+    for (auto const& [one, wanted] : std::initializer_list<std::pair<std::uint32_t, float>>{{59, 0.9747F}, {60, 0.8725F}, {1563, 0.3519F}, {50, 0.208F}, {892, 0.315F}, {2289, 0.408F}, {918, 0.636F}})
+        BOOST_TEST(std::abs(radius(one) - wanted) < 0.001F, one << ": " << radius(one));
+    BOOST_TEST((shapes.of(59).display == 1.35F && shapes.of(60).display == 1 && std::abs(shapes.of(60).size - 1.25F) < 0.001F));
     for (auto const& [form, all] : game.forms.spells)
         for (auto const spell : all)
             BOOST_TEST(magic->spells.find(spell) != nullptr, "form " << int{form} << ", spell " << spell);

@@ -66,7 +66,7 @@ BOOST_AUTO_TEST_CASE(a_new_database_gets_the_latest_schema)
         BOOST_TEST(opened->migration.to == latest);
         BOOST_TEST(!opened->migration.backup.has_value());
         for (auto const* table : {"setting", "secret", "account", "account_ban", "ip_ban", "account_logon", "realm",
-                 "realm_build", "rule", "rule_change", "experience", "start_place", "quest_experience", "quest_money", "spell_power", "weather", "flight_mount", "flight_junction", "ship", "explore_experience", "spell_companion", "form_look", "form_colour", "form_spell", "control_break", "class_avoidance"})
+                 "realm_build", "rule", "rule_change", "experience", "start_place", "quest_experience", "quest_money", "spell_power", "weather", "flight_mount", "flight_junction", "ship", "explore_experience", "spell_companion", "form_look", "form_colour", "form_spell", "control_break", "class_avoidance", "body"})
             BOOST_TEST(opened->db.table_exists(table).value_or(false), table);
     }
     // Reopened: nothing to do.
@@ -415,6 +415,24 @@ BOOST_AUTO_TEST_CASE(what_breaks_a_fear_comes_with_the_fifteenth_version)
         BOOST_TEST(old->exec(add).has_value(), add);
         BOOST_TEST(refused(old->exec(add))); // one row for each
     }
+}
+
+// The sixteenth: the bodies of the models.
+BOOST_AUTO_TEST_CASE(the_bodies_come_with_the_sixteenth_version)
+{
+    auto fifteenth = db::schema();
+    fifteenth.migrations.resize(15);
+    auto sixteenth = db::schema();
+    sixteenth.migrations.resize(16);
+    BOOST_TEST(store::model_of(sixteenth).value().tables.size() == store::model_of(fifteenth).value().tables.size() + 1);
+
+    TestDatabase old{false};
+    BOOST_REQUIRE(store::migrate(*old, fifteenth, {.binary_version = "test", .now = 1, .backup = false}).has_value());
+    BOOST_REQUIRE(!old->table_exists("body").value());
+    BOOST_REQUIRE(store::migrate(*old, sixteenth, {.binary_version = "test", .now = 2, .backup = false}).has_value());
+    auto const* const add = "INSERT INTO body (game_id, model_id, radius, reach) VALUES (0, 59, 0.722, 3)";
+    BOOST_TEST(old->exec(add).has_value());
+    BOOST_TEST(refused(old->exec(add))); // one row for each
 }
 
 BOOST_AUTO_TEST_CASE(the_database_of_another_program_is_refused)

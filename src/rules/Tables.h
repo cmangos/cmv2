@@ -41,8 +41,9 @@ enum class Table : std::uint8_t
     form_spell,       // the spells that go with a form, from 1 on in their order
     control_break,    // the damage that what holds somebody bears before it breaks, by its level (game/combat/Breaks.h)
     class_avoidance,  // 3.3.5a: how far a class goes in dodging, parrying and being missed (gamedata/Avoidance.h)
+    body,             // how far around it a model goes, how far it strikes, at its size 1 (gamedata/Bodies.h)
 };
-inline constexpr std::size_t table_count = 20;
+inline constexpr std::size_t table_count = 21;
 
 struct ColumnDef
 {
@@ -67,6 +68,7 @@ inline constexpr double edge = 17066; // of the world: the clients load it there
 inline constexpr std::array<std::string_view, 2> by_level{"game", "level"};
 inline constexpr std::array<std::string_view, 3> by_class_level{"game", "class", "level"};
 inline constexpr std::array<std::string_view, 2> by_class{"game", "class"};
+inline constexpr std::array<std::string_view, 2> by_model{"game", "model"};
 inline constexpr std::array<std::string_view, 2> by_race{"game", "race"};
 inline constexpr std::array<std::string_view, 3> by_race_class{"game", "race", "class"};
 inline constexpr std::array<std::string_view, 4> by_button{"game", "race", "class", "button"};
@@ -115,6 +117,7 @@ inline constexpr std::array form_spell{ColumnDef{"spell", 1, 0xFFFFFF}};
 inline constexpr std::array control_break{ColumnDef{"damage", 0, 1'000'000}};
 // Percents, but the slope. 0 for a most: no such limit.
 inline constexpr std::array class_avoidance{ColumnDef{"dodge_most", 0, 1000, true}, ColumnDef{"parry_most", 0, 1000, true}, ColumnDef{"missed_most", 0, 1000, true}, ColumnDef{"slope", 0.01, 10, true}};
+inline constexpr std::array body{ColumnDef{"radius", 0, 1000, true}, ColumnDef{"reach", 0, 1000, true}};
 } // namespace detail
 
 inline constexpr std::array<TableDef, table_count> tables{{
@@ -138,6 +141,7 @@ inline constexpr std::array<TableDef, table_count> tables{{
     {Table::form_spell, "form_spell", detail::by_form_place, detail::form_spell},
     {Table::control_break, "control_break", detail::by_level, detail::control_break},
     {Table::class_avoidance, "class_avoidance", detail::by_class, detail::class_avoidance},
+    {Table::body, "body", detail::by_model, detail::body},
 }};
 
 inline constexpr std::size_t most_keys = 5;

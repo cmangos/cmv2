@@ -10,6 +10,7 @@
 #include "game/spells/Companions.h"
 #include "gamedata/Avoidance.h"
 #include "gamedata/BaseStats.h"
+#include "gamedata/Bodies.h"
 #include "gamedata/Flights.h"
 #include "gamedata/Forms.h"
 #include "gamedata/StartBars.h"
@@ -50,6 +51,7 @@ struct Game // of a realm, all changes made
     gamedata::Forms forms;
     combat::BreakTable breaks;
     gamedata::ClassAvoidance avoidance;
+    gamedata::Bodies bodies;
 };
 [[nodiscard]] AllRows const& the_originals(); // read once
 [[nodiscard]] Game const& original_game(link::Expansion version); // nothing changed; made once

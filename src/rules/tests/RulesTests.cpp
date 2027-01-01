@@ -74,7 +74,7 @@ struct Base
         BOOST_REQUIRE_MESSAGE(opened, (opened ? std::string{} : store::describe(opened.error())));
         db = std::make_unique<store::Database>(std::move(*opened));
         auto const made = store::migrate(*db, {0x54455354, {{1, "the rules", make_tables()}, {2, "the quests", {make_table(Table::quest_experience), make_table(Table::quest_money)}}, {3, "the spells", {make_table(Table::spell_power)}}, {4, "the weather", {make_table(Table::weather)}}, {5, "the flights", {make_table(Table::flight_mount), make_table(Table::flight_junction)}}, {6, "the ships", {make_table(Table::ship)}}, {7, "the places", {make_table(Table::explore_experience)}},
-                {8, "the spells and the forms", {make_table(Table::spell_companion), make_table(Table::form_look), make_table(Table::form_colour), make_table(Table::form_spell)}}, {9, "the controls and the classes", {make_table(Table::control_break), make_table(Table::class_avoidance)}}}}, {.binary_version = "test", .now = 100, .backup = false});
+                {8, "the spells and the forms", {make_table(Table::spell_companion), make_table(Table::form_look), make_table(Table::form_colour), make_table(Table::form_spell)}}, {9, "the controls and the classes", {make_table(Table::control_break), make_table(Table::class_avoidance)}}, {10, "the bodies", {make_table(Table::body)}}}}, {.binary_version = "test", .now = 100, .backup = false});
         BOOST_REQUIRE_MESSAGE(made, (made ? std::string{} : store::describe(made.error())));
         auto const written = write_originals(*db, whole);
         BOOST_REQUIRE_MESSAGE(written, (written ? std::string{} : store::describe(written.error())));
@@ -542,6 +542,7 @@ BOOST_AUTO_TEST_CASE(what_breaks_a_fear_and_how_far_a_class_dodges)
     auto const now = game_of(whole, from_wire(to_wire(changes(*db).value(), realm)), every_realm, Expansion::wotlk);
     BOOST_TEST((now.breaks.at(80) == 5U && now.breaks.at(70) == 2700U));
     BOOST_TEST((now.avoidance.at(1).missed_most == 20 && now.avoidance.at(2).missed_most == 16));
+    BOOST_TEST((wotlk.bodies.at(59) == gamedata::Body{.radius = 0.722, .reach = original_game(Expansion::wotlk).bodies.at(59).reach} && original_game(Expansion::classic).bodies.at(59) == gamedata::Body{.radius = 0.722, .reach = 3}));
 }
 
 // What a realm is told makes there what it makes here, to the last bit; and nothing of the others.

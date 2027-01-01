@@ -238,7 +238,9 @@ spells::TargetState target_state(MapCopy const& m, entt::entity who, entt::entit
         return (flags & (f::forward | f::strafe_left | f::strafe_right)) != 0 && (flags & f::walk) == 0;
     };
     out.aim.both_run = !itself && r.all_of<Motion>(on) && runs(who) && runs(on);
-    out.aim.target_reach = 1.5F;
+    auto const reach = [&](entt::entity one) { return std::bit_cast<float>(m.get(one, Field::UNIT_FIELD_COMBATREACH)); };
+    out.aim.caster_reach = reach(who);
+    out.aim.target_reach = other != nullptr ? reach(on) : out.aim.caster_reach;
     return out;
 }
 

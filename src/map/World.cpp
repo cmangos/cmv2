@@ -141,12 +141,15 @@ void World::set_game(std::shared_ptr<rules::Game const> game)
     auto const& now = *m_shared->own;
     auto const& original = rules::original_game(m_shared->version);
     bool const other_looks = (before ? before->forms : original.forms) != now.forms;
+    bool const other_bodies = (before ? before->bodies : original.bodies) != now.bodies;
     bool const other_avoidance = (before ? before->avoidance : original.avoidance) != now.avoidance;
     bool const other_companions = (before ? before->companions : original.companions) != now.companions;
     for (auto const& [guid, map] : m_shared->players) // the spells of a form: when it is taken again
     {
         if (other_looks)
             world::show_looks(*map, map->find(guid));
+        if (other_bodies)
+            world::show_body(*map, map->find(guid), true);
         if (other_avoidance)
             world::refresh_stats(*map, map->find(guid));
         if (other_companions) // 2.4.3: a state says what is refused
@@ -172,9 +175,14 @@ bool World::enter(std::uint64_t session, Character character, link::msg::Account
     auto const& at = character.place;
     MapKey const key{.map = static_cast<std::uint32_t>(at.map_id), .copy = 0};
     auto& m = world::map_of(shared, key);
+    auto fields = make_fields(character, *race, shared.start_stats().of(shared.version, who.race, who.class_id), shared.game);
+    auto const body = world::body_of(shared, fields.get(client::Field::UNIT_FIELD_DISPLAYID));
+    fields.set_float(client::Field::OBJECT_FIELD_SCALE_X, body.size);
+    fields.set_float(client::Field::UNIT_FIELD_BOUNDINGRADIUS, body.radius);
+    fields.set_float(client::Field::UNIT_FIELD_COMBATREACH, body.reach);
     auto const entity = m.add(guid,
         {static_cast<float>(at.pos_x), static_cast<float>(at.pos_y), static_cast<float>(at.pos_z), static_cast<float>(at.orientation)},
-        make_fields(character, *race, shared.start_stats().of(shared.version, who.race, who.class_id), shared.game));
+        std::move(fields));
     auto& r = m.registry();
     r.emplace<Client>(entity, Client{.session = session, .account = account, .account_at = now});
     r.emplace<Player>(entity,

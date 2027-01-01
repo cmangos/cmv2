@@ -113,6 +113,8 @@ bool is_handled(link::Expansion version, std::uint16_t aura) noexcept
     case aura_kind::frightens:
     case aura_kind::confuses:
     case aura_kind::transforms:
+    case aura_kind::makes_bigger:
+    case aura_kind::makes_bigger_too:
     case aura_kind::roots:
     case aura_kind::silences:
     case aura_kind::pacifies:

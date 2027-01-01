@@ -90,6 +90,7 @@ void each_shown_skill(link::msg::gen::CharacterRows const& rows, F const& f)
             f(place++, row);
 }
 
+// But the size of its body: world/AuraDisplay.h.
 [[nodiscard]] Fields make_fields(Character const& character, Race const& race, std::optional<gamedata::StartStat> const& stats, rules::Rules const& game);
 
 using Tell = std::function<void(client::Opcode, Bytes const&)>;

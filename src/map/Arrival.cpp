@@ -240,7 +240,6 @@ Fields make_fields(Character const& character, Race const& race, std::optional<g
     Fields f;
     f.set_guid(Field::OBJECT_FIELD_GUID, who.guid);
     f.set(Field::OBJECT_FIELD_TYPE, object_unit_player);
-    f.set_float(Field::OBJECT_FIELD_SCALE_X, 1.0F);
 
     auto const known = stats.value_or(gamedata::StartStat{.health = 100, .mana = 100});
     auto const power = power_of(who.class_id);
@@ -279,8 +278,6 @@ Fields make_fields(Character const& character, Race const& race, std::optional<g
     f.set(Field::UNIT_FIELD_BASEATTACKTIME, swing_ms);
     f.set(Field::UNIT_FIELD_BASEATTACKTIME, swing_ms, 1);
     f.set(Field::UNIT_FIELD_RANGEDATTACKTIME, swing_ms);
-    f.set_float(Field::UNIT_FIELD_BOUNDINGRADIUS, 0.389F);
-    f.set_float(Field::UNIT_FIELD_COMBATREACH, 1.5F);
     auto const display = race.display.at(who.gender == 0 ? 0 : 1);
     f.set(Field::UNIT_FIELD_DISPLAYID, display);
     f.set(Field::UNIT_FIELD_NATIVEDISPLAYID, display);

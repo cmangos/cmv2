@@ -13,6 +13,7 @@ namespace cm::rules::text // made by the build
 {
 extern const std::string_view base_attributes;
 extern const std::string_view base_pools;
+extern const std::string_view bodies;
 extern const std::string_view class_avoidance;
 extern const std::string_view companions;
 extern const std::string_view control_breaks;
@@ -109,6 +110,9 @@ cm::expected<AllRows, std::string> originals()
     auto const avoidance = gamedata::read_class_avoidance(text::class_avoidance);
     if (!avoidance)
         return cm::unexpected("class_avoidance: " + avoidance.error());
+    auto const bodies = gamedata::read_bodies(text::bodies);
+    if (!bodies)
+        return cm::unexpected("bodies: " + bodies.error());
     AllRows out;
     auto const rows = [&](Table table) -> Rows& { return out.at(static_cast<std::size_t>(table)); };
     for (auto const version : versions)
@@ -166,6 +170,8 @@ cm::expected<AllRows, std::string> originals()
             rows(Table::control_break)[{game, level}] = {static_cast<double>(damage)};
         for (auto const& [of_class, one] : avoidance->at(static_cast<std::size_t>(version)))
             rows(Table::class_avoidance)[{game, of_class}] = {one.dodge_most, one.parry_most, one.missed_most, one.slope};
+        for (auto const& [model, one] : bodies->at(static_cast<std::size_t>(version)))
+            rows(Table::body)[{game, model}] = {one.radius, one.reach};
         each_kind([&](std::uint8_t race, std::uint8_t of_class) {
             Key const key{game, race, of_class};
             if (auto const at = places->of(version, race, of_class))
@@ -239,6 +245,9 @@ Game game_of(AllRows const& originals, std::vector<Change> const& changed, std::
     each(Table::class_avoidance, [&](Key const& key, std::vector<double> const& v) {
         out.avoidance[static_cast<std::uint32_t>(key[1])] = {.dodge_most = v[0], .parry_most = v[1], .missed_most = v[2], .slope = v[3]};
     });
+    for (auto const& [key, v] : final_rows(Table::body, originals, changed, realm))
+        if (key[0] == game && key[1] <= 0xFFFFFFFF)
+            out.bodies[static_cast<std::uint32_t>(key[1])] = {.radius = v[0], .reach = v[1]};
     for (auto const& [key, v] : final_rows(Table::spell_companion, originals, changed, realm))
         if (key[0] == game && key[1] <= 0xFFFFFFFF)
             out.companions[static_cast<std::uint32_t>(key[1])].push_back(

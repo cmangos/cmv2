@@ -166,6 +166,8 @@ inline constexpr std::uint32_t burns_back = 60806;  // on oneself, twice: who st
 inline constexpr std::uint32_t arcane_mind = 60807; // when a spell of its harms...
 inline constexpr std::uint32_t arcane_power = 60808; // ...an aura on oneself
 inline constexpr std::uint32_t sparks = 60809;      // when it strikes...
+inline constexpr std::uint32_t growth = 60830;      // half as big again
+inline constexpr std::uint32_t growth_too = 60831;  // three tenths more: with the other, eight
 inline constexpr std::uint32_t spark = 60810;       // ...a spell that harms
 inline constexpr std::uint32_t illuminated = 60811; // a heal: three fifths of what it cost
 inline constexpr std::uint32_t begins_nothing = 60812; // when it strikes, a spell that is not done here
@@ -669,6 +671,8 @@ inline Magic small_magic(Expansion version)
     make(id::arcane_power, "Arcane Power", {{.effect = 6, .target = itself, .amount = 7, .aura = 29, .misc = 3}}).duration_index = 8;
     make(id::gives_rage, "Gives Rage", {{.effect = 30, .target = itself, .amount = 100, .misc = 1}});
     make(id::enlightened, "Enlightened", {{.effect = 30, .target = itself, .amount = 25, .misc = 0}}).attributes_ex_b = 0x4;
+    make(id::growth, "Growth", {{.effect = 6, .target = itself, .amount = 50, .aura = 61, .misc = 0}}).duration_index = 8;
+    make(id::growth_too, "Growth Too", {{.effect = 6, .target = itself, .amount = 30, .aura = 61, .misc = 0}}).duration_index = 8;
     make(id::spark, "Spark", {{.effect = 2, .target = an_enemy, .amount = 5}}).range_index = 5;
     for (auto const& [number, amount, alone] : {std::tuple{id::names_none, 0, false}, std::tuple{id::names_none_alone, 0, true}, std::tuple{id::names_none_but_holds, 10, false}})
     {

@@ -144,6 +144,8 @@ std::vector<store::Migration> migrations()
     std::vector<Operation> fifteenth;
     for (auto const one : {rules::Table::control_break, rules::Table::class_avoidance})
         fifteenth.push_back(rules::make_table(one));
+    std::vector<Operation> sixteenth;
+    sixteenth.push_back(rules::make_table(rules::Table::body));
     return {{1, "accounts, bans, logons, realms", std::move(first)}, {2, "the clients an account may use", std::move(second)},
         {3, "the state of a realm, its most players", std::move(third)}, {4, "the trash of the accounts", std::move(fourth)}, {5, "the client of a logon, the accounts of an address", std::move(fifth)}, {6, "the rules of the game", std::move(sixth)},
         {7, "what the quests give", std::move(seventh)},
@@ -154,7 +156,8 @@ std::vector<store::Migration> migrations()
         {12, "what the places are worth", std::move(twelfth)},
         {13, "the message of the day of a realm", std::move(thirteenth)},
         {14, "what comes with the spells, what the forms look like", std::move(fourteenth)},
-        {15, "what breaks a fear, how far a class dodges", std::move(fifteenth)}};
+        {15, "what breaks a fear, how far a class dodges", std::move(fifteenth)},
+        {16, "the bodies of the models", std::move(sixteenth)}};
 }
 
 } // namespace

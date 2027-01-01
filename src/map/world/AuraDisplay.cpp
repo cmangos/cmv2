@@ -14,6 +14,8 @@
 #include "map/world/Subjects.h"
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <bitset>
 #include <utility>
 
@@ -276,7 +278,39 @@ void show_looks(MapCopy& m, entt::entity who)
         if (auto const its = looks_of_creature(entry); its != 0)
             looks = its;
     });
-    m.set(who, Field::UNIT_FIELD_DISPLAYID, looks != 0 ? looks : m.get(who, Field::UNIT_FIELD_NATIVEDISPLAYID), m.by(who));
+    auto const now = looks != 0 ? looks : m.get(who, Field::UNIT_FIELD_NATIVEDISPLAYID);
+    bool const others = now != m.get(who, Field::UNIT_FIELD_DISPLAYID);
+    m.set(who, Field::UNIT_FIELD_DISPLAYID, now, m.by(who));
+    show_body(m, who, others);
+}
+
+ToldBody body_of(Shared const& shared, std::uint32_t display, float times)
+{
+    auto const shape = shared.tables->shapes(shared.version).of(display);
+    auto const& bodies = shared.tables_of_rules().bodies;
+    auto const at = bodies.find(shape.model);
+    auto const body = at == bodies.end() ? gamedata::Body{} : at->second;
+    // 1.12.1's client is told the whole size; the others find that of the model by themselves. In 3.x all the players strike as far.
+    return {.size = shared.version == link::Expansion::classic ? shape.size * times : times, .radius = static_cast<float>(body.radius) * shape.size * times,
+        .reach = shared.version == link::Expansion::wotlk ? static_cast<float>(gamedata::Body{}.reach) : static_cast<float>(body.reach) * shape.size * times};
+}
+
+void show_body(MapCopy& m, entt::entity who, bool other_looks)
+{
+    // Those of a kind add up.
+    std::array<std::int64_t, 2> more{};
+    if (m.registry().all_of<Auras>(who))
+        for (std::size_t i = 0; i < more.size(); ++i)
+            each_effect(m, who, i == 0 ? aura_kind::makes_bigger : aura_kind::makes_bigger_too, [&](std::int64_t amount, auto const&...) { more.at(i) += amount; });
+    constexpr float least = 0.1F;
+    auto const times = std::max(static_cast<float>(100 + more[0]) / 100 * static_cast<float>(100 + more[1]) / 100, least);
+    auto const real = [&](Field field, float value) { m.set(who, field, std::bit_cast<std::uint32_t>(value), m.by(who)); };
+    auto const body = body_of(m.shared(), m.get(who, Field::UNIT_FIELD_DISPLAYID), times);
+    real(Field::OBJECT_FIELD_SCALE_X, body.size);
+    if (client::before(link::Expansion::wotlk) && !other_looks)
+        return; // a spell that makes it bigger does not change how far it strikes, until it looks like something else: so did the official servers
+    real(Field::UNIT_FIELD_BOUNDINGRADIUS, body.radius);
+    real(Field::UNIT_FIELD_COMBATREACH, body.reach);
 }
 
 void show_auras(MapCopy& m, entt::entity who)

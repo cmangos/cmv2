@@ -20,10 +20,11 @@
 #   StartSkills.h                 the skills and the spells it begins with
 #   BaseStats.h                   what its race, its class and its level give it alone, and the experience of a level: ours too
 #   Avoidance.h                   how far a class goes in dodging and parrying
+#   Bodies.h                      how big what one looks like is, how far it strikes
 #   StatTables.h                  what a point of an attribute or of a rating is worth
 #   ItemBonuses.h                 enchantments, random suffixes, sets of items
 #   ItemCards.h                   the cards of the items, which the client asks for: for now, from a file
-add_library(cm_gamedata STATIC Avoidance.cpp BaseStats.cpp CharacterRules.cpp ClientData.cpp Dungeons.cpp Factions.cpp Flights.cpp Forms.cpp GameChannels.cpp Graveyards.cpp ItemBonuses.cpp ItemCards.cpp Places.cpp SpellTables.cpp StartBars.cpp StartPlaces.cpp StartSkills.cpp StartStats.cpp StatTables.cpp TextTable.cpp Transports.cpp)
+add_library(cm_gamedata STATIC Avoidance.cpp BaseStats.cpp Bodies.cpp CharacterRules.cpp ClientData.cpp Dungeons.cpp Factions.cpp Flights.cpp Forms.cpp GameChannels.cpp Graveyards.cpp ItemBonuses.cpp ItemCards.cpp Places.cpp SpellTables.cpp StartBars.cpp StartPlaces.cpp StartSkills.cpp StartStats.cpp StatTables.cpp TextTable.cpp Transports.cpp)
 add_library(cm::gamedata ALIAS cm_gamedata)
 target_include_directories(cm_gamedata PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(cm_gamedata PUBLIC cm::bytes cm::game_client cm::game_movement cm::link PRIVATE cm::extract_manifest cm::paths cm::store cm_warnings)

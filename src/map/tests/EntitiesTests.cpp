@@ -68,6 +68,9 @@ struct Realm // without players: its maps are made here
         Fields out;
         out.set_guid(Field::OBJECT_FIELD_GUID, guid);
         out.set(Field::UNIT_FIELD_HEALTH, 50);
+        out.set_float(Field::OBJECT_FIELD_SCALE_X, 1); // its body, as the world gives it before anybody sees it
+        out.set_float(Field::UNIT_FIELD_BOUNDINGRADIUS, 0.389F);
+        out.set_float(Field::UNIT_FIELD_COMBATREACH, 1.5F);
         out.told();
         return out;
     }

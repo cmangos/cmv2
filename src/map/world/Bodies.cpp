@@ -42,7 +42,9 @@ Fields fields_of(MapCopy const& m, entt::entity owner, Row const& row)
     Fields f;
     f.set_guid(Field::OBJECT_FIELD_GUID, guid_of(row));
     f.set(Field::OBJECT_FIELD_TYPE, object_corpse);
-    f.set_float(Field::OBJECT_FIELD_SCALE_X, 1.0F);
+    auto const& shared = m.shared(); // the official servers of 3.3 tell 1, those before that of the display: a tauren's, a gnome's
+    auto const display = shared.tables->shapes(shared.version).of(m.get(owner, Field::UNIT_FIELD_NATIVEDISPLAYID)).display;
+    f.set_float(Field::OBJECT_FIELD_SCALE_X, client::since(link::Expansion::wotlk) ? 1.0F : display);
     f.set_guid(Field::CORPSE_FIELD_OWNER, who.guid);
     f.set_float(Field::CORPSE_FIELD_FACING, static_cast<float>(row.orientation)); // these four before 3.3.5a
     f.set_float(Field::CORPSE_FIELD_POS_X, static_cast<float>(row.pos_x));

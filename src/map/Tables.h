@@ -10,6 +10,7 @@
 #include "game/spells/Stacking.h"
 #include "game/talents/Tree.h"
 #include "gamedata/BaseStats.h"
+#include "gamedata/Bodies.h"
 #include "gamedata/Characters.h"
 #include "gamedata/Explorable.h"
 #include "gamedata/Factions.h"
@@ -155,6 +156,9 @@ public:
     void set_factions(link::Expansion version, gamedata::Factions factions) { game(version).factions = std::move(factions); }
     [[nodiscard]] gamedata::Table<gamedata::Title> const& titles(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).titles; }
     void set_titles(link::Expansion version, gamedata::Table<gamedata::Title> titles) { game(version).titles = std::move(titles); }
+    // What the displays of its units come to: of size 1 all of them, without the client's data.
+    [[nodiscard]] gamedata::Shapes const& shapes(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).shapes; }
+    void set_shapes(link::Expansion version, gamedata::Shapes shapes) { game(version).shapes = std::move(shapes); }
     // The places one discovers; likewise.
     [[nodiscard]] gamedata::Table<gamedata::Explorable> const& explorable(link::Expansion version) const { return m_games.at(static_cast<std::size_t>(version)).explorable; }
     void set_explorable(link::Expansion version, gamedata::Table<gamedata::Explorable> places) { game(version).explorable = std::move(places); }
@@ -197,6 +201,7 @@ private:
         gamedata::Transports transports;
         gamedata::Factions factions;
         gamedata::Table<gamedata::Title> titles;
+        gamedata::Shapes shapes;
         gamedata::Table<gamedata::Explorable> explorable;
         std::optional<Magic> magic;
         std::optional<spells::Stacking> stacking;
