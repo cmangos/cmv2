@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Who leaves the sight of another: gone from the map, or only out of range.
+// Who leaves the sight of another: gone from the map, or only out of range; and the meeting stones, that nobody waits at.
 #include "map/tests/Partings.h"
 #include "map/tests/SpellsPlay.h"
 
@@ -53,6 +53,22 @@ BOOST_DATA_TEST_CASE(gone_from_the_map_is_not_out_of_range, each_version, versio
     play.world->remove(2); // before anyone knew
     play.turn();
     BOOST_TEST(told_of_2(play).empty());
+}
+
+// Asked at each entry; without an answer the eye at the minimap stays as it was.
+BOOST_DATA_TEST_CASE(nobody_waits_at_a_meeting_stone, each_version, version)
+{
+    Play play{version};
+    play.enter(1, priest);
+    play.told.clear();
+    play.say(1, Opcode::CMSG_MEETINGSTONE_INFO);
+    std::vector<Bytes> answers;
+    for (auto const& one : play.told)
+        answers.push_back(one.body);
+    std::vector<Bytes> expected;
+    if (version != Expansion::wotlk) // it has none
+        expected.push_back({0, 0, 0, 0, static_cast<std::uint8_t>(version == Expansion::classic ? 5 : 6)});
+    BOOST_TEST((answers == expected));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

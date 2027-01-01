@@ -65,6 +65,11 @@ void on_raids(MapCopy& m, entt::entity who, Packet const& /*empty*/)
     m.send(who, Opcode::SMSG_RAID_INSTANCE_INFO, client::write_raid_instance_info_none());
 }
 
+void on_meeting_stone(MapCopy& m, entt::entity who, Packet const& /*empty*/)
+{
+    m.send(who, Opcode::SMSG_MEETINGSTONE_SETQUEUE, client::write_meeting_stone_none());
+}
+
 void on_ticket(MapCopy& m, entt::entity who, Packet const& /*empty*/)
 {
     m.send(who, Opcode::SMSG_GMTICKET_GETTICKET, client::write_gm_ticket_none());
@@ -96,6 +101,7 @@ void questions(Subjects& to)
     to.packet(Opcode::MSG_QUERY_NEXT_MAIL_TIME, &on_mail_time);
     to.packet(Opcode::CMSG_ZONEUPDATE, &on_zone);
     to.packet(Opcode::CMSG_REQUEST_RAID_INFO, &on_raids);
+    to.packet(Opcode::CMSG_MEETINGSTONE_INFO, &on_meeting_stone);
     to.packet(Opcode::CMSG_GMTICKET_GETTICKET, &on_ticket);
     to.saves(&save);
     to.command({"gps", &gps});

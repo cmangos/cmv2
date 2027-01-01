@@ -32,6 +32,9 @@
 //   CMSG_ZONEUPDATE              u32 zone
 //   CMSG_SET_ACTIVE_MOVER        u64 guid (no answer)
 //   CMSG_REQUEST_RAID_INFO       → SMSG_RAID_INSTANCE_INFO u32 count (0: no instance bound)
+//   CMSG_MEETINGSTONE_INFO       → SMSG_MEETINGSTONE_SETQUEUE u32 area, u8 what is said of it; no area and 5 (1.12.1) or 6 (2.4.3): it waits at
+//                                no meeting stone, and nothing is said. Asked at each entry: without an answer the eye at the minimap
+//                                stays as it was                                                             before 3.3.5a
 //   CMSG_GMTICKET_GETTICKET      → SMSG_GMTICKET_GETTICKET u32 10 (no ticket), or u32 6, [3.3.5a: u32 its number,] its text, u8
 //                                  category, f32 its age in days, f32 the oldest's age, f32 days since updated, u8 escalated,
 //                                  u8 seen by a game master
@@ -134,6 +137,7 @@ struct TimeSyncResponse
 [[nodiscard]] std::vector<std::uint8_t> write_set_selection(std::uint64_t guid); // the tests' client
 [[nodiscard]] cm::expected<std::uint64_t, std::string> read_set_active_mover(std::span<const std::uint8_t> body);
 [[nodiscard]] std::vector<std::uint8_t> write_raid_instance_info_none();
+[[nodiscard]] std::vector<std::uint8_t> write_meeting_stone_none();
 
 struct TicketShown
 {

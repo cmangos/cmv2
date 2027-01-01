@@ -346,6 +346,13 @@ std::vector<std::uint8_t> write_raid_instance_info_none()
     return u32_only(0);
 }
 
+std::vector<std::uint8_t> write_meeting_stone_none()
+{
+    auto out = u32_only(0);
+    out.push_back(since(Expansion::tbc) ? 6 : 5); // the clients read nothing into it
+    return out;
+}
+
 std::vector<std::uint8_t> write_gm_ticket_none()
 {
     return u32_only(ticket_none);
