@@ -3,6 +3,8 @@
 #define BOOST_TEST_MODULE cm_store_lib
 #include <boost/test/included/unit_test.hpp>
 
+#include <cm/test/Parts.h>
+
 #include "TempDir.h"
 
 #include <cm/store/Database.h>

@@ -12,20 +12,7 @@ if(CM_TESTS)
     target_link_libraries(cm_login_testdata PUBLIC cm::login_db cm_test_support PRIVATE cm_warnings)
 endif()
 
-# cm_login_add_tests(<name> ...): as cm_add_test, once for each engine. Those of the servers are skipped without their address
-# (CM_TEST_MYSQL, CM_TEST_POSTGRESQL).
-function(cm_login_add_tests name)
-    cm_add_test(${name} DOMAINS login TIMEOUT 300 ${ARGN})
-    if(TARGET ${name})
-        foreach(engine mysql postgresql)
-            add_test(NAME ${name}_${engine} COMMAND ${name})
-            set_tests_properties(${name}_${engine} PROPERTIES TIMEOUT 600 LABELS login SKIP_RETURN_CODE 77
-                ENVIRONMENT CM_TEST_ENGINE=${engine})
-        endforeach()
-    endif()
-endfunction()
-
-cm_login_add_tests(cm_login_db_tests
+cm_add_test(cm_login_db_tests DOMAINS login TIMEOUT 300 SERVERS 600
     SOURCES tests/DbTests.cpp tests/AccountsTests.cpp tests/PortabilityTests.cpp tests/TrashTests.cpp
     LIBS cm_login_testdata cm::login_testing)
 if(TARGET cm_login_db_tests)

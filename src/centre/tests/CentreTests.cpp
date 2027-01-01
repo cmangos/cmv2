@@ -5,6 +5,8 @@
 #define BOOST_TEST_MODULE cm_centre
 #include <boost/test/included/unit_test.hpp>
 
+#include <cm/test/Parts.h>
+
 #include "centre/Centre.h"
 #include "centre/Commands.h"
 #include "centre/Database.h"

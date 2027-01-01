@@ -2,6 +2,8 @@
 #define BOOST_TEST_MODULE cm_supervise
 #include <boost/test/included/unit_test.hpp>
 
+#include <cm/test/Parts.h>
+
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
 

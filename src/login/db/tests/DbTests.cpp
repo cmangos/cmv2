@@ -4,6 +4,8 @@
 #define BOOST_TEST_MODULE cm_login_db
 #include <boost/test/included/unit_test.hpp>
 
+#include <cm/test/Parts.h>
+
 #include "login/db/Database.h"
 #include "login/db/Image.h"
 #include "login/db/Settings.h"

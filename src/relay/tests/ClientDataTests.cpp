@@ -4,6 +4,8 @@
 #define BOOST_TEST_MODULE cm_relay_client_data
 #include <boost/test/included/unit_test.hpp>
 
+#include <cm/test/Parts.h>
+
 #include "map/tests/PlayBench.h"
 #include "relay/ClientData.h"
 

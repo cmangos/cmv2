@@ -3,6 +3,8 @@
 #define BOOST_TEST_MODULE cm_vault_play
 #include <boost/test/included/unit_test.hpp>
 
+#include <cm/test/Parts.h>
+
 #include "Play.h"
 
 #include "vault/db/Database.h"

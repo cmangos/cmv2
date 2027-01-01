@@ -28,7 +28,7 @@ if(CM_TESTS)
         target_link_libraries(cm_supervise_${name} PRIVATE cm::supervise cm_warnings)
     endforeach()
 endif()
-cm_add_test(cm_supervise_tests DOMAINS supervise SOURCES tests/LaunchInfoTests.cpp tests/LogFollowTests.cpp tests/LogOrdersTests.cpp
+cm_add_test(cm_supervise_tests DOMAINS supervise PARTS 6 SOURCES tests/LaunchInfoTests.cpp tests/LogFollowTests.cpp tests/LogOrdersTests.cpp
     tests/ProcessTests.cpp tests/RuntimeTests.cpp tests/SupervisorTests.cpp tests/UnitTests.cpp LIBS cm::supervise cm::json cm::paths)
 if(TARGET cm_supervise_tests)
     add_dependencies(cm_supervise_tests cm_supervise_child cm_supervise_fake_child cm_supervise_test_supervisor)

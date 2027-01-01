@@ -3,6 +3,8 @@
 #define BOOST_TEST_MODULE cm_vault_service
 #include <boost/test/included/unit_test.hpp>
 
+#include <cm/test/Parts.h>
+
 #include "vault/db/Database.h"
 #include "vault/server/VaultService.h"
 

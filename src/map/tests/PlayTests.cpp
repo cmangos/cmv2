@@ -4,6 +4,8 @@
 #define BOOST_TEST_MODULE map_play
 #include <boost/test/included/unit_test.hpp>
 
+#include <cm/test/Parts.h>
+
 #include "Partings.h"
 #include "PlayBench.h"
 

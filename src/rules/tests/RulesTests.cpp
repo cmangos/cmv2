@@ -3,6 +3,8 @@
 #define BOOST_TEST_MODULE cm_rules
 #include <boost/test/included/unit_test.hpp>
 
+#include <cm/test/Parts.h>
+
 #include "rules/Game.h"
 #include "rules/Wire.h"
 

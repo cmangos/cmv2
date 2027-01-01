@@ -21,12 +21,7 @@ add_library(cm_rules_game STATIC Climates.cpp Game.cpp Wire.cpp "${CMAKE_CURRENT
 add_library(cm::rules_game ALIAS cm_rules_game)
 target_link_libraries(cm_rules_game PUBLIC cm::game_combat cm::game_rewards cm::gamedata cm::link cm::rules PRIVATE cm_warnings)
 
-cm_add_test(cm_rules_tests DOMAINS rules SOURCES tests/RulesTests.cpp LIBS cm::rules cm::rules_game)
+cm_add_test(cm_rules_tests DOMAINS rules SERVERS 300 SOURCES tests/RulesTests.cpp LIBS cm::rules cm::rules_game)
 if(TARGET cm_rules_tests)
     target_compile_definitions(cm_rules_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data")
-    foreach(engine mysql postgresql) # skipped without the address of a server
-        add_test(NAME cm_rules_tests_${engine} COMMAND cm_rules_tests)
-        set_tests_properties(cm_rules_tests_${engine} PROPERTIES TIMEOUT 300 LABELS rules SKIP_RETURN_CODE 77
-            ENVIRONMENT CM_TEST_ENGINE=${engine})
-    endforeach()
 endif()

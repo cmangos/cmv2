@@ -3,6 +3,8 @@
 #define BOOST_TEST_MODULE cm_web_service
 #include <boost/test/included/unit_test.hpp>
 
+#include <cm/test/Parts.h>
+
 #include "web/db/Database.h"
 #include "web/server/Orders.h"
 #include "web/server/Sessions.h"

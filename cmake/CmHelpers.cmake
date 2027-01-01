@@ -28,14 +28,17 @@ function(cm_program name)
     endif()
 endfunction()
 
-# cm_add_test(<name> DOMAINS <domains...> SOURCES <files...> [LIBS <targets...>] [TIMEOUT <seconds>]): a test program, with
-# Boost.Test (its headers only: one file defines BOOST_TEST_MODULE and includes <boost/test/included/unit_test.hpp>). The
-# domains are its labels: ctest -L crypto
+# cm_add_test(<name> DOMAINS <domains...> SOURCES <files...> [LIBS <targets...>] [TIMEOUT <seconds>] [PARTS <count>] [SERVERS <seconds>]
+# [SERVER_PARTS <count>]): a test program, with Boost.Test (its headers only: one file defines BOOST_TEST_MODULE and includes
+# <boost/test/included/unit_test.hpp>). The domains are its labels: ctest -L crypto
+#   PARTS    the cases of a long one, in so many parts that run at the same time: <name>, <name>_2... (cm/test/Parts.h, which it includes)
+#   SERVERS  again on MySQL and on PostgreSQL, with this limit: <name>_mysql, <name>_postgresql; SERVER_PARTS: in parts, <name>_2_mysql...
+#            Skipped without the address of a server (CM_TEST_MYSQL, CM_TEST_POSTGRESQL)
 function(cm_add_test name)
     if(NOT CM_TESTS)
         return()
     endif()
-    cmake_parse_arguments(ARG "" "TIMEOUT" "DOMAINS;SOURCES;LIBS" ${ARGN})
+    cmake_parse_arguments(ARG "" "TIMEOUT;PARTS;SERVERS;SERVER_PARTS" "DOMAINS;SOURCES;LIBS" ${ARGN})
     if(NOT ARG_DOMAINS)
         message(FATAL_ERROR "cm_add_test(${name}): DOMAINS is required")
     endif()
@@ -46,8 +49,33 @@ function(cm_add_test name)
     add_executable(${name} ${ARG_SOURCES})
     cm_program(${name})
     target_link_libraries(${name} PRIVATE ${ARG_LIBS} cm::boost cm_test_support cm_warnings)
-    add_test(NAME ${name} COMMAND ${name})
-    set_tests_properties(${name} PROPERTIES TIMEOUT ${ARG_TIMEOUT} LABELS "${ARG_DOMAINS}")
+    cm_test_parts(${name} "" "${ARG_PARTS}" ${ARG_TIMEOUT} "${ARG_DOMAINS}" "")
+    if(ARG_SERVERS)
+        foreach(engine mysql postgresql)
+            cm_test_parts(${name} _${engine} "${ARG_SERVER_PARTS}" ${ARG_SERVERS} "${ARG_DOMAINS}" CM_TEST_ENGINE=${engine})
+        endforeach()
+    endif()
+endfunction()
+
+function(cm_test_parts name suffix parts timeout labels environment)
+    if(NOT parts)
+        set(parts 1)
+    endif()
+    foreach(part RANGE 1 ${parts})
+        set(test ${name}${suffix})
+        set(variables ${environment})
+        if(part GREATER 1)
+            set(test ${name}_${part}${suffix})
+        endif()
+        if(parts GREATER 1)
+            list(APPEND variables CM_TEST_PART=${part}/${parts})
+        endif()
+        add_test(NAME ${test} COMMAND ${name})
+        set_tests_properties(${test} PROPERTIES TIMEOUT ${timeout} LABELS "${labels}" ENVIRONMENT "${variables}")
+        if(suffix) # 77: no server given
+            set_tests_properties(${test} PROPERTIES SKIP_RETURN_CODE 77)
+        endif()
+    endforeach()
 endfunction()
 
 # cm_add_fuzzer(<name> SOURCES <files...> [LIBS <targets...>]): only with CM_FUZZ (Clang, libFuzzer).

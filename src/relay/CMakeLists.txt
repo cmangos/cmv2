@@ -9,7 +9,7 @@ target_link_libraries(cm_relay PUBLIC cm::admin cm::centre cm::game_client cm::g
     PRIVATE cm::crypto cm::login_admission cm::login_protocol cm::paths cm_warnings)
 
 # Real login and store services, and clients that speak as the real ones.
-cm_add_test(cm_relay_tests DOMAINS relay TIMEOUT 300 SOURCES tests/RelayTests.cpp
+cm_add_test(cm_relay_tests DOMAINS relay PARTS 3 TIMEOUT 300 SOURCES tests/RelayTests.cpp
     LIBS cm::relay cm::crypto cm::link_testing cm::login_protocol cm::login_server cm::login_testing cm::paths cm::vault_server)
 # What it makes of the players' talk, without network; and with a social service made up, what is shown to who comes in, and when.
 cm_add_test(cm_relay_social_tests DOMAINS relay social SOURCES tests/SocialTests.cpp tests/CalendarTests.cpp tests/DungeonTests.cpp tests/GroupTests.cpp tests/GuildTests.cpp tests/ArrivalTests.cpp LIBS cm::relay)
@@ -18,5 +18,5 @@ cm_add_test(cm_relay_packet_log_tests DOMAINS relay SOURCES tests/PacketLogTests
 cm_add_test(cm_relay_ticket_tests DOMAINS relay TIMEOUT 300 SOURCES tests/TicketTests.cpp
     LIBS cm::map cm::relay cm::crypto cm::link_testing cm::login_protocol cm::login_server cm::login_testing cm::paths cm::vault_server)
 # What a client keeps here: alone, then with all the services and a map.
-cm_add_test(cm_relay_client_data_tests DOMAINS relay TIMEOUT 300 SOURCES tests/ClientDataTests.cpp
+cm_add_test(cm_relay_client_data_tests DOMAINS relay PARTS 2 TIMEOUT 300 SOURCES tests/ClientDataTests.cpp
     LIBS cm::map cm::relay cm::crypto cm::link_testing cm::login_protocol cm::login_server cm::login_testing cm::paths cm::vault_server)

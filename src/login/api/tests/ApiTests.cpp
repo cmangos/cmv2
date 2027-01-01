@@ -4,6 +4,8 @@
 #define BOOST_TEST_MODULE cm_login_api
 #include <boost/test/included/unit_test.hpp>
 
+#include <cm/test/Parts.h>
+
 #include "login/api/Admin.h"
 #include "login/api/Commands.h"
 #include "rules/Database.h"

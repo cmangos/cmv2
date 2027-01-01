@@ -72,7 +72,7 @@ cm_add_test(cm_map_mail_play_tests DOMAINS map mail SOURCES tests/MailPlayTests.
 cm_add_test(cm_map_crowd_tests DOMAINS map SOURCES tests/CrowdTests.cpp LIBS cm::map)
 cm_add_test(cm_map_keeper_tests DOMAINS map SOURCES tests/KeeperTests.cpp LIBS cm::map cm::link)
 # With real login, store and relay services, each on its thread, that fall and come back.
-cm_add_test(cm_map_play_tests DOMAINS map relay SOURCES tests/PlayTests.cpp TIMEOUT 300
+cm_add_test(cm_map_play_tests DOMAINS map relay PARTS 6 SOURCES tests/PlayTests.cpp TIMEOUT 300
     LIBS cm::map cm::relay cm::crypto cm::link_testing cm::login_protocol cm::login_server cm::login_testing cm::paths cm::vault_server)
 if(TARGET cm_map_world_tests)
     target_compile_definitions(cm_map_world_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data"
@@ -83,14 +83,9 @@ if(TARGET cm_vault_program)
     add_executable(cm_map_trade_program tests/TradeProgram.cpp)
     cm_program(cm_map_trade_program)
     target_link_libraries(cm_map_trade_program PRIVATE cm::map EnTT::EnTT cm_warnings)
-    cm_add_test(cm_map_trade_kill_tests DOMAINS map vault SOURCES tests/TradeKillTests.cpp TIMEOUT 300 LIBS cm::vault_server cm::link_testing)
+    cm_add_test(cm_map_trade_kill_tests DOMAINS map vault SERVERS 400 SOURCES tests/TradeKillTests.cpp TIMEOUT 300 LIBS cm::vault_server cm::link_testing)
     add_dependencies(cm_map_trade_kill_tests cm_vault_program cm_map_trade_program)
     target_compile_definitions(cm_map_trade_kill_tests PRIVATE CM_VAULT_PROGRAM="$<TARGET_FILE:cm_vault_program>"
         CM_TRADE_PROGRAM="$<TARGET_FILE:cm_map_trade_program>")
-    foreach(engine mysql postgresql) # skipped without the address of a server
-        add_test(NAME cm_map_trade_kill_tests_${engine} COMMAND cm_map_trade_kill_tests)
-        set_tests_properties(cm_map_trade_kill_tests_${engine} PROPERTIES TIMEOUT 400 LABELS "map;vault" SKIP_RETURN_CODE 77
-            ENVIRONMENT CM_TEST_ENGINE=${engine})
-    endforeach()
 endif()
 cm_add_fuzzer(cm_map_fuzz_world SOURCES fuzz/FuzzWorld.cpp LIBS cm::map)
