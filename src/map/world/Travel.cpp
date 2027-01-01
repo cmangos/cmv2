@@ -7,6 +7,7 @@
 #include "map/world/Afar.h"
 #include "map/world/Bodies.h"
 #include "map/world/Chat.h"
+#include "map/world/Exploration.h"
 #include "map/world/Film.h"
 #include "map/world/Flights.h"
 #include "map/world/Moves.h"
@@ -274,10 +275,11 @@ void appear(MapCopy& m, entt::entity who, Entry entry)
     Tell const tell = [&](Opcode opcode, Bytes const& body) { m.send(who, opcode, body); };
     auto const now = std::chrono::system_clock::now();
     auto const sky = weather_at_arrival(m, who);
+    auto const found = discovery_at_arrival(m, who);
     if (entry == Entry::login)
-        tell_before(rows, sky, film_of(m, who), now, tell);
+        tell_before(rows, sky, film_of(m, who), found, now, tell);
     else
-        tell_before_again(rows, {m.key().map, place.x, place.y, place.z, place.orientation}, m.registry().get<Player>(who).zone, sky, now, tell);
+        tell_before_again(rows, {m.key().map, place.x, place.y, place.z, place.orientation}, m.registry().get<Player>(who).zone, sky, found, now, tell);
     auto const near = create_self(m, who);
     for (auto const hook : shared.subjects.arriving())
         hook(m, who);

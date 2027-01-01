@@ -8,6 +8,7 @@
 #   GameChannels.h                the channels of the game, and their names in each zone
 #   Places.h                      the maps, and the places of the world that have a name
 #   Graveyards.h                  where the dead come back
+#   Explorable.h                  the places one discovers
 #   Factions.h, Titles.h          the reputations, the titles; Named.h: to find one by its name
 #   Flights.h                     the flights: the nodes, the paths, their prices, what carries whom
 #   Transports.h                  the ways of the ships and of the elevators

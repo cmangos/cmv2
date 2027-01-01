@@ -46,18 +46,24 @@ void add_experience(MapCopy& m, entt::entity who, Arguments& words)
 
 } // namespace
 
+std::uint32_t experience_due(MapCopy const& m, entt::entity who, Earned const& earned)
+{
+    if (m.shared().base_stats() == nullptr || level_of(m, who) >= gamedata::last_level(m.shared().version) || life_of(m, who) != Life::alive)
+        return 0;
+    return static_cast<std::uint32_t>(std::llround(std::min(earned.amount * rate_of(m, earned.by), most_at_once)));
+}
+
 std::uint32_t give_experience(MapCopy& m, entt::entity who, Earned const& earned)
 {
+    auto const given = experience_due(m, who, earned);
+    if (given == 0)
+        return 0;
     auto const* const base = m.shared().base_stats();
     auto const last = gamedata::last_level(m.shared().version);
     auto level = level_of(m, who);
-    if (base == nullptr || level >= last || life_of(m, who) != Life::alive)
-        return 0;
-    auto const given = static_cast<std::uint32_t>(std::llround(std::min(earned.amount * rate_of(m, earned.by), most_at_once)));
-    if (given == 0)
-        return 0;
     client::ExperienceGain told{.victim = earned.victim, .total = given, .by_a_kill = earned.by == Earned::By::a_kill, .without_rest = given, .group = earned.group};
-    m.send(who, Opcode::SMSG_LOG_XPGAIN, client::write_experience_gain(told));
+    if (earned.by != Earned::By::exploring) // Exploration.cpp says it, or its client would write it twice
+        m.send(who, Opcode::SMSG_LOG_XPGAIN, client::write_experience_gain(told));
 
     auto has = static_cast<std::uint64_t>(m.get(who, Field::PLAYER_XP)) + given;
     auto const before = level;

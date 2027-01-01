@@ -40,6 +40,13 @@ struct ExperienceGain
     float group = 1;                // of a kill
 };
 [[nodiscard]] std::vector<std::uint8_t> write_experience_gain(ExperienceGain const& gain);
+struct Discovery // of a place
+{
+    std::uint32_t area = 0; // its number in the client's AreaTable: one it does not have is not shown
+    std::uint32_t experience = 0;
+};
+// SMSG_EXPLORATION_EXPERIENCE: "Discovered: Goldshire", then what it earned if it did. Only what is said: the map, the experience are in the fields.
+[[nodiscard]] std::vector<std::uint8_t> write_discovery(Discovery const& found);
 struct Gain // of health or of a power, by a spell
 {
     std::uint64_t target = 0;

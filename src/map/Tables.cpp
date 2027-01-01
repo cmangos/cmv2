@@ -193,6 +193,10 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
             game.titles = std::move(*titles);
         else
             say(titles.error());
+        if (auto places = client->read<gamedata::Explorable>())
+            game.explorable = std::move(*places);
+        else
+            say(places.error());
         if (auto areas = client->read<AreaRules>())
             game.areas = std::move(*areas);
         else

@@ -57,6 +57,14 @@ std::vector<std::uint8_t> write_experience_gain(ExperienceGain const& gain)
     return out;
 }
 
+std::vector<std::uint8_t> write_discovery(Discovery const& found)
+{
+    std::vector<std::uint8_t> out;
+    append_u32(out, found.area);
+    append_u32(out, found.experience);
+    return out;
+}
+
 std::vector<std::uint8_t> write_heal_log(Gain const& heal, bool critical)
 {
     auto out = head(heal);

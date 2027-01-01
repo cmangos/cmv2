@@ -375,7 +375,7 @@ void tell_book(Character const& character, Tell const& tell)
 
 // What it can do, and the world it is in: the end of all arrivals, in this order.
 void tell_spells_and_world(Character const& character, std::uint32_t map, std::uint32_t zone, client::Weather const& weather, std::uint32_t film,
-    std::chrono::system_clock::time_point now, Tell const& tell)
+    std::optional<client::Discovery> const& found, std::chrono::system_clock::time_point now, Tell const& tell)
 {
     tell_book(character, tell);
     tell(Opcode::SMSG_INITIALIZE_FACTIONS, client::write_initialize_factions(character.factions));
@@ -384,13 +384,21 @@ void tell_spells_and_world(Character const& character, std::uint32_t map, std::u
         if (film != 0)
             tell(Opcode::SMSG_TRIGGER_CINEMATIC, client::write_trigger_cinematic(film));
     };
+    auto const tell_found = [&] {
+        if (found)
+            tell(Opcode::SMSG_EXPLORATION_EXPERIENCE, client::write_discovery(*found));
+    };
     if (wotlk)
         tell_film();
+    if (client::since(Expansion::tbc))
+        tell_found();
     tell_zone(map, zone, tell);
     if (weather != client::Weather{})
         tell(Opcode::SMSG_WEATHER, client::write_weather(weather, true));
     if (!wotlk)
         tell_film();
+    if (client::before(Expansion::tbc))
+        tell_found();
     if (wotlk)
         tell_if(tell, Opcode::SMSG_ALL_ACHIEVEMENT_DATA, client::write_no_achievements());
     tell(Opcode::SMSG_LOGIN_SETTIMESPEED, client::write_login_set_time_speed(client::packed_time(now), 1.0F / 60.0F)); // as the time here
@@ -398,7 +406,8 @@ void tell_spells_and_world(Character const& character, std::uint32_t map, std::u
 
 } // namespace
 
-void tell_before(Character const& character, client::Weather const& weather, std::uint32_t film, std::chrono::system_clock::time_point now, Tell const& tell)
+void tell_before(Character const& character, client::Weather const& weather, std::uint32_t film,
+    std::optional<client::Discovery> const& found, std::chrono::system_clock::time_point now, Tell const& tell)
 {
     auto const& at = character.place;
     client::WorldPosition const place{static_cast<std::uint32_t>(at.map_id), static_cast<float>(at.pos_x), static_cast<float>(at.pos_y),
@@ -429,12 +438,12 @@ void tell_before(Character const& character, client::Weather const& weather, std
     tell_home(character, tell);
     if (wotlk) // never in 2.4.3
         tell_difficulty(tell);
-    tell_spells_and_world(character, place.map, static_cast<std::uint32_t>(at.zone_id), weather, film, now, tell);
+    tell_spells_and_world(character, place.map, static_cast<std::uint32_t>(at.zone_id), weather, film, found, now, tell);
 }
 
 // In the order of the official servers, each version's own. They tell the tutorials again before 3.3.5a: the client kept them.
 void tell_before_again(Character const& character, client::WorldPosition const& at, std::uint32_t zone, client::Weather const& weather,
-    std::chrono::system_clock::time_point now, Tell const& tell)
+    std::optional<client::Discovery> const& found, std::chrono::system_clock::time_point now, Tell const& tell)
 {
     if (client::before(Expansion::wotlk))
         tell(Opcode::SMSG_SET_REST_START, client::write_set_rest_start());
@@ -444,7 +453,7 @@ void tell_before_again(Character const& character, client::WorldPosition const& 
         tell_talents(character, tell);
         tell_difficulty(tell);
     }
-    tell_spells_and_world(character, at.map, zone, weather, 0, now, tell);
+    tell_spells_and_world(character, at.map, zone, weather, 0, found, now, tell);
 }
 
 } // namespace cm::map
