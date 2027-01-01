@@ -367,6 +367,69 @@ cm::expected<FriendStatus, std::string> read_friend_status(std::span<const std::
 
 // ---- The server's notices -----------------------------------------------------------------------------------------
 
+namespace
+{
+
+// What the client reads as one thing at the start of a text that is not empty: a character, a code (||, |r, |cAARRGGBB), a link.
+std::size_t one_thing(std::string_view text)
+{
+    if (text.front() != '|')
+    {
+        std::size_t size = 1;
+        while (size < 4 && size < text.size() && (static_cast<unsigned char>(text[size]) & 0xC0) == 0x80)
+            ++size;
+        return size;
+    }
+    auto const code = text.substr(0, 2);
+    if (code == "|c")
+        return std::min<std::size_t>(10, text.size());
+    if (code == "|H")
+        if (auto const shown = text.find("|h", 2); shown != std::string_view::npos)
+            if (auto const end = text.find("|h", shown + 2); end != std::string_view::npos)
+                return end + 2;
+    return code.size();
+}
+
+struct Piece
+{
+    std::string_view text{};
+    std::size_t taken = 0;     // of the line, the space it was cut at with it
+    std::string_view colour{}; // what comes next is in it
+};
+
+// The start of a line, at most `room` bytes of it (never 0): up to its last space that fits, else as much as fits.
+Piece first_piece(std::string_view line, std::string_view colour, std::size_t room)
+{
+    Piece most{.colour = colour};
+    Piece at_a_space;
+    for (std::size_t at = 0; at < line.size();)
+    {
+        if (line[at] == ' ' && at > 0)
+            at_a_space = {.text = line.substr(0, at), .taken = at + 1, .colour = colour};
+        auto const thing = line.substr(at, one_thing(line.substr(at)));
+        if (at + thing.size() > room)
+            break;
+        if (thing.starts_with("|c"))
+            colour = thing;
+        else if (thing == "|r")
+            colour = {};
+        at += thing.size();
+        most = {.text = line.substr(0, at), .taken = at, .colour = colour};
+    }
+    if (most.taken == line.size())
+        return most;
+    if (at_a_space.taken != 0)
+        return at_a_space;
+    if (most.taken == 0) // a link longer than a line
+    {
+        most.text = fit(line, room);
+        most.taken = most.text.size();
+    }
+    return most;
+}
+
+} // namespace
+
 std::vector<std::string> motd_lines(std::string_view text)
 {
     text = first_string(text);
@@ -374,26 +437,18 @@ std::vector<std::string> motd_lines(std::string_view text)
     bool shown = false;
     while (!text.empty())
     {
-        auto const end = text.find('@');
+        auto const end = text.find('\n');
         auto line = text.substr(0, end);
         text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
         shown = shown || line.find_first_not_of(' ') != std::string_view::npos;
-        while (line.size() > max_motd_line)
+        std::string_view colour;
+        do
         {
-            // Its last space that fits, else as many characters as fit.
-            auto piece = fit(line, max_motd_line);
-            auto skipped = std::size_t{0};
-            if (auto const space = line.rfind(' ', max_motd_line); space != std::string_view::npos && space > 0)
-            {
-                piece = line.substr(0, space);
-                skipped = 1;
-            }
-            if (piece.empty())
-                piece = line.substr(0, max_motd_line); // not UTF-8
-            lines.emplace_back(piece);
-            line = line.substr(piece.size() + skipped);
-        }
-        lines.emplace_back(line);
+            auto const piece = first_piece(line, colour, max_motd_line - colour.size());
+            lines.push_back(std::string{colour} + std::string{piece.text});
+            line.remove_prefix(piece.taken);
+            colour = piece.colour;
+        } while (!line.empty());
     }
     if (!shown)
         lines.clear();

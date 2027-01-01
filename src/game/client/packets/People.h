@@ -194,9 +194,9 @@ struct FriendStatus
 
 // ---- The server's notices -----------------------------------------------------------------------------------------
 
-// The lines of a message of the day as an administrator writes it (`@`: a new line), each within
-// max_motd_line: a longer one goes on in the next, cut at a space when it has one, never inside a character. Nothing
-// to show (empty, or only blank lines): none.
+// The lines of a message of the day as an administrator writes it, each within max_motd_line: a longer one goes on in the
+// next, cut at a space when it has one, never inside a character, a colour (|cAARRGGBB) or a link (|H...|h...|h), and in the
+// colour it had. Nothing to show (empty, or only blank lines): none.
 [[nodiscard]] std::vector<std::string> motd_lines(std::string_view text);
 [[nodiscard]] std::vector<std::uint8_t> write_motd(std::span<const std::string> lines);
 [[nodiscard]] cm::expected<std::vector<std::string>, std::string> read_motd(std::span<const std::uint8_t> body);

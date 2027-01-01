@@ -72,8 +72,8 @@ BOOST_AUTO_TEST_CASE(the_people_as_the_official_servers_and_clients_wrote_them)
         "696e672c20706c65617365206d616b65207375726520746f2000756e696e7374616c6c20796f7572206f75746461746564205549206d"
         "6f64732e20205468616e6b20796f752100");
     auto const lines =
-        motd_lines("Welcome to World of Warcraft!@Patch 2.4 is now live!@If you are experiencing gameplay issues after "
-                   "patching, please make sure to @uninstall your outdated UI mods.  Thank you!");
+        motd_lines("Welcome to World of Warcraft!\nPatch 2.4 is now live!\nIf you are experiencing gameplay issues after "
+                   "patching, please make sure to \nuninstall your outdated UI mods.  Thank you!");
     BOOST_TEST(write_motd(lines) == motd, per_element);
     BOOST_TEST(read_motd(motd).value() == lines, per_element);
 
@@ -134,8 +134,8 @@ BOOST_AUTO_TEST_CASE(the_people_are_read_bounded_in_every_version)
 BOOST_AUTO_TEST_CASE(a_message_of_the_day_is_cut_in_lines_the_client_reads)
 {
     BOOST_TEST(motd_lines("").empty());
-    BOOST_TEST(motd_lines("@ @").empty()); // nothing to show
-    BOOST_TEST((motd_lines("a@@b@") == std::vector<std::string>{"a", "", "b"}));
+    BOOST_TEST(motd_lines("\n \n").empty()); // nothing to show
+    BOOST_TEST((motd_lines("a\n\nb\n") == std::vector<std::string>{"a", "", "b"}));
     // Past 99 bytes: at a space, else between two characters.
     std::string const words = std::string(60, 'a') + ' ' + std::string(60, 'b');
     BOOST_TEST((motd_lines(words) == std::vector<std::string>{std::string(60, 'a'), std::string(60, 'b')}));
@@ -146,6 +146,24 @@ BOOST_AUTO_TEST_CASE(a_message_of_the_day_is_cut_in_lines_the_client_reads)
     BOOST_TEST_REQUIRE(cut.size() == 2u);
     BOOST_TEST(cut[0].size() == 98u);
     BOOST_TEST(cut[0] + cut[1] == accents);
+    BOOST_TEST((motd_lines("mail@example.org") == std::vector<std::string>{"mail@example.org"}));
+    // In its colour, and a link in one piece, whatever spaces it has.
+    std::string const red = "|cffff0000";
+    BOOST_TEST((motd_lines(red + std::string(85, 'a') + ' ' + std::string(20, 'b') + "|r c") ==
+                std::vector<std::string>{red + std::string(85, 'a'), red + std::string(20, 'b') + "|r c"}));
+    std::string const link = "|cff1eff00|Hitem:25:0:0:0|h[Worn Short Sword]|h|r";
+    BOOST_TEST((motd_lines(std::string(70, 'a') + ' ' + link) == std::vector<std::string>{std::string(70, 'a'), link}));
+    // Nothing is lost, and it ends, whatever is written.
+    for (auto const& odd : {std::string(300, '\x80'), std::string(300, '|'), "|H" + std::string(300, 'x') + "|hy|h", red + "|cff"})
+    {
+        std::string all;
+        for (auto const& line : motd_lines(odd))
+        {
+            BOOST_TEST((!line.empty() && line.size() <= max_motd_line));
+            all += line;
+        }
+        BOOST_TEST(all == odd);
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()
