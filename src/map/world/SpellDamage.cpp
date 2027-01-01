@@ -85,6 +85,19 @@ double damage_taken(MapCopy const& m, entt::entity who, std::uint8_t schools)
     return all;
 }
 
+double damage_taken_from(MapCopy const& m, entt::entity by, entt::entity on, gamedata::Spell const& spell)
+{
+    if (by == entt::null)
+        return 1;
+    double all = 1;
+    auto const guid = m.ref(by).guid;
+    each_effect(m, on, aura_kind::damage_taken_from_it, [&](std::int64_t amount, std::uint32_t, gamedata::Spell const& its, Aura const& aura, std::size_t i) {
+        if (aura.caster == guid && magic(m)->masks.aims_at(its, i, spell))
+            all *= percent(static_cast<double>(amount));
+    });
+    return all;
+}
+
 Shields shields_of(MapCopy const& m, entt::entity who)
 {
     Shields out;
@@ -214,7 +227,7 @@ Taken harm(MapCopy& m, Harm const& harm, TellHarm const& tell)
         defenses.block_value = its == nullptr ? 0 : its->block_value;
     }
     if ((spell.attributes_ex_d & whatever_its_target_has) == 0)
-        defenses.taken = damage_taken(m, harm.on, schools);
+        defenses.taken = damage_taken(m, harm.on, schools) * damage_taken_from(m, harm.by, harm.on, spell);
     if (harm.by != harm.on)
         defenses.resilience = resilience_of(m, harm.on, spell);
     auto const damage = combat::spell_damage(version, blow, defenses);

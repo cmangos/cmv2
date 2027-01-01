@@ -42,6 +42,7 @@ inline constexpr std::uint16_t walks_on_water = 104;   // these three: MoveModes
 inline constexpr std::uint16_t falls_slowly = 105;
 inline constexpr std::uint16_t hovers = 106;
 inline constexpr std::uint16_t falls_safely = 144;     // so many yards less (Death.cpp)
+inline constexpr std::uint16_t damage_taken_from_it = 271; // percent, by who put it, for the spells the effect is for; 3.3.5a
 inline constexpr std::uint16_t damage_taken = 87;      // percent, of its schools
 inline constexpr std::uint16_t harms_a_part = 89;      // of all the health of who has it, every few seconds
 inline constexpr std::uint16_t absorbs_for_mana = 97;

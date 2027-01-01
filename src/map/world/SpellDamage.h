@@ -74,6 +74,8 @@ Taken harm(MapCopy& m, Harm const& harm, TellHarm const& tell = {});
 
 // What this one takes of the damage of these schools, by its auras: 1.1 for a tenth more.
 [[nodiscard]] double damage_taken(MapCopy const& m, entt::entity who, std::uint8_t schools);
+// And of the damage of this spell of this one, by the auras it put there.
+[[nodiscard]] double damage_taken_from(MapCopy const& m, entt::entity by, entt::entity on, gamedata::Spell const& spell);
 // Its shields of magic, for combat::Defenses, and the mana that some of them cost.
 struct Shields
 {
