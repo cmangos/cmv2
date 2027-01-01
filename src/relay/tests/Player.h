@@ -8,6 +8,7 @@
 #include "game/client/packets/Auth.h"
 #include "game/client/packets/CharCreate.h"
 #include "game/client/packets/CharEnum.h"
+#include "game/client/packets/Compress.h"
 #include "game/client/packets/Frame.h"
 #include "game/client/packets/Movement.h"
 #include "game/client/packets/Ping.h"
@@ -287,6 +288,19 @@ public:
 
 private:
     static bool named(client::Packet const& packet, Opcode opcode) { return packet.opcode == client::wire(opcode); }
+    // As the real ones: a compressed update is read as the plain one. Each of the official servers' size, or it fails.
+    client::Packet inflated(client::Packet packet)
+    {
+        VersionOf const scope{m_version};
+        if (named(packet, Opcode::SMSG_UPDATE_OBJECT) && client::goes_compressed(Opcode::SMSG_UPDATE_OBJECT, packet.body.size()))
+            throw std::runtime_error("a large update that is not compressed");
+        if (!named(packet, Opcode::SMSG_COMPRESSED_UPDATE_OBJECT))
+            return packet;
+        auto plain = client::read_compressed_update(packet.body, std::size_t{1} << 20U);
+        if (!plain || !client::goes_compressed(Opcode::SMSG_UPDATE_OBJECT, plain->size()))
+            throw std::runtime_error(plain ? "a small update that is compressed" : plain.error());
+        return {.opcode = client::wire(Opcode::SMSG_UPDATE_OBJECT).value(), .body = std::move(*plain)};
+    }
     std::optional<client::Packet> packet(std::chrono::milliseconds timeout)
     {
         auto const until = std::chrono::steady_clock::now() + timeout;
@@ -296,7 +310,7 @@ private:
             if (!next)
                 throw std::runtime_error(next.error());
             if (*next)
-                return std::move(**next);
+                return inflated(std::move(**next));
             auto const left = std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now());
             if (left <= 0ms)
                 return std::nullopt;

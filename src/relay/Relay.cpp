@@ -13,6 +13,7 @@
 #include "game/client/packets/AccountData.h"
 #include "game/client/packets/Addons.h"
 #include "game/client/packets/Auth.h"
+#include "game/client/packets/Compress.h"
 #include "game/client/packets/Frame.h"
 #include "game/client/packets/Guild.h"
 #include "game/client/packets/Ping.h"
@@ -244,6 +245,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
     }
     login::AdmissionSettings limits;
     PacketLog packets{options.packets};
+    client::UpdateCompressor compressor; // of all the clients: one thread
     std::map<std::uint16_t, Port> ports;
     std::map<std::uint8_t, std::string> doors; // by open realm: why its clients cannot come; empty: they can
     std::map<Expansion, std::optional<std::string>> lacks_said;
@@ -886,6 +888,19 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         write(c);
     }
 
+    // A large update goes compressed, as the official servers send it: `body` is the compressor's then, until the next one.
+    void pack(std::uint16_t& number, std::span<const std::uint8_t>& body)
+    {
+        auto const opcode = client::find_opcode(number);
+        if (!opcode || !client::goes_compressed(*opcode, body.size()))
+            return;
+        auto const smaller = compressor.compress(body);
+        if (!smaller)
+            return log.warning("{}: sent as it is", smaller.error()); // the clients read both
+        number = client::wire(Opcode::SMSG_COMPRESSED_UPDATE_OBJECT).value();
+        body = *smaller;
+    }
+
     void write_down(ClientPtr const& c, PacketLog::From from, std::uint16_t number, std::span<const std::uint8_t> body)
     {
         if (!c->crypt) // it proved nothing yet
@@ -1403,17 +1418,22 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
             auto const self = weak.lock();
             if (!self || self->stopped)
                 return;
+            auto number = packet.number;
+            std::span<const std::uint8_t> body = packet.body;
+            bool packed = false; // once, for all those it goes to: they are of one realm
             for (auto const id : packet.sessions)
                 if (auto const to = self->clients.find(id); to != self->clients.end() && to->second->state == State::playing)
                 {
                     auto const c = to->second;
                     VersionOf const scope{*c->version};
+                    if (!std::exchange(packed, true))
+                        self->pack(number, body);
                     if (packet.number == client::wire(Opcode::SMSG_ACCOUNT_DATA_TIMES))
                     {
                         self->settle(c, packet.body);
                         continue;
                     }
-                    self->send(c, packet.number, packet.body);
+                    self->send(c, number, body);
                     if (packet.number == client::wire(Opcode::SMSG_NEW_WORLD))
                         c->heard = Clock::now(); // it loads another map: its silence counts from there, as for who enters
                     if (!c->created && self->social && packet.number == client::wire(Opcode::SMSG_UPDATE_OBJECT))
@@ -1857,11 +1877,14 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
         for (auto const version : all_versions)
             if (auto const why = creation ? creation->why_not(version) : std::string{"the data of the client are being read"}; !why.empty())
                 not_created.push_back(json::object{{"version", link::to_string(version)}, {"why_not", why}});
+        auto const& packed = compressor.counters();
         return {{"login", login_link ? "connected" : "not connected"}, {"store", store->connection() ? "connected" : "not connected"},
             {"map", map && map->connection() ? "connected" : "not connected"}, {"social", social && social->connected() ? "connected" : "not connected"}, {"address", realms.address}, {"realms", std::move(its_realms)}, {"no_creation", std::move(not_created)},
             {"clients", json::object{{"open", number(clients.size())}, {"at_characters", players}, {"in_world", playing}, {"proving", number(unproven)},
                             {"max", number(realms.max_clients)}, {"accepted", number(accepted)}, {"sessions", number(opened)}, {"refused", number(refused)},
-                            {"turned_away", number(turned_away)}}}};
+                            {"turned_away", number(turned_away)}}},
+            {"compressed", json::object{{"packets", number(packed.packets)}, {"bytes_in", number(packed.bytes_in)}, {"bytes_out", number(packed.bytes_out)},
+                               {"time_us", number(packed.time.count() / 1000)}, {"longest_us", number(packed.longest.count() / 1000)}}}};
     }
 };
 
