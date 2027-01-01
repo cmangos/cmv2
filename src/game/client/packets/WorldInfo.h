@@ -28,7 +28,6 @@
 //   CMSG_PLAYED_TIME             (3.3.5a: u8 show) → SMSG_PLAYED_TIME u32 total s, u32 this level s (3.3.5a: the same u8);
 //                                3.3.5a asks it by itself at each entry, with a 0
 //   CMSG_QUERY_TIME              → SMSG_QUERY_TIME_RESPONSE u32 Unix time, u32 seconds to the daily reset (2.4.3+)
-//   MSG_QUERY_NEXT_MAIL_TIME     → f32 0 with unread mail, else -86400; u32 senders listed (0) (2.4.3+)
 //   CMSG_ZONEUPDATE              u32 zone
 //   CMSG_SET_ACTIVE_MOVER        u64 guid (no answer)
 //   CMSG_REQUEST_RAID_INFO       → SMSG_RAID_INSTANCE_INFO u32 count (0: no instance bound)
@@ -131,7 +130,6 @@ struct TimeSyncResponse
 // `until_reset`: seconds to the daily quests' reset.
 [[nodiscard]] std::vector<std::uint8_t> write_query_time_response(std::chrono::system_clock::time_point now,
                                                                   std::uint32_t until_reset);
-[[nodiscard]] std::vector<std::uint8_t> write_next_mail_time(bool unread);
 [[nodiscard]] cm::expected<std::uint32_t, std::string> read_zone_update(std::span<const std::uint8_t> body);
 [[nodiscard]] cm::expected<std::uint64_t, std::string> read_set_selection(std::span<const std::uint8_t> body); // its target; 0: none
 [[nodiscard]] std::vector<std::uint8_t> write_set_selection(std::uint64_t guid); // the tests' client

@@ -19,7 +19,6 @@ namespace
 constexpr std::uint32_t ticket_none = 10;
 constexpr std::uint32_t ticket_has_text = 6;
 constexpr std::size_t max_ticket_text = 1999;
-constexpr float no_mail = -86400.0f;
 
 std::vector<std::uint8_t> u32_only(std::uint32_t value)
 {
@@ -294,15 +293,6 @@ std::vector<std::uint8_t> write_query_time_response(std::chrono::system_clock::t
     w.u32(static_cast<std::uint32_t>(unix_s));
     if (since(Expansion::tbc))
         w.u32(until_reset);
-    return std::move(w).take();
-}
-
-std::vector<std::uint8_t> write_next_mail_time(bool unread)
-{
-    bytes::Writer w{8};
-    w.f32(unread ? 0.0f : no_mail);
-    if (since(Expansion::tbc))
-        w.u32(0); // no sender listed
     return std::move(w).take();
 }
 

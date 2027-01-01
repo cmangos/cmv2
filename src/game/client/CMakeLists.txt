@@ -32,6 +32,7 @@ add_library(cm_game_client STATIC
     packets/Items.cpp
     packets/Lfg.cpp
     packets/Looks.cpp
+    packets/Mail.cpp
     packets/MoveOrders.cpp
     packets/Movement.cpp
     packets/Objects.cpp
@@ -77,6 +78,7 @@ cm_add_test(cm_game_client_tests DOMAINS game
         tests/InventoryTests.cpp
         tests/ItemsTests.cpp
         tests/LfgTests.cpp
+        tests/MailTests.cpp
         tests/MovementTests.cpp
         tests/ObjectsTests.cpp
         tests/PathsTests.cpp
