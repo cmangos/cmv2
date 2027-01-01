@@ -75,7 +75,7 @@ void act_late(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell co
 void cast_companions(MapCopy& m, entt::entity who, gamedata::Spell const& spell, entt::entity on, bool before)
 {
     using When = spells::Companion::When;
-    for (auto const& one : magic(m)->companions.of(spell.id))
+    for (auto const& one : companions(m).of(spell.id))
         if ((one.when == When::before) == before && (one.when != When::on_itself || on == who))
             cast_by_a_spell(m, who, one.spell, on);
 }

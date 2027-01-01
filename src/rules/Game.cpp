@@ -13,10 +13,14 @@ namespace cm::rules::text // made by the build
 {
 extern const std::string_view base_attributes;
 extern const std::string_view base_pools;
+extern const std::string_view companions;
 extern const std::string_view experience;
 extern const std::string_view explore_experience;
 extern const std::string_view flight_junctions;
 extern const std::string_view flight_mounts;
+extern const std::string_view form_colours;
+extern const std::string_view form_looks;
+extern const std::string_view form_spells;
 extern const std::string_view power_shares;
 extern const std::string_view ships;
 extern const std::string_view start_bars;
@@ -91,6 +95,12 @@ cm::expected<AllRows, std::string> originals()
     auto const places_worth = rewards::read_explore_table(text::explore_experience);
     if (!places_worth)
         return cm::unexpected("explore_experience: " + places_worth.error());
+    auto const companions = spells::read_companions(text::companions);
+    if (!companions)
+        return cm::unexpected("companions: " + companions.error());
+    auto const forms = gamedata::read_forms({.looks = text::form_looks, .colours = text::form_colours, .spells = text::form_spells});
+    if (!forms)
+        return cm::unexpected(forms.error());
     AllRows out;
     auto const rows = [&](Table table) -> Rows& { return out.at(static_cast<std::size_t>(table)); };
     for (auto const version : versions)
@@ -133,6 +143,17 @@ cm::expected<AllRows, std::string> originals()
             rows(Table::ship)[{game, ship}] = {static_cast<double>(one.path), static_cast<double>(one.speed), static_cast<double>(one.acceleration), static_cast<double>(one.display), static_cast<double>(one.rocks)};
         for (auto const& [level, worth] : places_worth->at(static_cast<std::size_t>(version)))
             rows(Table::explore_experience)[{game, level}] = {static_cast<double>(worth)};
+        for (auto const& [spell, all_of_it] : companions->at(static_cast<std::size_t>(version)))
+            for (std::int64_t place = 0; auto const& one : all_of_it)
+                rows(Table::spell_companion)[{game, spell, ++place}] = {static_cast<double>(one.spell), static_cast<double>(one.when)};
+        auto const& its_forms = forms->at(static_cast<std::size_t>(version));
+        for (auto const& [of, one] : its_forms.looks)
+            rows(Table::form_look)[{game, of.first, of.second}] = {static_cast<double>(one.display), static_cast<double>(one.colour_of)};
+        for (auto const& [of, display] : its_forms.colours)
+            rows(Table::form_colour)[{game, of[0], of[1], of[2], of[3]}] = {static_cast<double>(display)};
+        for (auto const& [form, all_of_it] : its_forms.spells)
+            for (std::int64_t place = 0; auto const spell : all_of_it)
+                rows(Table::form_spell)[{game, form, ++place}] = {static_cast<double>(spell)};
         each_kind([&](std::uint8_t race, std::uint8_t of_class) {
             Key const key{game, race, of_class};
             if (auto const at = places->of(version, race, of_class))
@@ -153,7 +174,7 @@ Game game_of(AllRows const& originals, std::vector<Change> const& changed, std::
     // f(key, values) for the rows of this version.
     auto const each = [&](Table table, auto const& f) {
         for (auto const& [key, values] : final_rows(table, originals, changed, realm))
-            if (key[0] == game && key[1] <= 0xFF && key[2] <= 0xFF && key[3] <= 0xFF)
+            if (key[0] == game && key[1] <= 0xFF && key[2] <= 0xFF && key[3] <= 0xFF && key[4] <= 0xFF)
                 f(key, values);
     };
     Game out;
@@ -193,6 +214,19 @@ Game game_of(AllRows const& originals, std::vector<Change> const& changed, std::
         out.quests.set_money(static_cast<std::uint8_t>(key[1]), static_cast<std::uint8_t>(key[2]), whole<std::uint32_t>(v[0]));
     });
     each(Table::explore_experience, [&](Key const& key, std::vector<double> const& v) { out.explore[static_cast<std::uint32_t>(key[1])] = whole<std::uint32_t>(v[0]); });
+    each(Table::form_look, [&](Key const& key, std::vector<double> const& v) {
+        out.forms.looks[{static_cast<std::uint8_t>(key[1]), static_cast<std::uint8_t>(key[2])}] = {
+            .display = whole<std::uint32_t>(v[0]), .colour_of = static_cast<gamedata::FormLook::ColourOf>(whole<std::uint8_t>(v[1]))};
+    });
+    each(Table::form_colour, [&](Key const& key, std::vector<double> const& v) {
+        out.forms.colours[{static_cast<std::uint8_t>(key[1]), static_cast<std::uint8_t>(key[2]), static_cast<std::uint8_t>(key[3]), static_cast<std::uint8_t>(key[4])}] =
+            whole<std::uint32_t>(v[0]);
+    });
+    each(Table::form_spell, [&](Key const& key, std::vector<double> const& v) { out.forms.spells[static_cast<std::uint8_t>(key[1])].push_back(whole<std::uint32_t>(v[0])); });
+    for (auto const& [key, v] : final_rows(Table::spell_companion, originals, changed, realm))
+        if (key[0] == game && key[1] <= 0xFFFFFFFF)
+            out.companions[static_cast<std::uint32_t>(key[1])].push_back(
+                {.spell = whole<std::uint32_t>(v[0]), .when = static_cast<spells::Companion::When>(whole<std::uint8_t>(v[1]))});
     for (auto const& [key, v] : final_rows(Table::spell_power, originals, changed, realm))
     {
         if (key[0] != game || key[1] > 0xFFFFFFFF || key[2] < 1)

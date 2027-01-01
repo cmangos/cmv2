@@ -86,7 +86,7 @@ struct Magic
     gamedata::SpellData spells;
     talents::Data talents{};
     spells::ClassMasks masks{}; // which spells the talents change
-    spells::Companions companions{}; // what comes with some
+    spells::Companions companions{}; // what comes with some, in the original game
 };
 // What makes the characteristics.
 struct Growth

@@ -8,6 +8,7 @@
 #include "map/world/Auras.h"
 #include "map/world/Book.h"
 #include "map/world/Charges.h"
+#include "map/world/Shared.h"
 #include "map/world/Sight.h"
 #include "map/world/Stats.h"
 #include "map/world/Subjects.h"
@@ -208,6 +209,22 @@ void arrive(MapCopy& m, entt::entity who)
         tell_time(m, who, aura, false);
 }
 
+// 0: none of its own.
+std::uint32_t looks_of_form(MapCopy const& m, entt::entity who)
+{
+    auto const form = auras_of(m, who).form;
+    if (form == 0)
+        return 0;
+    auto const& identity = m.registry().get<Character>(who).identity;
+    auto const face = m.get(who, Field::PLAYER_BYTES); // its skin, its face, its hair, the colour of that
+    auto const* const spells = magic(m);
+    auto const* const row = spells == nullptr ? nullptr : spells->spells.forms.find(form);
+    return m.shared().forms().display(form,
+        {.race = identity.race, .gender = identity.gender, .hair_colour = static_cast<std::uint8_t>(face >> 24U), .skin = static_cast<std::uint8_t>(face),
+            .of_the_horde = m.registry().get<Player>(who).side == link::Faction::horde},
+        row);
+}
+
 // One that comes to see it, and has just been told of it.
 void seen(MapCopy const& m, entt::entity viewer, entt::entity what)
 {
@@ -246,16 +263,20 @@ void show_form(MapCopy& m, entt::entity who)
         set_byte(m, who, Field::UNIT_FIELD_BYTES_2, 3, form);
     else
         set_byte(m, who, Field::UNIT_FIELD_BYTES_1, 2, form);
-    auto const& identity = m.registry().get<Character>(who).identity;
+    show_looks(m, who);
+    count_powers(m, who); // those of the form it had
+    set_byte(m, who, Field::UNIT_FIELD_BYTES_0, 3, power_of_form(form).value_or(power_of_class(m.registry().get<Character>(who).identity.class_id)));
+}
+
+void show_looks(MapCopy& m, entt::entity who)
+{
     constexpr std::uint32_t wisp = 10045;
-    auto looks = has_aura(m, who, wisp_spell) ? wisp : looks_of_form(form, identity.race);
+    auto looks = has_aura(m, who, wisp_spell) ? wisp : looks_of_form(m, who);
     each_effect(m, who, aura_kind::transforms, [&](std::int64_t, std::uint32_t entry, auto const&...) { // the last one
         if (auto const its = looks_of_creature(entry); its != 0)
             looks = its;
     });
     m.set(who, Field::UNIT_FIELD_DISPLAYID, looks != 0 ? looks : m.get(who, Field::UNIT_FIELD_NATIVEDISPLAYID), m.by(who));
-    count_powers(m, who); // those of the form it had
-    set_byte(m, who, Field::UNIT_FIELD_BYTES_0, 3, power_of_form(form).value_or(power_of_class(identity.class_id)));
 }
 
 void show_auras(MapCopy& m, entt::entity who)

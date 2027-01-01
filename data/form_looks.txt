@@ -1,0 +1,35 @@
+# What a form makes of whom has it, where the client does not say it. In the program; the realms may have it otherwise (rules/Tables.h, form_look).
+#
+# games: classic (1.12.1), tbc (2.4.3), wotlk (3.3.5a), several between commas, or *
+# form: a number of the clients' SpellShapeshiftForm table
+# race: 0: every one that has no line of its own
+# display: a number of the clients' CreatureDisplayInfo table
+# hair, skin: the colour of its hair, or of its skin, may make it another: form_colours.txt
+#
+# A form without a line looks as the client's row says: since 2.4.3 it has a display, and in 3.3.5a one more for the Horde, for the moonkin alone. 1.12.1 has
+# none, so that all are here. No form and no display: who has it keeps its own looks.
+#
+# Seen on official servers of 1.8 to 3.3.5a, each with its race, but for what is marked "~" at the end of its remark: that is CMaNGOS's.
+#
+# games       form  race  display
+classic         1     0      892        # cat ~
+classic,tbc     1     6     8571
+classic         2     0      864        # tree ~
+classic         3     0      918        # travel
+classic         4     0     2428        # aquatic ~
+classic         5     0     2281        # bear
+classic,tbc     5     6     2289
+classic         8     0     2281        # dire bear ~
+classic,tbc     8     6     2289
+classic        16     0     4613        # ghost wolf
+tbc,wotlk      27     6    21244        # swift flight
+tbc,wotlk      29     6    20872        # flight
+classic        31     0    15374        # moonkin ~
+classic,tbc    31     6    15375        # in classic ~
+classic        32     0    16031        # spirit of redemption ~
+wotlk           1     4      892  hair
+wotlk           1     6     8571  skin
+wotlk           5     4     2281  hair
+wotlk           5     6     2289  skin
+wotlk           8     4     2281  hair
+wotlk           8     6     2289  skin

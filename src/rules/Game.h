@@ -6,8 +6,10 @@
 #include "game/combat/PowerShares.h"
 #include "game/rewards/Explore.h"
 #include "game/rewards/Quests.h"
+#include "game/spells/Companions.h"
 #include "gamedata/BaseStats.h"
 #include "gamedata/Flights.h"
+#include "gamedata/Forms.h"
 #include "gamedata/StartBars.h"
 #include "gamedata/StartPlaces.h"
 #include "gamedata/StartStats.h"
@@ -42,6 +44,8 @@ struct Game // of a realm, all changes made
     gamedata::FlightMounts mounts;
     gamedata::FlightJunctions junctions;
     gamedata::ShipKinds ships; // one that a server adds has no name
+    spells::CompanionRows companions;
+    gamedata::Forms forms;
 };
 [[nodiscard]] AllRows const& the_originals(); // read once
 [[nodiscard]] Game const& original_game(link::Expansion version); // nothing changed; made once

@@ -111,8 +111,12 @@ void take_form(MapCopy& m, entt::entity who, std::uint8_t form, std::uint32_t au
     auto& auras = auras_of(m, who);
     auras.form = form;
     auras.form_aura = aura;
-    for (auto const id : passives_of_form(form))
-        if (auto const* const passive = id != 0 ? spell_of(m, id) : nullptr)
+    auto const& with = m.shared().forms().spells;
+    auto const its = with.find(form);
+    if (its == with.end())
+        return;
+    for (auto const id : its->second)
+        if (auto const* const passive = spell_of(m, id); passive != nullptr)
             add_own(m, who, *passive, Aura::Origin::form);
 }
 

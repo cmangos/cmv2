@@ -142,6 +142,7 @@ public:
     void set_game(std::shared_ptr<rules::Game const> game); // the tables too: until then, those of Tables. Who plays is told what its level takes
 
 private:
+    void settle_companions(); // once the tables or the rules are others
     friend world::Shared& world::shared_of(World& world);
     std::unique_ptr<world::Shared> m_shared;
 };

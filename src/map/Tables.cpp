@@ -78,17 +78,12 @@ void read_growth(Expansion version, gamedata::ClientData* client, std::optional<
     out.emplace(*base, gamedata::StatTables::without_client(version));
 }
 
-// What is wrong with the text, if something is.
-std::string settle_companions(Magic& magic)
+void settle_companions(Magic& magic)
 {
-    auto its = spells::Companions::make(magic.spells, spells::companions());
-    if (!its)
-        return "companions.txt: " + its.error();
-    magic.companions = std::move(*its);
-    return {};
+    magic.companions = spells::Companions{magic.spells, rules::original_game(magic.spells.version).companions};
 }
 
-// Likewise: the client's own lines are known all the same.
+// What is wrong with the text, if something is: the client's own lines are known all the same.
 std::string settle_stacking(Magic const& magic, std::optional<spells::Stacking>& out)
 {
     std::vector<std::array<std::uint32_t, 9>> talents;
@@ -189,8 +184,7 @@ std::shared_ptr<Tables const> Tables::read(std::filesystem::path const& client_d
                 if (auto const added = notes.add_from(file); !added)
                     say(added.error());
             spells::give_charges(game.magic->spells, notes);
-            if (auto const wrong = settle_companions(*game.magic); !wrong.empty())
-                say(wrong);
+            settle_companions(*game.magic);
             if (auto const wrong = settle_stacking(*game.magic, game.stacking); !wrong.empty())
                 say(wrong);
             game.procs.emplace(game.magic->spells, game.magic->masks, notes);
@@ -319,7 +313,7 @@ void Tables::set_magic(Expansion version, Magic magic, std::string_view procs)
     if (auto const added = notes.add(procs); !added)
         its.why_not += added.error();
     spells::give_charges(its.magic->spells, notes);
-    its.why_not += settle_companions(*its.magic);
+    settle_companions(*its.magic);
     its.why_not += settle_stacking(*its.magic, its.stacking);
     its.procs.emplace(its.magic->spells, its.magic->masks, notes);
 }

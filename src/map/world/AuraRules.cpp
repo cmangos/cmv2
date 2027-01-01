@@ -15,51 +15,6 @@ namespace cm::map::world
 namespace
 {
 
-struct FormPassives
-{
-    std::uint8_t form = 0;
-    std::array<std::uint32_t, 2> spells{};
-};
-// Without what a talent adds. A spell that a version lacks is passed over.
-constexpr std::array passives{
-    FormPassives{1, {3025, 0}},       // cat
-    FormPassives{2, {5420, 34123}},   // tree
-    FormPassives{3, {5419, 0}},       // travel
-    FormPassives{4, {5421, 0}},       // aquatic
-    FormPassives{5, {1178, 21178}},   // bear
-    FormPassives{8, {9635, 21178}},   // dire bear
-    FormPassives{16, {67116, 0}},     // ghost wolf
-    FormPassives{17, {21156, 0}},     // battle stance
-    FormPassives{18, {7376, 0}},      // defensive stance
-    FormPassives{19, {7381, 0}},      // berserker stance
-    FormPassives{22, {54817, 54879}}, // metamorphosis
-    FormPassives{27, {40122, 40121}}, // swift flight
-    FormPassives{28, {49868, 71167}}, // shadow
-    FormPassives{29, {33948, 34764}}, // flight
-    FormPassives{31, {24905, 69366}}, // moonkin
-};
-
-struct Looks
-{
-    std::uint8_t form = 0;
-    std::uint32_t model = 0;
-    std::uint32_t of_a_tauren = 0; // 0: the same
-};
-constexpr std::array looks{
-    Looks{1, 892, 8571},
-    Looks{2, 864, 0},
-    Looks{3, 632, 0},
-    Looks{4, 2428, 0},
-    Looks{5, 2281, 2289},
-    Looks{8, 2281, 2289},
-    Looks{16, 4613, 0},
-    Looks{22, 25277, 0},
-    Looks{27, 21243, 21244},
-    Looks{29, 20857, 20872},
-    Looks{31, 15374, 15375},
-};
-constexpr std::uint8_t tauren = 6;
-
 // What a mage makes of others: the client names the creature, and not what it looks like.
 constexpr std::array creatures{
     std::pair{16372U, 856U},   // a sheep
@@ -225,24 +180,10 @@ bool casts_nothing(gamedata::Spell const& spell, std::size_t effect)
     return false;
 }
 
-std::array<std::uint32_t, 2> passives_of_form(std::uint8_t form) noexcept
-{
-    auto const at = std::ranges::find(passives, form, &FormPassives::form);
-    return at == passives.end() ? std::array<std::uint32_t, 2>{} : at->spells;
-}
-
 std::uint32_t looks_of_creature(std::uint32_t entry) noexcept
 {
     auto const at = std::ranges::find(creatures, entry, &std::pair<std::uint32_t, std::uint32_t>::first);
     return at == creatures.end() ? 0 : at->second;
-}
-
-std::uint32_t looks_of_form(std::uint8_t form, std::uint8_t race) noexcept
-{
-    auto const at = std::ranges::find(looks, form, &Looks::form);
-    if (at == looks.end())
-        return 0;
-    return race == tauren && at->of_a_tauren != 0 ? at->of_a_tauren : at->model;
 }
 
 std::optional<std::uint8_t> power_of_form(std::uint8_t form) noexcept

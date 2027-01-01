@@ -100,7 +100,7 @@ Controls controls_of(MapCopy const& m, entt::entity who)
         auto const* const spell = spell_of(m, aura.spell);
         if (spell == nullptr || !acts(m, who, aura, *spell))
             continue;
-        out.states |= magic(m)->companions.states_of(aura.spell);
+        out.states |= companions(m).states_of(aura.spell);
         for (std::size_t i = 0; i < spell->effect_aura.size(); ++i)
         {
             if ((aura.effects >> i & 1U) == 0)
@@ -229,7 +229,7 @@ void refresh_controls(MapCopy& m, entt::entity who)
     set_bits(m, who, Field::UNIT_FIELD_FLAGS, now.flags, flag::of_auras);
     if (client::present(Field::UNIT_FIELD_FLAGS_2))
         set_bits(m, who, Field::UNIT_FIELD_FLAGS_2, now.flags_2, flag_2::other_hand_disarmed | flag_2::ranged_disarmed);
-    set_bits(m, who, Field::UNIT_FIELD_AURASTATE, now.states, frozen | (magic(m) == nullptr ? 0U : magic(m)->companions.states()));
+    set_bits(m, who, Field::UNIT_FIELD_AURASTATE, now.states, ~0U); // all of it: what comes with a spell may change meanwhile
 }
 
 void refresh_drive(MapCopy& m, entt::entity who)

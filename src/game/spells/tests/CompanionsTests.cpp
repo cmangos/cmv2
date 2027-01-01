@@ -48,27 +48,26 @@ BOOST_AUTO_TEST_CASE(what_comes_with_them)
                           "tbc before 12 with 2\n"
                           "wotlk itself 11 9 with 2\n"
                           "wotlk mark 77 is 11 9 12\n";
-    auto const in_tbc = Companions::make(some(link::Expansion::tbc), text);
-    BOOST_TEST_REQUIRE(in_tbc.has_value(), in_tbc.error());
-    BOOST_TEST(with(*in_tbc, 1) == ">11>12");
-    BOOST_TEST(with(*in_tbc, 2) == "<12");
-    BOOST_TEST(with(*in_tbc, 3).empty());
-    BOOST_TEST(in_tbc->states_of(11) == 0x10000U);
-    BOOST_TEST(in_tbc->states_of(12) == 0x50000U);
-    BOOST_TEST(in_tbc->states() == 0x50000U);
-    BOOST_TEST(in_tbc->meant_by(77).empty());
-    auto const in_wotlk = Companions::make(some(link::Expansion::wotlk), text);
-    BOOST_TEST_REQUIRE(in_wotlk.has_value(), in_wotlk.error());
-    BOOST_TEST(with(*in_wotlk, 2) == "=11");
-    BOOST_TEST(in_wotlk->states() == 0U);
-    BOOST_TEST(in_wotlk->meant_by(77).size() == 2U);
+    auto const rows = spells::read_companions(text);
+    BOOST_TEST_REQUIRE(rows.has_value(), rows.error());
+    Companions const in_tbc{some(link::Expansion::tbc), rows->at(1)};
+    BOOST_TEST(with(in_tbc, 1) == ">11>12");
+    BOOST_TEST(with(in_tbc, 2) == "<12");
+    BOOST_TEST(with(in_tbc, 3).empty());
+    BOOST_TEST(in_tbc.states_of(11) == 0x10000U);
+    BOOST_TEST(in_tbc.states_of(12) == 0x50000U);
+    BOOST_TEST(in_tbc.meant_by(77).empty());
+    Companions const in_wotlk{some(link::Expansion::wotlk), rows->at(2)};
+    BOOST_TEST(with(in_wotlk, 2) == "=11");
+    BOOST_TEST(in_wotlk.states_of(11) == 0U);
+    BOOST_TEST(in_wotlk.meant_by(77).size() == 2U);
 }
 
 BOOST_AUTO_TEST_CASE(a_mistake_is_told)
 {
     for (auto const* const wrong : {"vanila after 1 with 2", "* behind 1 with 2", "* after 1 2", "* after with 2", "* after 1 with", "* after 1 with x", "* after 1 with 2 with 3", "* mark 1 with 2"})
     {
-        auto const read = Companions::make(some(link::Expansion::tbc), std::string{"\n"} + wrong);
+        auto const read = spells::read_companions(std::string{"\n"} + wrong);
         BOOST_TEST(!read.has_value(), wrong);
         if (!read)
             BOOST_TEST(read.error().starts_with("line 2: "), read.error());

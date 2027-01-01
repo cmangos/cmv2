@@ -73,7 +73,8 @@ struct Base
         auto opened = file != nullptr ? store::Database::open(*file) : store::Database::connect(std::get<store::ServerOptions>(place));
         BOOST_REQUIRE_MESSAGE(opened, (opened ? std::string{} : store::describe(opened.error())));
         db = std::make_unique<store::Database>(std::move(*opened));
-        auto const made = store::migrate(*db, {0x54455354, {{1, "the rules", make_tables()}, {2, "the quests", {make_table(Table::quest_experience), make_table(Table::quest_money)}}, {3, "the spells", {make_table(Table::spell_power)}}, {4, "the weather", {make_table(Table::weather)}}, {5, "the flights", {make_table(Table::flight_mount), make_table(Table::flight_junction)}}, {6, "the ships", {make_table(Table::ship)}}, {7, "the places", {make_table(Table::explore_experience)}}}}, {.binary_version = "test", .now = 100, .backup = false});
+        auto const made = store::migrate(*db, {0x54455354, {{1, "the rules", make_tables()}, {2, "the quests", {make_table(Table::quest_experience), make_table(Table::quest_money)}}, {3, "the spells", {make_table(Table::spell_power)}}, {4, "the weather", {make_table(Table::weather)}}, {5, "the flights", {make_table(Table::flight_mount), make_table(Table::flight_junction)}}, {6, "the ships", {make_table(Table::ship)}}, {7, "the places", {make_table(Table::explore_experience)}},
+                {8, "the spells and the forms", {make_table(Table::spell_companion), make_table(Table::form_look), make_table(Table::form_colour), make_table(Table::form_spell)}}}}, {.binary_version = "test", .now = 100, .backup = false});
         BOOST_REQUIRE_MESSAGE(made, (made ? std::string{} : store::describe(made.error())));
         auto const written = write_originals(*db, whole);
         BOOST_REQUIRE_MESSAGE(written, (written ? std::string{} : store::describe(written.error())));

@@ -1,0 +1,40 @@
+# The forms that follow the colour of who has them, since 3.2: the hair of a night elf, the skin of a tauren (form_looks.txt says which). In the program; the
+# realms may have it otherwise (rules/Tables.h, form_colour).
+#
+# forms: numbers of the clients' SpellShapeshiftForm table, several between commas: 1 the cat, 5 the bear, 8 the dire bear
+# display: a number of the clients' CreatureDisplayInfo table
+# colours: as the client numbers them on the screen where a character is made. One that has no line: as form_looks.txt says
+#
+# All were seen on official servers, on some 3,000 druids: the cat with every colour; the two bears look alike.
+#
+# games  forms  race  gender  display  colours
+wotlk    1      4     both    29407    0 1 2
+wotlk    1      4     both    29406    3 5
+wotlk    1      4     both    29408    4
+wotlk    1      4     both      892    6
+wotlk    1      4     both    29405    7
+wotlk    1      6     men     29412    0 1 2 3 4 5
+wotlk    1      6     men     29411    6 7 8
+wotlk    1      6     men     29410    9 10 11
+wotlk    1      6     men     29409    12 13 14 18
+wotlk    1      6     men      8571    15 16 17
+wotlk    1      6     women   29412    0 1 2 3
+wotlk    1      6     women   29411    4 5
+wotlk    1      6     women   29410    6 7
+wotlk    1      6     women    8571    8 9
+wotlk    1      6     women   29409    10
+wotlk    5,8    4     both    29413    0 1 2
+wotlk    5,8    4     both    29415    3 5
+wotlk    5,8    4     both    29416    4
+wotlk    5,8    4     both    29414    6
+wotlk    5,8    4     both    29417    7
+wotlk    5,8    6     men     29418    0 1 2
+wotlk    5,8    6     men     29419    3 4 5 12 13 14
+wotlk    5,8    6     men      2289    6 7 8
+wotlk    5,8    6     men     29420    9 10 11 15 16 17
+wotlk    5,8    6     men     29421    18
+wotlk    5,8    6     women   29418    0 1
+wotlk    5,8    6     women   29419    2 3
+wotlk    5,8    6     women    2289    4 5
+wotlk    5,8    6     women   29420    6 7 8 9
+wotlk    5,8    6     women   29421    10

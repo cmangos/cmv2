@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <array>
 #include <format>
-#include <iterator>
 #include <locale>
 #include <sstream>
 #include <utility>
@@ -14,21 +13,13 @@
 namespace cm::spells
 {
 
-namespace text // made by the build
-{
-extern const std::string_view companions;
-}
-
-std::string_view companions() noexcept
-{
-    return text::companions;
-}
-
 namespace
 {
 
 constexpr std::array whens{std::pair{std::string_view{"before"}, Companion::When::before}, std::pair{std::string_view{"after"}, Companion::When::after},
     std::pair{std::string_view{"itself"}, Companion::When::on_itself}};
+
+constexpr std::string_view a_mark = "mark";
 
 struct Line
 {
@@ -42,7 +33,7 @@ cm::expected<Line, std::string> parted(std::istringstream& words, std::string ga
 {
     Line out{.games = std::move(games), .what = {}, .first = {}, .second = {}};
     words >> out.what;
-    bool const marks = out.what == "mark";
+    bool const marks = out.what == a_mark;
     if (!marks && std::ranges::find(whens, std::string_view{out.what}, &decltype(whens)::value_type::first) == whens.end())
         return cm::unexpected(std::format("expected before, after, itself or mark, not \"{}\"", out.what));
     std::string_view const between = marks ? "is" : "with";
@@ -66,10 +57,9 @@ cm::expected<Line, std::string> parted(std::istringstream& words, std::string ga
 
 } // namespace
 
-cm::expected<Companions, std::string> Companions::make(gamedata::SpellData const& data, std::string_view text)
+cm::expected<std::array<CompanionRows, link::expansion_count>, std::string> read_companions(std::string_view text)
 {
-    Companions out;
-    auto const known = [&](std::uint32_t spell) { return data.find(spell) != nullptr; };
+    std::array<CompanionRows, link::expansion_count> out;
     std::istringstream lines{std::string{text}};
     std::size_t count = 0;
     for (std::string line; std::getline(lines, line);)
@@ -87,32 +77,47 @@ cm::expected<Companions, std::string> Companions::make(gamedata::SpellData const
         auto const its = parted(words, std::move(games));
         if (!its)
             return cm::unexpected(std::format("line {}: {}", count, its.error()));
-        if (((*of >> static_cast<unsigned>(data.version)) & 1U) == 0)
-            continue;
-        if (its->what == "mark")
+        for (std::size_t version = 0; version < out.size(); ++version)
         {
-            for (auto const mark : its->first)
-                std::ranges::copy_if(its->second, std::back_inserter(out.m_marks[mark]), known);
-            continue;
-        }
-        auto const when = std::ranges::find(whens, std::string_view{its->what}, &decltype(whens)::value_type::first)->second;
-        for (auto const spell : its->second)
-        {
-            auto const* const row = data.find(spell);
-            if (row == nullptr)
+            if (((*of >> version) & 1U) == 0)
                 continue;
-            for (auto const other : its->first)
+            auto& rows = out.at(version);
+            if (its->what == a_mark)
             {
-                if (!known(other))
-                    continue;
-                out.m_with[spell].push_back({.spell = other, .when = when});
-                for (auto const state : {row->exclude_caster_aura_state, row->exclude_target_aura_state})
-                    if (state >= 1 && state <= 32)
-                        out.m_all_states |= out.m_states[other] |= 1U << (state - 1U);
+                for (auto const spell : its->first)
+                    for (auto const meant : its->second)
+                        rows[spell].push_back({.spell = meant, .when = Companion::When::is_it});
+                continue;
             }
+            auto const when = std::ranges::find(whens, std::string_view{its->what}, &decltype(whens)::value_type::first)->second;
+            for (auto const spell : its->second)
+                for (auto const other : its->first)
+                    rows[spell].push_back({.spell = other, .when = when});
         }
     }
     return out;
+}
+
+Companions::Companions(gamedata::SpellData const& data, CompanionRows const& rows)
+{
+    for (auto const& [spell, all] : rows)
+        for (auto const& one : all)
+        {
+            if (data.find(one.spell) == nullptr)
+                continue;
+            if (one.when == Companion::When::is_it)
+            {
+                m_marks[spell].push_back(one.spell);
+                continue;
+            }
+            auto const* const row = data.find(spell);
+            if (row == nullptr)
+                continue;
+            m_with[spell].push_back(one);
+            for (auto const state : {row->exclude_caster_aura_state, row->exclude_target_aura_state})
+                if (state >= 1 && state <= 32)
+                    m_states[one.spell] |= 1U << (state - 1U);
+        }
 }
 
 std::span<Companion const> Companions::of(std::uint32_t spell) const

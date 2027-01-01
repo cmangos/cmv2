@@ -92,10 +92,7 @@ inline constexpr std::int32_t last_form = 64;
 // One of its effects should cast another spell, and names none, nor holds how much a script would do: it does nothing. The third one of a cat's form.
 [[nodiscard]] bool casts_nothing(gamedata::Spell const& spell, std::size_t effect);
 
-// The spells whose passives a form has while it lasts; 0: no more.
-[[nodiscard]] std::array<std::uint32_t, 2> passives_of_form(std::uint8_t form) noexcept;
 [[nodiscard]] std::uint32_t looks_of_creature(std::uint32_t entry) noexcept; // of those that the players' spells make of someone; 0: another one
-[[nodiscard]] std::uint32_t looks_of_form(std::uint8_t form, std::uint8_t race) noexcept; // the model; 0: its own
 [[nodiscard]] std::optional<std::uint8_t> power_of_form(std::uint8_t form) noexcept;       // nothing: its class's
 [[nodiscard]] std::uint8_t power_of_class(std::uint8_t class_id) noexcept;
 

@@ -1,18 +1,20 @@
-# What comes with a spell that no row of the client ties to it: most often a weariness, for which the same may not be done again for a while. Read by
-# src/game/spells/Companions.h; a mistake here is told by the server when it starts.
+# What comes with a spell that no row of the client ties to it: most often a weariness, for which the same may not be done again for a while. In the
+# program; the realms may have it otherwise (rules/Tables.h, spell_companion). Read by src/game/spells/Companions.h.
 #
 #     <games> after  <spell>... with <spell>...    those before "with" are cast behind each of those after it, in this order, on the same one
 #     <games> before <spell>... with <spell>...    likewise, before it
 #     <games> itself <spell>... with <spell>...    as after, but only of one cast on oneself; refused while who casts has one of them
 #     <games> mark   <aura> is <spell>...          an aura that rows name to refuse a spell, and that the client does not have: these are it
 #
-# games: classic (1.12.1), tbc (2.4.3), wotlk (3.3.5a), several between commas, or * for each that has the spell. A spell a game has not is passed over.
+# games: classic (1.12.1), tbc (2.4.3), wotlk (3.3.5a), several between commas, or *. A spell a game has not is passed over.
 # What refuses the next one is in the rows: an immunity in 1.12.1, a state of the unit in 2.4.3, the aura itself in 3.3.5a.
 #
 # The order is that of the official servers; seen: tbc, wotlk. Which spells, in classic: their tooltips.
 
 # Weakened Soul, with Power Word: Shield
-* after 6788 with 17 592 600 3747 6065 6066 10898 10899 10900 10901 25217 25218 48065 48066
+* after 6788 with 17 592 600 3747 6065 6066 10898 10899 10900 10901
+tbc,wotlk after 6788 with 25217 25218
+wotlk after 6788 with 48065 48066
 
 # Forbearance, with Divine Protection, Divine Shield, Blessing of Protection; Avenging Wrath in 2.4.3. In 3.3.5a Avenging Wrath has a weariness of its own,
 # that the others give too, and Lay on Hands gives both to a paladin who heals himself

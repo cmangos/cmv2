@@ -15,6 +15,7 @@ struct Auras;
 [[nodiscard]] std::uint8_t free_slot(Auras const& auras, bool harmful);
 // Its form: what it looks like, the power it has.
 void show_form(MapCopy& m, entt::entity who);
+void show_looks(MapCopy& m, entt::entity who); // of its form, or of what somebody made of it
 // What changed since its clients were last told.
 void show_auras(MapCopy& m, entt::entity who);
 

@@ -14,12 +14,12 @@
 #   Allies.h        which of a group, when it is for several
 #   Enemies.h       which enemies, when it is for several; and whom it jumps to
 #   Stacking.h      which auras go together on someone, and which one gives way
-#   Companions.h    what comes with a spell that no row ties to it, from data/companions.txt
+#   Companions.h    what comes with a spell that no row ties to it
 #   Checks.h        all that may stand in the way, in order
 #   ProcTable.h     what each aura listens for, from the client's rows and data/procs.txt
 #   Procs.h         what an event sets off among the auras of a unit
 include("${PROJECT_SOURCE_DIR}/cmake/CmEmbed.cmake")
-cm_embed("${CMAKE_CURRENT_BINARY_DIR}/Texts.cpp" cm::spells::text "${PROJECT_SOURCE_DIR}/data/companions.txt" "${PROJECT_SOURCE_DIR}/data/exclusive_auras.txt" "${PROJECT_SOURCE_DIR}/data/procs.txt")
+cm_embed("${CMAKE_CURRENT_BINARY_DIR}/Texts.cpp" cm::spells::text "${PROJECT_SOURCE_DIR}/data/exclusive_auras.txt" "${PROJECT_SOURCE_DIR}/data/procs.txt")
 add_library(cm_game_spells STATIC Allies.cpp Charges.cpp Checks.cpp ClassMasks.cpp Companions.cpp Cooldowns.cpp Diminishing.cpp Enemies.cpp Formulas.cpp Immunities.cpp Modifiers.cpp Procs.cpp ProcTable.cpp Stacking.cpp Targets.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/Texts.cpp")
 add_library(cm::game_spells ALIAS cm_game_spells)

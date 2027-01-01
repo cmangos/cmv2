@@ -1,0 +1,28 @@
+# The spells that go with a form: cast on who takes it, in this order, and gone with it. What a talent adds is not here. In the program; the realms may have it
+# otherwise (rules/Tables.h, form_spell).
+#
+# games: classic (1.12.1), tbc (2.4.3), wotlk (3.3.5a), several between commas, or *
+# form: a number of the clients' SpellShapeshiftForm table. Its columns PresetSpellID are not these: they are the bar of a few forms that no class has
+#
+# That one goes with the other is said by the tooltip of the form, which takes its numbers from it ("increasing melee attack power by $3025s1"); or it was
+# seen on all who had the form, on official servers of 3.x. "~": by neither, then it is CMaNGOS's.
+#
+# games       form  spells
+*               1   3025            # cat
+classic         2   5420            # tree
+tbc,wotlk       2   5420 34123
+*               3   5419            # travel
+*               4   5421            # aquatic
+*               5   1178 21178      # bear; the second, its threat ~
+*               8   9635 21178      # dire bear
+wotlk          16   67116           # ghost wolf
+*              17   21156           # battle stance ~
+*              18   7376            # defensive stance
+*              19   7381            # berserker stance
+wotlk          22   54817 54879     # metamorphosis
+tbc,wotlk      27   40122 40121     # swift flight
+wotlk          28   49868 71167     # shadow
+tbc,wotlk      29   33948 34764     # flight
+classic,tbc    31   24905           # moonkin
+wotlk          31   24905 69366
+*              32   27792 27795     # spirit of redemption; the first ~

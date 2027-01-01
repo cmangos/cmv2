@@ -65,7 +65,7 @@ public:
     [[nodiscard]] bool has(std::uint32_t spell) const override
     {
         return has_aura(m_map, m_who, spell) ||
-               std::ranges::any_of(magic(m_map)->companions.meant_by(spell), [&](std::uint32_t one) { return has_aura(m_map, m_who, one); });
+               std::ranges::any_of(companions(m_map).meant_by(spell), [&](std::uint32_t one) { return has_aura(m_map, m_who, one); });
     }
     // A corpse has none, and other fields at this place.
     [[nodiscard]] std::uint32_t states() const override { return m_map.registry().all_of<Player>(m_who) ? m_map.get(m_who, Field::UNIT_FIELD_AURASTATE) : 0; }

@@ -35,8 +35,12 @@ enum class Table : std::uint8_t
     flight_junction,  // where a flight of several paths leaves one for the next (the same)
     ship,             // the ships and the zeppelins that sail, their way, how fast they go (gamedata/Transports.h)
     explore_experience, // what a place is worth to who discovers it, by its level (game/rewards/Explore.h)
+    spell_companion,  // what comes with a spell, a weariness most often, from 1 on in their order (game/spells/Companions.h)
+    form_look,        // what a form makes of who has it, by its race; 0: of every other one (gamedata/Forms.h)
+    form_colour,      // the same, by its gender and the colour of its hair or of its skin
+    form_spell,       // the spells that go with a form, from 1 on in their order
 };
-inline constexpr std::size_t table_count = 14;
+inline constexpr std::size_t table_count = 18;
 
 struct ColumnDef
 {
@@ -69,6 +73,10 @@ inline constexpr std::array<std::string_view, 2> by_area{"game", "area"};
 inline constexpr std::array<std::string_view, 2> by_creature{"game", "creature"};
 inline constexpr std::array<std::string_view, 2> by_path{"game", "path"};
 inline constexpr std::array<std::string_view, 2> by_ship{"game", "ship"};
+inline constexpr std::array<std::string_view, 3> by_place{"game", "spell", "place"};
+inline constexpr std::array<std::string_view, 3> by_form_race{"game", "form", "race"};
+inline constexpr std::array<std::string_view, 5> by_form_colour{"game", "form", "race", "gender", "colour"};
+inline constexpr std::array<std::string_view, 3> by_form_place{"game", "form", "place"};
 inline constexpr std::array experience{ColumnDef{"experience", 1, many}};
 inline constexpr std::array class_level{ColumnDef{"strength", 1, 10'000}, ColumnDef{"agility", 1, 10'000}, ColumnDef{"stamina", 1, 10'000}, ColumnDef{"intellect", 1, 10'000},
     ColumnDef{"spirit", 1, 10'000}, ColumnDef{"health", 1, 1'000'000}, ColumnDef{"mana", 0, 1'000'000}};
@@ -94,6 +102,13 @@ inline constexpr std::array flight_junction{ColumnDef{"from_start", 0, 1000}, Co
 // Whole numbers: the clients are told no others, and keep what they were told of a ship in their cache. The path, the display, how the water rocks it: numbers of the clients' TaxiPathNode, GameObjectDisplayInfo and TransportPhysics tables.
 inline constexpr std::array ship{ColumnDef{"path", 1, 0xFFFF}, ColumnDef{"speed", 1, 100}, ColumnDef{"acceleration", 1, 100}, ColumnDef{"display", 1, 0xFFFF}, ColumnDef{"rocks", 0, 0xFFFF}};
 inline constexpr std::array explore_experience{ColumnDef{"experience", 0, 1'000'000}};
+// When it comes: 0 before the spell, 1 after it, 2 after it when it is cast on oneself; 3: it does not come, the spell of the key is an aura that the client does
+// not have, and this is it.
+inline constexpr std::array spell_companion{ColumnDef{"companion", 1, 0xFFFFFF}, ColumnDef{"comes", 0, 3}};
+// The displays: numbers of the clients' CreatureDisplayInfo table. Whose colour may make it another (form_colour): 0 nothing's, 1 its hair's, 2 its skin's.
+inline constexpr std::array form_look{ColumnDef{"display", 1, 0xFFFFFF}, ColumnDef{"colour_of", 0, 2}};
+inline constexpr std::array form_colour{ColumnDef{"display", 1, 0xFFFFFF}};
+inline constexpr std::array form_spell{ColumnDef{"spell", 1, 0xFFFFFF}};
 } // namespace detail
 
 inline constexpr std::array<TableDef, table_count> tables{{
@@ -111,9 +126,13 @@ inline constexpr std::array<TableDef, table_count> tables{{
     {Table::flight_junction, "flight_junction", detail::by_path, detail::flight_junction},
     {Table::ship, "ship", detail::by_ship, detail::ship},
     {Table::explore_experience, "explore_experience", detail::by_level, detail::explore_experience},
+    {Table::spell_companion, "spell_companion", detail::by_place, detail::spell_companion},
+    {Table::form_look, "form_look", detail::by_form_race, detail::form_look},
+    {Table::form_colour, "form_colour", detail::by_form_colour, detail::form_colour},
+    {Table::form_spell, "form_spell", detail::by_form_place, detail::form_spell},
 }};
 
-inline constexpr std::size_t most_keys = 4;
+inline constexpr std::size_t most_keys = 5;
 using Key = std::array<std::int64_t, most_keys>; // the rest 0
 using Rows = std::map<Key, std::vector<double>>; // the values in the order of the columns
 using AllRows = std::array<Rows, table_count>;

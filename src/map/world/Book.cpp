@@ -297,6 +297,12 @@ Magic const* magic(MapCopy const& m)
     return m.shared().tables->magic(m.shared().version);
 }
 
+spells::Companions const& companions(MapCopy const& m)
+{
+    auto const& its = m.shared().companions;
+    return its ? *its : magic(m)->companions;
+}
+
 gamedata::Spell const* spell_of(MapCopy const& m, std::uint32_t spell)
 {
     auto const* const known = magic(m);

@@ -138,6 +138,9 @@ std::vector<store::Migration> migrations()
     twelfth.push_back(rules::make_table(rules::Table::explore_experience));
     std::vector<Operation> thirteenth;
     thirteenth.push_back(add_column("realm", text("motd", limits::motd).default_value("")));
+    std::vector<Operation> fourteenth;
+    for (auto const one : {rules::Table::spell_companion, rules::Table::form_look, rules::Table::form_colour, rules::Table::form_spell})
+        fourteenth.push_back(rules::make_table(one));
     return {{1, "accounts, bans, logons, realms", std::move(first)}, {2, "the clients an account may use", std::move(second)},
         {3, "the state of a realm, its most players", std::move(third)}, {4, "the trash of the accounts", std::move(fourth)}, {5, "the client of a logon, the accounts of an address", std::move(fifth)}, {6, "the rules of the game", std::move(sixth)},
         {7, "what the quests give", std::move(seventh)},
@@ -146,7 +149,8 @@ std::vector<store::Migration> migrations()
         {10, "the flights of the taxis", std::move(tenth)},
         {11, "the ships", std::move(eleventh)},
         {12, "what the places are worth", std::move(twelfth)},
-        {13, "the message of the day of a realm", std::move(thirteenth)}};
+        {13, "the message of the day of a realm", std::move(thirteenth)},
+        {14, "what comes with the spells, what the forms look like", std::move(fourteenth)}};
 }
 
 } // namespace

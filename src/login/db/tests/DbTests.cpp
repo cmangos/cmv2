@@ -66,7 +66,7 @@ BOOST_AUTO_TEST_CASE(a_new_database_gets_the_latest_schema)
         BOOST_TEST(opened->migration.to == latest);
         BOOST_TEST(!opened->migration.backup.has_value());
         for (auto const* table : {"setting", "secret", "account", "account_ban", "ip_ban", "account_logon", "realm",
-                 "realm_build", "rule", "rule_change", "experience", "start_place", "quest_experience", "quest_money", "spell_power", "weather", "flight_mount", "flight_junction", "ship", "explore_experience"})
+                 "realm_build", "rule", "rule_change", "experience", "start_place", "quest_experience", "quest_money", "spell_power", "weather", "flight_mount", "flight_junction", "ship", "explore_experience", "spell_companion", "form_look", "form_colour", "form_spell"})
             BOOST_TEST(opened->db.table_exists(table).value_or(false), table);
     }
     // Reopened: nothing to do.
@@ -359,6 +359,35 @@ BOOST_AUTO_TEST_CASE(the_message_of_the_day_comes_with_the_thirteenth_version)
         longest += "\xC3\xA9";
     BOOST_REQUIRE(old->exec("UPDATE realm SET motd = ? WHERE realm_id = 3", longest).has_value());
     BOOST_TEST(motd() == longest);
+}
+
+// The fourteenth: what comes with the spells, what the forms look like. The worth of the places, the changes: still there.
+BOOST_AUTO_TEST_CASE(the_spells_and_the_forms_come_with_the_fourteenth_version)
+{
+    auto thirteenth = db::schema();
+    thirteenth.migrations.resize(13);
+    auto fourteenth = db::schema();
+    fourteenth.migrations.resize(14);
+    BOOST_TEST(store::model_of(fourteenth).value().tables.size() == store::model_of(thirteenth).value().tables.size() + 4);
+
+    TestDatabase old{false};
+    BOOST_REQUIRE(store::migrate(*old, thirteenth, {.binary_version = "test", .now = 1, .backup = false}).has_value());
+    BOOST_REQUIRE(!old->table_exists("form_look").value());
+    BOOST_REQUIRE(old->exec("INSERT INTO rule_change (realm_id, table_name, row_key, column_name, multiplies, new_value, author_kind, author, changed_at) VALUES "
+                            "(3, 'explore_experience', '2/80', 'experience', 0, '46', 0, 'mod', 9)").has_value());
+    auto const done = store::migrate(*old, fourteenth, {.binary_version = "test", .now = 2, .backup = false});
+    if (!done)
+        BOOST_FAIL(store::describe(done.error()));
+    BOOST_TEST((done->from == 13u && done->to == 14u));
+    BOOST_TEST(old->scalar_int64("SELECT COUNT(*) FROM rule_change WHERE new_value = '46'")->value_or(0) == 1);
+    for (auto const* const add : {"INSERT INTO spell_companion (game_id, spell_id, place_id, companion, comes) VALUES (2, 642, 1, 61987, 1)",
+             "INSERT INTO form_look (game_id, form_id, race_id, display, colour_of) VALUES (2, 1, 4, 892, 1)",
+             "INSERT INTO form_colour (game_id, form_id, race_id, gender_id, colour_id, display) VALUES (2, 1, 4, 0, 0, 29407)",
+             "INSERT INTO form_spell (game_id, form_id, place_id, spell) VALUES (2, 1, 1, 3025)"})
+    {
+        BOOST_TEST(old->exec(add).has_value(), add);
+        BOOST_TEST(refused(old->exec(add))); // one row for each
+    }
 }
 
 BOOST_AUTO_TEST_CASE(the_database_of_another_program_is_refused)

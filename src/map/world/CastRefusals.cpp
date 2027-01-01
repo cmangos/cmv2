@@ -36,7 +36,7 @@ Refusal refusal(MapCopy const& m, entt::entity who, gamedata::Spell const& spell
         why != CastResult::none)
         return {why};
     if (!on_unit)
-        for (auto const& one : magic(m)->companions.of(spell.id))
+        for (auto const& one : companions(m).of(spell.id))
             if (one.when == spells::Companion::When::on_itself && has_aura(m, who, one.spell))
                 return {CastResult::caster_aurastate};
     if (spells::has_effect(spell, spell_effect::teleport) && !has_a_home(m, who))

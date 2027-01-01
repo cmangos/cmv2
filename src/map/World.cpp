@@ -2,6 +2,8 @@
 #include "map/World.h"
 
 #include "map/world/Afar.h"
+#include "map/world/AuraDisplay.h"
+#include "map/world/Controls.h"
 #include "map/world/Groups.h"
 #include "map/world/Happenings.h"
 #include "map/world/Mail.h"
@@ -100,6 +102,16 @@ link::Expansion World::version() const noexcept
 void World::set_tables(std::shared_ptr<Tables const> tables)
 {
     m_shared->tables = std::move(tables);
+    settle_companions();
+}
+
+void World::settle_companions()
+{
+    auto const* const magic = m_shared->tables ? m_shared->tables->magic(m_shared->version) : nullptr;
+    if (m_shared->own && magic != nullptr)
+        m_shared->companions.emplace(magic->spells, m_shared->own->companions);
+    else
+        m_shared->companions.reset();
 }
 
 void World::set_rules(rules::Rules const& rules)
@@ -121,7 +133,19 @@ void World::set_game(std::shared_ptr<rules::Game const> game)
 {
     VersionOf const scope{m_shared->version};
     set_rules(game->rules);
-    m_shared->own = std::move(game);
+    auto const before = std::exchange(m_shared->own, std::move(game));
+    settle_companions();
+    auto const& now = *m_shared->own;
+    auto const& original = rules::original_game(m_shared->version);
+    bool const other_looks = (before ? before->forms : original.forms) != now.forms;
+    bool const other_companions = (before ? before->companions : original.companions) != now.companions;
+    for (auto const& [guid, map] : m_shared->players) // the spells of a form: when it is taken again
+    {
+        if (other_looks)
+            world::show_looks(*map, map->find(guid));
+        if (other_companions) // 2.4.3: a state says what is refused
+            world::refresh_controls(*map, map->find(guid));
+    }
     for (auto const& [guid, map] : m_shared->players)
         world::tell_what_its_level_takes(*map, map->find(guid));
 }

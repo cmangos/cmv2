@@ -15,6 +15,7 @@ namespace cm::map::world
 
 // Null: the client's data are not there.
 [[nodiscard]] Magic const* magic(MapCopy const& m);
+[[nodiscard]] spells::Companions const& companions(MapCopy const& m); // by the rules of its realm; not without its data
 // Null: so, or there is no such spell.
 [[nodiscard]] gamedata::Spell const* spell_of(MapCopy const& m, std::uint32_t spell);
 
