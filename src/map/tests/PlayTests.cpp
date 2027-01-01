@@ -1068,6 +1068,11 @@ BOOST_AUTO_TEST_CASE(a_fall_after_they_agreed)
         return std::ranges::count_if(items, [](std::string const& item) { return item.contains(" 38 "); });
     };
     BOOST_REQUIRE(eventually([&] { return shirts(hers) == 1 && shirts(his) == 1; }));
+    // Of the two, as of one moment: on a busy disk, what the store had heard is written between two looks.
+    auto const all_shirts = [&] {
+        auto db = store::Database::open(bench.store_file(), {}).value();
+        return db.scalar_int64("SELECT COUNT(*) FROM item WHERE entry = 38 AND holder_kind = 1").value().value();
+    };
     int given = 0;
     VersionOf const scope{Expansion::wotlk};
     for (int i = 0; i < 10; ++i)
@@ -1093,7 +1098,7 @@ BOOST_AUTO_TEST_CASE(a_fall_after_they_agreed)
         std::this_thread::sleep_for(std::chrono::microseconds{i * 700});
         bench.kill_map();
         std::this_thread::sleep_for(50ms); // what the store had heard is written
-        BOOST_TEST(shirts(hers) + shirts(his) == 2);
+        BOOST_TEST(all_shirts() == 2);
         given += shirts(she_has ? hers : his) == before - 1 ? 1 : 0;
         BOOST_REQUIRE(maria.comes_out());
         BOOST_REQUIRE(bob.comes_out());
