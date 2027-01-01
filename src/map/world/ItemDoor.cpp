@@ -2,6 +2,7 @@
 // The one door by which the items of a player change: Items.h.
 #include "map/world/Items.h"
 
+#include "map/world/Mail.h"
 #include "map/world/Shared.h"
 
 #include <algorithm>
@@ -331,6 +332,8 @@ void bind(MapCopy& m, entt::entity who, std::uint64_t item)
 
 cm::expected<Applied, Refusal> apply(MapCopy& m, entt::entity who, Holdings const& before, Holdings const& after, Deal const* deal)
 {
+    if (is_at_the_post(m, who))
+        return cm::unexpected(Refusal{Error::not_now, 0, 0});
     return Change{m, who, before, after, deal}.run();
 }
 

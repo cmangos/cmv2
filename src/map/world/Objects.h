@@ -23,11 +23,12 @@ struct ObjectKind
     std::uint8_t type = 0;
     std::uint32_t display = 0;
     std::string_view name;
+    std::uint32_t faction = 0; // 0: that of who makes it, whom it names
 };
 // Its number is that of the spell that sets it, its look is a rule of the server.
 [[nodiscard]] ObjectKind duel_flag(MapCopy const& m);
 
-// Appears before the eyes of those around, at the end of the turn. `maker` made it: of its faction, and a level above.
+// Appears before the eyes of those around, at the end of the turn. `maker` made it: a level above.
 entt::entity set_object(MapCopy& m, ObjectKind const& kind, Place const& at, entt::entity maker);
 void play_its_end(MapCopy& m, entt::entity object); // before the eyes of those around; then whoever asked removes it
 

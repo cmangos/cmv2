@@ -10,12 +10,16 @@
 //                game: the first reason counts, for a client that is cut once its time was over did quit
 //   together     two that give each other something: one write for the two, that the store keeps as a whole or not at all. It fell on the
 //                way: neither has it, whatever was played since; both are out, and come back as they are on the disk
+//   an action    what the store alone can do, for it is about somebody else too (a letter): what it has is written by itself, then the action
+//                takes the next number. Nothing is written of it until the store answers, and it must not change meanwhile; what the answer
+//                says is then true here as it is there. Its player left without waiting: what the action did is in its last write
 //   lost         the store started again, or gave it to another: nothing more is written, and its player is out
 //
 // One thread. What it says comes later, never from within a call.
 #pragma once
 
 #include "map/Arrival.h"
+#include "map/Post.h"
 
 #include <cm/link/Connection.h>
 #include <cm/link/DurableOutbox.h>
@@ -66,6 +70,7 @@ public:
         std::function<void()> on_ready; // or not any more
         std::function<void(link::msg::CharacterName const&)> named{};
         std::function<void(link::msg::ReserveKind, std::uint64_t first, std::uint64_t last)> reserved{}; // what reserve() asked
+        std::function<void(Guid, link::msg::Notice const&)> notice{}; // something for it, that the store did
     };
     using Loaded = std::function<void(cm::expected<Character, link::msg::WorldEnterResult>)>;
 
@@ -88,6 +93,12 @@ public:
     // nothing changed; change() said no, or was not even called, the store being away or one of the two on its way out. `kept`: it is on
     // the disk. It never is: both are out, `left` says so.
     [[nodiscard]] bool together(Guid a, Guid b, std::function<bool()> const& change, std::function<void()> kept);
+    // `done` has the answer, unless it left meanwhile: nothing, the action was not done. It makes in the world what the answer says, and says
+    // whether it could: else what the store has is right, and its player is out. False: not now, and `done` is not called.
+    using Acted = std::function<bool(link::msg::EconomyReply const*)>;
+    [[nodiscard]] bool act(Guid guid, PostAction const& action, Acted done);
+    // Looked at after all that was written before. `done` always has an answer, maybe within this call.
+    void look(Guid guid, PostQuestion const& question, std::function<void(PostAnswer const&)> done);
     // Who has this number? The answer comes by `named`, however long the store is away: one that did not answer never says `unknown`.
     void who_is(Guid guid) { m_unnamed.insert(guid); }
     // Numbers for what is to come: `reserved` has them once they are ours for good. Asked while some of its kind are waited for: nothing more is.
@@ -107,15 +118,23 @@ private:
         std::optional<link::Seq> last; // it leaves with this one
         link::msg::WorldLeftReason why = link::msg::WorldLeftReason::logout;
         Loaded done; // while it is loaded
+        bool acting = false;              // the store has not answered
+        bool leaves_then = false;         // once it has: `rows` are what it was
+        bool whole_then = false;
     };
 
     Keeper(boost::asio::io_context& io, cm::log::Log& log, std::string name, KeeperOptions options, Handlers handlers);
     void came(std::shared_ptr<link::Connection> const& connection);
     void hello(std::shared_ptr<link::Connection> const& connection);
+    void drained(std::weak_ptr<link::Connection> const& to);
     void welcomed(link::msg::StoreWelcome const& welcome);
     void asked_back(std::shared_ptr<link::Connection> const& from, link::msg::ReturnCharacter const& wanted);
     void ask(Guid guid, Epoch epoch);
     void take_state(Guid guid, Held& held) const;
+    template <class T>
+    [[nodiscard]] bool act_as(Guid guid, T const& action, Acted done);
+    void acted(Guid guid, Epoch epoch, cm::expected<link::msg::EconomyReply, link::Error> const& reply, Acted const& done);
+    void noticed(std::shared_ptr<link::Connection> const& from, link::msg::Notice const& notice);
     void write(Guid guid, Held& held, bool leaves, bool whole);
     [[nodiscard]] bool shared_since(Guid guid, Epoch epoch, link::Seq from) const;
     void acknowledged(link::msg::DurableAck const& ack);

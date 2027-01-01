@@ -3,6 +3,7 @@
 
 #include "map/world/Book.h"
 #include "map/world/Effects.h"
+#include "map/world/Mail.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
 #include "map/world/Subjects.h"
@@ -54,6 +55,13 @@ void on_question(MapCopy& m, entt::entity who, Packet const& packet)
         answer.display = flag.display;
         answer.name = flag.name;
     }
+    else if (auto const box = mailbox_kind(m); asked->entry == box.entry)
+    {
+        answer.known = true;
+        answer.type = box.type;
+        answer.display = box.display;
+        answer.name = box.name;
+    }
     else if (auto ship = ship_answer(m.shared(), asked->entry))
         answer = std::move(*ship);
     if (auto const body = client::write_object_query_response(answer))
@@ -83,11 +91,13 @@ entt::entity set_object(MapCopy& m, ObjectKind const& kind, Place const& at, ent
     placed.z = at.z;
     placed.orientation = std::remainder(at.orientation, 6.2831853F);
     placed.rotation = {.x = 0, .y = 0, .z = std::sin(placed.orientation / 2), .w = std::cos(placed.orientation / 2)};
-    client::ObjectLook const look{.entry = kind.entry, .display = kind.display, .scale = 1, .flags = 0, .faction = m.get(maker, Field::UNIT_FIELD_FACTIONTEMPLATE),
+    client::ObjectLook const look{.entry = kind.entry, .display = kind.display, .scale = 1, .flags = 0,
+        .faction = kind.faction != 0 ? kind.faction : m.get(maker, Field::UNIT_FIELD_FACTIONTEMPLATE),
         .level = m.get(maker, Field::UNIT_FIELD_LEVEL) + 1, .type = kind.type};
     Fields fields;
     fields.take(client::object_values(placed, look).all());
-    fields.set_guid(Field::OBJECT_FIELD_CREATED_BY, m.ref(maker).guid);
+    if (kind.faction == 0)
+        fields.set_guid(Field::OBJECT_FIELD_CREATED_BY, m.ref(maker).guid);
     auto const object = m.add(placed.guid, at, std::move(fields));
     m.told(object); // whoever sees it is told all of it
     m.registry().emplace<Object>(object, Object{.placed = placed, .type = kind.type});

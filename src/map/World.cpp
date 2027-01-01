@@ -4,6 +4,7 @@
 #include "map/world/Afar.h"
 #include "map/world/Groups.h"
 #include "map/world/Happenings.h"
+#include "map/world/Mail.h"
 #include "map/world/Shared.h"
 #include "map/world/StatFields.h"
 #include "map/world/Stats.h"
@@ -250,6 +251,35 @@ void World::kept(Guid a, Guid b)
 {
     VersionOf const scope{m_shared->version};
     world::trade_kept(*m_shared, a, b);
+}
+
+bool World::posted(Guid guid, link::msg::EconomyReply const* reply, Clock::time_point now)
+{
+    VersionOf const scope{m_shared->version};
+    auto const at = find(*m_shared, guid);
+    if (!at)
+        return true;
+    m_shared->now = now;
+    auto const done = world::mail_done(*at.map, at.entity, reply);
+    world::tell_happenings(*m_shared);
+    return done;
+}
+
+void World::answered(Guid guid, std::uint64_t number, PostAnswer const& answer, Clock::time_point now)
+{
+    VersionOf const scope{m_shared->version};
+    auto const at = find(*m_shared, guid);
+    if (!at)
+        return;
+    m_shared->now = now;
+    world::mail_answered(*at.map, at.entity, number, answer);
+}
+
+void World::noticed(Guid guid, link::msg::Notice const& notice)
+{
+    VersionOf const scope{m_shared->version};
+    if (auto const at = find(*m_shared, guid))
+        world::mail_noticed(*at.map, at.entity, notice);
 }
 
 void World::give_item_ids(std::uint64_t first, std::uint64_t last)

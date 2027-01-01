@@ -4,6 +4,7 @@
 #include "game/client/packets/Inventory.h"
 #include "game/client/packets/Vendor.h"
 #include "map/world/Logout.h"
+#include "map/world/Mail.h"
 #include "map/world/Reputation.h"
 #include "map/world/Shared.h"
 #include "map/world/Spells.h"
@@ -291,6 +292,8 @@ struct Plan
 // Whether it can be, and how: nothing changes.
 cm::expected<Plan, Refusal> plan(MapCopy& m, entt::entity who, Deal const& deal)
 {
+    if (is_at_the_post(m, who))
+        return cm::unexpected(Refusal{Error::not_now, 0, 0});
     auto const money = m.registry().get<Character>(who).progress.money;
     if (deal.money < 0 && (deal.money < -most_money || money < -deal.money))
         return cm::unexpected(Refusal{Error::no_money, 0, 0});
@@ -314,7 +317,9 @@ cm::expected<Plan, Refusal> plan(MapCopy& m, entt::entity who, Deal const& deal)
         like.kind = &kind_of(m.shared(), gain.like).rules;
         like.bound = (gain.like.flags & bound_bit) != 0;
         like.single = gain.like.random_property != 0 || gain.like.text_id.has_value() || gain.like.gift_creator_id.has_value() || !gain.enchantments.empty();
-        if (auto const stored = after.gain(like, static_cast<std::uint32_t>(gain.like.stack_count), static_cast<std::uint32_t>(n)); !stored)
+        auto const count = static_cast<std::uint32_t>(gain.like.stack_count);
+        auto const number = static_cast<std::uint32_t>(n);
+        if (auto const stored = gain.whole ? after.gain_whole(like, count, number) : after.gain(like, count, number); !stored)
             return cm::unexpected(stored.error());
     }
     return Plan{std::pair{before, std::move(after)}};
@@ -347,6 +352,26 @@ cm::expected<std::vector<Got>, Refusal> settle(MapCopy& m, entt::entity who, Dea
     if (!planned)
         return cm::unexpected(planned.error());
     return carry_out(m, who, deal, *planned);
+}
+
+cm::expected<RoomFound, Refusal> where_it_goes(MapCopy& m, entt::entity who, Deal const& deal)
+{
+    auto const planned = plan(m, who, deal);
+    if (!planned)
+        return cm::unexpected(planned.error());
+    auto const& [before, after] = planned->items.value();
+    auto const was = before.items();
+    auto const now = after.items();
+    for (std::size_t i = 0; i < now.size(); ++i)
+    {
+        auto const& held = now[i];
+        bool const is_new = i >= was.size();
+        if (held.count == 0 || (!is_new && held.count <= was[i].count))
+            continue;
+        auto const* const bag = held.place.bag == Spot::own ? nullptr : after.at({Spot::own, held.place.bag});
+        return RoomFound{.container = bag != nullptr ? bag->id : 0, .slot = held.place.slot, .onto = is_new ? 0 : held.id, .onto_count = is_new ? 0 : was[i].count};
+    }
+    return cm::unexpected(Refusal{Error::not_now, 0, 0});
 }
 
 cm::expected<void, Unfit> exchange(MapCopy& m, entt::entity a, Deal const& first, entt::entity b, Deal const& second)

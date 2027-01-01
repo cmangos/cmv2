@@ -402,6 +402,12 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
                             at->second.world->give_corpse_numbers(first, last);
                         else
                             at->second.world->give_item_ids(first, last);
+                    },
+                .notice =
+                    [weak, id](Guid guid, msg::Notice const& notice) {
+                        auto const self = weak.lock();
+                        if (auto const at = self ? self->realms.find(id) : std::map<RealmId, Realm>::iterator{}; self && at != self->realms.end())
+                            at->second.world->noticed(guid, notice);
                     }});
         if (!keeper)
             return log.error("no world for {}: {}", about.name, keeper.error());
@@ -432,6 +438,27 @@ struct Map::Impl : std::enable_shared_from_this<Impl>
                             auto const self = weak.lock();
                             if (auto const its = self ? self->realms.find(id) : std::map<RealmId, Realm>::iterator{}; self && its != self->realms.end())
                                 its->second.world->kept(a, b);
+                        });
+                    },
+                .post =
+                    [this, id, keeper = realm.keeper.get()](Guid guid, PostAction const& action) {
+                        return keeper->act(guid, action, [weak = weak_from_this(), id, guid](msg::EconomyReply const* reply) {
+                            auto const self = weak.lock();
+                            auto const its = self ? self->realms.find(id) : std::map<RealmId, Realm>::iterator{};
+                            return !self || its == self->realms.end() || its->second.world->posted(guid, reply, Clock::now());
+                        });
+                    },
+                .look =
+                    [this, id, keeper = realm.keeper.get()](Guid guid, std::uint64_t number, PostQuestion const& question) {
+                        keeper->look(guid, question, [weak = weak_from_this(), id, guid, number](PostAnswer const& answer) {
+                            auto const self = weak.lock();
+                            if (!self)
+                                return;
+                            asio::post(self->io, [weak, id, guid, number, answer] { // never from within what the world asks
+                                auto const there = weak.lock();
+                                if (auto const its = there ? there->realms.find(id) : std::map<RealmId, Realm>::iterator{}; there && its != there->realms.end())
+                                    its->second.world->answered(guid, number, answer, Clock::now());
+                            });
                         });
                     },
                 .who_is = [keeper = realm.keeper.get()](Guid guid) { keeper->who_is(guid); }},

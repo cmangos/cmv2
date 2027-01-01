@@ -4,6 +4,7 @@
 
 #include "map/world/Bodies.h"
 #include "map/world/Items.h"
+#include "map/world/Mail.h"
 #include "map/world/MapCopy.h"
 #include "map/world/Names.h"
 #include "map/world/Retention.h"
@@ -37,6 +38,7 @@ struct Shared
     Names names{};
     Bodies bodies{};
     Goods goods{};
+    std::map<Guid, PostOffice> posts{}; // of those who asked something of it
     Weathers weathers{};
     Fleet fleet{};
     std::uint32_t last_trade = 0; // its number, for the clients

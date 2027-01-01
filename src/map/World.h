@@ -8,6 +8,7 @@
 
 #include "game/client/packets/World.h"
 #include "map/Arrival.h"
+#include "map/Post.h"
 #include "rules/Game.h"
 #include "map/Tables.h"
 
@@ -66,6 +67,9 @@ public:
         // Two exchange something: change() does it here, for the two or for neither, within this call, and it is to be kept for the two or for
         // neither: kept(), once it is. False: change() said no, or was not called. Without it, nothing is kept at all.
         std::function<bool(Guid, Guid, std::function<bool()> const& change)> together{};
+        // The store is asked for this (Keeper::act): posted() has the answer. False: not now.
+        std::function<bool(Guid, PostAction const&)> post{};
+        std::function<void(Guid, std::uint64_t number, PostQuestion const&)> look{}; // answered() with the same number, not within this call
         std::function<void(Guid)> who_is{};  // a client asks for the name of one that never came in: named(), when it is known
     };
 
@@ -89,6 +93,10 @@ public:
     void give_corpse_numbers(std::uint64_t first, std::uint64_t last);
     [[nodiscard]] std::uint64_t corpse_numbers_left() const noexcept;
 
+    // What Handlers::post was asked for; nothing: it was not done. False: what it says could not be done here.
+    [[nodiscard]] bool posted(Guid guid, link::msg::EconomyReply const* reply, Clock::time_point now);
+    void answered(Guid guid, std::uint64_t number, PostAnswer const& answer, Clock::time_point now);
+    void noticed(Guid guid, link::msg::Notice const& notice);
     void kept(Guid a, Guid b); // what Handlers::together was asked for them
     // Numbers for the items to come, that the store gave; how many are left.
     void give_item_ids(std::uint64_t first, std::uint64_t last);

@@ -84,7 +84,8 @@ struct Deal
         std::vector<link::msg::gen::ItemEnchantmentRow> enchantments{}; // of a single one; their item_id is not read
         std::vector<link::msg::gen::ItemSpellChargeRow> charges{};      // likewise
         std::vector<link::msg::gen::ItemGiftRow> gifts{};               // likewise
-        bool moved = false; // the very item like.item_id, that another loses: exchange() alone
+        bool moved = false; // the very item like.item_id, that another loses: exchange(), or a letter
+        bool whole = false; // all of it in one place, as the letters give it: on one stack that has room for all, else apart
     };
     struct Loss
     {
@@ -107,6 +108,15 @@ struct Got
 // A new item as it is made: whole, for its time. None: there is no such item, or nobody knows.
 [[nodiscard]] std::optional<Deal::Gain> fresh(MapCopy& m, std::uint32_t entry, std::uint32_t count);
 [[nodiscard]] cm::expected<std::vector<Got>, items::Refusal> settle(MapCopy& m, entt::entity who, Deal const& deal);
+// Where the one gain of this deal would go: in a free place, or on an item it has.
+struct RoomFound
+{
+    std::uint64_t container = 0; // the bag it is in, its number at the store; 0: none
+    std::uint8_t slot = 0;
+    std::uint64_t onto = 0; // the item at that place; 0: none
+    std::uint32_t onto_count = 0;
+};
+[[nodiscard]] cm::expected<RoomFound, items::Refusal> where_it_goes(MapCopy& m, entt::entity who, Deal const& deal);
 // Two players at once, `first` for one and `second` for the other: both, or neither. An item one loses and the other gains keeps its number.
 struct Unfit
 {

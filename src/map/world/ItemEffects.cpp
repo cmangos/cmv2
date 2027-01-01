@@ -97,6 +97,8 @@ CastResult why_not_used(MapCopy const& m, entt::entity who, entt::entity on, gam
 {
     if (item.used_up != 0 && !has_item(m, who, item.used_up))
         return CastResult::item_gone;
+    if (auto const id = item.used_up != 0 ? item.used_up : item.charged; id != 0 && leaves_by_mail(m, who, id))
+        return CastResult::item_gone;
     if (!item.consumable)
         return CastResult::none;
     auto why = CastResult::none;

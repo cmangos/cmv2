@@ -54,6 +54,11 @@ cm::expected<std::shared_ptr<Keeper>, std::string> Keeper::open(
             return keeper->lose(at->first);
         }
         keeper->m_log.warning("{}: character {} is written again as a whole, the store missed something", keeper->m_name, guid);
+        if (at->second.acting)
+        {
+            at->second.whole_then = true;
+            return;
+        }
         keeper->take_state(at->first, at->second);
         keeper->write(at->first, at->second, at->second.last.has_value(), true);
     });
@@ -129,6 +134,12 @@ void Keeper::came(std::shared_ptr<link::Connection> const& connection)
         if (self && to && !self->m_stopped)
             self->asked_back(to, wanted);
     });
+    connection->on<msg::Notice>([weak, from = std::weak_ptr{connection}](msg::Notice const& notice) {
+        auto const self = weak.lock();
+        auto const to = from.lock();
+        if (self && to && !self->m_stopped)
+            self->noticed(to, notice);
+    });
     // The store is about to stop: what is played is written, and nobody plays until it is back.
     connection->on_drain([weak, from = std::weak_ptr{connection}](std::string const& /*why*/) {
         auto const self = weak.lock();
@@ -140,12 +151,23 @@ void Keeper::came(std::shared_ptr<link::Connection> const& connection)
                 all.push_back(guid);
         for (auto const guid : all)
             self->m_handlers.wanted(guid, WorldLeftReason::stopping);
-        self->m_outbox->when_empty([from] {
-            if (auto const to = from.lock())
-                to->goodbye(link::GoodbyeReason::drain, "drained");
-        });
+        self->drained(from);
     });
     hello(connection);
+}
+
+// All is written: even what follows the answer to an action, that is not there yet when the action goes.
+void Keeper::drained(std::weak_ptr<link::Connection> const& to)
+{
+    m_outbox->when_empty([weak = weak_from_this(), to] {
+        auto const self = weak.lock();
+        auto const connection = to.lock();
+        if (!self || !connection)
+            return;
+        if (!self->m_outbox->empty())
+            return self->drained(to);
+        connection->goodbye(link::GoodbyeReason::drain, "drained");
+    });
 }
 
 void Keeper::hello(std::shared_ptr<link::Connection> const& connection)
@@ -213,6 +235,17 @@ void Keeper::asked_back(std::shared_ptr<link::Connection> const& from, msg::Retu
     else if (!at->second.last)
         m_handlers.wanted(wanted.character, WorldLeftReason::returned);
     (void)from->notify(msg::CommandAck{.command_id = wanted.command_id, .result = result, .code = 0, .value = 0, .detail = {}});
+}
+
+void Keeper::noticed(std::shared_ptr<link::Connection> const& from, msg::Notice const& notice)
+{
+    auto const at = m_held.find(notice.character);
+    auto const result = at == m_held.end() || !at->second.in_world || at->second.last ? link::CommandResult::not_loaded
+        : at->second.epoch != notice.epoch                                           ? link::CommandResult::stale
+                                                                                     : link::CommandResult::done;
+    (void)from->notify(msg::CommandAck{.command_id = notice.command_id, .result = result, .code = 0, .value = 0, .detail = {}});
+    if (result == link::CommandResult::done && m_handlers.notice)
+        m_handlers.notice(notice.character, notice);
 }
 
 // --- A character ---
@@ -320,7 +353,7 @@ void Keeper::write(Guid guid, Held& held, bool leaves, bool whole)
 bool Keeper::together(Guid a, Guid b, std::function<bool()> const& change, std::function<void()> kept)
 {
     std::array const both{m_held.find(a), m_held.find(b)};
-    if (m_stopped || !m_ready || a == b || std::ranges::any_of(both, [&](auto const& one) { return one == m_held.end() || !one->second.in_world || one->second.last; }))
+    if (m_stopped || !m_ready || a == b || std::ranges::any_of(both, [&](auto const& one) { return one == m_held.end() || !one->second.in_world || one->second.last || one->second.acting; }))
         return false;
     // The store looks whether they have as much together after as before: nothing else is in the write of the two.
     for (auto const& one : both)
@@ -386,13 +419,160 @@ bool Keeper::shared_since(Guid guid, Epoch epoch, link::Seq from) const
     });
 }
 
+// --- What the store alone can do ---
+
+namespace
+{
+
+template <class T>
+msg::EconomyParty& party_of(T& action)
+{
+    if constexpr (requires { action.sender; })
+        return action.sender;
+    else
+        return action.receiver;
+}
+
+// What the store says it has now.
+void take_change(gen::CharacterRows& rows, msg::PartyChange const& change)
+{
+    if (rows.character_progress)
+        rows.character_progress->money = change.money;
+    auto const forget = [&](std::int64_t id) {
+        auto const its = [id](auto const& row) { return row.item_id == id; };
+        std::erase_if(rows.item, its);
+        std::erase_if(rows.item_enchantment, its);
+        std::erase_if(rows.item_spell_charge, its);
+        std::erase_if(rows.item_gift, its);
+        std::erase_if(rows.item_loot, its);
+    };
+    for (auto const id : change.items_removed)
+        forget(static_cast<std::int64_t>(id));
+    auto const& more = change.items_added;
+    for (auto const& row : more.item) // one it had may be there as it is now
+        forget(row.item_id);
+    std::ranges::copy(more.item, std::back_inserter(rows.item));
+    std::ranges::copy(more.item_enchantment, std::back_inserter(rows.item_enchantment));
+    std::ranges::copy(more.item_spell_charge, std::back_inserter(rows.item_spell_charge));
+    std::ranges::copy(more.item_gift, std::back_inserter(rows.item_gift));
+    std::ranges::copy(more.item_loot, std::back_inserter(rows.item_loot));
+}
+
+} // namespace
+
+template <class T>
+bool Keeper::act_as(Guid guid, T const& action, Acted done)
+{
+    auto const at = m_held.find(guid);
+    if (m_stopped || !m_ready || at == m_held.end() || !at->second.in_world || at->second.last || at->second.acting)
+        return false;
+    auto& held = at->second;
+    take_state(guid, held);
+    write(guid, held, false, false);
+    auto const seqs = m_outbox->request<T>(
+        {{guid, held.epoch}},
+        [&](std::span<link::Seq const> given) {
+            auto out = action;
+            out.key = m_keys.next();
+            party_of(out) = {.character = guid, .epoch = held.epoch, .seq = given.front()};
+            return out;
+        },
+        [weak = weak_from_this(), guid, epoch = held.epoch, done = std::move(done)](cm::expected<msg::EconomyReply, link::Error> const& reply) {
+            if (auto const self = weak.lock())
+                self->acted(guid, epoch, reply, done);
+        });
+    if (!seqs)
+    {
+        m_log.error("{}: what character {} asks the store cannot be sent: {}", m_name, guid, seqs.error().message);
+        return false;
+    }
+    held.acting = true;
+    return true;
+}
+
+bool Keeper::act(Guid guid, PostAction const& action, Acted done)
+{
+    return std::visit([&](auto const& one) { return act_as(guid, one, std::move(done)); }, action);
+}
+
+void Keeper::acted(Guid guid, Epoch epoch, cm::expected<msg::EconomyReply, link::Error> const& reply, Acted const& done)
+{
+    auto const at = m_held.find(guid);
+    if (at == m_held.end() || at->second.epoch != epoch)
+        return;
+    auto& held = at->second;
+    held.acting = false;
+    if (!reply && reply.error().code == link::Errc::refused) // it is being dropped: lose()
+        return;
+    bool const is_done = reply && reply->result == msg::EconomyResult::ok;
+    if (is_done)
+        for (auto const& change : reply->changes)
+            if (change.character == guid)
+            {
+                take_change(held.sent, change);
+                if (held.leaves_then)
+                    take_change(held.rows, change);
+            }
+    bool const whole = std::exchange(held.whole_then, false);
+    if (held.leaves_then)
+        return write(guid, held, true, whole);
+    if (!done(reply ? &*reply : nullptr))
+    {
+        m_log.error("{}: what the store did for character {} cannot be done here: it is out, as it is there", m_name, guid);
+        asio::post(m_io, [weak = weak_from_this(), guid, epoch] {
+            auto const self = weak.lock();
+            if (!self || self->m_stopped)
+                return;
+            if (auto const one = self->m_held.find(guid); one != self->m_held.end() && one->second.epoch == epoch)
+                self->lose(guid);
+        });
+        return;
+    }
+    if (!whole)
+        return;
+    if (auto const still = m_held.find(guid); still != m_held.end() && !still->second.acting && !still->second.last)
+    {
+        take_state(guid, still->second);
+        write(guid, still->second, false, true);
+    }
+}
+
+void Keeper::look(Guid guid, PostQuestion const& question, std::function<void(PostAnswer const&)> done)
+{
+    auto const at = m_held.find(guid);
+    auto const to = m_ready && !m_stopped && at != m_held.end() ? m_link->connection() : nullptr;
+    if (!to)
+        return done({});
+    std::visit(
+        [&](auto asked) {
+            if constexpr (requires { asked.character; })
+            {
+                asked.character = guid;
+                asked.epoch = at->second.epoch;
+            }
+            using Reply = typename decltype(asked)::Reply;
+            to->request(asked, [done = std::move(done), alive = weak_from_this()](cm::expected<Reply, link::Error> const& reply) {
+                if (auto const self = alive.lock(); self && !self->m_stopped)
+                    done(reply ? PostAnswer{*reply} : PostAnswer{});
+            });
+        },
+        question);
+}
+
 void Keeper::leave(Guid guid, WorldLeftReason why)
 {
     auto const at = m_held.find(guid);
     if (at == m_held.end() || !at->second.in_world || at->second.last)
         return;
+    if (at->second.leaves_then)
+        return;
     at->second.why = why;
     take_state(guid, at->second);
+    if (at->second.acting) // what it has is not known until the store answers
+    {
+        at->second.leaves_then = true;
+        return;
+    }
     write(guid, at->second, true, false);
 }
 
@@ -405,7 +585,7 @@ void Keeper::soon(Guid guid)
 void Keeper::turn(std::chrono::steady_clock::time_point now)
 {
     for (auto& [guid, held] : m_held)
-        if (held.in_world && !held.last && now >= held.next)
+        if (held.in_world && !held.last && !held.acting && now >= held.next)
         {
             held.next = now + m_options.every;
             take_state(guid, held);

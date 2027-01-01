@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// What a client asks of the time, of its zone, of its mail; and where a game master is.
+// What a client asks of the time, of its zone; and where a game master is.
 #include "game/client/packets/World.h"
 #include "game/client/packets/WorldInfo.h"
 #include "map/world/Aboard.h"
@@ -40,11 +40,6 @@ void on_time(MapCopy& m, entt::entity who, Packet const& /*empty*/)
     auto const now = std::chrono::system_clock::now();
     auto const day = std::chrono::duration_cast<std::chrono::seconds>(now.time_since_epoch()) % 24h;
     m.send(who, Opcode::SMSG_QUERY_TIME_RESPONSE, client::write_query_time_response(now, static_cast<std::uint32_t>((24h - day).count())));
-}
-
-void on_mail_time(MapCopy& m, entt::entity who, Packet const& /*empty*/)
-{
-    m.send(who, Opcode::MSG_QUERY_NEXT_MAIL_TIME, client::write_next_mail_time(false));
 }
 
 void on_zone(MapCopy& m, entt::entity who, Packet const& packet)
@@ -98,7 +93,6 @@ void questions(Subjects& to)
 {
     to.packet(Opcode::CMSG_PLAYED_TIME, &on_played);
     to.packet(Opcode::CMSG_QUERY_TIME, &on_time);
-    to.packet(Opcode::MSG_QUERY_NEXT_MAIL_TIME, &on_mail_time);
     to.packet(Opcode::CMSG_ZONEUPDATE, &on_zone);
     to.packet(Opcode::CMSG_REQUEST_RAID_INFO, &on_raids);
     to.packet(Opcode::CMSG_MEETINGSTONE_INFO, &on_meeting_stone);

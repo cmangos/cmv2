@@ -27,6 +27,7 @@ The plan:
 | Talents, in the three versions; two sets of them and glyphs in 3.3.5a. Which spells they change comes, before 3.3.5a, from a file you may make (`src/game/spells/ClassMasks.h`) | done, no trainer yet |
 | Dying: the ghost, the graveyard, the corpse taken back, another player's resurrection, falls. Whom each graveyard serves comes from a file you may make (`src/gamedata/Graveyards.h`) | done, no spirit healer yet |
 | The dungeon finder of 3.3.5a: roles, queue, proposal, party, votes | done, up to the door: no dungeon is open yet |
+| Letters between players: items, money, cash on delivery, sent back, kept as an item, to anyone of the realm wherever he is | done; no mailbox in the world yet: a game master puts one down, `.mailbox` |
 | Two players trade: items and money, for the two or for neither, whatever falls | done, no enchantment of what the last place shows yet |
 | Reputations with the factions, war and peace; titles; helm and cloak hidden; looking at another player | done, no way to win one yet but a game master's |
 | Tickets to the game masters, in the three versions; the calendar of 3.3.5a: events, guests, answers, those of a guild | done; no letter says yet that an event is gone |
