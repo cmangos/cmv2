@@ -146,6 +146,10 @@ bool is_handled(link::Expansion version, std::uint16_t aura) noexcept
     case aura_kind::absorbs:
     case aura_kind::absorbs_for_mana:
     case aura_kind::damage_taken:
+    case aura_kind::walks_on_water:
+    case aura_kind::falls_slowly:
+    case aura_kind::hovers:
+    case aura_kind::falls_safely:
     case aura_kind::healing_taken:
     case aura_kind::modifies:
     case aura_kind::modifies_a_part:

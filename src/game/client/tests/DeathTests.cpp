@@ -74,12 +74,12 @@ BOOST_AUTO_TEST_CASE(an_offer_and_its_answer)
 BOOST_AUTO_TEST_CASE(it_walks_on_water)
 {
     VersionOf const scope{Expansion::classic};
-    BOOST_TEST(!read_water_walk_ack(from_hex("a241")).has_value());
+    BOOST_TEST(!read_move_mode_ack(from_hex("a241")).has_value());
     MoveOrderAck said{.guid = 7, .counter = 4, .movement = MovementInfo{}};
     said.movement->x = 5;
     auto body = write_move_order_ack(said);
     body.insert(body.end(), {0, 0, 0x80, 0x3F});
-    auto const read = read_water_walk_ack(body);
+    auto const read = read_move_mode_ack(body);
     BOOST_TEST_REQUIRE(read.has_value());
     BOOST_TEST(read->guid == 7U);
     BOOST_TEST(read->movement.value().x == 5);

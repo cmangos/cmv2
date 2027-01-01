@@ -52,6 +52,14 @@ cm::expected<MoveOrderAck, std::string> read_move_order_ack(std::span<const std:
     return ack;
 }
 
+cm::expected<MoveOrderAck, std::string> read_move_mode_ack(std::span<const std::uint8_t> body)
+{
+    constexpr std::size_t of_the_word = 4;
+    if (body.size() < of_the_word)
+        return cm::unexpected(std::string{"the acknowledgement of a way to move: cut short"});
+    return read_move_order_ack(body.first(body.size() - of_the_word));
+}
+
 std::vector<std::uint8_t> write_move_order_ack(MoveOrderAck const& ack)
 {
     std::vector<std::uint8_t> out;

@@ -10,6 +10,7 @@
 #include "map/world/Book.h"
 #include "map/world/Controls.h"
 #include "map/world/Emotes.h"
+#include "map/world/MoveModes.h"
 #include "map/world/OwnAuras.h"
 #include "map/world/Recoveries.h"
 #include "map/world/Shared.h"
@@ -480,6 +481,7 @@ void settle(MapCopy& m, entt::entity who)
     }
     refresh_stats(m, who);
     refresh_speeds(m, who);
+    refresh_move_modes(m, who);
     refresh_drive(m, who);
     tell_modifiers(m, who);
     show_auras(m, who);

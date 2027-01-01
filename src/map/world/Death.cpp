@@ -2,9 +2,11 @@
 #include "map/world/Death.h"
 
 #include "game/client/packets/Death.h"
+#include "game/combat/Damage.h"
 #include "game/spells/Attributes.h"
 #include "game/spells/CastResult.h"
 #include "map/world/Aboard.h"
+#include "map/world/AuraRules.h"
 #include "map/world/Auras.h"
 #include "map/world/Blows.h"
 #include "map/world/Bodies.h"
@@ -16,9 +18,10 @@
 #include "map/world/Fighting.h"
 #include "map/world/Groups.h"
 #include "map/world/Happenings.h"
+#include "map/world/Immunities.h"
 #include "map/world/Logout.h"
+#include "map/world/MoveModes.h"
 #include "map/world/Moves.h"
-#include "map/world/Orders.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
 #include "map/world/Spells.h"
@@ -107,12 +110,6 @@ void stop_timers(MapCopy const& m, entt::entity who)
 {
     for (std::uint32_t which = 0; which < timers; ++which)
         m.send(who, Opcode::SMSG_STOP_MIRROR_TIMER, client::write_stop_mirror_timer(which));
-}
-
-void walk_on_water(MapCopy& m, entt::entity who, bool on)
-{
-    auto const counter = next_order(m, who);
-    m.send(who, on ? Opcode::SMSG_MOVE_WATER_WALK : Opcode::SMSG_MOVE_LAND_WALK, client::write_move_order({.guid = m.ref(who).guid, .counter = counter}));
 }
 
 void save_soon(MapCopy const& m, entt::entity who)
@@ -258,15 +255,6 @@ void on_answer(MapCopy& m, entt::entity who, Packet const& packet)
     send_to(m, who, offer.to);
 }
 
-// It says it obeyed: where it is counts.
-void on_water_walk_ack(MapCopy& m, entt::entity who, Packet const& packet)
-{
-    auto const ack = client::read_water_walk_ack(packet.body);
-    if (ack && ack->guid == m.ref(who).guid && ack->movement && !stands_rooted(m, who))
-        // It falls, from no height: as a heartbeat, the clients of the others would play that fall with the speed of its last jump.
-        move(m, who, *ack->movement, Opcode::MSG_MOVE_WATER_WALK, true);
-}
-
 // --- With its player ---
 
 void enter(MapCopy& m, entt::entity who)
@@ -302,7 +290,7 @@ void arrive(MapCopy& m, entt::entity who)
     if (!is<Ghost>(m, who))
         return;
     m.send(who, Opcode::SMSG_CORPSE_RECLAIM_DELAY, client::write_reclaim_delay(ms_before_its_corpse(m, who)));
-    walk_on_water(m, who, true);
+    walks_as_a_ghost(m, who, true);
 }
 
 // --- Its commands ---
@@ -398,7 +386,7 @@ void release(MapCopy& m, entt::entity who)
     // up when it comes back. However far its graveyard is.
     m.registry().emplace_or_replace<Fading>(who, Fading{.until = m.now() + fades_after});
     m.later(m.now() + fades_after, who, [](MapCopy& map, entt::entity whose, Deadline const&) { map.look_again(whose); });
-    walk_on_water(m, who, true);
+    walks_as_a_ghost(m, who, true);
     stop_timers(m, who);
     lay_body(m, who);
     if (graveyard != nullptr)
@@ -419,7 +407,7 @@ void revive(MapCopy& m, entt::entity who, Restored const& with)
         for (auto const spell : {ghost_spell, wisp_spell})
             remove_auras_of(m, who, spell);
         settle(m, who);
-        walk_on_water(m, who, false);
+        walks_as_a_ghost(m, who, false);
         leave_bones(m, who);
     }
     else
@@ -440,11 +428,8 @@ void revive(MapCopy& m, entt::entity who, Restored const& with)
 void fall(MapCopy& m, entt::entity who, float height)
 {
     constexpr float harmless = 14.57F; // yards: what is lost beyond them was measured on the official servers
-    constexpr std::uint16_t feather_fall = 105;
-    constexpr std::uint16_t hovers = 106;
-    constexpr std::uint16_t safe_fall = 144;
     auto const safe = yards_of(m, Rule::fall_safe_height);
-    if (height < safe || life_of(m, who) != Life::alive)
+    if (height < safe || life_of(m, who) != Life::alive || immune_to_damage(m, who, combat::physical, nullptr))
         return;
     height -= safe - harmless;
     for (auto const& aura : m.registry().get<Auras>(who).all)
@@ -452,9 +437,9 @@ void fall(MapCopy& m, entt::entity who, float height)
             for (std::size_t i = 0; i < 3; ++i)
             {
                 auto const kind = (aura.effects >> i & 1U) != 0 ? spell->effect_aura.at(i) : std::uint16_t{0};
-                if (kind == feather_fall || kind == hovers)
+                if (kind == aura_kind::falls_slowly || kind == aura_kind::hovers)
                     return;
-                if (kind == safe_fall)
+                if (kind == aura_kind::falls_safely)
                     height -= static_cast<float>(aura.amounts.at(i));
             }
     auto const most = m.get(who, Field::UNIT_FIELD_MAXHEALTH);
@@ -537,7 +522,6 @@ void death(Subjects& to)
     to.packet(Opcode::MSG_CORPSE_QUERY, &on_where_is_my_corpse);
     to.packet(Opcode::CMSG_RECLAIM_CORPSE, &on_reclaim);
     to.packet(Opcode::CMSG_RESURRECT_RESPONSE, &on_answer);
-    to.packet(Opcode::CMSG_MOVE_WATER_WALK_ACK, &on_water_walk_ack);
     to.command({"die", &die_now});
     to.command({"revive", &revive_now});
     to.carries<Dead>();

@@ -30,6 +30,8 @@ using link::Expansion;
 namespace
 {
 
+constexpr std::uint32_t kept = f::root | f::water_walking | f::safe_fall | f::hover; // whatever it does, and wherever it is set down
+
 constexpr std::uint32_t moves_per_second = 200; // more than any hand can do, or any mouse
 constexpr std::int32_t most_ahead_ms = 500;     // of our clock: a client whose clock runs
 
@@ -145,7 +147,7 @@ MovementInfo motion_now(MapCopy const& m, entt::entity who)
     auto out = motion.last;
     out.time = motion.told_ms + static_cast<std::uint32_t>(std::max(static_cast<std::int32_t>(m.now_ms() - motion.told_ms), 0));
     if (!motion.moved)
-        out.flags &= f::root;
+        out.flags &= kept;
     if (auto const berth = berth_of(m, who))
     {
         auto const& here = m.place(who); // its ship carried it since
@@ -157,6 +159,18 @@ MovementInfo motion_now(MapCopy const& m, entt::entity who)
         out.transport = *berth;
     }
     return out;
+}
+
+void keep_mode(MapCopy& m, entt::entity who, std::uint32_t flag, bool on)
+{
+    auto& flags = m.registry().get<Motion>(who).last.flags;
+    flags = on ? flags | flag : flags & ~flag;
+}
+
+void falls_from_here(MapCopy& m, entt::entity who)
+{
+    if (auto* const motion = m.registry().try_get<Motion>(who))
+        motion->top = m.place(who).z;
 }
 
 void root_at_once(MapCopy& m, entt::entity who)
@@ -241,7 +255,7 @@ void halt(MapCopy& m, entt::entity who)
 void carry(MapCopy& m, entt::entity who, Place const& place)
 {
     auto& motion = m.registry().get<Motion>(who);
-    motion.last.flags &= f::root;
+    motion.last.flags &= kept;
     motion.last.x = place.x;
     motion.last.y = place.y;
     motion.last.z = place.z;
@@ -261,7 +275,7 @@ MovementInfo set_down(MapCopy& m, entt::entity who, Place const& place)
     auto const before = motion_now(m, who);
     step_off(m, who);
     MovementInfo info;
-    info.flags = before.flags & f::root;
+    info.flags = before.flags & kept;
     info.time = before.time;
     info.x = place.x;
     info.y = place.y;

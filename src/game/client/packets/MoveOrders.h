@@ -6,7 +6,12 @@
 //   SMSG_FORCE_MOVE_ROOT, SMSG_FORCE_MOVE_UNROOT          packed GUID, u32 counter
 //   CMSG_FORCE_MOVE_ROOT_ACK, CMSG_FORCE_MOVE_UNROOT_ACK  u64 GUID (3.3.5a: packed), u32 counter, MovementInfo
 //
-// The others are told MSG_MOVE_ROOT or MSG_MOVE_UNROOT, as a movement (write_moved, Movement.h).
+//   SMSG_MOVE_WATER_WALK, SMSG_MOVE_LAND_WALK             likewise, and the two pairs below
+//   SMSG_MOVE_FEATHER_FALL, SMSG_MOVE_NORMAL_FALL
+//   SMSG_MOVE_SET_HOVER, SMSG_MOVE_UNSET_HOVER
+//   CMSG_MOVE_WATER_WALK_ACK, CMSG_MOVE_FEATHER_FALL_ACK, CMSG_MOVE_HOVER_ACK    as the others, then f32: 1 it is so, 0 it is not any more
+//
+// The others are told MSG_MOVE_WATER_WALK, MSG_MOVE_FEATHER_FALL, MSG_MOVE_HOVER, both ways; MSG_MOVE_ROOT or MSG_MOVE_UNROOT, as a movement (write_moved, Movement.h).
 //
 // For who sends them:
 //   - Never an acknowledgement: of an order about a unit the client does not know; in 1.12.1, of a push given to one that is
@@ -60,6 +65,8 @@ struct MoveOrderAck
 
 // CMSG_FORCE_MOVE_ROOT_ACK's and CMSG_FORCE_MOVE_UNROOT_ACK's, for the process's version.
 [[nodiscard]] cm::expected<MoveOrderAck, std::string> read_move_order_ack(std::span<const std::uint8_t> body);
+// CMSG_MOVE_WATER_WALK_ACK's, CMSG_MOVE_FEATHER_FALL_ACK's, CMSG_MOVE_HOVER_ACK's: what it says of it is in the flags of its movement too.
+[[nodiscard]] cm::expected<MoveOrderAck, std::string> read_move_mode_ack(std::span<const std::uint8_t> body);
 // The same, written as the client sends it (the tests).
 [[nodiscard]] std::vector<std::uint8_t> write_move_order_ack(MoveOrderAck const& ack);
 

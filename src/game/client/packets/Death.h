@@ -12,8 +12,6 @@
 //   CMSG_RECLAIM_CORPSE          u64 GUID of the corpse, or 0 when its client does not see it
 //   SMSG_RESURRECT_REQUEST       u64 who offers, u32 size, a text with its zero, u8 by a spirit healer, u8 after the delay of the corpse
 //   CMSG_RESURRECT_RESPONSE      u64 who offered, u8 accepted
-//   SMSG_MOVE_WATER_WALK, SMSG_MOVE_LAND_WALK    an order (MoveOrders.h)
-//   CMSG_MOVE_WATER_WALK_ACK     its acknowledgement: as the others, then a word
 //
 // The corpse itself, for those who see it: one block of SMSG_UPDATE_OBJECT, CREATE_OBJECT (2), packed GUID, u8 7, the update flags, its place,
 // then its values:
@@ -90,7 +88,6 @@ struct ResurrectAnswer
 };
 [[nodiscard]] cm::expected<ResurrectAnswer, std::string> read_resurrect_response(std::span<const std::uint8_t> body);
 [[nodiscard]] cm::expected<std::uint64_t, std::string> read_reclaim_corpse(std::span<const std::uint8_t> body);
-[[nodiscard]] cm::expected<MoveOrderAck, std::string> read_water_walk_ack(std::span<const std::uint8_t> body);
 
 // The block that creates a corpse, up to its values (write_values), appended to `out`.
 template <link::Expansion E>

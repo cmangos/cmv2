@@ -20,6 +20,7 @@ SUBJECT(reputation)
 SUBJECT(titles)
 SUBJECT(helm_and_cloak)
 SUBJECT(speeds)
+SUBJECT(move_modes) // before death
 SUBJECT(recoveries)
 SUBJECT(spell_modifiers)
 SUBJECT(runes)

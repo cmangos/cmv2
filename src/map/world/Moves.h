@@ -26,6 +26,10 @@ struct Motion
 [[nodiscard]] client::MovementInfo motion_now(MapCopy const& m, entt::entity who);
 // What its client says it does, checked. Told to the others as `told`, or not.
 void move(MapCopy& m, entt::entity who, client::MovementInfo info, client::Opcode told, bool relayed);
+// What comes to it of itself, whatever it does: it goes on through a teleport.
+void keep_mode(MapCopy& m, entt::entity who, std::uint32_t flag, bool on);
+// A fall, if it is falling, begins here.
+void falls_from_here(MapCopy& m, entt::entity who);
 // Dead when its client comes: as if it had said it stands rooted.
 void root_at_once(MapCopy& m, entt::entity who);
 // It stands where its last movement put it, whatever its client says.

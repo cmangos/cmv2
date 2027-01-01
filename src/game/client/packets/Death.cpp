@@ -116,13 +116,6 @@ cm::expected<std::uint64_t, std::string> read_reclaim_corpse(std::span<const std
     return guid;
 }
 
-cm::expected<MoveOrderAck, std::string> read_water_walk_ack(std::span<const std::uint8_t> body)
-{
-    if (body.size() < 4)
-        return cm::unexpected(std::string{"CMSG_MOVE_WATER_WALK_ACK: cut short"});
-    return read_move_order_ack(body.first(body.size() - 4));
-}
-
 template <link::Expansion E>
 void write_create_corpse_block(std::vector<std::uint8_t>& out, std::uint64_t guid, float x, float y, float z, float orientation)
 {
