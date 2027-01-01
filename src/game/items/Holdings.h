@@ -165,7 +165,9 @@ public:
     // What the server gives and takes.
     // `count` of a kind, in as many stacks as it needs, first on those it has: `like` says the rest of each new one.
     Checked gain(Held const& like, std::uint32_t count, std::uint32_t number);
-    // The same, one stack of it at a place (a purchase dropped there): on what is there if it is alike, or worn; what
+    // One stack that is never shared out, as the letters give them: all of it on one that has room for all, else in a free place.
+    Checked gain_whole(Held const& like, std::uint32_t count, std::uint32_t number);
+    // The same as gain(), one stack of it at a place (a purchase dropped there): on what is there if it is alike, or worn; what
     // does not fit there, anywhere.
     Checked gain_at(Held const& like, std::uint32_t count, std::uint32_t number, Place to, Wearer const& who);
     // One of the things a new character has, put on if there is a free place to wear it (that it may is the caller's), else anywhere. How many

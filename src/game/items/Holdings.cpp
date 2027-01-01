@@ -852,6 +852,40 @@ Checked Holdings::gain(Held const& like, std::uint32_t count, std::uint32_t numb
     return {};
 }
 
+Checked Holdings::gain_whole(Held const& like, std::uint32_t count, std::uint32_t number)
+{
+    auto const& kind = *like.kind;
+    if (count == 0 || count > kind.stack)
+        return refuse(Error::cannot_stack);
+    if (auto const may = may_gain(kind, count); !may)
+        return may;
+    auto const i = birth(like, count, number);
+    auto const takes_all = [&](std::uint8_t bag, Range slots) {
+        for (unsigned s = slots.first; s < slots.end; ++s)
+        {
+            auto const at = index_at({bag, static_cast<std::uint8_t>(s)});
+            if (at == empty)
+                continue;
+            auto const into = static_cast<std::size_t>(at);
+            if (!merges(m_items[i], m_items[into]) || kind.stack - m_items[into].count < count)
+                continue;
+            merge(i, into, count);
+            return true;
+        }
+        return false;
+    };
+    if (takes_all(Place::own, m_keys) || takes_all(Place::own, m_tokens) || takes_all(Place::own, {slot::backpack_start, slot::backpack_end}))
+        return {};
+    auto const bags = bags_for(kind, {slot::bag_start, slot::bag_end});
+    for (std::size_t n = 0; n < bags.count; ++n)
+        if (takes_all(bags.slots[n], {0, bag_kind(bags.slots[n])->container_slots}))
+            return {};
+    m_items[i].single = true; // store_anywhere() would share it out
+    auto const stored = store_anywhere(i);
+    m_items[i].single = like.single;
+    return stored;
+}
+
 Checked Holdings::gain_at(Held const& like, std::uint32_t count, std::uint32_t number, Place to, Wearer const& who)
 {
     if (!valid(to) || to.bag == Place::anywhere || of_bank(to))

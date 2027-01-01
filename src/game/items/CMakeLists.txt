@@ -13,5 +13,5 @@ target_compile_features(cm_game_items PUBLIC cxx_std_23)
 
 # On items made up here; the client's own outfits too if CM_REAL_CLIENT_DATA says where they are, and CM_REAL_ITEMS the cards.
 cm_add_test(cm_game_items_tests DOMAINS items game
-    SOURCES tests/HoldingsTests.cpp tests/Main.cpp tests/StartOutfitTests.cpp
+    SOURCES tests/HoldingsTests.cpp tests/Main.cpp tests/StartOutfitTests.cpp tests/WholeStackTests.cpp
     LIBS cm::game_items cm::extract_manifest cm::paths)
