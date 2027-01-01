@@ -14,6 +14,7 @@
 #include <cm/crypto/Srp6.h>
 #include <cm/crypto/Totp.h>
 #include <cm/link/Limits.h>
+#include <cm/link/Text.h>
 
 #include <boost/asio/ip/address.hpp>
 #include <boost/json/array.hpp>
@@ -326,6 +327,19 @@ cm::expected<std::string, ApiError> realm_name(std::string_view name)
     return std::string{name};
 }
 
+// A carriage return is half of the end of a line, as some write it; what nobody would see at either end is not kept.
+cm::expected<std::string, ApiError> realm_motd(std::string_view text)
+{
+    if (!link::is_valid_text(text))
+        return fail(code::invalid_argument, "motd: not UTF-8");
+    std::string out{text};
+    std::erase(out, '\r');
+    constexpr std::string_view blank = " \n";
+    out.erase(out.find_last_not_of(blank) + 1);
+    out.erase(0, std::min(out.find_first_not_of(blank), out.size()));
+    return out;
+}
+
 cm::expected<std::string, ApiError> realm_address(std::string_view address)
 {
     bool const valid = !address.empty() && std::ranges::all_of(address, [](char c) {
@@ -388,7 +402,7 @@ cm::expected<json::object, ApiError> realm_json(store::Database& db, std::int64_
     json::object out;
     auto const read = for_rows(
         db.query("SELECT realm_id, name, expansion, realm_type, timezone, flags, allowed_security, address, port, is_online, "
-                 "(SELECT count(*) FROM rule_change c WHERE c.realm_id = realm.realm_id), state, max_players FROM realm WHERE realm_id = ?",
+                 "(SELECT count(*) FROM rule_change c WHERE c.realm_id = realm.realm_id), state, max_players, motd FROM realm WHERE realm_id = ?",
             id),
         [&](store::Statement const& row) {
             out["id"] = row.int64(0);
@@ -412,6 +426,7 @@ cm::expected<json::object, ApiError> realm_json(store::Database& db, std::int64_
             out["own_rules"] = row.int64(10); // changed for it alone
             out["state"] = row.text_view(11);
             out["max_players"] = row.int64(12);
+            out["motd"] = row.text_view(13);
         });
     if (!read)
         return cm::unexpected(read.error());
@@ -496,6 +511,13 @@ cm::expected<int, ApiError> write_realm_fields(store::Database& db, std::int64_t
     }
     if (auto const value = args.boolean("online"); value && done)
         done = set("UPDATE realm SET is_online = ? WHERE realm_id = ?", *value);
+    if (auto const value = args.text("motd"); value && done)
+    {
+        auto const motd = realm_motd(*value);
+        if (!motd)
+            return cm::unexpected(motd.error());
+        done = set("UPDATE realm SET motd = ? WHERE realm_id = ?", *motd);
+    }
     if (done && (args.has("address") || args.has("port")))
         done = check_realm_address(db, id);
     if (!done)

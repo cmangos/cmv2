@@ -19,6 +19,7 @@
 #include <cm/admin/Later.h>
 #include <cm/admin/Services.h>
 #include <cm/crypto/Random.h>
+#include <cm/link/Text.h>
 #include <cm/paths/Paths.h>
 #include <cm/paths/Private.h>
 #include <cm/supervise/Platform.h>
@@ -431,7 +432,8 @@ link::msg::RelayRealms LoginService::Impl::realms_for_the_relay() const
         std::from_chars(text.data(), text.data() + text.size(), port);
         if (port != 0)
             out.realms.push_back({.realm = static_cast<std::uint8_t>(realm.id), .name = realm.name,
-                .expansion = static_cast<link::Expansion>(realm.expansion), .port = port, .open = realm.is_open});
+                .expansion = static_cast<link::Expansion>(realm.expansion), .port = port, .open = realm.is_open,
+                .motd = link::sanitize_text(realm.motd, link::limits::motd)});
     }
     return out;
 }
@@ -640,7 +642,7 @@ json::object LoginService::Impl::status_with(std::optional<NetworkState> const& 
         shown.push_back(json::object{{"realm", number(realm.id)}, {"name", realm.name}, {"expansion", number(realm.expansion)},
             {"type", number(realm.icon)}, {"address", realm.address}, {"open", realm.is_open}, {"online", realm.online},
             {"state", realm_state_names.at(static_cast<std::size_t>(realm.state))}, {"players", number(realm.players)},
-            {"max_players", number(realm.max_players)}, {"allowed_security", number(realm.allowed_security)}});
+            {"max_players", number(realm.max_players)}, {"allowed_security", number(realm.allowed_security)}, {"motd", realm.motd}});
         if (relay_door)
             if (auto const why = relay_door->why_not().find(static_cast<std::uint8_t>(realm.id)); why != relay_door->why_not().end())
                 shown.back().get_object()["no_door"] = why->second;

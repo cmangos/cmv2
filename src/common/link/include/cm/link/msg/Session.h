@@ -124,6 +124,7 @@ struct RelayRealm
     Expansion expansion = Expansion::wotlk;
     std::uint16_t port = 1;
     bool open = false; // its owner wants it open
+    std::string motd{}; // the message of the day, its lines apart by a line feed; empty: none
 
     static void fields(auto& self, auto& io)
     {
@@ -132,6 +133,7 @@ struct RelayRealm
         io.enumeration(self.expansion, last_expansion);
         io.u16(self.port, std::uint16_t{1}, std::uint16_t{0xFFFF});
         io.boolean(self.open);
+        io.string(self.motd, limits::motd);
     }
     friend bool operator==(RelayRealm const&, RelayRealm const&) = default;
 };

@@ -13,6 +13,7 @@ inline constexpr std::size_t name = 64;   // peer, profile, software, realm name
 inline constexpr std::size_t host = 255;  // host names
 inline constexpr std::size_t token = 128; // enrolment token, as text
 inline constexpr std::size_t text = 1024; // free text: error and status messages
+inline constexpr std::size_t motd = 1024; // the message of the day of a realm
 inline constexpr std::size_t profiles = 64;
 inline constexpr std::size_t data = 16;
 inline constexpr std::size_t maps = 1024;

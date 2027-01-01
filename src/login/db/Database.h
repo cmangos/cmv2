@@ -11,6 +11,7 @@
 //   ip_ban          the banned addresses, one row each
 //   account_logon   one row per full login. client_build: 0, not known (it was not kept)
 //   realm           the realms; the id travels in one byte of the realm list
+//                   motd: the message of the day, its lines apart by a line feed; empty: none
 //   realm_build     the client builds a realm accepts, when they are not the usual ones of its expansion
 //   rule...         the rules of the game: the original, and what is changed of it, for all the realms or for one (rules/Database.h)
 //

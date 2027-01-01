@@ -168,6 +168,7 @@ BOOST_AUTO_TEST_CASE(accounts_bans_and_realms_for_people)
                "id  name     expansion  type   address    port  served_builds  online  state   players  max_players  allowed_security\n"
                "1   Orchard  tbc        pvp    127.0.0.1  8085  8606           yes     normal  7        0            0\n"
                "2   Ashwood  classic    rppvp  h          1     5875 6005      no      full    300      300          2\n");
+    BOOST_TEST(show("realm.list", R"({"realms":[{"id":1,"name":"Orchard","motd":"Hi\nBob"},{"id":2,"name":"Ashwood","motd":""}]})").ends_with("\nmessage of the day of Orchard: Hi\\nBob\n"));
     BOOST_TEST(show("ban.list", R"({"accounts":[{"id":3,"account":"BOB","expires_at":null}],"ips":[]})") ==
                "Account bans:\n  id  account  expires_at\n  3   BOB      permanent\nAddress bans:\n  (none)\n");
     BOOST_TEST(show("account.history", R"({"id":1,"name":"BOB","logons":[{"at":null,"ip":"10.0.0.1","client":"tbc"}],"bans":[],"others":[]})").starts_with("Logons:\n"));

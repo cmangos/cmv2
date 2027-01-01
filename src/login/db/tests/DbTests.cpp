@@ -12,6 +12,7 @@
 #include "login/db/Trash.h"
 #include "login/db/tests/TestData.h"
 
+#include <cm/link/Limits.h>
 #include <cm/store/Migrations.h>
 #include <cm/store/Settings.h>
 #include <cm/store/Writer.h>
@@ -330,6 +331,34 @@ BOOST_AUTO_TEST_CASE(the_worth_of_the_places_comes_with_the_twelfth_version)
     std::string const add = "INSERT INTO explore_experience (game_id, level_id, experience) VALUES (2, 80, 2200)";
     BOOST_TEST(old->exec(add).has_value());
     BOOST_TEST(refused(old->exec(add))); // one row for each level
+}
+
+// The thirteenth: a realm has its message of the day, none for those that are there.
+BOOST_AUTO_TEST_CASE(the_message_of_the_day_comes_with_the_thirteenth_version)
+{
+    auto twelfth = db::schema();
+    twelfth.migrations.resize(12);
+    auto thirteenth = db::schema();
+    thirteenth.migrations.resize(13);
+    TestDatabase old{false};
+    BOOST_REQUIRE(store::migrate(*old, twelfth, {.binary_version = "test", .now = 1, .backup = false}).has_value());
+    BOOST_REQUIRE(old->exec("INSERT INTO realm (realm_id, name, name_key, max_players) VALUES (3, 'Old', 'old', 500)").has_value());
+    auto const done = store::migrate(*old, thirteenth, {.binary_version = "test", .now = 2, .backup = false});
+    if (!done)
+        BOOST_FAIL(store::describe(done.error()));
+    BOOST_TEST((done->from == 12u && done->to == 13u));
+    auto const motd = [&] {
+        auto read = old->query("SELECT motd FROM realm WHERE realm_id = 3 AND max_players = 500");
+        BOOST_REQUIRE((read && read->next().value_or(false)));
+        return read->text(0);
+    };
+    BOOST_TEST(motd().empty());
+    // As long as it may be, in letters of two bytes, on two lines.
+    std::string longest = "\n";
+    while (longest.size() + 2 <= link::limits::motd)
+        longest += "\xC3\xA9";
+    BOOST_REQUIRE(old->exec("UPDATE realm SET motd = ? WHERE realm_id = 3", longest).has_value());
+    BOOST_TEST(motd() == longest);
 }
 
 BOOST_AUTO_TEST_CASE(the_database_of_another_program_is_refused)

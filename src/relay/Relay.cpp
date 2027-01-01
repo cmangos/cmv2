@@ -4,6 +4,7 @@
 #include "rules/Wire.h"
 
 #include "relay/ClientData.h"
+#include "relay/Motd.h"
 #include "relay/Tickets.h"
 #include "relay/Translate.h"
 
@@ -180,6 +181,7 @@ struct Client
     Clock::time_point enter_until;
     std::shared_ptr<ClientData> data; // what its client keeps here; nothing: it asked for nothing yet
     std::shared_ptr<Tickets> tickets; // what its character wrote to the game masters; nothing: it asked for nothing yet
+    bool greeted = false;             // in the world, and told its message of the day, if there is one
     bool settled = false;             // in the world, and past the moment when it hears of it
     bool data_refused = false;        // it said what no client says: written once
     std::uint64_t entries = 0; // begun: what comes of an older one is not for it any more
@@ -1434,6 +1436,8 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                         continue;
                     }
                     self->send(c, number, body);
+                    if (!c->greeted && packet.number == client::wire(before_motd()))
+                        self->say_motd(c);
                     if (packet.number == client::wire(Opcode::SMSG_NEW_WORLD))
                         c->heard = Clock::now(); // it loads another map: its silence counts from there, as for who enters
                     if (!c->created && self->social && packet.number == client::wire(Opcode::SMSG_UPDATE_OBJECT))
@@ -1561,6 +1565,7 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                 c->state = State::playing;
                 c->created = false;
                 c->settled = false;
+                c->greeted = false;
                 c->tickets.reset(); // of its last time there
                 self->log.info("{} is in the world of {}", c->session.account, c->realm.name);
                 VersionOf const scope{*c->version};
@@ -1706,6 +1711,17 @@ struct Relay::Impl : std::enable_shared_from_this<Impl>
                     self->after(c->realm_timer, self->options.times.again, [c](Impl& later) { later.say_its_realm(c); });
             },
             options.times.request);
+    }
+
+    // Once for each entry: not when it goes to another map. As it is now: the one its realm had when it connected may be old.
+    void say_motd(ClientPtr const& c)
+    {
+        c->greeted = true;
+        auto const realm = std::ranges::find(realms.realms, c->realm.realm, &msg::RelayRealm::realm);
+        if (realm == realms.realms.end())
+            return;
+        for (auto const& packet : motd_packets(realm->motd))
+            send(c, packet.opcode, packet.body);
     }
 
     // The map says when its client hears of what it keeps, and of which slots; the relay says what. The tutorials come behind: their place

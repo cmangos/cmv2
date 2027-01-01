@@ -221,7 +221,12 @@ std::string render(admin::CommandSpec const& command, json::value const& data)
         {
             constexpr std::array<std::string_view, 12> columns{"id", "name", "expansion", "type", "address", "port",
                 "served_builds", "online", "state", "players", "max_players", "allowed_security"};
-            return table(*rows, columns, "");
+            auto out = table(*rows, columns, "");
+            for (auto const& row : *rows)
+                if (auto const* realm = row.if_object())
+                    if (auto const* motd = realm->if_contains("motd"); motd != nullptr && motd->is_string() && !motd->get_string().empty())
+                        out += std::format("message of the day of {}: {}\n", scalar("", realm->at("name")), scalar("", *motd));
+            return out;
         }
     if (name == "account.history")
     {

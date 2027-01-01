@@ -194,6 +194,11 @@ constexpr ArgSpec realm_builds{.name = "builds",
 constexpr ArgSpec realm_online{.name = "online",
     .type = ArgType::boolean,
     .help = "shown online in the realm list (default on)"};
+constexpr ArgSpec realm_motd{.name = "motd",
+    .type = ArgType::text,
+    .help = "message of the day, for who enters the world: \\n begins a new line, a line of over 99 bytes goes on in the next (empty: none)",
+    .max_length = link::limits::motd,
+    .lines = true};
 
 constexpr std::array realm_create_args{
     ArgSpec{.name = "name",
@@ -204,14 +209,14 @@ constexpr std::array realm_create_args{
         .max_length = link::limits::name},
     ArgSpec{.name = "id", .type = ArgType::integer, .help = "realm id (default: the first free one)", .min = 1, .max = 255},
     realm_expansion, realm_type, realm_timezone, realm_flags, realm_state, realm_max_players, realm_security, realm_address, realm_port, realm_builds,
-    realm_online,
+    realm_online, realm_motd,
     ArgSpec{.name = "database", .type = ArgType::text,
         .help = "keep its characters in a database of its own: a file, or mysql://user@host/name, postgresql://... (default: the common one)",
         .max_length = link::limits::text},
     ArgSpec{.name = "password", .type = ArgType::password, .help = "the password of that server's account", .max_length = link::limits::text}};
 constexpr std::array realm_set_args{realm_ref,
     ArgSpec{.name = "name", .type = ArgType::text, .help = "new name", .max_length = link::limits::name}, realm_expansion,
-    realm_type, realm_timezone, realm_flags, realm_state, realm_max_players, realm_security, realm_address, realm_port, realm_builds, realm_online};
+    realm_type, realm_timezone, realm_flags, realm_state, realm_max_players, realm_security, realm_address, realm_port, realm_builds, realm_online, realm_motd};
 constexpr std::array realm_ref_only{realm_ref};
 
 constexpr ArgSpec rule_name{.name = "name", .type = ArgType::text, .help = "its name (cm rule list)", .required = true, .positional = true, .max_length = 64};

@@ -923,6 +923,22 @@ BOOST_AUTO_TEST_CASE(an_address_the_clients_can_read)
     api.ok("realm.set", {{"realm", "fits"}, {"port", 1}});
 }
 
+// Its lines as they are typed, or sent by a program; empty takes it away.
+BOOST_AUTO_TEST_CASE(the_message_of_the_day_of_a_realm)
+{
+    Api api;
+    auto const set = [&](std::string const& text) { return field(api.ok("realm.set", {{"realm", "orchard"}, {"motd", text}}), "motd"); };
+    BOOST_TEST(set("  Welcome!\r\n\n|cffff0000Have fun|r, \xC3\xA9t\xC3\xA9 @ home \n") == "Welcome!\n\n|cffff0000Have fun|r, \xC3\xA9t\xC3\xA9 @ home");
+    auto const listed = [&] { return field(api.ok("realm.list").at("realms").as_array().at(0).as_object(), "motd"); };
+    BOOST_TEST(listed().starts_with("Welcome!"));
+    for (auto const& wrong : {std::string("a\tb"), std::string("a\x1B[1m"), std::string("a\0b", 3), std::string("\xFF"), std::string(1025, 'a')})
+        BOOST_TEST(api.error("realm.set", {{"realm", "orchard"}, {"motd", wrong}}) == "invalid_argument");
+    BOOST_TEST(listed().starts_with("Welcome!"));
+    BOOST_TEST(set(std::string(1024, 'a')).size() == 1024U);
+    BOOST_TEST(set(" \n ").empty());
+    BOOST_TEST(field(api.ok("realm.create", {{"name", "Greeted"}, {"motd", "Hello"}}), "motd") == "Hello");
+}
+
 // A client changes these names, then does not find the realm by what is left.
 BOOST_AUTO_TEST_CASE(a_name_the_clients_keep)
 {

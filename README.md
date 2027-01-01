@@ -78,6 +78,7 @@ cm account delete <name>            to the trash: for 30 days (account.trash_day
 cm realm list                       a new server has three: CM Vanilla, CM TBC and CM WoTLK, for players on the same PC
 cm realm set "CM TBC" --address <ip>  as players reach it, from other PCs
 cm realm set "CM TBC" --max_players 500  full from 500 on: game masters, and who was just there, still come in (0: no limit)
+cm realm set "CM TBC" --motd "Welcome!\nHave fun"  the message of the day, for who enters the world: two lines here ("": none)
 cm realm create <name>              one more, for 3.3.5a (--expansion tbc or classic: another version), on port 3724
                                     --database test.db, or mysql://user@host/name --password <it>: its characters there
                                      or --port <port>: two realms of one version cannot share a port, those of different ones can
