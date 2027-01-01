@@ -205,12 +205,12 @@ struct Peer
     Peer& operator=(Peer const&) = delete;
 
     template <class T>
-    cm::expected<typename T::Reply, link::Error> ask(T const& message) const
+    cm::expected<typename T::Reply, link::Error> ask(T const& message, std::chrono::milliseconds within = 20s) const
     {
         BOOST_REQUIRE(eventually([this] { return link->connection() != nullptr; }));
         auto const promise = std::make_shared<std::promise<cm::expected<typename T::Reply, link::Error>>>();
         auto future = promise->get_future();
-        link->connection()->request(message, [promise](cm::expected<typename T::Reply, link::Error> const& answer) { promise->set_value(answer); }, 20s);
+        link->connection()->request(message, [promise](cm::expected<typename T::Reply, link::Error> const& answer) { promise->set_value(answer); }, within);
         BOOST_REQUIRE((future.wait_for(30s) == std::future_status::ready));
         return future.get();
     }
@@ -776,7 +776,7 @@ BOOST_AUTO_TEST_CASE(the_social_service_and_the_lists_of_friends)
     // A disk that refuses: the answer says it, and nothing was written.
     {
         Faults const broken{{.fail_write = true}, server.dir.path()};
-        auto const refused = social.ask(msg::ContactWrite{.realm = 3, .character = maria, .verb = msg::ContactWriteVerb::set_ignore, .contact = bea, .name = {}, .note = {}});
+        auto const refused = social.ask(msg::ContactWrite{.realm = 3, .character = maria, .verb = msg::ContactWriteVerb::set_ignore, .contact = bea, .name = {}, .note = {}}, 1s); // the store may wait for its disk longer than that
         BOOST_TEST((!refused || refused->status == msg::ContactWriteStatus::unavailable));
     }
 }
@@ -810,7 +810,7 @@ BOOST_AUTO_TEST_CASE(the_social_service_and_the_groups)
     msg::GroupEdit const join{.key = 11, .realm = 3, .group = made->group, .version = 2, .op = msg::GroupOp::join, .actor = maria, .target = zed};
     {
         Faults const refuses{{.fail_write = true}, s.server.dir.path()};
-        auto const answer = s.social->ask(join);
+        auto const answer = s.social->ask(join, 1s); // the store may wait for its disk longer than that
         BOOST_TEST((!answer && link::is_temporary(answer.error().code)));
         BOOST_TEST(s.heard(s.groups).size() == 2U);
     }
