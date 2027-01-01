@@ -71,6 +71,15 @@ void act_late(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell co
         end_by_an_action(m, who, spell, spells::aura_interrupt::late_action);
 }
 
+// What comes with it (Companions.h), on the same one.
+void cast_companions(MapCopy& m, entt::entity who, gamedata::Spell const& spell, entt::entity on, bool before)
+{
+    using When = spells::Companion::When;
+    for (auto const& one : magic(m)->companions.of(spell.id))
+        if ((one.when == When::before) == before && (one.when != When::on_itself || on == who))
+            cast_by_a_spell(m, who, one.spell, on);
+}
+
 } // namespace
 
 void tell_start(MapCopy const& m, std::vector<std::uint64_t> to, entt::entity who, Cast const& cast, gamedata::Spell const& spell, std::uint32_t ms)
@@ -195,6 +204,8 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
     if (spells::is_channelled(spell) && !missed)
         if (auto const lasts = spells::duration(data, spell, caster); lasts && *lasts != 0)
             begin_channel(m, who, cast, *lasts);
+    if (!missed)
+        cast_companions(m, who, spell, on_unit ? on : who, true);
     // As the official servers: what it does to who casts is told before the cast, with the channel; what it does to another, after, at the next turn or
     // when its flight is over.
     if (reaching.own != 0)
@@ -224,8 +235,8 @@ bool finish(MapCopy& m, entt::entity who, Cast const& cast, gamedata::Spell cons
     if (!at_once)
         act_late(m, who, cast, spell);
     send_to_others(m, who, spell, reaching);
-    if (auto const along = goes_along(spell); along != 0 && !missed)
-        cast_by_a_spell(m, who, along, on_unit ? on : who);
+    if (!missed)
+        cast_companions(m, who, spell, on_unit ? on : who, false);
     if (reaching.ground != 0)
         lay(m, {.spell = spell, .caster = who, .effects = reaching.ground, .at = reaching.where, .since_ms = go.server_ms, .how = caster});
     if (spells::has_effect(spell, spell_effect::teleport))

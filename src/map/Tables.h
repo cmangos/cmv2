@@ -5,6 +5,7 @@
 #pragma once
 
 #include "game/spells/ClassMasks.h"
+#include "game/spells/Companions.h"
 #include "game/spells/ProcTable.h"
 #include "game/spells/Stacking.h"
 #include "game/talents/Tree.h"
@@ -85,6 +86,7 @@ struct Magic
     gamedata::SpellData spells;
     talents::Data talents{};
     spells::ClassMasks masks{}; // which spells the talents change
+    spells::Companions companions{}; // what comes with some
 };
 // What makes the characteristics.
 struct Growth

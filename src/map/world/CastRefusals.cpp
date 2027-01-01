@@ -35,6 +35,10 @@ Refusal refusal(MapCopy const& m, entt::entity who, gamedata::Spell const& spell
     if (auto const why = immunity_refusal(m, who, on_unit ? on : who, spell, on_unit ? reach.target : reach.caster, on_unit && now.target->aimed.attackable);
         why != CastResult::none)
         return {why};
+    if (!on_unit)
+        for (auto const& one : magic(m)->companions.of(spell.id))
+            if (one.when == spells::Companion::When::on_itself && has_aura(m, who, one.spell))
+                return {CastResult::caster_aurastate};
     if (spells::has_effect(spell, spell_effect::teleport) && !has_a_home(m, who))
         return {CastResult::bad_targets};
     if (!now.request.place_distance && spells::aims_at_a_place(spell))

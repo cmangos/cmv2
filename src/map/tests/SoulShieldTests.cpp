@@ -56,7 +56,7 @@ BOOST_DATA_TEST_CASE(one_then_no_other_for_a_while, each_version, version)
         play.cast(1, id::soul_shield, on);
         BOOST_TEST(play.refused(1) == -1);
         play.turn();
-        BOOST_TEST(told_of(play, 2) == "S61402:2 G61402:100 S6788:b G6788:109");
+        BOOST_TEST(told_of(play, 2) == "S17:2 G17:100 S6788:b G6788:109");
         BOOST_TEST(has(id::soul_shield));
         BOOST_TEST(has(id::weakened_soul));
         BOOST_TEST((play.field(on, Field::UNIT_FIELD_AURASTATE) == 0x20000U) == (version == Expansion::tbc));
