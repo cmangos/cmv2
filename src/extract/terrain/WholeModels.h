@@ -16,7 +16,7 @@ struct WholeBuilding
     std::uint32_t number = 0; // WMOAreaTable's
     std::vector<std::uint32_t> groups; // their numbers
     std::vector<BuildingRoot::Object> objects; // those that are in one of its groups
-    terrain::ModelSource source;
+    terrain::ModelSource source; // all its groups, those that stop nobody too
 };
 [[nodiscard]] cm::expected<WholeBuilding, std::string> read_whole_building(ClientFiles const& client, std::string const& name, LiquidKinds const& kinds);
 

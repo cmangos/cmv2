@@ -132,6 +132,35 @@ BOOST_AUTO_TEST_CASE(from_the_client_to_the_answer)
         }
 }
 
+// A group the client keeps everybody out of (0x80): nobody stands on its floor, nor is in its room, nor hides behind it. Its water is there.
+BOOST_AUTO_TEST_CASE(a_room_that_nobody_enters)
+{
+    for (auto const e : all_versions)
+        BOOST_TEST_CONTEXT(link::to_string(e))
+        {
+            SceneryBench b;
+            auto client = village(e);
+            client.put(client.patch, "World\\wmo\\Inn.wmo", make_building({.groups = 3, .number = 77}));
+            auto shut = floor(10, 12, 501); // the number of the room under it, that has a name
+            shut.flags = 0x80;
+            shut.pool = GroupSource::Pool{.corner = {0, 0, 0}, .levels = {14, 14, 14, 14}, .squares = {4}};
+            client.put(client.patch, "World\\wmo\\Inn_002.wmo", make_group(shut));
+            client.put(client.patch, "World\\wmo\\Inn_001.wmo", make_group(floor(10, 6, 499)));
+            b.write(client);
+            static_cast<void>(b.good());
+            auto const all = terrain::Terrains::open(b.dir / "out", e);
+            constexpr float x = corner_x - 100;
+            constexpr float y = -100;
+            auto const there = all.at(0, x + 2, y + 2, 63); // over it: it is at 62
+            BOOST_TEST(there.height == 56.0F);
+            BOOST_TEST(there.area == 12U); // not 87
+            BOOST_TEST_REQUIRE(there.water.has_value());
+            BOOST_TEST(there.water->level == 64.0F);
+            BOOST_TEST(all.sees(0, {x, y, 57}, {x, y, 65}));
+            BOOST_TEST(!all.sees(0, {x, y, 52}, {x, y, 65}));
+        }
+}
+
 // Cut before the scenery is whole, it is made again, and the ground is not.
 BOOST_AUTO_TEST_CASE(cut_then_taken_up_again)
 {

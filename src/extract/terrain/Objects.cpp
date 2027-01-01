@@ -93,11 +93,6 @@ void read_model(PartContext const& context, LiquidKinds const& kinds, Made& out)
         auto building = read_whole_building(context.client, out.name, kinds);
         if (!building)
             return damaged(building.error());
-        // The client never looks for what stops a body in such a group: a room of Stormwind that nobody enters.
-        constexpr std::uint32_t unreachable = 0x80;
-        for (auto& group : building->source.groups)
-            if ((group.flags & unreachable) != 0)
-                group.triangles.clear();
         if (auto const done = furnish(context, *building, out.gone); !done)
             return damaged(done.error());
         source = std::move(building->source);

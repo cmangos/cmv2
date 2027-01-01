@@ -42,6 +42,11 @@ cm::expected<WholeBuilding, std::string> read_whole_building(ClientFiles const& 
         for (auto const object : group->objects)
             if (object < in_a_group.size())
                 in_a_group[object] = true;
+        // The client never looks for what stops a body in such a group, nor for who stands in it: a room of Stormwind that nobody enters. Its
+        // water, it does.
+        constexpr std::uint32_t unreachable = 0x80;
+        if ((group->group.flags & unreachable) != 0)
+            group->group.triangles.clear();
         out.groups.push_back(group->number);
         out.source.groups.push_back(std::move(group->group));
     }
