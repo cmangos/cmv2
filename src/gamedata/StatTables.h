@@ -6,6 +6,7 @@
 // Read once at the start, checked; nothing changes afterwards: any number of threads read it without a lock.
 #pragma once
 
+#include "gamedata/Avoidance.h"
 #include "gamedata/ClientData.h"
 
 #include <cm/bytes/Expected.h>
@@ -66,10 +67,8 @@ struct ClassLevel
     double dodge_base = 0;
     double dodge = 0; // for a point of agility
     // 3.3.5a: the dodge and the parry a character gets beyond its own agility are worth less and less: x of them make
-    // 1 / (1 / most + slope / x). 0: no such limit.
-    double dodge_most = 0;
-    double parry_most = 0;
-    double avoidance_slope = 0;
+    // 1 / (1 / most + slope / x).
+    Avoidance avoidance; // not of the client: whoever plays by the rules of a realm puts it here
     double spell_crit_base = 0;
     double spell_crit = 0; // for a point of intellect
     // Health a second, standing out of combat, before any bonus.

@@ -708,6 +708,17 @@ BOOST_AUTO_TEST_CASE(runes_come_back)
     BOOST_TEST(ready() == "010111");
     play.wait(400ms);
     BOOST_TEST(ready() == "110111");
+    // On another server, in five seconds.
+    play.wait(10s);
+    rules::Rules other;
+    BOOST_TEST(other.set(rules::Rule::power_rune_time, 5));
+    play.world->set_rules(other);
+    BOOST_TEST(pace(2, 0) == 0.2F);
+    spend();
+    play.wait(4800ms);
+    BOOST_TEST(ready() == "010111");
+    play.wait(400ms);
+    BOOST_TEST(ready() == "111111");
 }
 
 // The client's own data: every race and class enters, knows its spells, and casts all that it can.

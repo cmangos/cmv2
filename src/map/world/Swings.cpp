@@ -42,7 +42,6 @@ namespace
 
 constexpr auto again_in = 100ms; // while something is in the way
 constexpr auto apart = 200ms;    // the two hands
-constexpr milliseconds bare_hands{2000};
 constexpr float beyond_the_reach = 4.0F / 3.0F; // the clients reckon with it too, and with the five yards
 constexpr float least_reach = 5;
 constexpr float more_when_both_run = 8.0F / 3.0F;
@@ -69,7 +68,7 @@ milliseconds time_of_hand(MapCopy const& m, entt::entity who, std::size_t hand)
 {
     auto const* const stats = stats_of(m, who);
     auto const ms = stats == nullptr ? 0U : stats->attacks.at(hand).time_ms;
-    return ms == 0 ? bare_hands : milliseconds{ms};
+    return ms == 0 ? time_of(m, rules::Rule::combat_fist_speed) : milliseconds{ms};
 }
 
 std::uint64_t weapon_in(MapCopy const& m, entt::entity who, std::size_t hand)

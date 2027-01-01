@@ -1,0 +1,19 @@
+# 3.3.5a: what a class gets of dodge and of parry beyond its own, and of being missed by its rating of defense, is worth less and less: x percents of it make
+# 1 / (1 / most + slope / x). In the program; the realms may have it otherwise (rules/Tables.h, class_avoidance). 0 for a most: no such limit.
+#
+# games: classic (1.12.1), tbc (2.4.3), wotlk (3.3.5a), several between commas, or *; the first two have no such limits
+# class: a number of the clients' ChrClasses table
+#
+# Dodge and parry: checked on official characters of 3.3 of every class. Missed: that the players had found then.
+#
+# games  class  dodge_most  parry_most  missed_most  slope
+wotlk    1      88.129021   47.003525   16           0.9560  # warrior
+wotlk    2      88.129021   47.003525   16           0.9560  # paladin
+wotlk    3      145.560408  145.560408  0            0.9880  # hunter
+wotlk    4      145.560408  145.560408  0            0.9880  # rogue
+wotlk    5      150.375940  0           0            0.9830  # priest
+wotlk    6      88.129021   47.003525   16           0.9560  # death knight
+wotlk    7      145.560408  145.560408  0            0.9880  # shaman
+wotlk    8      150.375940  0           0            0.9830  # mage
+wotlk    9      150.375940  0           0            0.9830  # warlock
+wotlk    11     116.890707  0           0            0.9720  # druid

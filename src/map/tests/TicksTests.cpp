@@ -210,6 +210,17 @@ BOOST_DATA_TEST_CASE(critical_by_an_aura_in_3_3_5a, each_version, version)
     BOOST_TEST_REQUIRE(heals.size() == 1U);
     client::Gain const gain{.target = 2, .caster = 2, .spell = id::renew, .amount = wotlk ? 13U : 9U};
     BOOST_TEST((heals[0] == client::write_periodic_heal_log(gain, 8, wotlk)));
+    // Twice as much, on another server.
+    rules::Rules other;
+    BOOST_TEST(other.set(rules::Rule::combat_critical_heal, 2));
+    play.world->set_rules(other);
+    play.told.clear();
+    play.dice(1, {0.1F});
+    play.wait(3s);
+    auto const more = play.heard(1, Opcode::SMSG_PERIODICAURALOG);
+    BOOST_TEST_REQUIRE(more.size() == 1U);
+    client::Gain const doubled{.target = 2, .caster = 2, .spell = id::renew, .amount = wotlk ? 18U : 9U};
+    BOOST_TEST((more[0] == client::write_periodic_heal_log(doubled, 8, wotlk)));
 }
 
 BOOST_DATA_TEST_CASE(cast_again_its_clock_begins_again, each_version, version)

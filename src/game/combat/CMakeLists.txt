@@ -6,7 +6,7 @@
 #   Damage.h   what is left of the damage: armour, block, critical, resilience, what is absorbed
 #   PowerShares.h  what the power of its caster adds to each effect of a spell
 #   Rage.h     the rage it gives, and the next strike that a parry brings sooner
-add_library(cm_game_combat STATIC Damage.cpp Magic.cpp PowerShares.cpp Rage.cpp Table.cpp)
+add_library(cm_game_combat STATIC Breaks.cpp Damage.cpp Magic.cpp PowerShares.cpp Rage.cpp Table.cpp)
 add_library(cm::game_combat ALIAS cm_game_combat)
 target_include_directories(cm_game_combat PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(cm_game_combat PUBLIC cm::gamedata cm::link PRIVATE cm_warnings)

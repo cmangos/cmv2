@@ -29,7 +29,6 @@ constexpr std::uint32_t object_unit_player = 0x01 | 0x08 | 0x10; // OBJECT_FIELD
 constexpr std::uint32_t controlled_by_a_player = 0x08;           // UNIT_FIELD_FLAGS
 constexpr std::uint32_t power_comes_back = 0x800;                // UNIT_FIELD_FLAGS_2
 constexpr std::uint32_t debuffs_of_a_player = 0x2800;            // UNIT_FIELD_BYTES_2 in 2.4.3: 40
-constexpr std::uint32_t swing_ms = 2000;                         // bare hands
 constexpr std::uint32_t language_skill = 300;                    // all of it: else its lines are garbled
 constexpr std::uint32_t no_faction = 0xFFFFFFFF;
 constexpr std::uint32_t not_rested = 2; // without a state it knows, the bar of the experience of 1.12.1's client is an error
@@ -234,7 +233,7 @@ std::uint32_t languages_of(std::uint8_t race)
     return out;
 }
 
-Fields make_fields(Character const& character, Race const& race, std::optional<gamedata::StartStat> const& stats)
+Fields make_fields(Character const& character, Race const& race, std::optional<gamedata::StartStat> const& stats, rules::Rules const& game)
 {
     auto const& who = character.identity;
     auto const& progress = character.progress;
@@ -274,8 +273,9 @@ Fields make_fields(Character const& character, Race const& race, std::optional<g
         f.set(Field::UNIT_FIELD_FLAGS_2, power_comes_back);
         f.set_float(Field::UNIT_FIELD_HOVERHEIGHT, 1.0F);
         for (std::uint16_t kind = 0; kind < 4; ++kind) // whatever its class, as the official servers
-            f.set(Field::PLAYER_RUNE_REGEN_1, std::bit_cast<std::uint32_t>(0.1F), kind);
+            f.set(Field::PLAYER_RUNE_REGEN_1, std::bit_cast<std::uint32_t>(static_cast<float>(1 / game.of(rules::Rule::power_rune_time))), kind);
     }
+    auto const swing_ms = static_cast<std::uint32_t>(std::llround(game.of(rules::Rule::combat_fist_speed) * 1000)); // bare hands
     f.set(Field::UNIT_FIELD_BASEATTACKTIME, swing_ms);
     f.set(Field::UNIT_FIELD_BASEATTACKTIME, swing_ms, 1);
     f.set(Field::UNIT_FIELD_RANGEDATTACKTIME, swing_ms);

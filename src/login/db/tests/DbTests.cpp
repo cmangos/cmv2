@@ -66,7 +66,7 @@ BOOST_AUTO_TEST_CASE(a_new_database_gets_the_latest_schema)
         BOOST_TEST(opened->migration.to == latest);
         BOOST_TEST(!opened->migration.backup.has_value());
         for (auto const* table : {"setting", "secret", "account", "account_ban", "ip_ban", "account_logon", "realm",
-                 "realm_build", "rule", "rule_change", "experience", "start_place", "quest_experience", "quest_money", "spell_power", "weather", "flight_mount", "flight_junction", "ship", "explore_experience", "spell_companion", "form_look", "form_colour", "form_spell"})
+                 "realm_build", "rule", "rule_change", "experience", "start_place", "quest_experience", "quest_money", "spell_power", "weather", "flight_mount", "flight_junction", "ship", "explore_experience", "spell_companion", "form_look", "form_colour", "form_spell", "control_break", "class_avoidance"})
             BOOST_TEST(opened->db.table_exists(table).value_or(false), table);
     }
     // Reopened: nothing to do.
@@ -384,6 +384,33 @@ BOOST_AUTO_TEST_CASE(the_spells_and_the_forms_come_with_the_fourteenth_version)
              "INSERT INTO form_look (game_id, form_id, race_id, display, colour_of) VALUES (2, 1, 4, 892, 1)",
              "INSERT INTO form_colour (game_id, form_id, race_id, gender_id, colour_id, display) VALUES (2, 1, 4, 0, 0, 29407)",
              "INSERT INTO form_spell (game_id, form_id, place_id, spell) VALUES (2, 1, 1, 3025)"})
+    {
+        BOOST_TEST(old->exec(add).has_value(), add);
+        BOOST_TEST(refused(old->exec(add))); // one row for each
+    }
+}
+
+// The fifteenth: what breaks a fear, how far a class dodges. The forms, the changes: still there.
+BOOST_AUTO_TEST_CASE(what_breaks_a_fear_comes_with_the_fifteenth_version)
+{
+    auto fourteenth = db::schema();
+    fourteenth.migrations.resize(14);
+    auto fifteenth = db::schema();
+    fifteenth.migrations.resize(15);
+    BOOST_TEST(store::model_of(fifteenth).value().tables.size() == store::model_of(fourteenth).value().tables.size() + 2);
+
+    TestDatabase old{false};
+    BOOST_REQUIRE(store::migrate(*old, fourteenth, {.binary_version = "test", .now = 1, .backup = false}).has_value());
+    BOOST_REQUIRE(!old->table_exists("control_break").value());
+    BOOST_REQUIRE(old->exec("INSERT INTO rule_change (realm_id, table_name, row_key, column_name, multiplies, new_value, author_kind, author, changed_at) VALUES "
+                            "(3, 'form_look', '2/5/6', 'display', 0, '46', 0, 'mod', 9)").has_value());
+    auto const done = store::migrate(*old, fifteenth, {.binary_version = "test", .now = 2, .backup = false});
+    if (!done)
+        BOOST_FAIL(store::describe(done.error()));
+    BOOST_TEST((done->from == 14u && done->to == 15u));
+    BOOST_TEST(old->scalar_int64("SELECT COUNT(*) FROM rule_change WHERE new_value = '46'")->value_or(0) == 1);
+    for (auto const* const add : {"INSERT INTO control_break (game_id, level_id, damage) VALUES (2, 80, 3200)",
+             "INSERT INTO class_avoidance (game_id, class_id, dodge_most, parry_most, missed_most, slope) VALUES (2, 1, 88.129021, 47.003525, 16, 0.956)"})
     {
         BOOST_TEST(old->exec(add).has_value(), add);
         BOOST_TEST(refused(old->exec(add))); // one row for each

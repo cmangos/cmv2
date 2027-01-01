@@ -35,8 +35,7 @@ using namespace std::chrono_literals;
 namespace
 {
 
-constexpr auto comes_back_every = 2s;  // what comes in between is counted: the pace alone, not how much
-constexpr auto slowed_by_a_spell = 5s; // the mana; the client of 3.3.5a counts them too
+constexpr auto comes_back_every = 2s; // what comes in between is counted: the pace alone, not how much
 constexpr std::uint32_t defense = 95;
 constexpr std::uint32_t unarmed = 162;
 constexpr std::uint8_t every_attack = 7;
@@ -104,6 +103,12 @@ std::uint32_t moved(std::uint32_t now, std::uint32_t most, double amount, double
     return static_cast<std::uint32_t>(to);
 }
 
+// The mana comes back more slowly so long after a spell. The client of 3.3.5a counts it by itself.
+std::chrono::milliseconds slowed_by_a_spell(MapCopy const& m)
+{
+    return client::since(link::Expansion::wotlk) ? 5s : time_of(m, Rule::regen_mana_delay);
+}
+
 // Of a power, in a second; below 0: it goes away.
 double pace_of(MapCopy const& m, entt::entity who, std::uint8_t power, bool after_a_spell)
 {
@@ -131,7 +136,7 @@ double came(MapCopy const& m, entt::entity who, Regen const& regen, std::uint8_t
 {
     auto const over = [](Clock::duration time) { return std::chrono::duration<double>(std::max(time, Clock::duration{0})).count(); };
     // The five seconds after a spell may end in the middle of it.
-    auto const slow_until = power == 0 && regen.spell ? std::clamp(*regen.spell + slowed_by_a_spell, regen.counted, std::max(m.now(), regen.counted)) : regen.counted;
+    auto const slow_until = power == 0 && regen.spell ? std::clamp(*regen.spell + slowed_by_a_spell(m), regen.counted, std::max(m.now(), regen.counted)) : regen.counted;
     return pace_of(m, who, power, true) * over(slow_until - regen.counted) + pace_of(m, who, power, false) * over(m.now() - slow_until);
 }
 
@@ -236,6 +241,8 @@ std::optional<cm::stats::Stats> compute(MapCopy& m, entt::entity who)
     if (!base)
         return std::nullopt;
     character.base = *base;
+    character.fist_ms = static_cast<std::uint32_t>(time_of(m, Rule::combat_fist_speed).count());
+    character.rune_time = shared.game.of(Rule::power_rune_time);
 
     auto const* const gear = r.try_get<Gear>(who);
     std::vector<cm::stats::Contribution> lines;
@@ -284,7 +291,9 @@ std::optional<cm::stats::Stats> compute(MapCopy& m, entt::entity who)
     show_skill_bonuses(m, who, bonuses);
     cm::stats::Modifiers modifiers;
     modifiers.add(lines);
-    return cm::stats::compute(growth->rates, character, modifiers, weapons);
+    auto rates = growth->rates.at(character.class_id, character.level);
+    rates.avoidance = gamedata::avoidance_of(shared.tables_of_rules().avoidance, character.class_id);
+    return cm::stats::compute(shared.version, rates, character, modifiers, weapons);
 }
 
 // What it has, within what it may have.
@@ -316,7 +325,7 @@ void come_back(MapCopy& m, entt::entity who, Deadline const& /*deadline*/)
         auto const rate = fights ? stats->health_regen_combat : seat != 0 ? stats->health_regen_seated : stats->health_regen;
         m.set(who, Field::UNIT_FIELD_HEALTH, moved(health, most, rate * times(Rule::regen_health) * seconds, regen.health), m.by(who));
     }
-    bool const slowed = regen.spell && m.now() - *regen.spell < slowed_by_a_spell;
+    bool const slowed = regen.spell && m.now() - *regen.spell < slowed_by_a_spell(m);
     for (auto const power : flowing)
     {
         auto const its = *pool(power);
@@ -425,10 +434,9 @@ std::uint8_t attacks_for(MapCopy const& m, entt::entity who, gamedata::Spell con
 Armed armed(MapCopy const& m, entt::entity who)
 {
     namespace attack = cm::stats::attack;
-    constexpr std::uint32_t bare_hands_ms = 2000;
     constexpr std::uint32_t shields = 1U << 6U;
     Armed out;
-    out.hands[attack::main_hand].written_ms = bare_hands_ms;
+    out.hands[attack::main_hand].written_ms = static_cast<std::uint32_t>(time_of(m, Rule::combat_fist_speed).count());
     auto const* const auras = m.registry().try_get<Auras>(who);
     if (auto const paws = fighting_form(auras == nullptr ? std::uint8_t{0} : auras->form); paws.attack_time_ms != 0)
     {

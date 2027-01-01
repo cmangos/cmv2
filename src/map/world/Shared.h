@@ -68,7 +68,9 @@ struct Shared
     [[nodiscard]] gamedata::StartBars const& start_bars() const { return own ? own->bars : tables->start_bars(); }
     [[nodiscard]] gamedata::StartStats const& start_stats() const { return own ? own->stats : tables->stats(); }
 
-    [[nodiscard]] gamedata::Forms const& forms() const { return own ? own->forms : rules::original_game(version).forms; }
+    [[nodiscard]] gamedata::Forms const& forms() const { return tables_of_rules().forms; }
+
+    [[nodiscard]] rules::Game const& tables_of_rules() const { return own ? *own : rules::original_game(version); }
 
     void send(std::vector<std::uint64_t> sessions, client::Opcode opcode, Bytes body);
     void release();

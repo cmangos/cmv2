@@ -85,6 +85,20 @@ BOOST_DATA_TEST_CASE(haste_in_the_middle_of_a_swing, each_version, version)
     BOOST_TEST(play.rhythm(1, 4s) == "16 36");
 }
 
+// The fists of another server.
+BOOST_DATA_TEST_CASE(faster_fists, each_version, version)
+{
+    Swordplay play{version, {}};
+    rules::Rules other;
+    BOOST_TEST(other.set(rules::Rule::combat_fist_speed, 1));
+    play.world->set_rules(other);
+    BOOST_TEST(play.field(1, Field::UNIT_FIELD_BASEATTACKTIME) == 1000U);
+    BOOST_TEST(play.field(2, Field::UNIT_FIELD_BASEATTACKTIME) == 3500U); // a weapon keeps its own
+    play.set_health(2, 5000);
+    play.attack(1, 2);
+    BOOST_TEST(play.rhythm(1, 2500ms) == "1 10 20");
+}
+
 BOOST_DATA_TEST_CASE(too_far_or_turned_away, each_version, version)
 {
     Swordplay play{version};

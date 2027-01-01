@@ -31,7 +31,6 @@ namespace
 constexpr std::uint32_t not_stolen = 0x00000040; // Spell::attributes_ex_d
 constexpr std::uint8_t of_magic_type = 1;        // Spell::dispel_type
 constexpr std::int32_t of_all_types = 7;         // magic, curses, diseases, poisons
-constexpr milliseconds longest_theft{120'000};
 
 bool has_mechanic(gamedata::Spell const& spell, std::int32_t mechanic)
 {
@@ -115,8 +114,9 @@ void give(MapCopy& m, entt::entity thief, Aura const& stolen)
     if (spell == nullptr)
         return;
     auto const left = left_of(stolen, m.now());
+    auto const longest = time_of(m, rules::Rule::cast_steal_time);
     put_aura(m, thief, {.spell = *spell, .caster = m.ref(thief).guid, .level = stolen.level, .effects = stolen.laid, .harmful = false,
-        .amounts = stolen.amounts, .periods = stolen.periods, .lasts = left ? std::min(*left, longest_theft) : longest_theft});
+        .amounts = stolen.amounts, .periods = stolen.periods, .lasts = left ? std::min(*left, longest) : longest});
 }
 
 // 1.12.1's Shield Slam takes one away every other time: its text says so, its row does not.

@@ -123,6 +123,9 @@ void World::set_rules(rules::Rules const& rules)
     if (changed(sight_distance, sight_margin, death_living_distance))
         for (auto const& [guid, map] : m_shared->players) // those who stand still too
             map->look_again(map->find(guid));
+    if (changed(combat_fist_speed, power_rune_time))
+        for (auto const& [guid, map] : m_shared->players)
+            world::refresh_stats(*map, map->find(guid));
     if (changed(regen_mana, regen_energy, power_rage_loss, power_runic_loss)) // their clients count too
         for (auto const& [guid, map] : m_shared->players)
             if (auto const who = map->find(guid); auto const* const stats = world::stats_of(*map, who))
@@ -138,11 +141,14 @@ void World::set_game(std::shared_ptr<rules::Game const> game)
     auto const& now = *m_shared->own;
     auto const& original = rules::original_game(m_shared->version);
     bool const other_looks = (before ? before->forms : original.forms) != now.forms;
+    bool const other_avoidance = (before ? before->avoidance : original.avoidance) != now.avoidance;
     bool const other_companions = (before ? before->companions : original.companions) != now.companions;
     for (auto const& [guid, map] : m_shared->players) // the spells of a form: when it is taken again
     {
         if (other_looks)
             world::show_looks(*map, map->find(guid));
+        if (other_avoidance)
+            world::refresh_stats(*map, map->find(guid));
         if (other_companions) // 2.4.3: a state says what is refused
             world::refresh_controls(*map, map->find(guid));
     }
@@ -168,7 +174,7 @@ bool World::enter(std::uint64_t session, Character character, link::msg::Account
     auto& m = world::map_of(shared, key);
     auto const entity = m.add(guid,
         {static_cast<float>(at.pos_x), static_cast<float>(at.pos_y), static_cast<float>(at.pos_z), static_cast<float>(at.orientation)},
-        make_fields(character, *race, shared.start_stats().of(shared.version, who.race, who.class_id)));
+        make_fields(character, *race, shared.start_stats().of(shared.version, who.race, who.class_id), shared.game));
     auto& r = m.registry();
     r.emplace<Client>(entity, Client{.session = session, .account = account, .account_at = now});
     r.emplace<Player>(entity,

@@ -8,6 +8,7 @@
 #include "map/world/Book.h"
 #include "map/world/Effects.h"
 #include "map/world/Happenings.h"
+#include "map/world/Shared.h"
 #include "map/world/Subjects.h"
 
 #include <algorithm>
@@ -26,7 +27,6 @@ namespace
 
 constexpr std::int32_t most_points = 5; // the clients show no more
 constexpr std::uint8_t warrior = 1;
-constexpr auto time_to_overpower = 5s; // measured in 2.4.x
 
 struct Combo
 {
@@ -85,7 +85,7 @@ void struck(MapCopy& m, Struck const& it)
     if (who == entt::null || on == entt::null || !m.registry().all_of<Player>(who) || m.registry().get<Character>(who).identity.class_id != warrior)
         return;
     set_points(m, who, on, 1);
-    m.registry().get<Combo>(who).deadline = m.later(m.now() + time_to_overpower, who, &too_late);
+    m.registry().get<Combo>(who).deadline = m.later(m.now() + time_of(m, rules::Rule::combat_overpower_time), who, &too_late);
 }
 
 void lose_all_on(MapCopy& m, entt::entity whom)

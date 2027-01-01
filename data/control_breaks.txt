@@ -1,0 +1,16 @@
+# The damage that a fear, a root and their like bear before they break, by the level of who they hold: in the middle, for the rule combat.break_spread makes it
+# more or less each time. A level between two lines is on the straight line between them; one beyond the last is worth it. In the program; the realms may have
+# it otherwise (rules/Tables.h, control_break).
+#
+# games: classic (1.12.1), tbc (2.4.3), wotlk (3.3.5a), several between commas, or *
+#
+# Half of those that were to break had, at these levels: read on official servers of 3.x, players and monsters. The two others: not seen, the same.
+#
+# games    level  damage
+*          1      30
+*          35     300
+*          40     540
+*          59     1100
+*          65     2300
+tbc,wotlk  70     2700
+wotlk      80     3200

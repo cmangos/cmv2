@@ -13,7 +13,9 @@ namespace cm::rules::text // made by the build
 {
 extern const std::string_view base_attributes;
 extern const std::string_view base_pools;
+extern const std::string_view class_avoidance;
 extern const std::string_view companions;
+extern const std::string_view control_breaks;
 extern const std::string_view experience;
 extern const std::string_view explore_experience;
 extern const std::string_view flight_junctions;
@@ -101,6 +103,12 @@ cm::expected<AllRows, std::string> originals()
     auto const forms = gamedata::read_forms({.looks = text::form_looks, .colours = text::form_colours, .spells = text::form_spells});
     if (!forms)
         return cm::unexpected(forms.error());
+    auto const breaks = combat::read_break_table(text::control_breaks);
+    if (!breaks)
+        return cm::unexpected("control_breaks: " + breaks.error());
+    auto const avoidance = gamedata::read_class_avoidance(text::class_avoidance);
+    if (!avoidance)
+        return cm::unexpected("class_avoidance: " + avoidance.error());
     AllRows out;
     auto const rows = [&](Table table) -> Rows& { return out.at(static_cast<std::size_t>(table)); };
     for (auto const version : versions)
@@ -154,6 +162,10 @@ cm::expected<AllRows, std::string> originals()
         for (auto const& [form, all_of_it] : its_forms.spells)
             for (std::int64_t place = 0; auto const spell : all_of_it)
                 rows(Table::form_spell)[{game, form, ++place}] = {static_cast<double>(spell)};
+        for (auto const& [level, damage] : breaks->at(static_cast<std::size_t>(version)))
+            rows(Table::control_break)[{game, level}] = {static_cast<double>(damage)};
+        for (auto const& [of_class, one] : avoidance->at(static_cast<std::size_t>(version)))
+            rows(Table::class_avoidance)[{game, of_class}] = {one.dodge_most, one.parry_most, one.missed_most, one.slope};
         each_kind([&](std::uint8_t race, std::uint8_t of_class) {
             Key const key{game, race, of_class};
             if (auto const at = places->of(version, race, of_class))
@@ -223,6 +235,10 @@ Game game_of(AllRows const& originals, std::vector<Change> const& changed, std::
             whole<std::uint32_t>(v[0]);
     });
     each(Table::form_spell, [&](Key const& key, std::vector<double> const& v) { out.forms.spells[static_cast<std::uint8_t>(key[1])].push_back(whole<std::uint32_t>(v[0])); });
+    each(Table::control_break, [&](Key const& key, std::vector<double> const& v) { out.breaks[static_cast<std::uint32_t>(key[1])] = whole<std::uint32_t>(v[0]); });
+    each(Table::class_avoidance, [&](Key const& key, std::vector<double> const& v) {
+        out.avoidance[static_cast<std::uint32_t>(key[1])] = {.dodge_most = v[0], .parry_most = v[1], .missed_most = v[2], .slope = v[3]};
+    });
     for (auto const& [key, v] : final_rows(Table::spell_companion, originals, changed, realm))
         if (key[0] == game && key[1] <= 0xFFFFFFFF)
             out.companions[static_cast<std::uint32_t>(key[1])].push_back(

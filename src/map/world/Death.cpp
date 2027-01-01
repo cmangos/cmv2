@@ -47,7 +47,7 @@ namespace
 constexpr auto fades_after = 1s;         // a ghost, for those who saw it die
 constexpr auto ask_again = 1s;           // for the number of its corpse
 constexpr auto an_offer_lasts = 60s;     // its client declines it then
-constexpr float corpse_reach = 40.5F;    // the client shows its button at 40, and does not check
+constexpr float a_little_more = 0.5F;    // than what the client says: it shows its button at 40, and does not check
 constexpr std::uint32_t release_timer = 0x08;     // PLAYER_FIELD_BYTES
 constexpr std::uint32_t timers = 3;               // breath, tiredness, fire
 constexpr std::uint8_t night_elf = 4;
@@ -232,7 +232,7 @@ void on_reclaim(MapCopy& m, entt::entity who, Packet const& packet)
     auto const* const ghost = m.registry().try_get<Ghost>(who);
     // It names it, or not when it does not see it: it has only one.
     if (!client::read_reclaim_corpse(packet.body) || ghost == nullptr || is_landing(m, who) || ghost->map != m.key().map || ms_before_its_corpse(m, who) != 0 ||
-        !within(m.place(who), ghost->body, corpse_reach))
+        !within(m.place(who), ghost->body, yards_of(m, Rule::death_corpse_reach) + a_little_more))
         return;
     revive(m, who, by_its_corpse(m, who));
 }

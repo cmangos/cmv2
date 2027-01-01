@@ -69,6 +69,8 @@ struct Character
     bool can_parry = false;
     bool can_block = false;
     FightingForm form;
+    std::uint32_t fist_ms = 2000; // a swing with nothing in its hand
+    double rune_time = 10;        // seconds until a rune is back, before any bonus
 
     friend bool operator==(Character const&, Character const&) = default;
 };
@@ -187,10 +189,4 @@ struct Stats
 // `rates`: those of the character's class at its level, in the same version of the game.
 [[nodiscard]] Stats compute(link::Expansion version, ClassLevel const& rates, Character const& character, Modifiers const& modifiers,
                             Worn const& worn) noexcept;
-// The same, the rates taken from the tables.
-[[nodiscard]] inline Stats compute(StatTables const& tables, Character const& character, Modifiers const& modifiers, Worn const& worn) noexcept
-{
-    return compute(tables.version(), tables.at(character.class_id, character.level), character, modifiers, worn);
-}
-
 } // namespace cm::stats

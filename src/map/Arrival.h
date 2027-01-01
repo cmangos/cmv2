@@ -10,6 +10,7 @@
 #include "game/client/packets/WorldInfo.h"
 #include "game/client/tables/gen/Tables.h"
 #include "map/Tables.h"
+#include "rules/Rules.h"
 
 #include <cm/link/msg/StoreData.h>
 
@@ -89,7 +90,7 @@ void each_shown_skill(link::msg::gen::CharacterRows const& rows, F const& f)
             f(place++, row);
 }
 
-[[nodiscard]] Fields make_fields(Character const& character, Race const& race, std::optional<gamedata::StartStat> const& stats);
+[[nodiscard]] Fields make_fields(Character const& character, Race const& race, std::optional<gamedata::StartStat> const& stats, rules::Rules const& game);
 
 using Tell = std::function<void(client::Opcode, Bytes const&)>;
 // `film`: its client plays it in place of the end of its loading screen; 0: none. The weather is told unless it is fine: its client begins so.

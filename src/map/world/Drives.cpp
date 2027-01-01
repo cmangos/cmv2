@@ -37,9 +37,6 @@ using namespace std::chrono_literals;
 namespace
 {
 
-constexpr float flees_least = 20; // yards at a time
-constexpr float flees_most = 40;
-constexpr float wanders_within = 4.5F;
 constexpr float worth_it = 1;      // no shorter way
 constexpr auto looks_again = 500ms; // when it could go nowhere
 constexpr int tries = 8;
@@ -194,6 +191,8 @@ std::vector<PathPoint> some_way(MapCopy& m, entt::entity of, Driven const& its, 
     if (is_aboard(m, of))
         return best; // our terrain does not have the ships
     float longest = worth_it;
+    auto const flees_least = yards_of(m, rules::Rule::combat_flee_least); // at a time
+    auto const flees_most = yards_of(m, rules::Rule::combat_flee_most);
     auto const who = its.how == Drive::flees && !its.left ? m.find(its.from) : entt::null;
     for (int i = 0; i < tries; ++i)
     {
@@ -201,7 +200,7 @@ std::vector<PathPoint> some_way(MapCopy& m, entt::entity of, Driven const& its, 
         float length = std::lerp(flees_least, flees_most, roll(m));
         if (its.how == Drive::wanders)
         {
-            auto const far = wanders_within * std::sqrt(roll(m));
+            auto const far = yards_of(m, rules::Rule::combat_wander_distance) * std::sqrt(roll(m));
             auto const x = its.start.x + (far * std::cos(angle)) - here.x;
             auto const y = its.start.y + (far * std::sin(angle)) - here.y;
             angle = std::atan2(y, x);

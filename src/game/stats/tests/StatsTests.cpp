@@ -6,6 +6,7 @@
 
 #include "game/stats/Sources.h"
 #include "game/stats/Stats.h"
+#include "game/stats/tests/OfficialAvoidance.h"
 #include "gamedata/BaseStats.h"
 #include "gamedata/StatTables.h"
 
@@ -80,7 +81,9 @@ private:
         rates.scalars.fill(1);
         if (class_id == 2)
             rates.scalars[rating::haste_melee] = static_cast<double>(1.3F); // the client's, for a paladin
-        return cm::gamedata::class_level(m_version, class_id, level, rates);
+        auto out = cm::gamedata::class_level(m_version, class_id, level, rates);
+        out.avoidance = cm::stats::test::official_avoidance(m_version, class_id);
+        return out;
     }
 
     Expansion m_version;

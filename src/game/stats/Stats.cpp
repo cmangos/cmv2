@@ -30,13 +30,11 @@ enum ClassId : std::uint8_t
 };
 
 constexpr double skill_percent = 0.04;     // shown for a point of skill beyond 5 a level
-constexpr std::uint32_t bare_hands_ms = 2000;
 constexpr double bare_hands_damage = 1.0;  // the official off hand strikes for 1 to 1 (other servers: 1 to 2)
 constexpr double off_hand_factor = 0.5;
 constexpr double base_chance = 5.0;        // to parry, to block
 constexpr double energy_a_second = 10.0;
 constexpr double rage_a_second = 12.5;     // lost, in tenths: 2.5 points every two seconds (seen in 2.3.0)
-constexpr double runes_a_second = 0.1;
 constexpr double paws_level_max = 60;      // a druid's form strikes as a weapon of its level, up to this one
 constexpr double paws_min = 0.85;          // damage a second, for a level
 constexpr double paws_max = 1.25;
@@ -325,7 +323,7 @@ private:
                              (i == attack::off_hand && m_character.can_dual_wield && !m_worn.off_hand_taken);
 
         // The speed: the haste rating at once, then each percent; the damage is that of the weapon's own speed.
-        auto const unarmed = ranged ? 0U : bare_hands_ms;
+        auto const unarmed = ranged ? 0U : m_character.fist_ms;
         auto const delay = paws ? form.attack_time_ms : weapon.delay_ms != 0 ? weapon.delay_ms : unarmed;
         auto const faster = speed.factor * (1 + speed.up / 100) / (1 - speed.down / 100) *
                             (1 + rated(ranged ? rating::haste_ranged : rating::haste_melee) / 100);
@@ -380,7 +378,7 @@ private:
     {
         if (most <= 0 || x <= 0)
             return x;
-        return 1 / (1 / most + m_rates.avoidance_slope / x);
+        return 1 / (1 / most + m_rates.avoidance.slope / x);
     }
     void avoidance() noexcept
     {
@@ -393,9 +391,9 @@ private:
         };
         double const own_agility = version >= Expansion::wotlk ? std::min(agility(), own_attribute(1)) : agility();
         m_out.dodge = chance(m_rates.dodge_base + own_agility * m_rates.dodge + flat(Channel::dodge),
-                             (agility() - own_agility) * m_rates.dodge + rated(rating::dodge), m_rates.dodge_most);
+                             (agility() - own_agility) * m_rates.dodge + rated(rating::dodge), m_rates.avoidance.dodge_most);
         if (m_character.can_parry)
-            m_out.parry = chance(base_chance + flat(Channel::parry), rated(rating::parry), m_rates.parry_most);
+            m_out.parry = chance(base_chance + flat(Channel::parry), rated(rating::parry), m_rates.avoidance.parry_most);
         if (m_character.can_block)
             m_out.block = chance(base_chance + flat(Channel::block) + rated(rating::block), 0, 0);
 
@@ -470,7 +468,7 @@ private:
         m_out.rage_regen = static_cast<float>(flat(Channel::rage_regen) / 5);
         m_out.runic_regen = static_cast<float>(flat(Channel::runic_regen) / 5);
         for (std::size_t kind = 0; kind < m_out.rune_regen.size(); ++kind)
-            m_out.rune_regen[kind] = static_cast<float>(runes_a_second * total(Channel::rune_regen, kind).factor);
+            m_out.rune_regen[kind] = static_cast<float>(total(Channel::rune_regen, kind).factor / m_character.rune_time);
     }
 
     [[nodiscard]] std::int32_t strength() const noexcept { return m_out.attributes[0]; }

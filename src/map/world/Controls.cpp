@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "map/world/Controls.h"
 
+#include "game/combat/Breaks.h"
 #include "game/spells/Attributes.h"
 #include "game/spells/Formulas.h"
 #include "game/spells/ProcTable.h"
@@ -144,25 +145,6 @@ bool stop_what_it_casts(MapCopy& m, entt::entity who, bool all, bool silenced)
            stop_casting(m, who, spells::CastResult::interrupted);
 }
 
-// Half of those that were to break had, by the level of who they held: 3.x, players and monsters. Between two, a straight line.
-struct Borne
-{
-    std::uint8_t level = 0;
-    float damage = 0;
-};
-constexpr std::array borne{Borne{1, 30}, Borne{35, 300}, Borne{40, 540}, Borne{59, 1100}, Borne{65, 2300}, Borne{70, 2700}, Borne{80, 3200}};
-
-float borne_at(std::uint8_t level)
-{
-    auto const above = std::ranges::find_if(borne, [&](Borne const& one) { return one.level >= level; });
-    if (above == borne.begin())
-        return borne.front().damage;
-    if (above == borne.end())
-        return borne.back().damage;
-    auto const below = std::prev(above);
-    return std::lerp(below->damage, above->damage, static_cast<float>(level - below->level) / static_cast<float>(above->level - below->level));
-}
-
 // Its client's row: it is told of the damage of spells and ticks, and has no charges that would count them.
 bool listens_to_damage(gamedata::Spell const& spell) noexcept
 {
@@ -261,8 +243,10 @@ std::uint32_t damage_it_bears(MapCopy& m, entt::entity on, gamedata::Spell const
 {
     if (!listens_to_damage(spell))
         return 0;
-    auto const middle = borne_at(level_of(m, on)) * static_cast<float>(m.shared().game.of(rules::Rule::combat_break_damage));
-    return std::max(static_cast<std::uint32_t>(std::lround(middle * (0.5F + roll(m)))), 1U); // from half to half as much again
+    auto const& game = m.shared().game;
+    auto const middle = combat::damage_borne(m.shared().tables_of_rules().breaks, level_of(m, on)) * game.of(rules::Rule::combat_break_damage);
+    auto const spread = game.of(rules::Rule::combat_break_spread);
+    return std::max(static_cast<std::uint32_t>(std::llround(middle * (1 - spread + (2 * spread * static_cast<double>(roll(m)))))), 1U);
 }
 
 std::vector<std::uint32_t> worn_through(MapCopy& m, entt::entity who, std::uint32_t damage, std::uint32_t by)

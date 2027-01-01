@@ -27,8 +27,6 @@ using client::Opcode;
 namespace
 {
 
-constexpr double critical_heal = 1.5;
-
 struct Tick
 {
     entt::entity on = entt::null;
@@ -104,7 +102,7 @@ void drain(MapCopy& m, Tick const& it)
 void heal(MapCopy& m, Tick const& it, std::int64_t amount)
 {
     bool const critical = is_critical_tick(m, it.by, entt::null, it.spell);
-    auto const whole = static_cast<double>(std::max<std::int64_t>(amount, 0)) * (critical ? critical_heal : 1);
+    auto const whole = static_cast<double>(std::max<std::int64_t>(amount, 0)) * (critical ? m.shared().game.of(rules::Rule::combat_critical_heal) : 1);
     auto const healed = static_cast<std::int64_t>(healing_taken(m, it.on, whole));
     auto gain = gain_of(m, it);
     gain.amount = static_cast<std::uint32_t>(healed);

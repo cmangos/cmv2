@@ -25,11 +25,19 @@ enum class Rule : std::uint8_t
     combat_control_time,
     combat_control_forget,
     combat_break_damage,
+    combat_break_spread,
+    combat_critical_heal,
+    combat_fist_speed,
+    combat_overpower_time,
+    combat_flee_least,
+    combat_flee_most,
+    combat_wander_distance,
     cast_early,
     cast_area_targets,
     cast_cone_angle,
     cast_jump_distance,
     cast_moving_distance,
+    cast_steal_time,
     proc_delay,
     death_release_time,
     death_delay_step,
@@ -38,13 +46,16 @@ enum class Rule : std::uint8_t
     death_bones_time,
     death_living_distance,
     death_corpse_part,
+    death_corpse_reach,
     fall_damage,
     fall_safe_height,
     regen_health,
     regen_mana,
     regen_energy,
+    regen_mana_delay,
     power_rage_loss,
     power_runic_loss,
+    power_rune_time,
     sight_distance,
     sight_margin,
     sight_transport,
@@ -78,6 +89,18 @@ enum class Rule : std::uint8_t
     mail_days_from_master,
 };
 
+// Who it is for: the page of the administrators shows the first ones, folds the second ones away, and has the last ones only when they are changed.
+enum class Level : std::uint8_t
+{
+    common,   // what one sets to have the server one wants
+    advanced, // likewise, for who knows what it does
+    game,     // how the game goes: for the mods, and the terminal
+};
+[[nodiscard]] constexpr std::string_view name_of(Level level) noexcept
+{
+    return level == Level::common ? "common" : level == Level::advanced ? "advanced" : "game";
+}
+
 struct RuleDef
 {
     Rule rule{};
@@ -87,42 +110,54 @@ struct RuleDef
     double max = 0;
     std::string_view unit;
     std::string_view description;
+    Level level = Level::common;
 };
 
-inline constexpr std::array<RuleDef, 61> all{{
+inline constexpr std::array<RuleDef, 72> all{{
     {Rule::duel_countdown, "duel.countdown", 3, 1, 60, "seconds", "Between the moment a duel is accepted and its beginning"}, // below 1, the clients count for ever
     {Rule::duel_leave_distance, "duel.leave_distance", 50, 5, 500, "yards", "Who goes farther than this from the flag of its duel is told to come back"},
-    {Rule::duel_return_distance, "duel.return_distance", 40, 5, 500, "yards", "How near the flag it must come back"},
-    {Rule::duel_return_time, "duel.return_time", 10, 1, 600, "seconds", "How long it has for that, before it has lost (its client always shows 10)"},
-    {Rule::duel_answer_time, "duel.answer_time", 65, 5, 600, "seconds", "A duel nobody answers is called off after this (the clients refuse by themselves after 60)"},
-    {Rule::duel_flag_display, "duel.flag_display", 787, 1, 65535, "model", "What the flag of a duel looks like: a number of the clients' GameObjectDisplayInfo. One they do not have: they show nothing"},
+    {Rule::duel_return_distance, "duel.return_distance", 40, 5, 500, "yards", "How near the flag it must come back", Level::advanced},
+    {Rule::duel_return_time, "duel.return_time", 10, 1, 600, "seconds", "How long it has for that, before it has lost (its client always shows 10)", Level::advanced},
+    {Rule::duel_answer_time, "duel.answer_time", 65, 5, 600, "seconds", "A duel nobody answers is called off after this (the clients refuse by themselves after 60)", Level::advanced},
+    {Rule::duel_flag_display, "duel.flag_display", 787, 1, 65535, "model", "What the flag of a duel looks like: a number of the clients' GameObjectDisplayInfo. One they do not have: they show nothing", Level::game},
     {Rule::combat_leave_time, "combat.leave_time", 5, 0, 600, "seconds", "How long one stays in combat after the last blow or hostile spell; it ends within the two seconds that follow"},
-    {Rule::combat_control_time, "combat.control_time", 10, 1, 600, "seconds", "What stuns, frightens or roots a player holds it no longer than this when another player cast it (since 2.4.3)"},
-    {Rule::combat_control_forget, "combat.control_forget", 15, 0, 600, "seconds", "The same again holds half as long, then a quarter, then not at all; it is whole again this long after the end of the last"},
-    {Rule::combat_break_damage, "combat.break_damage", 1, 0, 100, "times", "The damage that a root or a fear bears before it breaks, as many times that of the original game; 0: the first blow breaks it"},
-    {Rule::cast_early, "cast.early", 0.4, 0, 1.5, "seconds", "How long before the end of a recovery a spell is let go already: what a client asks does not come that regularly"},
-    {Rule::cast_area_targets, "cast.area_targets", 10, 0, 1000, "targets", "The damage a spell does at once to all those around is whole for this many; for more of them, each has less, and they have as much together (3.3.5a). 0: never less"},
-    {Rule::cast_cone_angle, "cast.cone_angle", 104, 1, 360, "degrees", "How wide a spell goes that strikes all those in front, half on each side"},
-    {Rule::cast_jump_distance, "cast.jump_distance", 10, 0, 100, "yards", "How far a spell jumps from one to the next: lightning, a cleave, a healing (a quarter farther in 3.3.5a)"},
-    {Rule::cast_moving_distance, "cast.moving_distance", 2, 0, 50, "yards", "How much farther goes a spell that strikes around who casts it, or in front, while it runs"},
-    {Rule::proc_delay, "proc.delay", 0.4, 0, 5, "seconds", "What an aura or a talent sets off comes this long after the spell that did it; after a blow of a weapon, up to twice that. Those that go with the blow itself never wait"},
+    {Rule::combat_control_time, "combat.control_time", 10, 1, 600, "seconds", "What stuns, frightens or roots a player holds it no longer than this when another player cast it (since 2.4.3)", Level::advanced},
+    {Rule::combat_control_forget, "combat.control_forget", 15, 0, 600, "seconds", "The same again holds half as long, then a quarter, then not at all; it is whole again this long after the end of the last", Level::advanced},
+    {Rule::combat_break_damage, "combat.break_damage", 1, 0, 100, "times", "The damage that a root or a fear bears before it breaks, as many times that of the original game; 0: the first blow breaks it", Level::advanced},
+    {Rule::combat_break_spread, "combat.break_spread", 0.5, 0, 1, "times", "How much of it chance adds or takes away, each time: 0.5, from half to half as much again; 0: always the same", Level::game},
+    {Rule::combat_critical_heal, "combat.critical_heal", 1.5, 1, 10, "times", "What a critical heal gives, as many times the others", Level::advanced},
+    {Rule::combat_fist_speed, "combat.fist_speed", 2, 0.5, 10, "seconds", "How long a swing lasts of who has nothing in its hand", Level::game},
+    {Rule::combat_overpower_time, "combat.overpower_time", 5, 1, 60, "seconds", "How long a warrior may overpower who dodged its blow", Level::game},
+    {Rule::combat_flee_least, "combat.flee_least", 20, 5, 100, "yards", "How far runs who is frightened before it turns elsewhere, at the least", Level::game},
+    {Rule::combat_flee_most, "combat.flee_most", 40, 5, 100, "yards", "The same, at the most", Level::game},
+    {Rule::combat_wander_distance, "combat.wander_distance", 4.5, 1, 50, "yards", "How far who is confused strays from where it was", Level::game},
+    {Rule::cast_early, "cast.early", 0.4, 0, 1.5, "seconds", "How long before the end of a recovery a spell is let go already: what a client asks does not come that regularly", Level::game},
+    {Rule::cast_area_targets, "cast.area_targets", 10, 0, 1000, "targets", "The damage a spell does at once to all those around is whole for this many; for more of them, each has less, and they have as much together (3.3.5a). 0: never less", Level::advanced},
+    {Rule::cast_cone_angle, "cast.cone_angle", 104, 1, 360, "degrees", "How wide a spell goes that strikes all those in front, half on each side", Level::game},
+    {Rule::cast_jump_distance, "cast.jump_distance", 10, 0, 100, "yards", "How far a spell jumps from one to the next: lightning, a cleave, a healing (a quarter farther in 3.3.5a)", Level::game},
+    {Rule::cast_moving_distance, "cast.moving_distance", 2, 0, 50, "yards", "How much farther goes a spell that strikes around who casts it, or in front, while it runs", Level::game},
+    {Rule::cast_steal_time, "cast.steal_time", 120, 1, 3600, "seconds", "How long the thief has an effect that was stolen, at the most (Spellsteal)", Level::game},
+    {Rule::proc_delay, "proc.delay", 0.4, 0, 5, "seconds", "What an aura or a talent sets off comes this long after the spell that did it; after a blow of a weapon, up to twice that. Those that go with the blow itself never wait", Level::game},
     {Rule::death_release_time, "death.release_time", 360, 1, 3600, "seconds", "Who is dead and does not release its spirit is released after this (its client always shows 6 minutes)"},
     {Rule::death_delay_step, "death.delay_step", 30, 0, 600, "seconds", "How much longer a ghost waits for its corpse with each death that follows another soon; the first one: nothing"},
     {Rule::death_delay_count, "death.delay_count", 4, 0, 20, "deaths", "How many of them count, at most: 4 of 30 seconds, two minutes. 0: nobody ever waits"},
-    {Rule::death_delay_forget, "death.delay_forget", 150, 1, 86400, "seconds", "One of them is forgotten each time this goes by"},
-    {Rule::death_bones_time, "death.bones_time", 3600, 1, 86400, "seconds", "How long the bones of a corpse stay, once its player lives again"},
-    {Rule::death_living_distance, "death.living_distance", 40, 0, 533, "yards", "How near its corpse a ghost sees the living again"},
+    {Rule::death_delay_forget, "death.delay_forget", 150, 1, 86400, "seconds", "One of them is forgotten each time this goes by", Level::advanced},
+    {Rule::death_bones_time, "death.bones_time", 3600, 1, 86400, "seconds", "How long the bones of a corpse stay, once its player lives again", Level::advanced},
+    {Rule::death_living_distance, "death.living_distance", 40, 0, 533, "yards", "How near its corpse a ghost sees the living again", Level::advanced},
     {Rule::death_corpse_part, "death.corpse_part", 0.5, 0, 1, "times", "Who takes its corpse back has this much of its health, of its mana and of its energy; 0: one point of health"},
+    {Rule::death_corpse_reach, "death.corpse_reach", 40, 1, 40, "yards", "How near its corpse a ghost may take it back (the clients show their button at 40, whatever this says)", Level::game},
     {Rule::fall_damage, "fall.damage", 1, 0, 100, "times", "What a fall costs, as many times that of the original game, all the health at most; 0: nothing"},
-    {Rule::fall_safe_height, "fall.safe_height", 14.57, 3, 1000, "yards", "A fall of less than this costs nothing, and a higher one what it goes beyond it"}, // below 3, a jump would hurt
+    {Rule::fall_safe_height, "fall.safe_height", 14.57, 3, 1000, "yards", "A fall of less than this costs nothing, and a higher one what it goes beyond it", Level::advanced}, // below 3, a jump would hurt
     {Rule::regen_health, "regen.health", 1, 0, 100, "times", "The health that comes back by itself, as many times that of the original game"},
     {Rule::regen_mana, "regen.mana", 1, 0, 100, "times", "The mana that comes back by itself, likewise"},
     {Rule::regen_energy, "regen.energy", 1, 0, 100, "times", "The energy, likewise"},
-    {Rule::power_rage_loss, "power.rage_loss", 1, 0, 100, "times", "The rage that goes away out of combat, as many times that of the original game; 0: it stays"},
-    {Rule::power_runic_loss, "power.runic_loss", 1, 0, 100, "times", "The runic power, likewise (3.3.5a)"},
+    {Rule::regen_mana_delay, "regen.mana_delay", 5, 0, 60, "seconds", "How long the mana comes back more slowly after a spell; not in 3.3.5a, whose clients count 5 by themselves", Level::game},
+    {Rule::power_rage_loss, "power.rage_loss", 1, 0, 100, "times", "The rage that goes away out of combat, as many times that of the original game; 0: it stays", Level::advanced},
+    {Rule::power_runic_loss, "power.runic_loss", 1, 0, 100, "times", "The runic power, likewise (3.3.5a)", Level::advanced},
+    {Rule::power_rune_time, "power.rune_time", 10, 1, 120, "seconds", "How long a rune of a death knight takes to come back (3.3.5a)", Level::advanced},
     {Rule::sight_distance, "sight.distance", 100, 20, 533, "yards", "Players and what stands in the world come into view this far; the farther, the more a crowd costs"},
-    {Rule::sight_margin, "sight.margin", 25, 0, 200, "yards", "How much farther they must go to be out of view again: else they would blink at the edge"},
-    {Rule::sight_transport, "sight.transport", 300, 100, 5000, "yards", "Ships and zeppelins come into view this far, whatever sight.distance says (the official servers of 3.3.5a: 1250)"},
+    {Rule::sight_margin, "sight.margin", 25, 0, 200, "yards", "How much farther they must go to be out of view again: else they would blink at the edge", Level::game},
+    {Rule::sight_transport, "sight.transport", 300, 100, 5000, "yards", "Ships and zeppelins come into view this far, whatever sight.distance says (the official servers of 3.3.5a: 1250)", Level::advanced},
     {Rule::chat_say_distance, "chat.say_distance", 25, 1, 533, "yards", "How far one hears who speaks"},
     {Rule::chat_yell_distance, "chat.yell_distance", 300, 1, 1000, "yards", "How far one hears who yells"},
     {Rule::chat_emote_distance, "chat.emote_distance", 25, 1, 533, "yards", "How far the line of an emote is read, /wave or /me"},
@@ -131,26 +166,26 @@ inline constexpr std::array<RuleDef, 61> all{{
     {Rule::xp_rate_kill, "xp.rate_kill", 1, 0, 1000, "times", "That of the monsters, on top of xp.rate"},
     {Rule::xp_rate_quest, "xp.rate_quest", 1, 0, 1000, "times", "That of the quests, on top of xp.rate"},
     {Rule::xp_rate_explore, "xp.rate_explore", 1, 0, 1000, "times", "That of the places one discovers, on top of xp.rate"},
-    {Rule::xp_explore_above, "xp.explore_above", 5, 0, 255, "levels", "How far above the level of a place one still earns all it is worth when one discovers it"},
-    {Rule::xp_explore_below, "xp.explore_below", 5, 0, 255, "levels", "How far above one's own level a place counts: a higher one gives no more than one of that level"},
-    {Rule::xp_explore_loss, "xp.explore_loss", 5, 0, 100, "percent", "What is lost of it for each level one is above, beyond xp.explore_above"},
-    {Rule::xp_explore_least, "xp.explore_least", 10, 0, 100, "percent", "What is left of it at the least, however far above one is"},
+    {Rule::xp_explore_above, "xp.explore_above", 5, 0, 255, "levels", "How far above the level of a place one still earns all it is worth when one discovers it", Level::game},
+    {Rule::xp_explore_below, "xp.explore_below", 5, 0, 255, "levels", "How far above one's own level a place counts: a higher one gives no more than one of that level", Level::game},
+    {Rule::xp_explore_loss, "xp.explore_loss", 5, 0, 100, "percent", "What is lost of it for each level one is above, beyond xp.explore_above", Level::game},
+    {Rule::xp_explore_least, "xp.explore_least", 10, 0, 100, "percent", "What is left of it at the least, however far above one is", Level::game},
     {Rule::weather_enabled, "weather.enabled", 1, 0, 1, "on/off", "Whether it rains, snows and blows; 0: fine everywhere, but where a game master says otherwise"},
-    {Rule::weather_interval, "weather.interval", 1800, 10, 86400, "seconds", "How often the weather of a place may change, by one degree at a time"},
+    {Rule::weather_interval, "weather.interval", 1800, 10, 86400, "seconds", "How often the weather of a place may change, by one degree at a time", Level::advanced},
     {Rule::weather_rate, "weather.rate", 1, 0, 100, "times", "How much of the time it rains, snows or blows, as many times what the table weather says, all of it at most; a place where it always does is left alone"},
     {Rule::flight_speed, "flight.speed", 30, 1, 50, "yards a second", "How fast the taxis fly, but for those of the table flight_mount that have a speed of their own"}, // the clients go no faster than 50
     {Rule::mail_price, "mail.price", 30, 0, 1000000, "copper", "What a letter costs; with items, that much for each of them (their clients always show 30)"},
     {Rule::mail_delay, "mail.delay", 3600, 0, 2592000, "seconds", "How long a letter with items is on its way; at once between the characters of one account, but in 1.12.1, where money takes as long too"},
     {Rule::mail_days, "mail.days", 30, 1, 365, "days", "How long a letter stays in a mailbox (a day more in 3.3.5a). It goes back then with what is in it, once; else it is gone"},
-    {Rule::mail_days_with_price, "mail.days_with_price", 3, 1, 365, "days", "The same, for one whose items are to be paid for"},
-    {Rule::mail_days_read, "mail.days_read", 3, 0, 365, "days", "A letter that was read stays no longer than this in 1.12.1, unless it has a price (its clients show 3); 0: as long as the others"},
-    {Rule::mail_box_size, "mail.box_size", 100, 1, 10000, "letters", "Nobody can write to a character that has this many"},
-    {Rule::mail_shown, "mail.shown", 50, 1, 255, "letters", "How many its client is shown at once, the last ones first; the others come as these are taken out"},
+    {Rule::mail_days_with_price, "mail.days_with_price", 3, 1, 365, "days", "The same, for one whose items are to be paid for", Level::advanced},
+    {Rule::mail_days_read, "mail.days_read", 3, 0, 365, "days", "A letter that was read stays no longer than this in 1.12.1, unless it has a price (its clients show 3); 0: as long as the others", Level::advanced},
+    {Rule::mail_box_size, "mail.box_size", 100, 1, 10000, "letters", "Nobody can write to a character that has this many", Level::advanced},
+    {Rule::mail_shown, "mail.shown", 50, 1, 255, "letters", "How many its client is shown at once, the last ones first; the others come as these are taken out", Level::game},
     {Rule::mail_both_sides, "mail.both_sides", 0, 0, 1, "on/off", "Whether the Alliance and the Horde write to each other; a game master always may"},
-    {Rule::mail_distance, "mail.distance", 10, 1, 100, "yards", "How near a mailbox one must be (5 in the original game: who was a step too far saw his mailbox dead for a minute)"},
-    {Rule::mail_box_display, "mail.box_display", 1907, 1, 65535, "model", "What the mailbox that a game master puts down looks like: a number of the clients' GameObjectDisplayInfo"},
-    {Rule::mail_copy_item, "mail.copy_item", 8383, 1, 16777215, "item", "What one has when he keeps the text of a letter: the number of an item that is read"},
-    {Rule::mail_days_from_master, "mail.days_from_master", 90, 1, 365, "days", "How long a letter stays that a game master wrote while he shows himself as one (.gm on); one to be paid for: mail.days_with_price"},
+    {Rule::mail_distance, "mail.distance", 10, 1, 100, "yards", "How near a mailbox one must be (5 in the original game: who was a step too far saw his mailbox dead for a minute)", Level::advanced},
+    {Rule::mail_box_display, "mail.box_display", 1907, 1, 65535, "model", "What the mailbox that a game master puts down looks like: a number of the clients' GameObjectDisplayInfo", Level::game},
+    {Rule::mail_copy_item, "mail.copy_item", 8383, 1, 16777215, "item", "What one has when he keeps the text of a letter: the number of an item that is read", Level::game},
+    {Rule::mail_days_from_master, "mail.days_from_master", 90, 1, 365, "days", "How long a letter stays that a game master wrote while he shows himself as one (.gm on); one to be paid for: mail.days_with_price", Level::advanced},
 }};
 
 [[nodiscard]] constexpr bool in_order() noexcept

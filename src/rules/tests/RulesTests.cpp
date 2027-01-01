@@ -74,7 +74,7 @@ struct Base
         BOOST_REQUIRE_MESSAGE(opened, (opened ? std::string{} : store::describe(opened.error())));
         db = std::make_unique<store::Database>(std::move(*opened));
         auto const made = store::migrate(*db, {0x54455354, {{1, "the rules", make_tables()}, {2, "the quests", {make_table(Table::quest_experience), make_table(Table::quest_money)}}, {3, "the spells", {make_table(Table::spell_power)}}, {4, "the weather", {make_table(Table::weather)}}, {5, "the flights", {make_table(Table::flight_mount), make_table(Table::flight_junction)}}, {6, "the ships", {make_table(Table::ship)}}, {7, "the places", {make_table(Table::explore_experience)}},
-                {8, "the spells and the forms", {make_table(Table::spell_companion), make_table(Table::form_look), make_table(Table::form_colour), make_table(Table::form_spell)}}}}, {.binary_version = "test", .now = 100, .backup = false});
+                {8, "the spells and the forms", {make_table(Table::spell_companion), make_table(Table::form_look), make_table(Table::form_colour), make_table(Table::form_spell)}}, {9, "the controls and the classes", {make_table(Table::control_break), make_table(Table::class_avoidance)}}}}, {.binary_version = "test", .now = 100, .backup = false});
         BOOST_REQUIRE_MESSAGE(made, (made ? std::string{} : store::describe(made.error())));
         auto const written = write_originals(*db, whole);
         BOOST_REQUIRE_MESSAGE(written, (written ? std::string{} : store::describe(written.error())));
@@ -523,6 +523,25 @@ BOOST_AUTO_TEST_CASE(what_the_places_are_worth)
     BOOST_REQUIRE(change(*db, cell, realm, How::sets, 0, admin, 200).has_value());
     auto const now = game_of(whole, from_wire(to_wire(changes(*db).value(), realm)), every_realm, Expansion::wotlk);
     BOOST_TEST((now.explore.at(80) == 0U && now.explore.at(79) == 2200U));
+}
+
+// What a fear bears, how far a class dodges: likewise.
+BOOST_AUTO_TEST_CASE(what_breaks_a_fear_and_how_far_a_class_dodges)
+{
+    using link::Expansion;
+    auto const& wotlk = original_game(Expansion::wotlk);
+    auto const borne = [&](int level) { return std::lround(combat::damage_borne(wotlk.breaks, static_cast<std::uint8_t>(level))); };
+    BOOST_TEST((borne(1) == 30 && borne(18) == 165 && borne(59) == 1100 && borne(62) == 1700 && borne(80) == 3200 && borne(83) == 3200));
+    BOOST_TEST(combat::damage_borne({}, 80) == 0);
+    BOOST_TEST((wotlk.avoidance.size() == 10U && original_game(Expansion::tbc).avoidance.empty()));
+    BOOST_TEST((gamedata::avoidance_of(wotlk.avoidance, 1) == gamedata::Avoidance{.dodge_most = 88.129021, .parry_most = 47.003525, .missed_most = 16, .slope = 0.956}));
+    BOOST_TEST((gamedata::avoidance_of(wotlk.avoidance, 10) == gamedata::Avoidance{}));
+
+    BOOST_REQUIRE(change(*db, {"control_break", "2/80", "damage"}, realm, How::sets, 5, admin, 200).has_value());
+    BOOST_REQUIRE(change(*db, {"class_avoidance", "2/1", "missed_most"}, realm, How::sets, 20, admin, 200).has_value());
+    auto const now = game_of(whole, from_wire(to_wire(changes(*db).value(), realm)), every_realm, Expansion::wotlk);
+    BOOST_TEST((now.breaks.at(80) == 5U && now.breaks.at(70) == 2700U));
+    BOOST_TEST((now.avoidance.at(1).missed_most == 20 && now.avoidance.at(2).missed_most == 16));
 }
 
 // What a realm is told makes there what it makes here, to the last bit; and nothing of the others.

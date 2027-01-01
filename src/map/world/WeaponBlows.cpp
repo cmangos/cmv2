@@ -134,8 +134,9 @@ combat::Target target_of(MapCopy const& m, entt::entity who, entt::entity on, Si
     if (m.shared().version >= Expansion::wotlk && its.rates != nullptr)
     {
         out.rated_defense = static_cast<std::int32_t>(its.rated(rating::defense));
-        out.missed_most = its.class_id == 1 || its.class_id == 2 || its.class_id == 6 ? 16.0F : 0.0F;
-        out.diminishing = static_cast<float>(its.rates->avoidance_slope);
+        auto const avoidance = gamedata::avoidance_of(m.shared().tables_of_rules().avoidance, its.class_id);
+        out.missed_most = static_cast<float>(avoidance.missed_most);
+        out.diminishing = static_cast<float>(avoidance.slope);
     }
     return out;
 }

@@ -332,6 +332,13 @@ BOOST_DATA_TEST_CASE(damage_breaks_the_roots, each_version, version)
     BOOST_TEST(play.bears(id::roots) == 1U);
     BOOST_TEST(play.burn(1).landed);
     BOOST_TEST(!play.has(2, id::roots));
+    // Without chance, whatever the dice say.
+    other = {};
+    BOOST_TEST(other.set(rules::Rule::combat_break_spread, 0));
+    play.world->set_rules(other);
+    play.dice(2, {0.999F});
+    play.lay(id::roots, 2);
+    BOOST_TEST(play.bears(id::roots) == 1300U);
 }
 
 // What comes with them does not break them.

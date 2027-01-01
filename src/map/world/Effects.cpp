@@ -44,8 +44,6 @@ using spells::Op;
 namespace
 {
 
-constexpr float critical_heal = 1.5F;
-
 double modified(gamedata::Spell const& spell, spells::Caster const& how, Op op, double value)
 {
     return how.modifiers == nullptr ? value : how.modifiers->apply(spell, op, value);
@@ -109,7 +107,7 @@ struct Landing
 void heal(MapCopy& m, Landing const& it, std::int64_t amount, bool critical)
 {
     if (critical)
-        amount = static_cast<std::int64_t>(static_cast<double>(amount) * critical_heal);
+        amount = static_cast<std::int64_t>(static_cast<double>(amount) * m.shared().game.of(rules::Rule::combat_critical_heal));
     amount = std::max<std::int64_t>(static_cast<std::int64_t>(healing_taken(m, it.on, static_cast<double>(amount))), 0);
     auto const healed = give_health(m, it.on, amount);
     it.done.healed += static_cast<std::uint32_t>(amount);

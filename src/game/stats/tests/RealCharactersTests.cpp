@@ -8,6 +8,7 @@
 #include "game/spells/Formulas.h"
 #include "game/stats/Sources.h"
 #include "game/stats/Stats.h"
+#include "game/stats/tests/OfficialAvoidance.h"
 #include "gamedata/BaseStats.h"
 #include "gamedata/Characters.h"
 #include "gamedata/Spells.h"
@@ -406,7 +407,9 @@ BOOST_AUTO_TEST_CASE(real_characters)
             if (auto const* const spell = client.spells.find(id); spell != nullptr)
                 c->character.can_parry = c->character.can_parry || std::ranges::contains(spell->effect, std::uint8_t{22});
         auto const modifiers = modifiers_of(client, *c);
-        auto const got = shown(compute(*client.rates, c->character, modifiers, worn_weapons(c->worn, c->ammunition)), *c);
+        auto rates = client.rates->at(c->character.class_id, c->character.level);
+        rates.avoidance = cm::stats::test::official_avoidance(client.rates->version(), c->character.class_id);
+        auto const got = shown(compute(client.rates->version(), rates, c->character, modifiers, worn_weapons(c->worn, c->ammunition)), *c);
         std::string wrong;
         for (auto const& [name, value] : got)
         {

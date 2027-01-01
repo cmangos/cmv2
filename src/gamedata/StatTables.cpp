@@ -47,22 +47,19 @@ struct AvoidanceRule
 {
     double base = 0;
     double of_crit = 0; // at level 80, and at every level but for those two
-    double dodge_most = 0;
-    double parry_most = 0;
-    double slope = 0;
 };
 constexpr std::array<AvoidanceRule, class_count> avoidance_wotlk{{{},
-                                                                  {3.6640, 0.85, 88.129021, 47.003525, 0.9560},
-                                                                  {3.4943, 1.00, 88.129021, 47.003525, 0.9560},
-                                                                  {-4.0873, 1.11, 145.560408, 145.560408, 0.9880},
-                                                                  {2.0957, 2.00, 145.560408, 145.560408, 0.9880},
-                                                                  {3.4178, 1.00, 150.375940, 0, 0.9830},
-                                                                  {3.6640, 0.85, 88.129021, 47.003525, 0.9560},
-                                                                  {2.1080, 1.60, 145.560408, 145.560408, 0.9880},
-                                                                  {3.6587, 1.00, 150.375940, 0, 0.9830},
-                                                                  {2.4211, 0.97, 150.375940, 0, 0.9830},
+                                                                  {3.6640, 0.85},
+                                                                  {3.4943, 1.00},
+                                                                  {-4.0873, 1.11},
+                                                                  {2.0957, 2.00},
+                                                                  {3.4178, 1.00},
+                                                                  {3.6640, 0.85},
+                                                                  {2.1080, 1.60},
+                                                                  {3.6587, 1.00},
+                                                                  {2.4211, 0.97},
                                                                   {},
-                                                                  {5.6097, 2.00, 116.890707, 0, 0.9720}}};
+                                                                  {5.6097, 2.00}}};
 
 struct Point
 {
@@ -235,9 +232,6 @@ ClassLevel class_level(Expansion version, std::uint8_t class_id, std::uint8_t le
         auto const& rule = avoidance_wotlk[class_id];
         out.dodge_base = rule.base;
         out.dodge = out.melee_crit * dodge_of_crit(class_id, level);
-        out.dodge_most = rule.dodge_most;
-        out.parry_most = rule.parry_most;
-        out.avoidance_slope = rule.slope;
     }
     else
     {

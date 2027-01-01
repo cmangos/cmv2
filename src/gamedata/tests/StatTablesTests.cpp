@@ -128,8 +128,6 @@ BOOST_AUTO_TEST_CASE(a_hunter_dodges_less_and_less)
          std::initializer_list<std::tuple<int, int, double>>{{3, 1, 1.6}, {3, 38, 1.318}, {3, 59, 1.214}, {3, 80, 1.11}, {9, 5, 1.246}, {9, 80, 0.97}, {4, 1, 2.0}, {4, 80, 2.0}})
         BOOST_TEST(class_level(Expansion::wotlk, static_cast<std::uint8_t>(class_id), static_cast<std::uint8_t>(level), rates).dodge == 0.1 * of_crit / 1.15, close_enough);
     BOOST_TEST(class_level(Expansion::tbc, 3, 1, rates).dodge == 0.16, close_enough);
-    BOOST_TEST(class_level(Expansion::wotlk, 1, 80, rates).dodge_most > 88.0);
-    BOOST_TEST(class_level(Expansion::tbc, 1, 70, rates).dodge_most == 0.0); // it has no such limit
     BOOST_TEST((class_level(Expansion::wotlk, 12, 80, rates) == ClassLevel{}));
 }
 

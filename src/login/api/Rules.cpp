@@ -76,7 +76,7 @@ json::value plain(double value)
 
 json::object line_of(rules::RuleDef const& def, double value)
 {
-    return {{"name", def.name}, {"value", plain(value)}, {"original", plain(def.original)}, {"unit", def.unit}, {"description", def.description}};
+    return {{"name", def.name}, {"value", plain(value)}, {"original", plain(def.original)}, {"unit", def.unit}, {"level", rules::name_of(def.level)}, {"description", def.description}};
 }
 
 json::object change_line(rules::Change const& one)
