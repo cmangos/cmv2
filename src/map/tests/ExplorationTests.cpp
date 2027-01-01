@@ -260,10 +260,10 @@ BOOST_DATA_TEST_CASE(it_is_sent_elsewhere, each_version, version)
     BOOST_TEST(play.found(1).empty()); // nothing on the road
     play.say(1, Opcode::MSG_MOVE_WORLDPORT_ACK);
     play.turn();
-    BOOST_TEST((play.found(1) == Places{{elsewhere, 5}}));
+    BOOST_TEST((play.found(1) == Places{{elsewhere, 10}}));
     BOOST_TEST(play.place_of(Opcode::SMSG_EXPLORATION_EXPERIENCE) < play.place_of(Opcode::SMSG_UPDATE_OBJECT));
     BOOST_TEST((play.shows(1, 1) && play.shows(1, 40)));
-    BOOST_TEST(play.field(1, Field::PLAYER_XP) == 49U); // 399 + 45 - 400, then 5
+    BOOST_TEST(play.field(1, Field::PLAYER_XP) == 54U); // 399 + 45 - 400, then 10
 }
 
 // The level it gains where it comes: its client is told once it has its player.

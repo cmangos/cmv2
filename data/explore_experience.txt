@@ -3,11 +3,12 @@
 #
 # games: classic (1.12.1), tbc (2.4.3), wotlk (3.3.5a), several between commas, or *
 #
-# Read on the network, from some 2,700 discoveries on official servers. "~": not seen, or not to the last digit: then it is the number of CMaNGOS, but
-# for the levels 29, 31 and 33 since 2.3, which are between what was seen on both sides. Since 2.3 the levels 31 to 60 give more than they did.
+# A place is worth what the easiest of the quests of its level is (the first difficulty of the client's QuestXP, a tenth of an ordinary quest): so in all
+# the 65 levels of 3.3.5a and the 10 of 1.12.1 that were read on the network, from some 2,700 discoveries on official servers. "~": not seen, or not to the
+# last digit: then it is that of the quests. Since 2.3, which made levelling faster, the levels 31 to 60 give more than they did.
 #
 # games       level  experience
-classic       1   ~5
+classic       1   ~10
 classic       2   ~15
 classic       3   ~25
 classic       4   35
@@ -35,7 +36,7 @@ classic       25  ~200
 classic       26  ~210
 classic       27  ~220
 classic       28  ~230
-classic       29  ~240
+classic       29  ~235
 classic       30  ~245
 classic       31  ~250
 classic       32  ~255
@@ -67,7 +68,7 @@ classic       57  ~600
 classic       58  ~620
 classic       59  ~640
 classic       60  ~660
-tbc,wotlk     1   ~5
+tbc,wotlk     1   ~10
 tbc,wotlk     2   ~15
 tbc,wotlk     3   ~25
 tbc,wotlk     4   ~35
@@ -97,7 +98,7 @@ tbc,wotlk     27  ~220
 tbc,wotlk     28  230
 tbc,wotlk     29  ~235
 tbc,wotlk     30  245
-tbc,wotlk     31  ~255
+tbc,wotlk     31  ~250
 tbc,wotlk     32  270
 tbc,wotlk     33  ~290
 tbc,wotlk     34  310
