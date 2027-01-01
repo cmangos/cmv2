@@ -27,10 +27,15 @@
   <div class="panel empty"><p>{t('world.no_realm')}</p><a class="chip" href="#realms">{t('nav.realms')}</a></div>
 {:else if chosen}
   {#key `${chosen.realm} ${chosen.expansion}`}<RealmPage realm={chosen} {map} {live} {can} />{/key}
-{:else if place.view === 'rules'}
+{:else if place.view === 'rules' || place.view === 'advanced'}
   <a class="back" href="#realms"><Icon of="back" size={18} />{t('nav.realms')}</a>
   <header class="every items"><span class="tile"><Icon of="rules" size={28} /></span><div><h2>{t('rules.every')}</h2><span>{t('rules.every.help')}</span></div></header>
-  <Rules realms={map.realms} realm={0} {can} />
+  <nav class="views" aria-label={t('rules.every')}>
+    {#each ['rules', 'advanced'] as const as one (one)}
+      <a href={href({ realm: 0, view: one })} aria-current={place.view === one ? 'page' : undefined}><Icon of={one === 'rules' ? 'rules' : 'cast'} size={19} />{t(`world.view.${one}`)}</a>
+    {/each}
+  </nav>
+  <Rules realms={map.realms} realm={0} {can} advanced={place.view === 'advanced'} />
 {:else if map.realms.length === 0}
   <div class="panel empty">
     <span class="tile supervisor"><Icon of="realms" size={30} /></span>
@@ -92,6 +97,9 @@
   dd small { display: block; font: 500 13px var(--sans); color: var(--muted); }
   .why { margin: 0 0 14px; font-size: 13.5px; color: var(--text-2); overflow-wrap: anywhere; }
   .do { position: relative; z-index: 1; align-self: flex-start; margin-top: auto; }
+  .views { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--line); }
+  .views a { display: flex; align-items: center; gap: 9px; padding: 10px 16px; border-bottom: 3px solid transparent; color: var(--muted); font-weight: 650; text-decoration: none; }
+  .views a[aria-current] { color: var(--text); border-color: var(--accent); }
   .rules { justify-self: start; display: inline-flex; align-items: center; gap: 8px; }
   .back { justify-self: start; display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 600; text-decoration: none; }
   .back:hover { color: var(--text); }

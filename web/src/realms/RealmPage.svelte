@@ -27,7 +27,8 @@
   const how = $derived(howIs(realm));
   const engine = $derived(engineOf(map, realm));
   const playing = $derived(people.players ? people.total : realm.players);
-  const icons = { live: 'zones', players: 'accounts', rules: 'rules' };
+  const icons = { live: 'zones', players: 'accounts', rules: 'rules', advanced: 'cast' };
+  const ofRules = $derived(place.view === 'rules' || place.view === 'advanced');
 </script>
 
 <a class="back" href="#realms"><Icon of="back" size={18} />{t('nav.realms')}</a>
@@ -52,10 +53,10 @@
   {/each}
 </nav>
 
-{#if people.error && place.view !== 'rules'}<div class="banner warn" role="status"><p>{people.error} {people.at ? t('world.last', { time: clock(people.at) }) : ''}</p></div>{/if}
-{#if place.view !== 'rules' && people.players && people.total > people.players.length}<div class="banner" role="status"><p>{t('world.too_many', { count: count(people.players.length), total: count(people.total) })}</p></div>{/if}
-<div class={{ stale: !live || (!!people.error && place.view !== 'rules') }}>
-  {#if place.view === 'rules'}<Rules realms={map.realms ?? []} realm={realm.realm} {can} />{:else if place.view === 'live'}<Live {people} {names} realm={realm.realm} {live} />{:else}<Players {people} {names} realm={realm.realm} />{/if}
+{#if people.error && !ofRules}<div class="banner warn" role="status"><p>{people.error} {people.at ? t('world.last', { time: clock(people.at) }) : ''}</p></div>{/if}
+{#if !ofRules && people.players && people.total > people.players.length}<div class="banner" role="status"><p>{t('world.too_many', { count: count(people.players.length), total: count(people.total) })}</p></div>{/if}
+<div class={{ stale: !live || (!!people.error && !ofRules) }}>
+  {#if ofRules}<Rules realms={map.realms ?? []} realm={realm.realm} {can} advanced={place.view === 'advanced'} />{:else if place.view === 'live'}<Live {people} {names} realm={realm.realm} {live} />{:else}<Players {people} {names} realm={realm.realm} />{/if}
 </div>
 
 <style>
