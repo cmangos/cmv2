@@ -44,7 +44,7 @@ struct Base
 {
     static constexpr std::int64_t realm = 1;
     cm::test::TempDir dir{"cm_rules"};
-    std::unique_ptr<cm::test::ServerDatabase> server;
+    std::unique_ptr<cm::test::PreparedDatabase> server;
     store::Place place = dir / "rules.db";
     std::unique_ptr<store::Database> db;
     AllRows whole = originals().value();
@@ -56,7 +56,12 @@ struct Base
     {
         if (engine() != store::Engine::sqlite)
         {
-            server = std::make_unique<cm::test::ServerDatabase>(engine());
+            server = std::make_unique<cm::test::PreparedDatabase>(engine(), "rules", [this](store::ServerOptions const& where) {
+                place = where;
+                open();
+                db.reset();
+                return true;
+            });
             place = server->options();
         }
         open();

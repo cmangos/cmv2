@@ -72,7 +72,9 @@ public:
     [[nodiscard]] store::Database* operator->() noexcept { return &m_db; }
 
 private:
-    std::unique_ptr<cm::test::ServerDatabase> m_server; // outlives the connection
+    // Of a server, one of these; it outlives the connection.
+    std::unique_ptr<cm::test::ServerDatabase> m_empty;
+    std::unique_ptr<cm::test::PreparedDatabase> m_prepared;
     store::Database m_db;
 };
 

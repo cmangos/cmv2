@@ -44,7 +44,7 @@ inline store::Engine engine()
 struct Game
 {
     cm::test::TempDir dir{"cm_vault_db"};
-    std::unique_ptr<cm::test::ServerDatabase> server;
+    std::unique_ptr<cm::test::PreparedDatabase> server;
     store::Place place = dir / "store.db";
     std::unique_ptr<store::Database> db;
     CreationRules rules;
@@ -54,7 +54,7 @@ struct Game
     {
         if (engine() != store::Engine::sqlite)
         {
-            server = std::make_unique<cm::test::ServerDatabase>(engine());
+            server = std::make_unique<cm::test::PreparedDatabase>(engine(), "store", [](store::ServerOptions const& where) { return open_database(where, "test", now).has_value(); });
             place = server->options();
         }
         open();

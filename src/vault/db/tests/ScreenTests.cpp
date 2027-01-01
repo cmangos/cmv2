@@ -28,7 +28,7 @@ constexpr std::int64_t now = 1'800'000'000;
 struct Screen
 {
     cm::test::TempDir dir{"cm_vault_db"};
-    std::unique_ptr<cm::test::ServerDatabase> server;
+    std::unique_ptr<cm::test::PreparedDatabase> server;
     std::unique_ptr<store::Database> db;
     News news;
     CreationRules rules{.naming = {}, .per_realm = 3};
@@ -38,7 +38,8 @@ struct Screen
         store::Place place = dir / "store.db";
         if (auto const* const name = std::getenv("CM_TEST_ENGINE"); name != nullptr && std::string_view{name} != "sqlite")
         {
-            server = std::make_unique<cm::test::ServerDatabase>(std::string_view{name} == "mysql" ? store::Engine::mysql : store::Engine::postgresql);
+            server = std::make_unique<cm::test::PreparedDatabase>(std::string_view{name} == "mysql" ? store::Engine::mysql : store::Engine::postgresql, "store",
+                [](store::ServerOptions const& where) { return open_database(where, "test", now).has_value(); });
             place = server->options();
         }
         auto opened = open_database(place, "test", now);

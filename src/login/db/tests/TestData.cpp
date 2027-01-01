@@ -10,6 +10,7 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -159,9 +160,9 @@ store::Engine test_engine()
 namespace
 {
 
-store::Database open_empty(std::unique_ptr<cm::test::ServerDatabase> const& server)
+store::Database open_there(std::optional<store::ServerOptions> const& server)
 {
-    auto db = server ? store::Database::connect(server->options()) : store::Database::open_in_memory();
+    auto db = server ? store::Database::connect(*server) : store::Database::open_in_memory();
     if (!db)
         throw std::runtime_error{store::describe(db.error())};
     return std::move(*db);
@@ -170,8 +171,12 @@ store::Database open_empty(std::unique_ptr<cm::test::ServerDatabase> const& serv
 } // namespace
 
 TestDatabase::TestDatabase(bool migrated)
-    : m_server(test_engine() == store::Engine::sqlite ? nullptr : std::make_unique<cm::test::ServerDatabase>(test_engine())),
-      m_db(open_empty(m_server))
+    : m_empty(test_engine() == store::Engine::sqlite || migrated ? nullptr : std::make_unique<cm::test::ServerDatabase>(test_engine())),
+      m_prepared(test_engine() == store::Engine::sqlite || !migrated ? nullptr : std::make_unique<cm::test::PreparedDatabase>(test_engine(), "login", [](store::ServerOptions const& where) {
+          auto db = store::Database::connect(where);
+          return db && db::migrate(*db, "test", data_epoch);
+      })),
+      m_db(open_there(m_empty ? std::optional{m_empty->options()} : m_prepared ? std::optional{m_prepared->options()} : std::nullopt))
 {
     if (!migrated)
         return;
