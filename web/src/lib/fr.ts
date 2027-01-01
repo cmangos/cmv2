@@ -432,6 +432,8 @@ export const fr: Record<Key, string> = {
   'rule.mail.days.help': 'Ensuite elle repart avec ce qu’elle contient, une seule fois ; sinon elle disparaît.',
   'rule.mail.days_with_price': 'Contre remboursement, elle est gardée',
   'rule.mail.days_with_price.help': 'Ensuite les objets repartent chez l’expéditeur.',
+  'rule.mail.days_from_master': 'D’un maître du jeu, elle est gardée',
+  'rule.mail.days_from_master.help': 'Quand il se montre comme tel (.gm on). Les serveurs officiels : 90.',
   'rule.mail.days_read': 'Une fois lue, elle est gardée (1.12.1)',
   'rule.mail.days_read.help': 'Le client 1.12.1 affiche 3 de lui-même. 0 : aussi longtemps que les autres.',
   'rule.mail.box_size': 'Une boîte contient',

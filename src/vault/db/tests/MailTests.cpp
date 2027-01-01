@@ -239,7 +239,10 @@ BOOST_AUTO_TEST_CASE(cash_on_delivery_is_paid_with_the_item_or_not_at_all)
 
 BOOST_AUTO_TEST_CASE(what_went_back_is_not_taken_by_who_had_it)
 {
-    auto const mail = sent(send(700, 900, {in_bags(maria, sword, 30)}));
+    auto letter = send(700, 900, {in_bags(maria, sword, 30)});
+    letter.stationery = 61; // a game master's
+    auto const mail = sent(letter);
+    BOOST_TEST(box(bob, b).mails.at(0).stationery == 61);
     BOOST_REQUIRE((result(msg::MailRead{.receiver = by_bob(), .mail = mail}) == EconomyResult::ok));
     at += 100;
     auto const returned = ask(back(mail));
@@ -249,6 +252,7 @@ BOOST_AUTO_TEST_CASE(what_went_back_is_not_taken_by_who_had_it)
     auto const hers = box(maria, m).mails.at(0);
     BOOST_TEST(hers.mail == mail);
     BOOST_TEST(hers.returned);
+    BOOST_TEST(hers.stationery == 41); // the clients would say that it comes from the company
     BOOST_TEST(!hers.read);
     BOOST_TEST(hers.cod == 0U);
     BOOST_TEST(hers.money == 700U);

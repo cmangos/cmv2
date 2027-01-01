@@ -75,6 +75,7 @@ enum class Rule : std::uint8_t
     mail_distance,
     mail_box_display,
     mail_copy_item,
+    mail_days_from_master,
 };
 
 struct RuleDef
@@ -88,7 +89,7 @@ struct RuleDef
     std::string_view description;
 };
 
-inline constexpr std::array<RuleDef, 60> all{{
+inline constexpr std::array<RuleDef, 61> all{{
     {Rule::duel_countdown, "duel.countdown", 3, 1, 60, "seconds", "Between the moment a duel is accepted and its beginning"}, // below 1, the clients count for ever
     {Rule::duel_leave_distance, "duel.leave_distance", 50, 5, 500, "yards", "Who goes farther than this from the flag of its duel is told to come back"},
     {Rule::duel_return_distance, "duel.return_distance", 40, 5, 500, "yards", "How near the flag it must come back"},
@@ -149,6 +150,7 @@ inline constexpr std::array<RuleDef, 60> all{{
     {Rule::mail_distance, "mail.distance", 10, 1, 100, "yards", "How near a mailbox one must be (5 in the original game: who was a step too far saw his mailbox dead for a minute)"},
     {Rule::mail_box_display, "mail.box_display", 1907, 1, 65535, "model", "What the mailbox that a game master puts down looks like: a number of the clients' GameObjectDisplayInfo"},
     {Rule::mail_copy_item, "mail.copy_item", 8383, 1, 16777215, "item", "What one has when he keeps the text of a letter: the number of an item that is read"},
+    {Rule::mail_days_from_master, "mail.days_from_master", 90, 1, 365, "days", "How long a letter stays that a game master wrote while he shows himself as one (.gm on); one to be paid for: mail.days_with_price"},
 }};
 
 [[nodiscard]] constexpr bool in_order() noexcept

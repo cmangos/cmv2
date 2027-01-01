@@ -280,6 +280,41 @@ BOOST_AUTO_TEST_CASE(whom_one_may_write_to)
     BOOST_TEST(races() == 0U);
 }
 
+// As one while he shows himself as one, as himself else.
+BOOST_AUTO_TEST_CASE(a_game_master_writes)
+{
+    constexpr std::uint32_t day = 86'400;
+    for (auto const version : versions)
+        BOOST_TEST_CONTEXT(static_cast<int>(version))
+        {
+            Post play{version};
+            auto const written = [&](MailWritten const& mail) {
+                play.asked.clear();
+                (void)play.write(mail);
+                auto const out = std::get<msg::MailSend>(play.asked.at(0));
+                (void)play.refused(EconomyResult::recipient_not_found);
+                return std::pair{out.stationery, out.expire_in / day};
+            };
+            auto const plain = std::pair<std::uint16_t, std::uint32_t>{41, version == Expansion::wotlk ? 31 : 30};
+            BOOST_TEST((written(play.letter()) == plain));
+            play.command(".gm on");
+            play.command(".gm on");
+            BOOST_TEST((play.m().get(play.e(), client::Field::PLAYER_FLAGS) & 8U) != 0U);
+            BOOST_TEST((written(play.letter()) == std::pair<std::uint16_t, std::uint32_t>{61, 90}));
+            auto sold = play.letter({play.guid(1001)});
+            sold.price = 5;
+            BOOST_TEST((written(sold) == std::pair<std::uint16_t, std::uint32_t>{61, 3}));
+            play.command(".gm");
+            BOOST_TEST((play.m().get(play.e(), client::Field::PLAYER_FLAGS) & 8U) == 0U);
+            BOOST_TEST((written(play.letter()) == plain));
+            // No copy is made of the text of one.
+            auto letter = Post::mail_of();
+            letter.stationery = 61;
+            BOOST_TEST(play.shown({letter}).mails.at(0).stationery == 61U);
+            BOOST_TEST(is(play.request(Opcode::CMSG_MAIL_CREATE_TEXT_ITEM), MailAction::copy_text, MailError::internal));
+        }
+}
+
 BOOST_AUTO_TEST_CASE(what_is_in_a_letter_is_taken_once)
 {
     for (auto const version : versions)

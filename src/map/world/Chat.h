@@ -17,6 +17,7 @@ namespace player_flag
 inline constexpr std::uint32_t leads_a_group = 0x01;
 inline constexpr std::uint32_t afk = 0x02;
 inline constexpr std::uint32_t dnd = 0x04;
+inline constexpr std::uint32_t game_master = 0x08; // it shows itself as one: <GM> over its head
 inline constexpr std::uint32_t ghost = 0x10;
 inline constexpr std::uint32_t low_level_raids = 0x00010000; // 3.3.5a: its client shows the box ticked. In 2.4.3 this bit is another's
 } // namespace player_flag

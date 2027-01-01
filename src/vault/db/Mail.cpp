@@ -159,11 +159,12 @@ std::int64_t stays_there(Letter const& letter)
     return std::max<std::int64_t>(letter.expire_at - letter.deliver_at, 86'400);
 }
 
-// It is at once where it came from, with all that is still in it, and nobody pays for that.
+// It is at once where it came from, with all that is still in it, and nobody pays for that. On plain paper: who sends it back is no game master, and the
+// clients would not say his name.
 cm::expected<Told, Error> send_back(store::Database& db, Letter const& letter, std::int64_t now, std::int64_t stays)
 {
     auto const sender = letter.sender.value_or(0);
-    auto const turned = db.exec("UPDATE mail SET receiver_id = ?, sender_character_id = ?, is_returned = 1, is_read = 0, cod = 0, deliver_at = ?, "
+    auto const turned = db.exec("UPDATE mail SET receiver_id = ?, sender_character_id = ?, is_returned = 1, is_read = 0, cod = 0, stationery = 41, deliver_at = ?, "
                                 "expire_at = ? WHERE mail_id = ?",
         sender, letter.receiver, now, now + stays, letter.id);
     if (!turned)

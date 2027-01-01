@@ -50,6 +50,8 @@ namespace cm::client
 inline constexpr std::size_t max_mail_subject_bytes = 255;
 inline constexpr std::size_t max_mail_body_bytes = 7999;
 inline constexpr std::uint32_t plain_stationery = 41; // the only one that the clients have without an item
+// A game master's: the clients say that it comes from the company, whoever wrote it; it is not answered, and no copy is made of its text.
+inline constexpr std::uint32_t masters_stationery = 61;
 
 struct MailWritten
 {

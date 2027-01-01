@@ -2,6 +2,7 @@
 #include "map/world/Mail.h"
 
 #include "game/client/packets/Vendor.h"
+#include "map/world/Chat.h"
 #include "map/world/Shared.h"
 #include "map/world/Subjects.h"
 
@@ -262,7 +263,9 @@ void send(MapCopy& m, entt::entity who, MailRequest const& request)
     // A client keeps so many bytes, the store so many characters.
     out.subject = link::sanitize_text(written.subject, std::min(msg::max_mail_subject, client::max_mail_subject_bytes));
     out.body = link::sanitize_text(written.body, std::min(msg::max_mail_body, client::max_mail_body_bytes));
-    out.stationery = client::plain_stationery;
+    // As one, or for himself: a game master plays too.
+    bool const from_master = (m.get(who, Field::PLAYER_FLAGS) & player_flag::game_master) != 0;
+    out.stationery = from_master ? client::masters_stationery : client::plain_stationery;
     out.money = written.money;
     out.cod = written.price;
     out.postage = static_cast<std::uint32_t>(postage);
@@ -297,7 +300,9 @@ void send(MapCopy& m, entt::entity who, MailRequest const& request)
     out.deliver_in = !written.items.empty() || (old && written.money != 0) ? delay : 0;
     out.own_deliver_in = old ? out.deliver_in : 0;
     // A player's letter stays a day more in 3.3.5a: so the official servers showed it.
-    out.expire_in = written.price != 0 ? seconds(m, Rule::mail_days_with_price) : seconds(m, Rule::mail_days) + (client::since(Expansion::wotlk) ? day : 0);
+    out.expire_in = written.price != 0 ? seconds(m, Rule::mail_days_with_price)
+                    : from_master      ? seconds(m, Rule::mail_days_from_master)
+                                       : seconds(m, Rule::mail_days) + (client::since(Expansion::wotlk) ? day : 0);
     (void)ask_the_store(m, who, request, out, std::move(deal), std::move(leaving));
 }
 
@@ -360,7 +365,7 @@ void mark_read(MapCopy& m, entt::entity who, MailRequest const& request, msg::Ma
 
 void copy_text(MapCopy& m, entt::entity who, MailRequest const& request, msg::MailEntry const& letter)
 {
-    if (letter.text == 0 || letter.copied)
+    if (letter.text == 0 || letter.copied || letter.stationery == client::masters_stationery) // no client asks for the last
         return answer(m, who, request, MailError::internal);
     auto paper = fresh(m, static_cast<std::uint32_t>(std::llround(m.shared().game.of(Rule::mail_copy_item))), 1);
     if (!paper || m.shared().goods.ids.left() == 0)

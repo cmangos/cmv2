@@ -431,6 +431,8 @@ export const en = {
   'rule.mail.days.help': 'Then it goes back with what is in it, once; else it is gone.',
   'rule.mail.days_with_price': 'With cash on delivery, it stays',
   'rule.mail.days_with_price.help': 'Then the items go back to who sent them.',
+  'rule.mail.days_from_master': 'From a game master, it stays',
+  'rule.mail.days_from_master.help': 'When he shows himself as one (.gm on). The official servers: 90.',
   'rule.mail.days_read': 'Once read, it stays (1.12.1)',
   'rule.mail.days_read.help': 'The client of 1.12.1 shows 3 by itself. 0: as long as the others.',
   'rule.mail.box_size': 'A mailbox holds',

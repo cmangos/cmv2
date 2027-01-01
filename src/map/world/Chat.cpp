@@ -32,6 +32,18 @@ void away(MapCopy& m, entt::entity who, bool afk, std::string_view text)
     changed(m, who);
 }
 
+// `.gm on`, `.gm off`; `.gm`: the other. Until it leaves the game. What it may do is its account's, whether it shows itself or not.
+void on_gm(MapCopy& m, entt::entity who, Arguments& words)
+{
+    auto const flags = m.get(who, Field::PLAYER_FLAGS);
+    auto const word = words.word();
+    if (word != "on" && word != "off" && !word.empty())
+        return system_line(m, who, "Usage: .gm [on|off]");
+    bool const on = word.empty() ? (flags & player_flag::game_master) == 0 : word == "on";
+    m.set(who, Field::PLAYER_FLAGS, on ? flags | player_flag::game_master : flags & ~player_flag::game_master, m.by(who));
+    system_line(m, who, on ? "You show yourself as a game master, and write your letters as one." : "You are a player like any other.");
+}
+
 void on_chat(MapCopy& m, entt::entity who, Packet const& packet)
 {
     auto const said = client::read_chat_request(packet.body);
@@ -123,6 +135,7 @@ void chat(Subjects& to)
     to.packet(Opcode::CMSG_MESSAGECHAT, &on_chat);
     to.enters([](MapCopy& m, entt::entity who) { m.registry().emplace<Away>(who); });
     to.carries<Away>();
+    to.command({"gm", &on_gm});
 }
 
 } // namespace cm::map::world
