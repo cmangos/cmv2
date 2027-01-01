@@ -183,6 +183,18 @@ std::optional<Model::Pool> Model::pool(Vec const& point) const noexcept
     return out;
 }
 
+std::uint32_t first_bad_model(View file, std::size_t index, std::uint32_t count, std::uint64_t first) noexcept
+{
+    for (std::uint32_t i = 0; i < count; ++i)
+    {
+        auto const at = load<std::uint64_t>(file.data() + index + std::size_t{i} * 16);
+        auto const size = load<std::uint64_t>(file.data() + index + std::size_t{i} * 16 + 8);
+        if (at < first || at % 8 != 0 || at > file.size() || size > file.size() - at || !good_model(file.subspan(at, size)))
+            return i;
+    }
+    return count;
+}
+
 cm::expected<Models, std::string> Models::open(std::filesystem::path const& path, link::Expansion expansion)
 {
     auto const fail = [&](std::string const& what) { return cm::unexpected(cm::paths::to_utf8(path) + ": " + what); };
@@ -227,13 +239,8 @@ cm::expected<void, std::string> Models::check(link::Expansion expansion) const
     auto const index_end = models_header + std::uint64_t{word(24)} * 16;
     if (index_end > m_bytes.size())
         return fail("damaged (its index)");
-    for (std::uint32_t i = 0; i < word(24); ++i)
-    {
-        auto const at = load<std::uint64_t>(m_bytes.data() + models_header + std::size_t{i} * 16);
-        auto const size = load<std::uint64_t>(m_bytes.data() + models_header + std::size_t{i} * 16 + 8);
-        if (at < index_end || at % 8 != 0 || at > m_bytes.size() || size > m_bytes.size() - at || !good_model(m_bytes.subspan(at, size)))
-            return fail(std::format("damaged (its model {})", i));
-    }
+    if (auto const bad = first_bad_model(m_bytes, models_header, word(24), index_end); bad != word(24))
+        return fail(std::format("damaged (its model {})", bad));
     return {};
 }
 

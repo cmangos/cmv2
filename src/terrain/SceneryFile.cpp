@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "terrain/SceneryFile.h"
 
+#include "terrain/ObjectsFile.h"
+
 #include <zlib.h>
 
 #include <cmath>
@@ -173,32 +175,59 @@ std::vector<std::uint8_t> encode(ModelSource const& model)
     return out;
 }
 
-std::vector<std::uint8_t> models_bytes(link::Expansion expansion, std::vector<std::vector<std::uint8_t>> models)
+namespace
+{
+
+// A header, where each model is, `table`, the models.
+Bytes file_of_models(std::uint32_t magic, std::uint32_t format, link::Expansion expansion, std::vector<Bytes> models, std::size_t count, Bytes const& table)
 {
     Bytes out(models_header);
-    std::size_t size = models_header + models.size() * 16;
+    auto start = models_header + models.size() * 16 + table.size();
+    auto size = start;
     for (auto const& model : models)
         size += model.size();
     out.reserve(size);
-    auto start = models_header + models.size() * 16;
     for (auto const& model : models)
     {
         put(out, start, 8);
         put(out, model.size(), 8);
         start += model.size();
     }
+    out.insert(out.end(), table.begin(), table.end());
     for (auto& model : models)
     {
         out.insert(out.end(), model.begin(), model.end());
         Bytes{}.swap(model);
     }
-    set(out, 0, models_magic);
-    set(out, 4, models_format);
+    set(out, 0, magic);
+    set(out, 4, format);
     set(out, 8, static_cast<std::uint32_t>(expansion));
     set(out, 16, out.size(), 8);
     set(out, 24, models.size());
+    set(out, 28, count);
     set(out, 12, crc32_z(0, out.data() + models_header, out.size() - models_header));
     return out;
+}
+
+} // namespace
+
+std::vector<std::uint8_t> models_bytes(link::Expansion expansion, std::vector<std::vector<std::uint8_t>> models)
+{
+    return file_of_models(models_magic, models_format, expansion, std::move(models), 0, {});
+}
+
+std::vector<std::uint8_t> objects_bytes(link::Expansion expansion, std::vector<std::vector<std::uint8_t>> models, std::span<const Display> displays)
+{
+    Bytes table;
+    for (auto const& one : displays)
+    {
+        put(table, one.number, 4);
+        put(table, std::to_underlying(one.solid), 4);
+        put(table, one.model, 4);
+        put(table, one.box);
+    }
+    align(table, 8); // the models begin there
+    return file_of_models(objects_magic, objects_format, expansion, std::move(models), displays.size(), table);
 }
 
 std::uint32_t print_of(std::span<const std::uint8_t> models) noexcept

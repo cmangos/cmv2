@@ -92,6 +92,10 @@ private:
     std::uint8_t const* m_at;
 };
 
+// Of a file of models: `count` of them, told of by an index that begins at `index`, each from `first` on and whole. The first that is not;
+// `count`: all are. The index itself is there.
+[[nodiscard]] std::uint32_t first_bad_model(std::span<const std::uint8_t> file, std::size_t index, std::uint32_t count, std::uint64_t first) noexcept;
+
 class Models
 {
 public:

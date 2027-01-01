@@ -6,6 +6,7 @@
 //                              icons/         "icons", with its manifest.txt
 //                              worldmap/      "maps", the same
 //                              terrain/       "terrain", the same
+//                              objects/       "objects", the same
 //
 // A part has its own manifest: what it was made from, by which format of it, its files with their size and SHA-256. It is
 // written last: a part without one is not whole. No dependency but the paths: a program that only reads needs nothing else.
@@ -40,6 +41,7 @@ inline constexpr PartInfo database{.name = "database", .format = 4, .place = "cl
 inline constexpr PartInfo icons{.name = "icons", .format = 2, .place = "icons"};
 inline constexpr PartInfo maps{.name = "maps", .format = 2, .place = "worldmap"};
 inline constexpr PartInfo terrain{.name = "terrain", .format = 3, .place = "terrain"};
+inline constexpr PartInfo objects{.name = "objects", .format = 1, .place = "objects"};
 } // namespace parts
 
 struct FileMark
