@@ -66,7 +66,7 @@ endif()
 cm_add_test(cm_map_trade_tests DOMAINS map items SOURCES tests/TradeTests.cpp LIBS cm::map EnTT::EnTT)
 # Letters: with a store that is played, then with the real services, that fall.
 cm_add_test(cm_map_mail_tests DOMAINS map mail SOURCES tests/MailTests.cpp LIBS cm::map EnTT::EnTT)
-cm_add_test(cm_map_mail_play_tests DOMAINS map mail SOURCES tests/MailPlayTests.cpp TIMEOUT 300
+cm_add_test(cm_map_mail_play_tests DOMAINS map mail DISK SOURCES tests/MailPlayTests.cpp TIMEOUT 300
     LIBS cm::map cm::relay cm::crypto cm::link_testing cm::login_protocol cm::login_server cm::login_testing cm::paths cm::vault_server EnTT::EnTT)
 # How long a turn takes when 500 players stand in one place.
 cm_add_test(cm_map_crowd_tests DOMAINS map SOURCES tests/CrowdTests.cpp LIBS cm::map)
