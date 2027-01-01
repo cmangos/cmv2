@@ -4,6 +4,7 @@
 #define BOOST_TEST_MODULE map_play
 #include <boost/test/included/unit_test.hpp>
 
+#include "Partings.h"
 #include "PlayBench.h"
 
 #include "game/client/Languages.h"
@@ -467,15 +468,15 @@ client::CreatedObject cross(Player& player, std::string const& line)
     return *self;
 }
 
-bool loses(Player& player, std::uint64_t guid)
+bool loses(Player& player, std::uint64_t guid) // it left the map
 {
     for (;;)
     {
-        auto const body = player.wait_for(Opcode::SMSG_UPDATE_OBJECT, 10s);
+        auto const body = player.wait_for(Opcode::SMSG_DESTROY_OBJECT, 10s);
         if (!body)
             return false;
         VersionOf const scope{player.version()};
-        if (auto const blocks = client::read_update_blocks(*body); blocks && std::ranges::contains(blocks->out_of_range, guid))
+        if (destroyed(*body) == guid)
             return true;
     }
 }

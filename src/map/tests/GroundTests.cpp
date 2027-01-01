@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // What a spell lays on the ground: told, who has its aura, its ticks, its end. In the three versions.
 #include "map/tests/AreaPlay.h"
+#include "map/tests/Partings.h"
 
 #include "game/client/packets/Update.h"
 #include "map/world/Ground.h"
@@ -32,6 +33,8 @@ std::vector<std::uint64_t> gone_from_sight(Crowd const& play, Guid who)
     for (auto const& body : play.heard(who, Opcode::SMSG_UPDATE_OBJECT))
         if (auto const blocks = client::read_update_blocks(body))
             out.insert(out.end(), blocks->out_of_range.begin(), blocks->out_of_range.end());
+    for (auto const& body : play.heard(who, Opcode::SMSG_DESTROY_OBJECT))
+        out.push_back(destroyed(body));
     return out;
 }
 std::uint32_t value(client::CreatedObject const& object, Field field, std::size_t offset = 0)

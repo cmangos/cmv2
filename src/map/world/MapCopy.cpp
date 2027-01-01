@@ -69,7 +69,7 @@ entt::entity MapCopy::add(std::uint64_t guid, Place const& place, Fields fields)
 
 void MapCopy::remove(entt::entity entity)
 {
-    forget_all(*this, entity);
+    leave_sight(*this, entity);
     auto const guid = ref(entity).guid;
     auto const cell = m_cells.find(m_registry.get<Located>(entity).cell);
     erase(cell->second, guid);

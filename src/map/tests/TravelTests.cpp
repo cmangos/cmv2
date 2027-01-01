@@ -3,6 +3,7 @@
 #define BOOST_TEST_MODULE map_travel
 #include <boost/test/included/unit_test.hpp>
 
+#include "map/tests/Partings.h"
 #include "map/World.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
@@ -187,13 +188,15 @@ public:
             out_.emplace_back(client::read_chat_line(Opcode::SMSG_MESSAGECHAT, body).value().text);
         return out_;
     }
-    // +2 -3: who comes and who goes, but itself.
+    // +2 -3: who comes and who goes, but itself; x3: it left the map.
     [[nodiscard]] std::vector<std::string> sights(Guid guid) const
     {
         std::vector<std::string> out_;
-        for (auto const& body : heard(guid, Opcode::SMSG_UPDATE_OBJECT))
+        for (auto const& [session, opcode, body] : told)
         {
-            if (client::read_values_update(body))
+            if (session == 100 + guid && opcode == Opcode::SMSG_DESTROY_OBJECT)
+                out_.push_back("x" + std::to_string(cm::map::test::destroyed(body)));
+            if (session != 100 + guid || opcode != Opcode::SMSG_UPDATE_OBJECT || client::read_values_update(body))
                 continue;
             auto const blocks = client::read_update_blocks(body).value();
             for (auto const gone : blocks.out_of_range)
@@ -444,7 +447,7 @@ BOOST_DATA_TEST_CASE(the_others_see_it_go_and_come, each_version, version)
     play.turn();
     play.told.clear();
     play.set_out(1);
-    BOOST_TEST(play.sights(2) == Texts{"-1"}, boost::test_tools::per_element()); // in this very turn
+    BOOST_TEST(play.sights(2) == Texts{"x1"}, boost::test_tools::per_element()); // in this very turn
     play.turn(20);
     BOOST_TEST(play.sights(3).empty()); // it is on the road
     play.say(1, Opcode::MSG_MOVE_WORLDPORT_ACK);
@@ -458,7 +461,7 @@ BOOST_DATA_TEST_CASE(the_others_see_it_go_and_come, each_version, version)
     play.go(1, std::format(".go {} {} {} 0", home_x, home_y, home_z));
     play.turn();
     BOOST_TEST(play.sights(2) == Texts{"+1"}, boost::test_tools::per_element());
-    BOOST_TEST(play.sights(3) == Texts{"-1"}, boost::test_tools::per_element());
+    BOOST_TEST(play.sights(3) == Texts{"-1"}, boost::test_tools::per_element()); // it walked away first
     BOOST_TEST(play.where(1) == "0: -8950 -132 84");
 }
 

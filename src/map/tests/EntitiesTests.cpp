@@ -4,6 +4,7 @@
 #define BOOST_TEST_MODULE map_entities
 #include <boost/test/included/unit_test.hpp>
 
+#include "map/tests/Partings.h"
 #include "map/world/Commands.h"
 #include "map/world/Shared.h"
 #include "map/world/Sight.h"
@@ -91,12 +92,14 @@ struct Realm // without players: its maps are made here
         m.registry().emplace<Sight>(entity);
         return entity;
     }
-    // What this session was told of who comes and goes: +2 -3...
+    // What this session was told of who comes and goes: +2 -3, and x3 when it left the map...
     std::vector<std::string> sights(std::uint64_t session) const
     {
         std::vector<std::string> out;
         for (auto const& one : sent)
         {
+            if (one.opcode == Opcode::SMSG_DESTROY_OBJECT && std::ranges::contains(one.to, session))
+                out.push_back("x" + std::to_string(cm::map::test::destroyed(one.body)));
             if (one.opcode != Opcode::SMSG_UPDATE_OBJECT || !std::ranges::contains(one.to, session) || client::read_values_update(one.body))
                 continue;
             auto const blocks = client::read_update_blocks(one.body).value();
@@ -255,7 +258,7 @@ BOOST_AUTO_TEST_CASE(the_one_door_to_the_fields)
     m.set(one, Field::UNIT_FIELD_HEALTH, 20, {});
     m.remove(one);
     realm.turn(m);
-    BOOST_TEST((realm.sights(102) == Texts{"-1"}));
+    BOOST_TEST((realm.sights(102) == Texts{"x1"}));
     BOOST_TEST(realm.sent.size() == 1U);
 }
 
@@ -289,7 +292,7 @@ BOOST_AUTO_TEST_CASE(what_is_seen_is_not_always_a_player)
     BOOST_TEST(watchers(m, thing, true).empty());
 }
 
-// Any number of them in one turn, by what is due as by a packet: each client is told once, of all.
+// Any number of them in one turn, by what is due as by a packet: each client is told once of all that come.
 BOOST_AUTO_TEST_CASE(several_come_and_go_in_one_turn)
 {
     Realm realm;
@@ -311,7 +314,7 @@ BOOST_AUTO_TEST_CASE(several_come_and_go_in_one_turn)
         map.remove(map.find(21)); // before anyone knew
     });
     realm.turn(m);
-    BOOST_TEST((realm.sights(101) == Texts{"-10", "-11", "-12", "+20", "+22"}));
+    BOOST_TEST((realm.sights(101) == Texts{"x10", "x11", "x12", "+20", "+22"}));
     BOOST_TEST(std::ranges::count(realm.sent, Opcode::SMSG_UPDATE_OBJECT, &Sent::opcode) == 1);
     BOOST_TEST(m.size() == 5U);
 }

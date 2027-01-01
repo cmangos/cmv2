@@ -94,11 +94,10 @@ entt::entity set_object(MapCopy& m, ObjectKind const& kind, Place const& at, ent
     return object;
 }
 
-void take_object(MapCopy& m, entt::entity object)
+void play_its_end(MapCopy& m, entt::entity object)
 {
     auto const guid = m.ref(object).guid;
     m.send(watchers(m, object, false), Opcode::SMSG_GAMEOBJECT_DESPAWN_ANIM, client::write_object_guid(guid));
-    m.remove(object);
 }
 
 void objects(Subjects& to)

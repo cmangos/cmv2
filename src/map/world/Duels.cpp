@@ -131,8 +131,9 @@ void end(MapCopy& m, entt::entity loser, End how, std::function<void()> const& t
         m.set_guid(one, Field::PLAYER_DUEL_ARBITER, 0, m.by(one));
         m.set(one, Field::PLAYER_DUEL_TEAM, 0, m.by(one));
     }
-    if (auto const flag = m.find(duel.flag); flag != entt::null)
-        take_object(m, flag);
+    auto const flag = m.find(duel.flag);
+    if (flag != entt::null)
+        play_its_end(m, flag);
     if (fought)
     {
         auto const name = [&](entt::entity one) { return std::string_view{r.get<Character>(one).identity.name}; };
@@ -141,6 +142,8 @@ void end(MapCopy& m, entt::entity loser, End how, std::function<void()> const& t
             to.push_back(its);
         m.send(std::move(to), Opcode::SMSG_DUEL_WINNER, client::write_duel_winner(how == End::fled, name(winner), name(loser)));
     }
+    if (flag != entt::null)
+        m.remove(flag);
 }
 
 // Whoever leaves its map, the world or its life in the middle of one.

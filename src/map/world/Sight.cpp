@@ -209,16 +209,6 @@ void show_with_its_ship(MapCopy& m, entt::entity passenger)
         }
 }
 
-void vanish(MapCopy& m, entt::entity entity)
-{
-    auto const guid = m.ref(entity).guid;
-    m.send(watchers(m, entity, false), Opcode::SMSG_DESTROY_OBJECT, client::write_destroy_object(guid));
-    auto const by = m.registry().get<Seen>(entity).by;
-    m.remove(entity);
-    for (auto const& one : by)
-        std::erase(m.registry().get<Sight>(one.entity).gone, guid);
-}
-
 std::vector<std::uint64_t> watchers(MapCopy const& m, entt::entity of, bool itself)
 {
     auto const& r = m.registry();
@@ -274,12 +264,17 @@ std::vector<Link> create_self(MapCopy& m, entt::entity entity)
     return near;
 }
 
-void forget_all(MapCopy& m, entt::entity entity)
+void leave_sight(MapCopy& m, entt::entity entity)
 {
     auto& r = m.registry();
     Link const self{m.ref(entity).guid, entity};
+    if (auto to = watchers(m, entity, false); !to.empty())
+        m.send(std::move(to), Opcode::SMSG_DESTROY_OBJECT, client::write_destroy_object(self.guid));
     for (auto const& one : std::vector{r.get<Seen>(entity).by})
+    {
         forget(m, one, self);
+        std::erase(r.get<Sight>(one.entity).gone, self.guid); // told
+    }
     if (auto const* const sight = r.try_get<Sight>(entity))
         for (auto const& one : sight->seen)
         {

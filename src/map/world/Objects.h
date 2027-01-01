@@ -29,6 +29,6 @@ struct ObjectKind
 
 // Appears before the eyes of those around, at the end of the turn. `maker` made it: of its faction, and a level above.
 entt::entity set_object(MapCopy& m, ObjectKind const& kind, Place const& at, entt::entity maker);
-void take_object(MapCopy& m, entt::entity object); // it goes before their eyes
+void play_its_end(MapCopy& m, entt::entity object); // before the eyes of those around; then whoever asked removes it
 
 } // namespace cm::map::world

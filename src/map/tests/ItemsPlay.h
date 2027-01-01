@@ -239,6 +239,8 @@ struct Client
             {
                 bytes::Reader r{s.body};
                 auto const guid = r.u64();
+                if (guid < world::items_guid)
+                    continue; // another player
                 BOOST_TEST(objects.erase(guid) == 1U);
                 destroyed.push_back(guid);
             }

@@ -25,10 +25,9 @@ struct Seen // of everything
 [[nodiscard]] std::vector<std::uint64_t> watchers(MapCopy const& m, entt::entity of, bool itself);
 // It is made for its own client, with those that are near it already: they are given back, what goes with each is still to be told (Subjects::seen).
 [[nodiscard]] std::vector<Link> create_self(MapCopy& m, entt::entity entity);
-// It leaves: those who see it are told at the end of the turn.
-void forget_all(MapCopy& m, entt::entity entity);
-// The same and removed, but they are told now, by a word of its own: a ship that leaves for another map.
-void vanish(MapCopy& m, entt::entity entity);
+// It leaves the map, for another one or for good: those who see it are told now, by a word of its own, as the official servers do. Out of range is
+// for what is still there: too far, somewhere else on the map, or not to be seen.
+void leave_sight(MapCopy& m, entt::entity entity);
 
 // `who` sees this one from now on, or no more: told at the end of the turn. Whoever is aboard a ship comes after it (Transports.h).
 void see(MapCopy& m, Link const& who, Link const& what);

@@ -7,6 +7,7 @@
 #include <boost/test/data/test_case.hpp>
 #include <boost/json/serialize.hpp>
 
+#include "map/tests/Partings.h"
 #include "map/Players.h"
 #include "map/World.h"
 
@@ -221,8 +222,16 @@ public:
                 if (set[i])
                     out.values[whom][i] = values[i];
         };
-        for (auto const& body : heard(guid, Opcode::SMSG_UPDATE_OBJECT))
+        for (auto const& [session, opcode, body] : told)
         {
+            if (session == 100 + guid && opcode == Opcode::SMSG_DESTROY_OBJECT)
+            {
+                auto const gone = cm::map::test::destroyed(body);
+                BOOST_TEST(out.there.erase(gone) == 1U);
+                out.values.erase(gone);
+            }
+            if (session != 100 + guid || opcode != Opcode::SMSG_UPDATE_OBJECT)
+                continue;
             if (auto const changes = client::read_values_update(body))
             {
                 BOOST_TEST(out.there.contains(changes->guid)); // a client knows whom it is told of

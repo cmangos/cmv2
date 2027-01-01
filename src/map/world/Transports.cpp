@@ -68,7 +68,7 @@ void sail(MapCopy& m)
     for (auto const entity : gone)
     {
         put_ashore(m, m.ref(entity).guid);
-        vanish(m, entity);
+        m.remove(entity);
     }
 }
 

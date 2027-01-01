@@ -162,7 +162,7 @@ BOOST_DATA_TEST_CASE(it_takes_its_corpse_back, each_version, version)
     play.told.clear();
     play.now += 2min;
     play.turn();
-    BOOST_TEST(play.sights(2) == Texts{"-corpse 501"}, one_after_the_other);
+    BOOST_TEST(play.sights(2) == Texts{"xcorpse 501"}, one_after_the_other);
 }
 
 // None the first time; more each time that follows soon; forgotten with time.
@@ -449,7 +449,7 @@ BOOST_DATA_TEST_CASE(its_map_ends_and_comes_back, each_version, version)
     auto const kept = play.state(1);
     play.world->remove(1);
     play.turn();
-    BOOST_TEST(play.sights(2) == Texts{"-corpse 501"}, one_after_the_other);
+    BOOST_TEST(play.sights(2) == Texts{"xcorpse 501"}, one_after_the_other);
     BOOST_TEST(shared.bodies.lying.empty());
     // It comes back: its corpse too, and both are where they were.
     play.told.clear();
@@ -566,6 +566,8 @@ BOOST_DATA_TEST_CASE(whatever_happens, each_version, version)
             auto const to = static_cast<Guid>(one.session - 100);
             if (one.opcode == Opcode::SMSG_NEW_WORLD)
                 seen[to].clear();
+            if (one.opcode == Opcode::SMSG_DESTROY_OBJECT)
+                BOOST_REQUIRE_MESSAGE(seen[to].erase(destroyed(one.body)) == 1, "step " << i << ": " << to << " loses who it does not know");
             if (one.opcode != Opcode::SMSG_UPDATE_OBJECT || client::read_values_update(one.body))
                 continue;
             auto const blocks = client::read_update_blocks(one.body);

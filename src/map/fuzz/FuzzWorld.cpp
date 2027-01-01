@@ -6,6 +6,8 @@
 #include "game/client/packets/World.h"
 #include "map/World.h"
 
+#include <cm/bytes/Reader.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -90,6 +92,9 @@ struct Play
         if (opcode == Opcode::SMSG_NEW_WORLD) // it forgets everything
             for (auto const session : to)
                 seen[session].clear();
+        if (opcode == Opcode::SMSG_DESTROY_OBJECT)
+            for (auto const session : to)
+                check(seen[session].erase(bytes::Reader{body}.u64()) == 1);
         if (opcode != Opcode::SMSG_UPDATE_OBJECT || client::read_values_update(body))
             return;
         auto const blocks = client::read_update_blocks(body);

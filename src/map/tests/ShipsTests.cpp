@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // The ships: who sees them, who is aboard, who crosses.
+#include "map/tests/Partings.h"
 #include "map/tests/ShipsPlay.h"
 
 #include "extract/manifest/Manifest.h"
@@ -299,7 +300,10 @@ BOOST_DATA_TEST_CASE(two_cross_together, each_version, version)
     BOOST_TEST(play.names(1).find("SMSG_FORCE_MOVE_ROOT") < play.names(1).find("SMSG_TRANSFER_PENDING"));
     play.turn(3);
     BOOST_TEST((!play.sees(3, 1) && !play.sees(3, 2) && !play.sees(3, play.guid())));
-    BOOST_TEST(play.heard(3, Opcode::SMSG_DESTROY_OBJECT).size() == 1U);
+    std::vector<std::uint64_t> gone;
+    for (auto const& body : play.heard(3, Opcode::SMSG_DESTROY_OBJECT))
+        gone.push_back(destroyed(body));
+    BOOST_TEST(gone == (std::vector<std::uint64_t>{1, 2, play.guid()}), boost::test_tools::per_element()); // it leaves a moment after them
     play.check_its_passengers(3, true);
     BOOST_TEST(play.sees(4, play.guid()));
 

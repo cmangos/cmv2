@@ -4,6 +4,7 @@
 
 #include "SpellsPlay.h"
 
+#include "map/tests/Partings.h"
 #include "map/world/Bodies.h"
 #include "map/world/Death.h"
 #include "map/world/Sight.h"
@@ -119,14 +120,16 @@ public:
             out.push_back(std::uint32_t{one.at(0)} | std::uint32_t{one.at(1)} << 8U | std::uint32_t{one.at(2)} << 16U | std::uint32_t{one.at(3)} << 24U);
         return out;
     }
-    // +2 -3 +corpse 501: who comes and who goes.
+    // +2 -3 +corpse 501: who comes and who goes; x3: it left the map.
     [[nodiscard]] Texts sights(Guid guid) const
     {
         Texts out;
         auto const name = [](std::uint64_t one) { return one > 0xFFFFFFFFU ? "corpse " + std::to_string(one & 0xFFFFFFFFU) : std::to_string(one); };
-        for (auto const& update : heard(guid, Opcode::SMSG_UPDATE_OBJECT))
+        for (auto const& [session, opcode, update] : told)
         {
-            if (client::read_values_update(update))
+            if (session == 100 + guid && opcode == Opcode::SMSG_DESTROY_OBJECT)
+                out.push_back("x" + name(destroyed(update)));
+            if (session != 100 + guid || opcode != Opcode::SMSG_UPDATE_OBJECT || client::read_values_update(update))
                 continue;
             auto const blocks = client::read_update_blocks(update).value();
             for (auto const gone : blocks.out_of_range)

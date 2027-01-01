@@ -210,7 +210,7 @@ BOOST_DATA_TEST_CASE(who_loses_a_duel_kneels, each_version, version)
     std::string const aura = version == Expansion::classic ? "UPDATE_AURA_DURATION SPELL_START CAST_RESULT"
                              : version == Expansion::tbc   ? "UPDATE_AURA_DURATION SET_EXTRA_AURA_INFO SPELL_START"
                                                            : "AURA_UPDATE SPELL_START";
-    std::string const end = " SPELL_GO SPELLNONMELEEDAMAGELOG GAMEOBJECT_DESPAWN_ANIM DUEL_WINNER fields";
+    std::string const end = " SPELL_GO SPELLNONMELEEDAMAGELOG GAMEOBJECT_DESPAWN_ANIM DUEL_WINNER DESTROY_OBJECT fields";
     if (version == Expansion::classic)
         BOOST_TEST(told_to(2) == "DUEL_COMPLETE CANCEL_COMBAT ATTACKSTOP EMOTE " + aura + end + " FORCE_MOVE_ROOT");
     else
