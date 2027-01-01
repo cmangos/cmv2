@@ -56,6 +56,10 @@ enum class Rule : std::uint8_t
     xp_rate_kill,
     xp_rate_quest,
     xp_rate_explore,
+    xp_explore_above,
+    xp_explore_below,
+    xp_explore_loss,
+    xp_explore_least,
     weather_enabled,
     weather_interval,
     weather_rate,
@@ -73,7 +77,7 @@ struct RuleDef
     std::string_view description;
 };
 
-inline constexpr std::array<RuleDef, 45> all{{
+inline constexpr std::array<RuleDef, 49> all{{
     {Rule::duel_countdown, "duel.countdown", 3, 1, 60, "seconds", "Between the moment a duel is accepted and its beginning"}, // below 1, the clients count for ever
     {Rule::duel_leave_distance, "duel.leave_distance", 50, 5, 500, "yards", "Who goes farther than this from the flag of its duel is told to come back"},
     {Rule::duel_return_distance, "duel.return_distance", 40, 5, 500, "yards", "How near the flag it must come back"},
@@ -115,6 +119,10 @@ inline constexpr std::array<RuleDef, 45> all{{
     {Rule::xp_rate_kill, "xp.rate_kill", 1, 0, 1000, "times", "That of the monsters, on top of xp.rate"},
     {Rule::xp_rate_quest, "xp.rate_quest", 1, 0, 1000, "times", "That of the quests, on top of xp.rate"},
     {Rule::xp_rate_explore, "xp.rate_explore", 1, 0, 1000, "times", "That of the places one discovers, on top of xp.rate"},
+    {Rule::xp_explore_above, "xp.explore_above", 5, 0, 255, "levels", "How far above the level of a place one still earns all it is worth when one discovers it"},
+    {Rule::xp_explore_below, "xp.explore_below", 5, 0, 255, "levels", "How far above one's own level a place counts: a higher one gives no more than one of that level"},
+    {Rule::xp_explore_loss, "xp.explore_loss", 5, 0, 100, "percent", "What is lost of it for each level one is above, beyond xp.explore_above"},
+    {Rule::xp_explore_least, "xp.explore_least", 10, 0, 100, "percent", "What is left of it at the least, however far above one is"},
     {Rule::weather_enabled, "weather.enabled", 1, 0, 1, "on/off", "Whether it rains, snows and blows; 0: fine everywhere, but where a game master says otherwise"},
     {Rule::weather_interval, "weather.interval", 1800, 10, 86400, "seconds", "How often the weather of a place may change, by one degree at a time"},
     {Rule::weather_rate, "weather.rate", 1, 0, 100, "times", "How much of the time it rains, snows or blows, as many times what the table weather says, all of it at most; a place where it always does is left alone"},

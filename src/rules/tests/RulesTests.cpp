@@ -66,7 +66,7 @@ struct Base
         auto opened = file != nullptr ? store::Database::open(*file) : store::Database::connect(std::get<store::ServerOptions>(place));
         BOOST_REQUIRE_MESSAGE(opened, (opened ? std::string{} : store::describe(opened.error())));
         db = std::make_unique<store::Database>(std::move(*opened));
-        auto const made = store::migrate(*db, {0x54455354, {{1, "the rules", make_tables()}, {2, "the quests", {make_table(Table::quest_experience), make_table(Table::quest_money)}}, {3, "the spells", {make_table(Table::spell_power)}}, {4, "the weather", {make_table(Table::weather)}}, {5, "the flights", {make_table(Table::flight_mount), make_table(Table::flight_junction)}}, {6, "the ships", {make_table(Table::ship)}}}}, {.binary_version = "test", .now = 100, .backup = false});
+        auto const made = store::migrate(*db, {0x54455354, {{1, "the rules", make_tables()}, {2, "the quests", {make_table(Table::quest_experience), make_table(Table::quest_money)}}, {3, "the spells", {make_table(Table::spell_power)}}, {4, "the weather", {make_table(Table::weather)}}, {5, "the flights", {make_table(Table::flight_mount), make_table(Table::flight_junction)}}, {6, "the ships", {make_table(Table::ship)}}, {7, "the places", {make_table(Table::explore_experience)}}}}, {.binary_version = "test", .now = 100, .backup = false});
         BOOST_REQUIRE_MESSAGE(made, (made ? std::string{} : store::describe(made.error())));
         auto const written = write_originals(*db, whole);
         BOOST_REQUIRE_MESSAGE(written, (written ? std::string{} : store::describe(written.error())));
@@ -498,6 +498,23 @@ BOOST_AUTO_TEST_CASE(which_ships_sail)
     auto const now = game_of(whole, from_wire(to_wire(changes(*db).value(), realm)), every_realm, Expansion::wotlk);
     BOOST_TEST((now.ships.at(176231).speed == 15 && now.ships.at(176231).name == "Ship (The Lady Mehley)"));
     BOOST_TEST((!now.ships.contains(190549) && now.ships.size() + 1 == wotlk.ships.size()));
+}
+
+// What the places are worth to who discovers them: likewise.
+BOOST_AUTO_TEST_CASE(what_the_places_are_worth)
+{
+    using link::Expansion;
+    auto const table = [](Expansion version) -> rewards::ExploreTable const& { return original_game(version).explore; };
+    BOOST_TEST((table(Expansion::classic).size() == 60U && table(Expansion::tbc).size() == 70U && table(Expansion::wotlk).size() == 80U));
+    BOOST_TEST((table(Expansion::classic).at(60) == 660U && table(Expansion::tbc).at(60) == 955U && table(Expansion::tbc).at(70) == 1250U && table(Expansion::wotlk).at(80) == 2200U));
+    auto const& rules = original_game(Expansion::classic).rules;
+    BOOST_TEST((rules.of(Rule::xp_explore_above) == 5 && rules.of(Rule::xp_explore_below) == 5 && rules.of(Rule::xp_explore_loss) == 5 && rules.of(Rule::xp_explore_least) == 10));
+
+    Cell const cell{"explore_experience", "2/80", "experience"};
+    BOOST_TEST((!makes_sense(cell, How::sets, -1) && !makes_sense(cell, How::sets, 1.5)));
+    BOOST_REQUIRE(change(*db, cell, realm, How::sets, 0, admin, 200).has_value());
+    auto const now = game_of(whole, from_wire(to_wire(changes(*db).value(), realm)), every_realm, Expansion::wotlk);
+    BOOST_TEST((now.explore.at(80) == 0U && now.explore.at(79) == 2200U));
 }
 
 // What a realm is told makes there what it makes here, to the last bit; and nothing of the others.

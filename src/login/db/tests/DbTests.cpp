@@ -63,7 +63,7 @@ BOOST_AUTO_TEST_CASE(a_new_database_gets_the_latest_schema)
         BOOST_TEST(opened->migration.to == latest);
         BOOST_TEST(!opened->migration.backup.has_value());
         for (auto const* table : {"setting", "secret", "account", "account_ban", "ip_ban", "account_logon", "realm",
-                 "realm_build", "rule", "rule_change", "experience", "start_place", "quest_experience", "quest_money", "spell_power", "weather", "flight_mount", "flight_junction", "ship"})
+                 "realm_build", "rule", "rule_change", "experience", "start_place", "quest_experience", "quest_money", "spell_power", "weather", "flight_mount", "flight_junction", "ship", "explore_experience"})
             BOOST_TEST(opened->db.table_exists(table).value_or(false), table);
     }
     // Reopened: nothing to do.
@@ -303,6 +303,31 @@ BOOST_AUTO_TEST_CASE(the_ships_come_with_the_eleventh_version)
     std::string const add = "INSERT INTO ship (game_id, ship_id, path, speed, acceleration, display, rocks) VALUES (2, 176231, 292, 30, 1, 3015, 1)";
     BOOST_TEST(old->exec(add).has_value());
     BOOST_TEST(refused(old->exec(add))); // one row for each
+}
+
+// The twelfth: what the places are worth. The ships, the changes: still there.
+BOOST_AUTO_TEST_CASE(the_worth_of_the_places_comes_with_the_twelfth_version)
+{
+    auto eleventh = db::schema();
+    eleventh.migrations.resize(11);
+    auto twelfth = db::schema();
+    twelfth.migrations.resize(12);
+    BOOST_TEST(store::model_of(twelfth).value().tables.size() == store::model_of(eleventh).value().tables.size() + 1);
+
+    TestDatabase old{false};
+    BOOST_REQUIRE(store::migrate(*old, eleventh, {.binary_version = "test", .now = 1, .backup = false}).has_value());
+    BOOST_REQUIRE(!old->table_exists("explore_experience").value());
+    BOOST_REQUIRE(old->exec("INSERT INTO rule_change (realm_id, table_name, row_key, column_name, multiplies, new_value, author_kind, author, changed_at) VALUES "
+                            "(3, 'ship', '2/176231', 'speed', 0, '46', 0, 'mod', 9)").has_value());
+    auto const done = store::migrate(*old, twelfth, {.binary_version = "test", .now = 2, .backup = false});
+    if (!done)
+        BOOST_FAIL(store::describe(done.error()));
+    BOOST_TEST(done->from == 11u);
+    BOOST_TEST(done->to == 12u);
+    BOOST_TEST(old->scalar_int64("SELECT COUNT(*) FROM rule_change WHERE new_value = '46'")->value_or(0) == 1);
+    std::string const add = "INSERT INTO explore_experience (game_id, level_id, experience) VALUES (2, 80, 2200)";
+    BOOST_TEST(old->exec(add).has_value());
+    BOOST_TEST(refused(old->exec(add))); // one row for each level
 }
 
 BOOST_AUTO_TEST_CASE(the_database_of_another_program_is_refused)

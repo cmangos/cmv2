@@ -14,6 +14,7 @@ namespace cm::rules::text // made by the build
 extern const std::string_view base_attributes;
 extern const std::string_view base_pools;
 extern const std::string_view experience;
+extern const std::string_view explore_experience;
 extern const std::string_view flight_junctions;
 extern const std::string_view flight_mounts;
 extern const std::string_view power_shares;
@@ -87,6 +88,9 @@ cm::expected<AllRows, std::string> originals()
     auto const ships = gamedata::read_ship_kinds(text::ships);
     if (!ships)
         return cm::unexpected("ships: " + ships.error());
+    auto const places_worth = rewards::read_explore_table(text::explore_experience);
+    if (!places_worth)
+        return cm::unexpected("explore_experience: " + places_worth.error());
     AllRows out;
     auto const rows = [&](Table table) -> Rows& { return out.at(static_cast<std::size_t>(table)); };
     for (auto const version : versions)
@@ -127,6 +131,8 @@ cm::expected<AllRows, std::string> originals()
             rows(Table::flight_junction)[{game, path}] = {static_cast<double>(one.from_start), static_cast<double>(one.from_end)};
         for (auto const& [ship, one] : ships->at(static_cast<std::size_t>(version)))
             rows(Table::ship)[{game, ship}] = {static_cast<double>(one.path), static_cast<double>(one.speed), static_cast<double>(one.acceleration), static_cast<double>(one.display), static_cast<double>(one.rocks)};
+        for (auto const& [level, worth] : places_worth->at(static_cast<std::size_t>(version)))
+            rows(Table::explore_experience)[{game, level}] = {static_cast<double>(worth)};
         each_kind([&](std::uint8_t race, std::uint8_t of_class) {
             Key const key{game, race, of_class};
             if (auto const at = places->of(version, race, of_class))
@@ -186,6 +192,7 @@ Game game_of(AllRows const& originals, std::vector<Change> const& changed, std::
     each(Table::quest_money, [&](Key const& key, std::vector<double> const& v) {
         out.quests.set_money(static_cast<std::uint8_t>(key[1]), static_cast<std::uint8_t>(key[2]), whole<std::uint32_t>(v[0]));
     });
+    each(Table::explore_experience, [&](Key const& key, std::vector<double> const& v) { out.explore[static_cast<std::uint32_t>(key[1])] = whole<std::uint32_t>(v[0]); });
     for (auto const& [key, v] : final_rows(Table::spell_power, originals, changed, realm))
     {
         if (key[0] != game || key[1] > 0xFFFFFFFF || key[2] < 1)

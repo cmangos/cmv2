@@ -4,6 +4,7 @@
 #pragma once
 
 #include "game/combat/PowerShares.h"
+#include "game/rewards/Explore.h"
 #include "game/rewards/Quests.h"
 #include "gamedata/BaseStats.h"
 #include "gamedata/Flights.h"
@@ -35,6 +36,7 @@ struct Game // of a realm, all changes made
     gamedata::StartStats stats;
     gamedata::StartBars bars;
     rewards::QuestTables quests; // empty in the original: the program does not have them
+    rewards::ExploreTable explore;
     combat::PowerShares powers;  // of the spells
     Climates climates;           // by area: what the weather is like
     gamedata::FlightMounts mounts;

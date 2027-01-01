@@ -34,8 +34,9 @@ enum class Table : std::uint8_t
     flight_mount,     // what the creatures that carry the players look like, and how fast they go (gamedata/Flights.h)
     flight_junction,  // where a flight of several paths leaves one for the next (the same)
     ship,             // the ships and the zeppelins that sail, their way, how fast they go (gamedata/Transports.h)
+    explore_experience, // what a place is worth to who discovers it, by its level (game/rewards/Explore.h)
 };
-inline constexpr std::size_t table_count = 13;
+inline constexpr std::size_t table_count = 14;
 
 struct ColumnDef
 {
@@ -92,6 +93,7 @@ inline constexpr std::array flight_mount{ColumnDef{"display", 1, 0xFFFFFF}, Colu
 inline constexpr std::array flight_junction{ColumnDef{"from_start", 0, 1000}, ColumnDef{"from_end", 0, 1000}};
 // Whole numbers: the clients are told no others, and keep what they were told of a ship in their cache. The path, the display, how the water rocks it: numbers of the clients' TaxiPathNode, GameObjectDisplayInfo and TransportPhysics tables.
 inline constexpr std::array ship{ColumnDef{"path", 1, 0xFFFF}, ColumnDef{"speed", 1, 100}, ColumnDef{"acceleration", 1, 100}, ColumnDef{"display", 1, 0xFFFF}, ColumnDef{"rocks", 0, 0xFFFF}};
+inline constexpr std::array explore_experience{ColumnDef{"experience", 0, 1'000'000}};
 } // namespace detail
 
 inline constexpr std::array<TableDef, table_count> tables{{
@@ -108,6 +110,7 @@ inline constexpr std::array<TableDef, table_count> tables{{
     {Table::flight_mount, "flight_mount", detail::by_creature, detail::flight_mount},
     {Table::flight_junction, "flight_junction", detail::by_path, detail::flight_junction},
     {Table::ship, "ship", detail::by_ship, detail::ship},
+    {Table::explore_experience, "explore_experience", detail::by_level, detail::explore_experience},
 }};
 
 inline constexpr std::size_t most_keys = 4;
