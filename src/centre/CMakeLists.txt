@@ -17,7 +17,7 @@ if(CM_TESTS)
     cm_program(cm_centre_program)
     target_link_libraries(cm_centre_program PRIVATE cm::centre cm_test_support cm_warnings)
 endif()
-cm_add_test(cm_centre_tests DOMAINS centre PARTS 4 SOURCES tests/CentreTests.cpp TIMEOUT 300
+cm_add_test(cm_centre_tests DOMAINS centre DISK PARTS 4 SOURCES tests/CentreTests.cpp TIMEOUT 300
     LIBS cm::centre cm::link_testing)
 if(TARGET cm_centre_tests)
     add_dependencies(cm_centre_tests cm_centre_program)

@@ -17,7 +17,7 @@ add_custom_target(cm_web_page ALL
 add_dependencies(cm cm_web_page) # who builds cm alone has it too
 
 cm_add_test(cm_app_tests DOMAINS app SOURCES tests/CommandLineTests.cpp LIBS cm_app)
-cm_add_test(cm_command_tests DOMAINS app cli PARTS 8 SOURCES tests/CommandTests.cpp TIMEOUT 400
+cm_add_test(cm_command_tests DOMAINS app cli DISK PARTS 8 SOURCES tests/CommandTests.cpp TIMEOUT 400
     LIBS cm::admin cm::bzip2 cm::centre cm::crypto cm::extract_db cm::extract_manifest cm::game_client cm::gamedata cm::link cm::link_testing cm::login_db cm::login_testing cm::paths cm::supervise cm::store cm::vault_db cm::web_db cm::zlib)
 if(CM_TESTS)
     add_dependencies(cm_command_tests cm)

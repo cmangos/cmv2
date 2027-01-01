@@ -12,6 +12,6 @@ target_link_libraries(cm_login_server PUBLIC cm::admin cm::centre cm::link cm::l
     cm::supervise PRIVATE cm::crypto cm::paths cm_warnings)
 
 cm_add_test(cm_login_admission_tests DOMAINS login SOURCES tests/AdmissionTests.cpp LIBS cm::login_server cm::login_testing)
-cm_add_test(cm_login_service_tests DOMAINS login PARTS 2 SOURCES tests/ServiceTests.cpp TIMEOUT 200
+cm_add_test(cm_login_service_tests DOMAINS login DISK PARTS 2 SOURCES tests/ServiceTests.cpp TIMEOUT 200
     LIBS cm::login_server cm::login_testing cm::link_testing cm::crypto)
 cm_add_test(cm_login_session_tests DOMAINS login SOURCES tests/SessionTests.cpp LIBS cm::login_server cm::crypto)

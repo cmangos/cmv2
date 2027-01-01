@@ -29,18 +29,23 @@ function(cm_program name)
 endfunction()
 
 # cm_add_test(<name> DOMAINS <domains...> SOURCES <files...> [LIBS <targets...>] [TIMEOUT <seconds>] [PARTS <count>] [SERVERS <seconds>]
-# [SERVER_PARTS <count>]): a test program, with Boost.Test (its headers only: one file defines BOOST_TEST_MODULE and includes
+# [SERVER_PARTS <count>] [DISK]): a test program, with Boost.Test (its headers only: one file defines BOOST_TEST_MODULE and includes
 # <boost/test/included/unit_test.hpp>). The domains are its labels: ctest -L crypto
 #   PARTS    the cases of a long one, in so many parts that run at the same time: <name>, <name>_2... (cm/test/Parts.h, which it includes)
 #   SERVERS  again on MySQL and on PostgreSQL, with this limit: <name>_mysql, <name>_postgresql; SERVER_PARTS: in parts, <name>_2_mysql...
 #            Skipped without the address of a server (CM_TEST_MYSQL, CM_TEST_POSTGRESQL)
+#   DISK     something falls while it writes: to run with TMPDIR on a real disk, where a write takes its time (ctest -L disk). In memory, all
+#            is written before the fall, and half of what is tested is never met. The others may have TMPDIR in memory: far shorter
 function(cm_add_test name)
     if(NOT CM_TESTS)
         return()
     endif()
-    cmake_parse_arguments(ARG "" "TIMEOUT;PARTS;SERVERS;SERVER_PARTS" "DOMAINS;SOURCES;LIBS" ${ARGN})
+    cmake_parse_arguments(ARG "DISK" "TIMEOUT;PARTS;SERVERS;SERVER_PARTS" "DOMAINS;SOURCES;LIBS" ${ARGN})
     if(NOT ARG_DOMAINS)
         message(FATAL_ERROR "cm_add_test(${name}): DOMAINS is required")
+    endif()
+    if(ARG_DISK)
+        list(APPEND ARG_DOMAINS disk)
     endif()
     if(NOT ARG_TIMEOUT)
         set(ARG_TIMEOUT 120)

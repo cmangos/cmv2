@@ -23,7 +23,7 @@ if(CM_LIBPQ)
     set_target_properties(cm_store PROPERTIES CM_LIBPQ_LIBRARY_DIRS "${PostgreSQL_LIBRARY_DIRS}")
 endif()
 
-cm_add_test(cm_store_tests DOMAINS store PARTS 4
+cm_add_test(cm_store_tests DOMAINS store DISK PARTS 4
     SOURCES tests/AsyncDatabaseTests.cpp tests/CrashTests.cpp tests/DatabaseTests.cpp tests/MigrationTests.cpp
             tests/PendingCommandsTests.cpp tests/ReadPoolTests.cpp tests/ServerIdentityTests.cpp tests/ServerTests.cpp tests/ServerWriterTests.cpp tests/SettingsTests.cpp
             tests/TablesTests.cpp tests/VfsTests.cpp tests/WriterTests.cpp

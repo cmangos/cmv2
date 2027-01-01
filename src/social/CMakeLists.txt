@@ -20,9 +20,9 @@ cm_add_test(cm_social_core_tests DOMAINS social LIBS cm::social_core
         tests/GroupTests.cpp tests/GuildTests.cpp tests/PeopleTests.cpp tests/PresenceTests.cpp
         calendar/tests/CalendarTests.cpp lfg/tests/FinderTests.cpp lfg/tests/QueueTests.cpp)
 # With real login, store, map and relay services, each on its thread, that fall and come back.
-cm_add_test(cm_social_play_tests DOMAINS social map relay PARTS 6 SOURCES tests/PlayTests.cpp TIMEOUT 300
+cm_add_test(cm_social_play_tests DOMAINS social map relay DISK PARTS 6 SOURCES tests/PlayTests.cpp TIMEOUT 300
     LIBS cm::social cm::map cm::relay cm::crypto cm::link_testing cm::login_protocol cm::login_server cm::login_testing cm::paths cm::vault_server)
-cm_add_test(cm_social_finder_play_tests DOMAINS social relay SOURCES lfg/tests/FinderPlayTests.cpp TIMEOUT 300
+cm_add_test(cm_social_finder_play_tests DOMAINS social relay DISK SOURCES lfg/tests/FinderPlayTests.cpp TIMEOUT 300
     LIBS cm::social cm::map cm::relay cm::crypto cm::link_testing cm::login_protocol cm::login_server cm::login_testing cm::paths cm::vault_server)
-cm_add_test(cm_social_calendar_play_tests DOMAINS social relay SOURCES calendar/tests/CalendarPlayTests.cpp TIMEOUT 300
+cm_add_test(cm_social_calendar_play_tests DOMAINS social relay DISK SOURCES calendar/tests/CalendarPlayTests.cpp TIMEOUT 300
     LIBS cm::social cm::map cm::relay cm::crypto cm::link_testing cm::login_protocol cm::login_server cm::login_testing cm::paths cm::vault_server)

@@ -8,18 +8,18 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU") # GCC 14 sees a false overflow where a 
     set_source_files_properties(Goods.cpp PROPERTIES COMPILE_OPTIONS -Wno-stringop-overflow)
 endif()
 
-cm_add_test(cm_vault_bases_tests DOMAINS vault SOURCES tests/BasesTests.cpp TIMEOUT 200 LIBS cm::vault_server)
-cm_add_test(cm_vault_service_tests DOMAINS vault PARTS 2 SOURCES tests/ServiceTests.cpp TIMEOUT 200 LIBS cm::vault_server cm::link_testing)
+cm_add_test(cm_vault_bases_tests DOMAINS vault DISK SOURCES tests/BasesTests.cpp TIMEOUT 200 LIBS cm::vault_server)
+cm_add_test(cm_vault_service_tests DOMAINS vault DISK PARTS 2 SOURCES tests/ServiceTests.cpp TIMEOUT 200 LIBS cm::vault_server cm::link_testing)
 # The characters while they are played.
-cm_add_test(cm_vault_play_tests DOMAINS vault PARTS 6 SOURCES tests/PlayTests.cpp TIMEOUT 200 LIBS cm::vault_server cm::link_testing)
+cm_add_test(cm_vault_play_tests DOMAINS vault DISK PARTS 6 SOURCES tests/PlayTests.cpp TIMEOUT 200 LIBS cm::vault_server cm::link_testing)
 # Real processes, killed at any moment.
 if(CM_TESTS)
     add_executable(cm_vault_program tests/Program.cpp)
     cm_program(cm_vault_program)
     target_link_libraries(cm_vault_program PRIVATE cm::vault_server cm_test_support cm_warnings)
 endif()
-cm_add_test(cm_vault_kill_tests DOMAINS vault SERVERS 300 SOURCES tests/KillTests.cpp TIMEOUT 200 LIBS cm::vault_server cm::link_testing)
-cm_add_test(cm_vault_social_kill_tests DOMAINS vault SERVERS 300 SOURCES tests/SocialKillTests.cpp TIMEOUT 200 LIBS cm::vault_server cm::link_testing)
+cm_add_test(cm_vault_kill_tests DOMAINS vault DISK SERVERS 300 SOURCES tests/KillTests.cpp TIMEOUT 200 LIBS cm::vault_server cm::link_testing)
+cm_add_test(cm_vault_social_kill_tests DOMAINS vault DISK SERVERS 300 SOURCES tests/SocialKillTests.cpp TIMEOUT 200 LIBS cm::vault_server cm::link_testing)
 foreach(killer cm_vault_kill_tests cm_vault_social_kill_tests)
     if(TARGET ${killer})
         add_dependencies(${killer} cm_vault_program)
