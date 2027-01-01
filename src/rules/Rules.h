@@ -64,6 +64,17 @@ enum class Rule : std::uint8_t
     weather_interval,
     weather_rate,
     flight_speed,
+    mail_price,
+    mail_delay,
+    mail_days,
+    mail_days_with_price,
+    mail_days_read,
+    mail_box_size,
+    mail_shown,
+    mail_both_sides,
+    mail_distance,
+    mail_box_display,
+    mail_copy_item,
 };
 
 struct RuleDef
@@ -77,7 +88,7 @@ struct RuleDef
     std::string_view description;
 };
 
-inline constexpr std::array<RuleDef, 49> all{{
+inline constexpr std::array<RuleDef, 60> all{{
     {Rule::duel_countdown, "duel.countdown", 3, 1, 60, "seconds", "Between the moment a duel is accepted and its beginning"}, // below 1, the clients count for ever
     {Rule::duel_leave_distance, "duel.leave_distance", 50, 5, 500, "yards", "Who goes farther than this from the flag of its duel is told to come back"},
     {Rule::duel_return_distance, "duel.return_distance", 40, 5, 500, "yards", "How near the flag it must come back"},
@@ -127,6 +138,17 @@ inline constexpr std::array<RuleDef, 49> all{{
     {Rule::weather_interval, "weather.interval", 1800, 10, 86400, "seconds", "How often the weather of a place may change, by one degree at a time"},
     {Rule::weather_rate, "weather.rate", 1, 0, 100, "times", "How much of the time it rains, snows or blows, as many times what the table weather says, all of it at most; a place where it always does is left alone"},
     {Rule::flight_speed, "flight.speed", 30, 1, 50, "yards a second", "How fast the taxis fly, but for those of the table flight_mount that have a speed of their own"}, // the clients go no faster than 50
+    {Rule::mail_price, "mail.price", 30, 0, 1000000, "copper", "What a letter costs; with items, that much for each of them (their clients always show 30)"},
+    {Rule::mail_delay, "mail.delay", 3600, 0, 2592000, "seconds", "How long a letter with items is on its way; at once between the characters of one account, but in 1.12.1, where money takes as long too"},
+    {Rule::mail_days, "mail.days", 30, 1, 365, "days", "How long a letter stays in a mailbox (a day more in 3.3.5a). It goes back then with what is in it, once; else it is gone"},
+    {Rule::mail_days_with_price, "mail.days_with_price", 3, 1, 365, "days", "The same, for one whose items are to be paid for"},
+    {Rule::mail_days_read, "mail.days_read", 3, 0, 365, "days", "A letter that was read stays no longer than this in 1.12.1, unless it has a price (its clients show 3); 0: as long as the others"},
+    {Rule::mail_box_size, "mail.box_size", 100, 1, 10000, "letters", "Nobody can write to a character that has this many"},
+    {Rule::mail_shown, "mail.shown", 50, 1, 255, "letters", "How many its client is shown at once, the last ones first; the others come as these are taken out"},
+    {Rule::mail_both_sides, "mail.both_sides", 0, 0, 1, "on/off", "Whether the Alliance and the Horde write to each other; a game master always may"},
+    {Rule::mail_distance, "mail.distance", 10, 1, 100, "yards", "How near a mailbox one must be (5 in the original game: who was a step too far saw his mailbox dead for a minute)"},
+    {Rule::mail_box_display, "mail.box_display", 1907, 1, 65535, "model", "What the mailbox that a game master puts down looks like: a number of the clients' GameObjectDisplayInfo"},
+    {Rule::mail_copy_item, "mail.copy_item", 8383, 1, 16777215, "item", "What one has when he keeps the text of a letter: the number of an item that is read"},
 }};
 
 [[nodiscard]] constexpr bool in_order() noexcept
