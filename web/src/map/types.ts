@@ -70,6 +70,7 @@ export interface RealmInfo {
   players?: number;
   max_players?: number;
   allowed_security?: number;
+  motd?: string;
   ready?: boolean; // its characters, in the store
   why_not?: string;
 }

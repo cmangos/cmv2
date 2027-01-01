@@ -150,7 +150,7 @@ json::array draw_realms(Seen const& login, Seen const& store)
         if (entry == nullptr)
             continue;
         json::object row;
-        copy(row, *entry, {"realm", "name", "expansion", "type", "address", "open", "online", "state", "players", "max_players", "allowed_security"});
+        copy(row, *entry, {"realm", "name", "expansion", "type", "address", "open", "online", "state", "players", "max_players", "allowed_security", "motd"});
         if (kept != nullptr)
             for (auto const& other : *kept)
                 if (auto const* of_store = other.if_object(); of_store != nullptr && number_in(*of_store, "realm") == number_in(*entry, "realm"))

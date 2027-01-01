@@ -44,8 +44,8 @@ struct Allowed
 };
 
 constexpr std::array<std::string_view, 1> of_service{"service"};
-constexpr std::array<std::string_view, 9> of_new_realm{"name", "expansion", "type", "address", "port", "state", "max_players", "allowed_security", "online"};
-constexpr std::array<std::string_view, 9> of_realm{"realm", "name", "type", "address", "port", "state", "max_players", "allowed_security", "online"};
+constexpr std::array<std::string_view, 10> of_new_realm{"name", "expansion", "type", "address", "port", "state", "max_players", "allowed_security", "online", "motd"};
+constexpr std::array<std::string_view, 10> of_realm{"realm", "name", "type", "address", "port", "state", "max_players", "allowed_security", "online", "motd"};
 constexpr std::array<std::string_view, 4> of_accounts{"pattern", "only", "limit", "offset"};
 constexpr std::array<std::string_view, 1> of_account{"name"};
 constexpr std::array<std::string_view, 5> of_new_account{"name", "password", "gm", "clients", "email"};
