@@ -49,11 +49,11 @@ std::optional<std::int64_t> as_int64(json::value const& value) noexcept
     return std::nullopt;
 }
 
-bool has_control_character(std::string_view text) noexcept
+bool has_control_character(std::string_view text, bool but_lines) noexcept
 {
-    return std::ranges::any_of(text, [](char c) {
+    return std::ranges::any_of(text, [but_lines](char c) {
         auto const byte = static_cast<unsigned char>(c);
-        return byte < 0x20 || byte == 0x7F;
+        return (byte < 0x20 || byte == 0x7F) && !(but_lines && (c == '\n' || c == '\r'));
     });
 }
 
@@ -89,7 +89,7 @@ cm::expected<json::value, ApiError> check_value(ArgSpec const& spec, json::value
             return cm::unexpected(invalid(std::format("{}: a text", spec.name)));
         if (text->size() > spec.max_length)
             return cm::unexpected(invalid(std::format("{}: at most {} bytes", spec.name, spec.max_length)));
-        if (has_control_character(*text))
+        if (has_control_character(*text, spec.lines))
             return cm::unexpected(invalid(std::format("{}: no control characters", spec.name)));
         return value;
     }

@@ -85,6 +85,15 @@ std::optional<bool> parse_boolean(std::string_view text)
     return std::nullopt;
 }
 
+// What is typed on one line: \n begins another.
+std::string with_lines(std::string_view text)
+{
+    std::string out{text};
+    for (std::size_t at = 0; (at = out.find("\\n", at)) != std::string::npos; ++at)
+        out.replace(at, 2, "\n");
+    return out;
+}
+
 // A command-line word → the argument's JSON value.
 cm::expected<json::value, std::string> convert(ArgSpec const& spec, std::string_view text)
 {
@@ -105,6 +114,9 @@ cm::expected<json::value, std::string> convert(ArgSpec const& spec, std::string_
             return *value;
         return json::value(text);
     case ArgType::text:
+        if (spec.lines)
+            return json::value(with_lines(text));
+        return json::value(text);
     case ArgType::password:
         return json::value(text);
     }
@@ -211,10 +223,11 @@ cm::expected<CommandTable, std::string> CommandTable::from_json(json::value cons
             auto const required = arg_fields.flag("required");
             auto const positional = arg_fields.flag("positional");
             auto const rest = arg_fields.flag("rest");
+            auto const lines = arg_fields.flag("lines");
             auto const min = arg_fields.integer("min");
             auto const max = arg_fields.integer("max");
             auto const max_length = arg_fields.integer("max_length");
-            for (auto const* failed : {&required, &positional, &rest})
+            for (auto const* failed : {&required, &positional, &rest, &lines})
             {
                 if (!*failed)
                     return cm::unexpected(failed->error());
@@ -227,6 +240,7 @@ cm::expected<CommandTable, std::string> CommandTable::from_json(json::value cons
             spec.required = *required;
             spec.positional = *positional;
             spec.rest = *rest;
+            spec.lines = *lines;
             spec.min = min->value_or(spec.min);
             spec.max = max->value_or(spec.max);
             if (*max_length)

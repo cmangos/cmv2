@@ -154,6 +154,8 @@ BOOST_AUTO_TEST_CASE(positional_and_named_arguments)
                    "0x10"})) == R"({"name":"bob","locked":true,"locked_ip":"1.2.3.4","flags":16})");
     BOOST_TEST(json::serialize(args_of({"realm", "set", "1", "--online", "off", "--allowed_security", "2"})) ==
                R"({"realm":"1","online":false,"allowed_security":2})");
+    BOOST_TEST((args_of({"realm", "set", "1", "--motd", "Hi\\nBob"}).at("motd") == "Hi\nBob"));
+    BOOST_TEST((args_of({"realm", "set", "1", "--motd", ""}).at("motd") == ""));
     BOOST_TEST(json::serialize(args_of({"account", "totp", "bob", "on"})) == R"({"name":"bob","enable":true})");
     // A positional given by name is skipped in the order.
     BOOST_TEST(json::serialize(args_of({"ban", "account", "--name", "bob", "7d"})) == R"({"name":"bob","duration":"7d"})");

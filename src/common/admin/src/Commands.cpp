@@ -76,6 +76,8 @@ json::value describe_commands(std::span<const CommandSpec> commands)
             }
             if (arg.type == ArgType::text || arg.type == ArgType::password)
                 out["max_length"] = static_cast<std::int64_t>(arg.max_length);
+            if (arg.lines)
+                out["lines"] = true;
             if (!arg.choices.empty())
             {
                 json::object choices;

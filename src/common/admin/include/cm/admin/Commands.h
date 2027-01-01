@@ -62,6 +62,7 @@ struct ArgSpec
     std::int64_t min = std::numeric_limits<std::int64_t>::min(); // integer, choice given as a number
     std::int64_t max = std::numeric_limits<std::int64_t>::max();
     std::size_t max_length = 255; // text, password
+    bool lines = false;           // text: may have several, apart by a line feed; a command line writes it \n
     // (Explicit {}: GCC wants every member initialised.)
     std::span<const Choice> choices{}; // NOLINT(readability-redundant-member-init)
 };

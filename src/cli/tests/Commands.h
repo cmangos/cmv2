@@ -55,7 +55,8 @@ inline constexpr std::array ban_lift_args{
     ArgSpec{.name = "target", .type = ArgType::text, .help = "target", .required = true, .positional = true}};
 inline constexpr std::array realm_set_args{realm,
     ArgSpec{.name = "online", .type = ArgType::boolean, .help = "shown online"},
-    ArgSpec{.name = "allowed_security", .type = ArgType::integer, .help = "lowest GM level", .min = 0, .max = 3}};
+    ArgSpec{.name = "allowed_security", .type = ArgType::integer, .help = "lowest GM level", .min = 0, .max = 3},
+    ArgSpec{.name = "motd", .type = ArgType::text, .help = "message of the day", .lines = true}};
 inline constexpr std::array realm_setting_set_args{realm, key, value};
 inline constexpr std::array realm_key_args{realm, key};
 
