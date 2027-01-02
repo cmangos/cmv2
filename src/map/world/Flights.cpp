@@ -7,6 +7,7 @@
 #include "map/world/AuraRules.h"
 #include "map/world/Auras.h"
 #include "map/world/Book.h"
+#include "map/world/Controllers.h"
 #include "map/world/Controls.h"
 #include "map/world/Death.h"
 #include "map/world/Drives.h"
@@ -110,11 +111,6 @@ void show(MapCopy& m, entt::entity who, bool flies, std::uint32_t display)
     m.set(who, Field::UNIT_FIELD_MOUNTDISPLAYID, display, m.by(who));
 }
 
-void lead(MapCopy& m, entt::entity who, bool by_its_client)
-{
-    m.send(who, Opcode::SMSG_CLIENT_CONTROL_UPDATE, client::write_client_control(m.ref(who).guid, by_its_client));
-}
-
 // What carries who leaves from there: what it looks like, how fast it goes.
 gamedata::FlightMount mount_from(MapCopy const& m, entt::entity who, std::uint32_t node)
 {
@@ -151,8 +147,8 @@ void fly_the_leg(MapCopy& m, entt::entity who, Flight& its, bool asked)
     leg.move.flying = true;
     let_go(m, who); // what is held of its own movements goes before
     carry(m, who, here);
-    lead(m, who, false);
-    lead(m, who, false);
+    reclaim_control_from_client(m, who);
+    reclaim_control_from_client(m, who);
     if (asked)
         m.send(who, Opcode::SMSG_ACTIVATETAXIREPLY, client::write_taxi_reply(TaxiReply::leaves));
     leg.move.id = order_way(m, who, leg.move);
@@ -164,7 +160,7 @@ void fly_the_leg(MapCopy& m, entt::entity who, Flight& its, bool asked)
 void come_off(MapCopy& m, entt::entity who)
 {
     m.registry().remove<Flight>(who);
-    lead(m, who, true);
+    pass_control_to_client(m, who);
     order_way(m, who, {.from = point(m.place(who)), .points = {}, .ms = 0, .turned = {}});
     show(m, who, false, 0);
 }

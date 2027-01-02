@@ -18,6 +18,11 @@ target_link_libraries(cm_map PUBLIC cm::admin cm::centre cm::game_client cm::gam
 cm_add_test(cm_map_world_tests DOMAINS map SOURCES tests/WorldTests.cpp LIBS cm::map)
 # Its registries, its deadlines, its one door to the fields, its commands.
 cm_add_test(cm_map_entities_tests DOMAINS map SOURCES tests/EntitiesTests.cpp LIBS cm::map EnTT::EnTT)
+# Who leads a player: a human, an AI, with a client that watches or without.
+cm_add_test(cm_map_controllers_tests DOMAINS map SOURCES tests/ControllersTests.cpp tests/Main.cpp LIBS cm::map EnTT::EnTT)
+if(TARGET cm_map_controllers_tests)
+    target_compile_definitions(cm_map_controllers_tests PRIVATE CM_TABLES="${PROJECT_SOURCE_DIR}/data")
+endif()
 # What the clients are sent, compared to what they were: tests/data.
 cm_add_test(cm_map_sent_tests DOMAINS map SOURCES tests/SentTests.cpp LIBS cm::map)
 if(TARGET cm_map_sent_tests)
