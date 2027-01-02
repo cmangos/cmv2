@@ -78,7 +78,7 @@ public:
     World& operator=(World const&) = delete;
     ~World();
 
-    // False: its race is not known. Its client is told all it needs.
+    // False: its race is not known. Its client is told all it needs. `session` 0: it has no client, an AI leads it (world/Controllers.h).
     bool enter(std::uint64_t session, Character character, link::msg::AccountFact const& account, Clock::time_point now);
     void remove(Guid guid);
     // Silenced from now on, or no more.

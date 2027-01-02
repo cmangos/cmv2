@@ -57,9 +57,11 @@ struct Asker
 
 // --- Components ---
 
-struct Client // of who has one
+inline constexpr std::uint64_t no_session = 0; // of a player without a client, led by an AI: what it is sent goes nowhere (Controllers.h)
+
+struct Client // of who has one, or is led by an AI in place of one
 {
-    std::uint64_t session = 0;
+    std::uint64_t session = no_session;
     link::msg::AccountFact account;
     Clock::time_point account_at; // its silence counts from there
 };

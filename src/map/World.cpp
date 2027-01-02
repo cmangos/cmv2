@@ -3,6 +3,7 @@
 
 #include "map/world/Afar.h"
 #include "map/world/AuraDisplay.h"
+#include "map/world/Controllers.h"
 #include "map/world/Controls.h"
 #include "map/world/Groups.h"
 #include "map/world/Happenings.h"
@@ -33,6 +34,7 @@ using world::Step;
 
 void world::Shared::send(std::vector<std::uint64_t> sessions, client::Opcode opcode, Bytes body)
 {
+    std::erase(sessions, no_session);
     if (sessions.empty())
         return;
     if (holds)
@@ -232,6 +234,8 @@ void World::packet(Guid guid, std::uint16_t number, std::span<const std::uint8_t
         return;
     VersionOf const scope{m_shared->version};
     m_shared->now = now;
+    if (!world::hears_its_client(*at.map, at.entity, number))
+        return;
     auto const where = world::is_on_the_road(*at.map, at.entity) ? world::On::the_road_too : world::On::a_map;
     if (auto const handler = m_shared->subjects.find(number, where))
         handler(*at.map, at.entity, {.number = number, .body = body});

@@ -4,6 +4,7 @@
 #include "game/client/packets/Paths.h"
 #include "game/client/packets/Speeds.h"
 #include "map/world/Aboard.h"
+#include "map/world/Controllers.h"
 #include "map/world/Controls.h"
 #include "map/world/Death.h"
 #include "map/world/Effects.h"
@@ -282,7 +283,7 @@ void begin(MapCopy& m, entt::entity who, Drive how, std::uint64_t from)
     if (auto& of = ways_of(m); m.shared().tables->terrain(m.shared().version) == nullptr && !std::exchange(of.said, true))
         m.shared().log.info("without the terrain nobody flees nor wanders: who is afraid stays where it is, and may not do anything");
     let_go(m, who); // what is held of its own movements goes before
-    m.send(who, Opcode::SMSG_CLIENT_CONTROL_UPDATE, client::write_client_control(m.ref(who).guid, false));
+    reclaim_control_from_client(m, who);
     auto& its = m.registry().emplace<Driven>(who, Driven{.how = how, .from = from, .target = target_of(m, who), .start = here, .at = here, .way = {}, .next = m.now()});
     put_at(m, who, its, here);
     if (may_go(m, who))
@@ -301,7 +302,7 @@ void end(MapCopy& m, entt::entity who)
     auto const target = its.target;
     m.registry().remove<Driven>(who);
     order_way(m, who, {.from = point(m.place(who)), .points = {}, .ms = 0, .turned = {}});
-    m.send(who, Opcode::SMSG_CLIENT_CONTROL_UPDATE, client::write_client_control(m.ref(who).guid, true));
+    pass_control_to_client(m, who);
     if (target_of(m, who) == 0 && m.find(target) != entt::null)
         m.set_guid(who, Field::UNIT_FIELD_TARGET, target, m.by(who));
 }

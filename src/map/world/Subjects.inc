@@ -52,6 +52,7 @@ SUBJECT(swings)   // after item_effects and duels
 SUBJECT(shots)
 SUBJECT(combo)
 SUBJECT(procs)    // after auras, whose rows it completes
+SUBJECT(controllers) // after all that happens to them
 SUBJECT(chat)
 SUBJECT(emotes)
 SUBJECT(names)
