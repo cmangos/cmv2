@@ -105,7 +105,8 @@ bool Actor::act(Opcode opcode, std::span<const std::uint8_t> body) const
 
 // --- Who has it ---
 
-// Its answers to the server are needed whoever leads it: where it was sent, that it stands rooted, its clock.
+// Its answers to the server are needed whoever leads it: where it was sent, that it stands rooted, its clock. What it only asks is for who watches.
+// Not CMSG_TAXIQUERYAVAILABLENODES, which learns the node, nor CMSG_GET_MAIL_LIST, which holds the mail of its character.
 bool AIController::accepts_client_packet(Opcode opcode) const
 {
     switch (opcode)
@@ -113,9 +114,26 @@ bool AIController::accepts_client_packet(Opcode opcode) const
     case Opcode::CMSG_MESSAGECHAT:
     case Opcode::CMSG_LOGOUT_REQUEST:
     case Opcode::CMSG_LOGOUT_CANCEL:
-    case Opcode::CMSG_NAME_QUERY:
     case Opcode::CMSG_TIME_SYNC_RESP:
-    case Opcode::CMSG_ZONEUPDATE: return true;
+    case Opcode::CMSG_ZONEUPDATE:
+    // What it only asks.
+    case Opcode::CMSG_CREATURE_QUERY:
+    case Opcode::CMSG_GAMEOBJECT_QUERY:
+    case Opcode::CMSG_GMTICKET_GETTICKET:
+    case Opcode::CMSG_INSPECT:
+    case Opcode::CMSG_ITEM_NAME_QUERY:
+    case Opcode::CMSG_ITEM_QUERY_SINGLE:
+    case Opcode::CMSG_ITEM_TEXT_QUERY:
+    case Opcode::CMSG_MEETINGSTONE_INFO:
+    case Opcode::CMSG_NAME_QUERY:
+    case Opcode::CMSG_PLAYED_TIME:
+    case Opcode::CMSG_QUERY_INSPECT_ACHIEVEMENTS:
+    case Opcode::CMSG_QUERY_TIME:
+    case Opcode::CMSG_REQUEST_RAID_INFO:
+    case Opcode::CMSG_TAXINODE_STATUS_QUERY:
+    case Opcode::MSG_CORPSE_QUERY:
+    case Opcode::MSG_INSPECT_HONOR_STATS:
+    case Opcode::MSG_QUERY_NEXT_MAIL_TIME: return true;
     default: return client::to_string(opcode).ends_with("_ACK");
     }
 }

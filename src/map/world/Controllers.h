@@ -8,7 +8,7 @@
 //     unpossess(m, who);                              // back to a PlayerController
 //
 //   with a client       its player stays connected and watches: its client loses the control of its character, and of what it still says only what
-//                       AIController::accepts_client_packet() lets through is heard: the chat, the logout, its answers to the server
+//                       AIController::accepts_client_packet() lets through is heard: the chat, the logout, what it only asks, its answers to the server
 //   without a client    its session is `no_session` (Entities.h): what it is sent goes nowhere
 //   to act              Actor::act(): a packet, as its client would send it, with the same checks. Nothing a player may not do
 //   from map to map     the controller goes along; its character is another entity there. So it keeps no entity and no Actor: it is given one each time

@@ -125,6 +125,31 @@ BOOST_DATA_TEST_CASE(a_human_leads_until_an_ai_does, each_version, version)
     BOOST_TEST(play.take() == (Texts{"possess", "NonCombat", "unpossess"}), in_order);
 }
 
+// Who watches sees what things are called, whoever leads.
+BOOST_DATA_TEST_CASE(what_its_client_only_asks_is_answered, each_version, version)
+{
+    Leading play{version};
+    auto const by = play.possess(1);
+    play.told.clear();
+    auto const answered = [&](Opcode asked, Bytes const& body, Opcode answer) {
+        play.say(1, asked, body);
+        BOOST_TEST(play.heard(1, answer).size() == 1U, client::to_string(asked) << " is not answered once");
+    };
+    Bytes const item{25, 0, 0, 0};
+    Bytes const item_and_guid{25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    answered(Opcode::CMSG_GAMEOBJECT_QUERY, client::write_object_query({.entry = 21680, .guid = 5}), Opcode::SMSG_GAMEOBJECT_QUERY_RESPONSE);
+    answered(Opcode::CMSG_ITEM_QUERY_SINGLE, version == Expansion::classic ? item_and_guid : item, Opcode::SMSG_ITEM_QUERY_SINGLE_RESPONSE);
+    answered(Opcode::CMSG_PLAYED_TIME, version == Expansion::wotlk ? Bytes{1} : Bytes{}, Opcode::SMSG_PLAYED_TIME);
+    answered(Opcode::CMSG_QUERY_TIME, {}, Opcode::SMSG_QUERY_TIME_RESPONSE);
+    answered(Opcode::MSG_CORPSE_QUERY, {}, Opcode::MSG_CORPSE_QUERY);
+
+    for (auto const asks : {Opcode::CMSG_CREATURE_QUERY, Opcode::CMSG_ITEM_NAME_QUERY, Opcode::CMSG_ITEM_TEXT_QUERY, Opcode::CMSG_NAME_QUERY})
+        BOOST_TEST(by->accepts_client_packet(asks), client::to_string(asks));
+    // These do something, even those that seem to ask.
+    for (auto const does : {Opcode::CMSG_TAXIQUERYAVAILABLENODES, Opcode::CMSG_GET_MAIL_LIST, Opcode::CMSG_REPOP_REQUEST, Opcode::CMSG_CAST_SPELL})
+        BOOST_TEST(!by->accepts_client_packet(does), client::to_string(does));
+}
+
 BOOST_DATA_TEST_CASE(what_happens_changes_its_state, each_version, version)
 {
     Leading play{version};
